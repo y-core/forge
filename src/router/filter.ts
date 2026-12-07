@@ -20,11 +20,11 @@ function collectPaths(routeMap: RouteMap, filter: RouteFilter): string[] {
 }
 
 /** Collects the path strings of every {@link Route} in a route map, optionally filtered by attribute. @public */
-export function routePaths(routeMap: RouteMap, filter: RouteFilter = {}): string[] {
+export function listRoutePaths(routeMap: RouteMap, filter: RouteFilter = {}): string[] {
   const paths = collectPaths(routeMap, filter);
   if (paths.length > 0 || filter.method === undefined) return paths;
   if (collectPaths(routeMap, {}).length === 0) return paths;
-  throw new Error(`routePaths: no route serves method "${filter.method}" — the filtered path list would be empty.`);
+  throw new Error(`listRoutePaths: no route serves method "${filter.method}" — the filtered path list would be empty.`);
 }
 
 /** Wraps `middleware` so it runs only for the given request method(s), and is skipped otherwise. @public */

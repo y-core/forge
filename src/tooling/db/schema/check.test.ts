@@ -7,7 +7,7 @@ import { sha256 } from "../digest";
 import { appHome } from "../home";
 import { migrationsDigest } from "../migrate/files";
 import type { DbConfig, DbHostConfig, DbRunContext, FakeDbIo } from "../types";
-import { checkSchema, formatSchemaCheck } from "./check";
+import { checkSchemaDrift, formatSchemaCheck } from "./check";
 import { buildSchemaSnapshot, formatSchemaSnapshot } from "./snapshot";
 
 const ROOT = "/app";
@@ -112,14 +112,14 @@ const DIGESTS: { desired: Record<string, string>; migrationsDigest: string } = {
 
 const NO_REPLAY = { replay: false, cache: true };
 
-describe("checkSchema()", () => {
+describe("checkSchemaDrift()", () => {
   const migration = { [`${MIGRATIONS}/0001_init.sql`]: INIT };
   const schemaAt = (path: string, shapes: readonly Shape[]) => ({ [`${ROOT}/${path}`]: schemaText(shapes) });
 
   it("has nothing to hold in step when config/db.config.ts names no schemas and no snapshot exists", async () => {
     const { run } = context(migration, {});
 
-    expect(await checkSchema(run, NO_REPLAY)).toEqual({ snapshotPath: SNAPSHOT, schemas: [], problems: null });
+    expect(await checkSchemaDrift(run, NO_REPLAY)).toEqual({ snapshotPath: SNAPSHOT, schemas: [], problems: null });
   });
 
   // An absent file is dropped on the way in, so the states count alone cannot tell a declaration
@@ -127,13 +127,15 @@ describe("checkSchema()", () => {
   it("reports a schema config/db.config.ts declares with no file behind it, rather than reporting clean", async () => {
     const { run } = context(migration);
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([`${SCHEMA} is declared in config/db.config.ts and no file is there to read`]);
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
+      `${SCHEMA} is declared in config/db.config.ts and no file is there to read`,
+    ]);
   });
 
   it("names the compose that writes the first snapshot when a schema is declared and none exists", async () => {
     const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]) });
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
       `${SNAPSHOT} does not exist — run \`forge db migrate compose\` once to write it`,
     ]);
   });
@@ -141,7 +143,7 @@ describe("checkSchema()", () => {
   it("reports a declared schema edited since the last compose, by the path config/db.config.ts names", async () => {
     const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS_WITH_NICKNAME]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([`${SCHEMA} moved since the last compose`]);
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([`${SCHEMA} moved since the last compose`]);
   });
 
   it("reports an upgraded library by the same rule, which is what replaces the schema lock", async () => {
@@ -156,7 +158,7 @@ describe("checkSchema()", () => {
       { schemas: [LIB, SCHEMA] },
     );
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([`${LIB} moved since the last compose`]);
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([`${LIB} moved since the last compose`]);
   });
 
   it("reports a schema the snapshot has never seen, and one the snapshot holds that is no longer declared", async () => {
@@ -166,7 +168,7 @@ describe("checkSchema()", () => {
       [SNAPSHOT]: snapshotText([USERS], { ...DIGESTS, desired: { [LIB]: "x" } }),
     });
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
       `${SCHEMA} is declared and the snapshot has never seen it`,
       `${LIB} is in the snapshot and config/db.config.ts no longer declares it, or the file is absent`,
     ]);
@@ -180,7 +182,7 @@ describe("checkSchema()", () => {
       [SNAPSHOT]: snapshotText([USERS], DIGESTS),
     });
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([
       "the migrations changed after the last compose (latest: 0002_notes) — run `forge db migrate compose`",
     ]);
   });
@@ -188,14 +190,14 @@ describe("checkSchema()", () => {
   it("finds nothing wrong when every digest matches the snapshot", async () => {
     const { run } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
 
-    expect((await checkSchema(run, NO_REPLAY)).problems).toEqual([]);
+    expect((await checkSchemaDrift(run, NO_REPLAY)).problems).toEqual([]);
   });
 
   it("compares the replayed migrations against the declared schema when --replay asks, though the digests agree", async () => {
     const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
     wire(io, { baseline: [USERS], desired: [USERS_WITH_NICKNAME] });
 
-    expect((await checkSchema(run, { replay: true, cache: true })).problems).toEqual([
+    expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([
       "table users: differs between the replayed migrations and the declared schema",
     ]);
   });
@@ -204,21 +206,21 @@ describe("checkSchema()", () => {
     const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
     wire(io, { baseline: [USERS], desired: [USERS] });
 
-    expect((await checkSchema(run, { replay: true, cache: true })).problems).toEqual([]);
+    expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([]);
   });
 
   it("matches a replayed name to the snapshot's as SQLite resolves it, so a case-only difference is none", async () => {
     const { run, io } = context({ ...migration, ...schemaAt(SCHEMA, [USERS]), [SNAPSHOT]: snapshotText([USERS], DIGESTS) });
     wire(io, { baseline: [{ ...USERS, name: "Users" }], desired: [USERS] });
 
-    expect((await checkSchema(run, { replay: true, cache: true })).problems).toEqual([]);
+    expect((await checkSchemaDrift(run, { replay: true, cache: true })).problems).toEqual([]);
   });
 
   it("checks that the declarations execute, and holds nothing to a snapshot, for a checkout that composes nothing", async () => {
     const { run, io } = context(schemaAt(SCHEMA, [USERS]));
     wire(io, { baseline: [], desired: [USERS] });
 
-    const report = await checkSchema(run, { replay: true, cache: true });
+    const report = await checkSchemaDrift(run, { replay: true, cache: true });
 
     expect(report.problems).toEqual([]);
     expect(report.snapshotPath).toBe(null);

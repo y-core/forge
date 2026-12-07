@@ -1,6 +1,6 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { setPendingHeader } from "../context/pending-headers";
 import { base64urlEncode, randomBytes } from "../crypto/primitives/mod";
 import { rebuildResponse } from "../http/rebuild";
@@ -86,9 +86,9 @@ function buildPermissionsPolicy(o?: PermissionsPolicyOptions): string {
   return PERMISSIONS_POLICY_FEATURES.map((f) => `${f}=${renderAllowlist(f, o ? o[f] : undefined)}`).join(", ");
 }
 
-const secureHeadersNonce = contextVar<string>("secureHeadersNonce");
+const secureHeadersNonce = createContextVar<string>("secureHeadersNonce");
 
-const securityHeadersBase = contextVar<SecurityHeadersOptions>("secureHeadersOptions");
+const securityHeadersBase = createContextVar<SecurityHeadersOptions>("secureHeadersOptions");
 
 /** Returns the CSP nonce `createSecurityHeaders` set for the current request, or `""` when it has not run. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
@@ -362,7 +362,7 @@ function precomputeSecurityHeaders(options: SecurityHeadersOptions = {}): Precom
 }
 
 /** The request-independent headers a static file served without the Worker carries, under the same options the middleware takes. @public */
-export function assetSecurityHeaders(options: SecurityHeadersOptions = {}): readonly (readonly [name: string, value: string])[] {
+export function listAssetSecurityHeaders(options: SecurityHeadersOptions = {}): readonly (readonly [name: string, value: string])[] {
   assertValidHstsOptions(options.hsts);
   assertValidCorp(options.crossOriginResourcePolicy);
   return [...hstsEntries(options), NOSNIFF, corpEntry(options), ASSET_CSP];

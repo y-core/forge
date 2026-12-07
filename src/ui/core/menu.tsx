@@ -1,10 +1,10 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { ComponentFn, FC, JSX, JSXNode } from "../../render/jsx/types";
-import { MENU_ITEM_CLASS, MENU_KEEP_OPEN_ATTR, MENU_SCOPE, menuItemAttrs } from "../contracts/menu-contract";
-import { nameAttrs, triggerId } from "../contracts/naming";
-import { invokerAttrs, POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
-import { stateAttrs } from "../contracts/state-attrs";
+import { MENU_ITEM_CLASS, MENU_KEEP_OPEN_ATTR, MENU_SCOPE, createMenuItemAttrs } from "../contracts/menu-contract";
+import { createNameAttrs, deriveTriggerId } from "../contracts/naming";
+import { createInvokerAttrs, POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { MenuItemAttrsOptions } from "../contracts/types";
 import type { Align, InvokerShape, MenuPopupNaming, Side } from "../contracts/types";
 import { buttonBox } from "./button";
@@ -90,12 +90,12 @@ const MenuTrigger: FC<MenuTriggerProps> = ({ for: target, shape, class: cls, chi
     data-slot={slotToken("menu-trigger", inherited)}
     command='toggle-popover'
     commandfor={target}
-    {...invokerAttrs(target, "menu")}
+    {...createInvokerAttrs(target, "menu")}
     class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-pointer", cls)}
     {...rest}
     // After `rest`, because the popup's `aria-labelledby` points here: a caller's own `id` would
     // leave `role="menu"` with no name at all, which is what it has today.
-    id={triggerId(target)}>
+    id={deriveTriggerId(target)}>
     {children}
   </button>
 );
@@ -121,23 +121,23 @@ const MenuPopup: FC<MenuPopupProps> = ({
     // The derived reference is reachable only through `triggered`, which is the caller asserting the
     // forge trigger it points at: a popup opened from an invoker of their own has no such element.
     {...(triggered
-      ? { "aria-labelledby": mergeIdRefs(ownLabelledBy, [triggerId(id)]) }
-      : { ...nameAttrs({ label, labelledby }), ...(ownLabelledBy === undefined ? {} : { "aria-labelledby": ownLabelledBy }) })}
+      ? { "aria-labelledby": mergeIdRefs(ownLabelledBy, [deriveTriggerId(id)]) }
+      : { ...createNameAttrs({ label, labelledby }), ...(ownLabelledBy === undefined ? {} : { "aria-labelledby": ownLabelledBy }) })}
     data-slot={slotToken("menu-popup", inherited)}
     data-scope={MENU_SCOPE}
     popover='auto'
     {...(coords ? { [POPOVER_COORDS_ATTR]: "" } : {})}
-    {...stateAttrs({ side, align })}
+    {...createStateAttrs({ side, align })}
     class={cn(POPUP_BASE, cls)}
     {...rest}>
     {children}
   </div>
 );
 
-// `menuItemAttrs` is published for rows an app builds in the browser; spending it here too is what
+// `createMenuItemAttrs` is published for rows an app builds in the browser; spending it here too is what
 // keeps the SSR and client tiers from drifting.
 const rowAttrs = (options: MenuItemAttrsOptions, own: string, inherited: unknown): Record<string, string> => ({
-  ...menuItemAttrs(options),
+  ...createMenuItemAttrs(options),
   "data-slot": slotToken(own, inherited),
 });
 
@@ -187,10 +187,10 @@ const MenuSubmenuTrigger: FC<MenuSubmenuTriggerProps> = ({ for: target, class: c
     data-slot={slotToken("menu-submenu-trigger", inherited)}
     command='toggle-popover'
     commandfor={target}
-    {...invokerAttrs(target, "menu")}
+    {...createInvokerAttrs(target, "menu")}
     class={cn(ITEM_BASE, cls)}
     {...rest}
-    id={triggerId(target)}>
+    id={deriveTriggerId(target)}>
     {children}
   </button>
 );

@@ -11,7 +11,7 @@ stringly-keyed store hanging off it. This namespace is how you read the Workers 
 inventing keys.
 
 ```ts
-import { contextVar, getAppContext, type AppContext } from "@y-core/forge/context";
+import { createContextVar, getAppContext, type AppContext } from "@y-core/forge/context";
 ```
 
 It runs only where a request does: inside the Worker, never in browser code.
@@ -50,13 +50,13 @@ what else to read off `c`, and that a response is built with the `http` helpers 
 
 ## Carrying a value from middleware to a handler
 
-Authentication resolves a user; a handler downstream needs it. `contextVar` mints one accessor that owns both ends of that slot, so no caller has
-to remember a string.
+Authentication resolves a user; a handler downstream needs it. `createContextVar` mints one accessor that owns both ends of that slot, so no caller
+has to remember a string.
 
 ```ts
-import { contextVar } from "@y-core/forge/context";
+import { createContextVar } from "@y-core/forge/context";
 
-export const userCtx = contextVar<User>("user");
+export const userCtx = createContextVar<User>("user");
 
 // in the auth middleware
 userCtx.set(context, user);
@@ -103,15 +103,15 @@ so read it with `getOptional`. `createRequestLogger` already records it as `rout
 ## Refusing to serve a request against a broken binding
 
 `validateBindings` builds a middleware that checks `env` against a valibot schema on the first request and again whenever the env reference changes,
-throwing if the shape is wrong. `bindingSchema` writes that schema for one binding, `bindingSetSchema` for a whole set in one pass.
+throwing if the shape is wrong. `createBindingSchema` writes that schema for one binding, `createBindingSetSchema` for a whole set in one pass.
 
 ```ts
-import { bindingSetSchema, validateBindings } from "@y-core/forge/context";
+import { createBindingSetSchema, validateBindings } from "@y-core/forge/context";
 
 app.use(
   "*",
   validateBindings(
-    bindingSetSchema([
+    createBindingSetSchema([
       { name: "DB", methods: ["prepare"], label: "a D1 database binding" },
       { name: "LOGS_KV", methods: ["get", "put"], label: "a KV namespace binding", optional: true },
     ]),
@@ -198,7 +198,7 @@ rejected value.
 [fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [logging-readme]: ../logging/README.md
 [ram-4]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4-context-is-a-public-subpath
-[ram-4a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor
+[ram-4a]: ../../docs/ROUTING_AND_MIDDLEWARE.md#4a-createcontextvar-typed-accessor
 [ram-5d]: ../../docs/ROUTING_AND_MIDDLEWARE.md#5d-the-appcontext-surface
 [sb]: ../../docs/STORAGE_BINDINGS.md
 [sb-4b]: ../../docs/STORAGE_BINDINGS.md#4b-registering-binding-checks

@@ -6,7 +6,7 @@ import { utf8Encode } from "../../crypto/primitives/bytes";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS } from "../config";
 import { AuthStoreError } from "../errors";
 import { importAuthKeyRing } from "../keys/ring";
@@ -15,8 +15,8 @@ import type { AuthMessage, AuthUser, NonceStore, UserStore } from "../types";
 import { createEmailChangeFlow } from "./email-change";
 import type { AuthEmailChangeOptions } from "./types";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 const AT = 1_700_000_000_000;
 const TTL_MS = 3_600_000;
 

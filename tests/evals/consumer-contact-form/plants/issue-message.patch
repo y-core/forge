@@ -3,7 +3,7 @@ index 7d21d975..9ee78d5c 100644
 --- a/src/controllers/contact.ts
 +++ b/src/controllers/contact.ts
 @@ -1,5 +1,6 @@
- import { fragmentResponse } from "@y-core/forge/http";
+ import { createFragmentResponse } from "@y-core/forge/http";
  import { renderPage, renderToString } from "@y-core/forge/render/jsx";
 +import { renderValidationErrors } from "@y-core/forge/render/htmx";
  
@@ -13,6 +13,6 @@ index 7d21d975..9ee78d5c 100644
  
  export const contactSubmit = defineAction(routes.contactSubmit, {
    schema: ContactSchema,
-+  onValidationError: (issues) => fragmentResponse(renderValidationErrors(issues.map((issue) => issue.message)), 422),
-   handle: async (data, _c, config) => fragmentResponse(await renderToString(ContactThanks({ name: data.name, siteName: config.siteName }))),
++  onValidationError: (issues) => createFragmentResponse(renderValidationErrors(issues.map((issue) => issue.message)), 422),
+   handle: async (data, _c, config) => createFragmentResponse(await renderToString(ContactThanks({ name: data.name, siteName: config.siteName }))),
  });

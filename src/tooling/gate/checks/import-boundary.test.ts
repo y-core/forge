@@ -2,9 +2,9 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
 import type { FeatureManifest } from "../../curate/types";
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
-import { checkImportBoundary, guardedSubpaths, isGuarded } from "./import-boundary";
+import { checkImportBoundary, listGuardedSubpaths, isGuarded } from "./import-boundary";
 import type { ImportBoundaryCheckConfig } from "./types";
 
 const roots: string[] = [];
@@ -61,9 +61,9 @@ describe("isGuarded", () => {
   });
 });
 
-describe("guardedSubpaths", () => {
+describe("listGuardedSubpaths", () => {
   it("names every published subpath whose target is guarded, as a consumer spells it", () => {
-    const found = guardedSubpaths({ packageName: "@y-core/forge", exports: EXPORTS, guarded: BUILD_DIRS });
+    const found = listGuardedSubpaths({ packageName: "@y-core/forge", exports: EXPORTS, guarded: BUILD_DIRS });
 
     expect([...found.entries()].sort()).toEqual([
       ["@y-core/forge/tooling/assets", "src/tooling/assets/mod.ts"],
@@ -72,16 +72,16 @@ describe("guardedSubpaths", () => {
   });
 
   it("omits an unguarded subpath, so importing it is never reported", () => {
-    expect(guardedSubpaths({ packageName: "@y-core/forge", exports: EXPORTS, guarded: BUILD_DIRS }).has("@y-core/forge/http")).toBe(false);
+    expect(listGuardedSubpaths({ packageName: "@y-core/forge", exports: EXPORTS, guarded: BUILD_DIRS }).has("@y-core/forge/http")).toBe(false);
   });
 
   it("is empty for an application that publishes nothing", () => {
-    expect(guardedSubpaths({ exports: EXPORTS, guarded: BUILD_DIRS }).size).toBe(0);
-    expect(guardedSubpaths({ packageName: "@y-core/forge", guarded: BUILD_DIRS }).size).toBe(0);
+    expect(listGuardedSubpaths({ exports: EXPORTS, guarded: BUILD_DIRS }).size).toBe(0);
+    expect(listGuardedSubpaths({ packageName: "@y-core/forge", guarded: BUILD_DIRS }).size).toBe(0);
   });
 
   it("reads a string target, and falls back to `types` for an entry carrying no `import`", () => {
-    const found = guardedSubpaths({
+    const found = listGuardedSubpaths({
       packageName: "pkg",
       exports: { "./a": "./src/tooling/a.ts", "./b": { types: "./src/tooling/b.d.ts" }, "./c": {} },
       guarded: BUILD_DIRS,
@@ -308,8 +308,16 @@ describe("checkImportBoundary — a `#` specifier through the `imports` map", ()
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([
-      fail("import boundary crossed — `#relax/paths` resolves to `src/tooling/assets/paths.dev.ts`", { file: "src/http/mod.ts", line: 2, detail }),
-      fail("import boundary crossed — `#relax/paths` resolves to `src/ui/assets/build/paths.ts`", { file: "src/http/mod.ts", line: 2, detail }),
+      createFailure("import boundary crossed — `#relax/paths` resolves to `src/tooling/assets/paths.dev.ts`", {
+        file: "src/http/mod.ts",
+        line: 2,
+        detail,
+      }),
+      createFailure("import boundary crossed — `#relax/paths` resolves to `src/ui/assets/build/paths.ts`", {
+        file: "src/http/mod.ts",
+        line: 2,
+        detail,
+      }),
     ]);
   });
 

@@ -24,13 +24,13 @@ export function insertPath(dir: string): void {
 }
 
 /** True when `cmd args` exits 0, with its output discarded. */
-export function probeOk(cmd: string, args: readonly string[], spawn: SpawnSync = defaultSpawn): boolean {
+export function isCommandRunnable(cmd: string, args: readonly string[], spawn: SpawnSync = defaultSpawn): boolean {
   return spawn(cmd, [...args], { stdio: "ignore", env: process.env }).status === 0;
 }
 
 /** True when `cmd --version` exits 0 — i.e. the tool is present and runnable. */
 export function hasTool(cmd: string, spawn: SpawnSync = defaultSpawn): boolean {
-  return probeOk(cmd, ["--version"], spawn);
+  return isCommandRunnable(cmd, ["--version"], spawn);
 }
 
 /** Asserts every tool is present, throwing `<cmd> not found — <hint>` on the first missing one. */

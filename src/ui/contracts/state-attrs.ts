@@ -28,9 +28,9 @@ export const STATE_ATTRS = {
 } as const;
 
 // Literal keys, never `STATE_ATTRS.pressed`: a runtime reference would retain the whole table in
-// every bundle that calls `stateAttrs`.
+// every bundle that calls `createStateAttrs`.
 /** Builds the state attributes for an SSR element, to be spread onto it. @public */
-export function stateAttrs(state: StateAttrsProps): Record<string, string> {
+export function createStateAttrs(state: StateAttrsProps): Record<string, string> {
   const attrs: Record<string, string> = {};
   if (state.pressed) attrs["data-pressed"] = "";
   if (state.checked) attrs["data-checked"] = "";
@@ -48,13 +48,13 @@ export function stateAttrs(state: StateAttrsProps): Record<string, string> {
 // `location` is the in-page marker: the reader moved *within* a page that never navigated, which is
 // what a fragment link does — `client/scroll-spy.ts` marks a spied section the same way.
 /** The current pair: `aria-current` in `kind`'s spelling beside `data-selected`. @public */
-export function currentAttrs(current: boolean, kind: "page" | "location" = "page"): Record<string, string> {
-  return { ...(current ? { "aria-current": kind } : {}), ...stateAttrs({ selected: current }) };
+export function createCurrentAttrs(current: boolean, kind: "page" | "location" = "page"): Record<string, string> {
+  return { ...(current ? { "aria-current": kind } : {}), ...createStateAttrs({ selected: current }) };
 }
 
 /** Reconciles the attributes owned by each present state key on a live element. @public */
-export function applyStateAttrs(el: Element, state: StateAttrsProps): void {
-  const next = stateAttrs(state);
+export function applyStateToElement(el: Element, state: StateAttrsProps): void {
+  const next = createStateAttrs(state);
   for (const key of Object.keys(state) as Array<keyof StateAttrsProps>) {
     if (state[key] === undefined) continue;
     const name = STATE_ATTRS[key];

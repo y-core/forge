@@ -46,7 +46,7 @@ function restoreCommandFor(home: Home, bookmark: string, config: DbConfig | unde
 }
 
 /** Captures the bookmark for now or for `--timestamp`, and the command that restores to it — aimed by the run's config when given. @public */
-export async function timeTravelInfo(io: DbIo, home: Home, timestamp?: string, config?: DbConfig): Promise<Bookmark> {
+export async function captureTimeTravelBookmark(io: DbIo, home: Home, timestamp?: string, config?: DbConfig): Promise<Bookmark> {
   if (timestamp !== undefined) checkPoint({ timestamp });
   refuseLocalPlace(home);
   const bookmark = await readDeployedBookmark(io, home, timestamp);
@@ -59,7 +59,7 @@ const PRE_READ_CAVEAT = "that bookmark was read just before the restore, so an u
 
 async function readBookmarkBeforeRestore(io: DbIo, home: Home, config: DbConfig | undefined): Promise<Bookmark> {
   try {
-    return await timeTravelInfo(io, home, undefined, config);
+    return await captureTimeTravelBookmark(io, home, undefined, config);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     throw new CliError(error.kind, `time-travel restore not sent — the bookmark to undo it with could not be read first: ${error.message}`, {
@@ -69,7 +69,7 @@ async function readBookmarkBeforeRestore(io: DbIo, home: Home, config: DbConfig 
 }
 
 /** Restores the deployed database to a bookmark or a timestamp, answering the undo that returns it to where it was. The confirmation is the caller's. @public */
-export async function timeTravelRestore(
+export async function restoreTimeTravelBookmark(
   io: DbIo,
   home: Home,
   point: { bookmark: string } | { timestamp: string },

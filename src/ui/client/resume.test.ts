@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { FakeDocument, FakeElement, fakeTree } from "./dom.fixture";
 import { disposeScopesIn, findScopes, hydrateState, registerScope, resume, resumeScope, scanRoot, sweepDetachedScopes } from "./resume";
-import { effect } from "./signal";
+import { createEffect } from "./signal";
 
 const asParent = (el: FakeElement) => el as unknown as ParentNode;
 
@@ -226,7 +226,7 @@ describe("the setup signal", () => {
     registerScope("signal-order", {
       setup: ({ state, signal }) => {
         const count = state.count as { value: number };
-        effect(() => {
+        createEffect(() => {
           order.push(`effect saw ${count.value}`);
         });
         signal.addEventListener("abort", () => {

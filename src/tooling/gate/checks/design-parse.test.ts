@@ -177,12 +177,12 @@ describe("findBarrelImports()", () => {
     const source = [
       'import { Button } from "@y-core/forge/ui/core";',
       'import { z } from "zod";',
-      'import { fakeKV } from "@y-core/forge/testing";',
+      'import { createFakeKV } from "@y-core/forge/testing";',
     ].join("\n");
 
     expect(findBarrelImports(source, PKG)).toEqual([
       { line: 1, subpath: "./ui/core", symbols: ["Button"] },
-      { line: 3, subpath: "./testing", symbols: ["fakeKV"] },
+      { line: 3, subpath: "./testing", symbols: ["createFakeKV"] },
     ]);
   });
 });

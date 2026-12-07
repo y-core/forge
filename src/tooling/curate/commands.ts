@@ -19,7 +19,7 @@ import { CliError } from "../cli/errors";
 import { capture } from "../cli/proc";
 import type { Command } from "../cli/types";
 import { worktreeFiles } from "../cli/worktree";
-import { definitionList } from "../term/grid";
+import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_FEATURE_MANIFEST, loadFeatures } from "./config";
 import { describeFeatureGraph, featureGraph, quoteList, resolveFeatures } from "./graph";
 import { trimScripts } from "./scripts";
@@ -363,7 +363,7 @@ function regenerateTree(root: string, target: string, regenerations: readonly Re
 }
 
 /** Copies the working tree at `root` into `target` minus the dropped features' directories and marked lines, then runs each kept feature's regeneration and the manifest's, refusing before writing anything and removing what it wrote when the copy fails. @public */
-export function curateTree(
+export function copyCuratedTree(
   request: CurateRequest,
   list: (root: string) => string[] = listWorkingTree,
   run: CurateRunner = runCommand,
@@ -528,9 +528,9 @@ export function createCurateCommand(): Command<typeof CURATE_FLAGS> {
       const target = resolve(cwd, args[0] ?? "");
       const selection: FeatureSelection =
         flags.keep === undefined ? { drop: parseFeatureNames(flags.drop) } : { keep: parseFeatureNames(flags.keep) };
-      const report = curateTree({ root, target, config, selection, manifest: flags.config ?? DEFAULT_FEATURE_MANIFEST });
+      const report = copyCuratedTree({ root, target, config, selection, manifest: flags.config ?? DEFAULT_FEATURE_MANIFEST });
 
-      for (const line of definitionList(
+      for (const line of renderDefinitionList(
         [
           { term: "files:", description: `${report.files.length} copied to ${target}` },
           { term: "kept:", description: report.kept.join(", ") || "(none)" },

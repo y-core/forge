@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import type { KeyRing } from "../../crypto/keyring/types";
 import { base64urlEncode, bytesToHex, base32Decode, hotpCode, totpCounter } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { importAuthKeyRing } from "../keys/ring";
 import type { AuthChallenge, AuthFactor, AuthFactorInput, ChallengeStore, FactorStore } from "../types";
@@ -12,7 +12,7 @@ import { createFactorRegistry } from "./registry";
 import { createTotpAppFactor } from "./totp-app";
 import type { AuthSecondFactorRequirement, ImplicitFactorService, RecoveryCodeFactorService, TimingProbeHandle } from "./types";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const PERIOD = 30;
 const AT = 1_700_000_010_000;
 const CURRENT = totpCounter(Math.floor(AT / 1000), { period: PERIOD });
@@ -68,7 +68,7 @@ function fakeFactors(seed: AuthFactor | null = null): StoreSpy {
       ),
     enrol: (input: AuthFactorInput, at) => {
       const row: AuthFactor = {
-        id: uuidv7(),
+        id: generateUuidv7(),
         userId: input.userId,
         kind: input.kind,
         secret: input.secret ?? null,
@@ -219,7 +219,7 @@ describe("createTotpAppFactor — the session an enrolment change names", () => 
   it("hands the store the acting session's hash on the confirming write, and none on dropping an unfinished row", async () => {
     const keep = new Uint8Array(32).fill(5);
     const spy = fakeFactors({
-      id: uuidv7(),
+      id: generateUuidv7(),
       userId: USER_ID,
       kind: "totp-app",
       secret: null,
@@ -442,7 +442,7 @@ describe("createTotpAppFactor — the attempt ceiling", () => {
 // test: the population under a retired key shrinks on its own, and reaching zero is observable.
 describe("createTotpAppFactor — the row a guess is spent on", () => {
   function spendLandsOnAnotherRow(spy: StoreSpy): void {
-    spy.store.countAttempt = () => Promise.resolve(ok({ ...factor(spy), id: uuidv7() }));
+    spy.store.countAttempt = () => Promise.resolve(ok({ ...factor(spy), id: generateUuidv7() }));
   }
 
   it("answers `unavailable` to a step-up, comparing nothing and advancing no counter", async () => {
@@ -934,7 +934,12 @@ describe("createTotpAppFactor — replacing a confirmed app", () => {
       fakeFactorCaller("browser-a", ACTING),
     );
     const foreign = await replacing(spy);
-    const stranger = await build(spy).completeReplacement(uuidv7(), await hotpCode(foreign, CURRENT), AT, fakeFactorCaller("browser-a", ACTING));
+    const stranger = await build(spy).completeReplacement(
+      generateUuidv7(),
+      await hotpCode(foreign, CURRENT),
+      AT,
+      fakeFactorCaller("browser-a", ACTING),
+    );
     expect([lapsed, stranger]).toEqual([
       { ok: false, error: "expired" },
       { ok: false, error: "expired" },
@@ -1108,7 +1113,7 @@ describe("createTotpAppFactor — showing a pending replacement without spending
     await replacing(spy);
     const lapsed = await build(spy).peekReplacement(USER_ID, AT + 15 * 60_000, caller);
     const [key, record] = [...spy.pending][0] ?? ["", { challenge: "", sessionId: "" }];
-    spy.pending.set(key, { ...record, userId: uuidv7() });
+    spy.pending.set(key, { ...record, userId: generateUuidv7() });
     const foreign = await build(spy).peekReplacement(USER_ID, AT, caller);
     expect([lapsed, foreign]).toEqual([
       { ok: true, data: null },

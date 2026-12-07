@@ -1,17 +1,17 @@
 import { STATE_ATTRS } from "../contracts/state-attrs";
-import { activeElement, afterTransitions, contains } from "./dom";
+import { readActiveElement, registerAfterTransitions, hasDescendant } from "./dom";
 
 /** Marks `root` dismissing and inert, first moving focus to what `rehome` names when `root` holds it, and removes it once its exit transitions finish. @internal */
 export function removeRehomingFocus(root: HTMLElement, rehome: (root: HTMLElement) => HTMLElement | null): void {
   // A timer and a click can both dismiss one toast; the first one wins.
   if (root.hasAttribute(STATE_ATTRS.dismissing)) return;
   // Moved before `inert`, which would otherwise drop the focus it holds to `<body>` first.
-  const active = activeElement(root);
-  const target = active && contains(root, active) ? rehome(root) : null;
+  const active = readActiveElement(root);
+  const target = active && hasDescendant(root, active) ? rehome(root) : null;
   target?.focus();
   root.setAttribute(STATE_ATTRS.dismissing, "");
   root.inert = true;
-  afterTransitions(root, () => root.remove());
+  registerAfterTransitions(root, () => root.remove());
 }
 
 /** Lets focus into an element that could not otherwise take it, leaving one that already could alone. @internal */

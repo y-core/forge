@@ -163,7 +163,7 @@ async function recordPrf(page: Page): Promise<RecordedPrf[]> {
     recorded.push(result);
   });
   await page.evaluate(() => {
-    window.forgePasskey.onPasskeyPrf(({ mode, credentialId, output }) =>
+    window.forgePasskey.registerPasskeyPrfHandler(({ mode, credentialId, output }) =>
       window.recordPrf({ mode, credentialId, output: output && Array.from(output) }),
     );
   });

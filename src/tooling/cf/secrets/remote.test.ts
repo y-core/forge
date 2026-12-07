@@ -17,7 +17,7 @@ import {
   readRemoteSecretNames,
   readRemoteSecretStatus,
   resolvePruneNames,
-  secretsTargets,
+  resolveSecretsTargets,
   writeSecrets,
 } from "./remote";
 import type { SecretsPlan, SecretsTarget } from "./types";
@@ -98,11 +98,11 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-describe("secretsTargets", () => {
+describe("resolveSecretsTargets", () => {
   const config = { name: "app", compatibility_date: "2026-01-01", env: { dev: {}, staging: {}, production: { name: "app-live" } } };
 
   it("addresses every environment but dev when none is named", () => {
-    const targets = secretsTargets({ name: "app", env: { dev: {}, staging: {}, production: {} } }, undefined);
+    const targets = resolveSecretsTargets({ name: "app", env: { dev: {}, staging: {}, production: {} } }, undefined);
     expect(targets.ok && targets.data.map((target) => [target.env, target.scriptName])).toEqual([
       [null, "app"],
       ["staging", "app-staging"],
@@ -122,18 +122,18 @@ describe("secretsTargets", () => {
     { env: "dev", expected: { env: "dev", prefix: "env.dev.", scriptName: "app-dev", compatibilityDate: "2026-01-01", accountId: undefined } },
     { env: null, expected: { env: null, prefix: "", scriptName: "app", compatibilityDate: "2026-01-01", accountId: undefined } },
   ])("addresses the one Worker `$env` names, dev included when named", ({ env, expected }) => {
-    expect(secretsTargets(config, env)).toEqual({ ok: true, data: [expected] });
+    expect(resolveSecretsTargets(config, env)).toEqual({ ok: true, data: [expected] });
   });
 
   it("reads an environment the config states no block for under the top level's keys, with no prefix", () => {
-    expect(secretsTargets({ name: "app" }, "staging")).toEqual({
+    expect(resolveSecretsTargets({ name: "app" }, "staging")).toEqual({
       ok: true,
       data: [{ env: "staging", prefix: "", scriptName: "app-staging", compatibilityDate: undefined, accountId: undefined }],
     });
   });
 
   it("carries each Worker's account_id, inherited from the top level or stated by its own block", () => {
-    const targets = secretsTargets(
+    const targets = resolveSecretsTargets(
       { name: "app", account_id: "acct-top", env: { staging: {}, production: { account_id: "acct-own" } } },
       undefined,
     );
@@ -145,7 +145,7 @@ describe("secretsTargets", () => {
   });
 
   it("refuses an environment the config does not declare", () => {
-    expect(secretsTargets({ name: "app", env: { staging: {} } }, "nope")).toEqual({ ok: false, error: "undeclared-environment" });
+    expect(resolveSecretsTargets({ name: "app", env: { staging: {} } }, "nope")).toEqual({ ok: false, error: "undeclared-environment" });
   });
 });
 

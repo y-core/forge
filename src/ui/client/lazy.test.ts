@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { installCssEscape } from "./dom.fixture";
-import { lazy } from "./lazy";
+import { registerLazyImport } from "./lazy";
 
 installCssEscape();
 
@@ -28,7 +28,7 @@ interface LazyGlobalMock {
 
 const lg = globalThis as unknown as LazyGlobalMock;
 
-/** The delay `lazy` schedules its retry on, spelled out because the module constant is not exported. */
+/** The delay `registerLazyImport` schedules its retry on, spelled out because the module constant is not exported. */
 const RETRY_DELAY_MS = 500;
 
 describe("lazy", () => {
@@ -48,7 +48,7 @@ describe("lazy", () => {
     capturedOptions = undefined;
     capturedTimer = undefined;
 
-    // `defaultView` is what makes the stubbed clock reachable: `ownerWindow` resolves through the
+    // `defaultView` is what makes the stubbed clock reachable: `readOwnerWindow` resolves through the
     // owner document, and the bare `window` fallback does not exist in the Bun test runtime.
     lg.document = { querySelector: (selector: string) => (selector === "[data-ref='target']" ? mockElement : null), defaultView: globalThis };
 
@@ -111,7 +111,7 @@ describe("lazy", () => {
   }
 
   it("observes the element matching the data-ref", () => {
-    lazy({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
+    registerLazyImport({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
     expect(observedElements).toHaveLength(1);
     expect(observedElements[0]).toBe(mockElement);
   });
@@ -121,7 +121,7 @@ describe("lazy", () => {
     let initMod: unknown = null;
     let initEl: unknown = null;
 
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => Promise.resolve(mod),
       init: (m, el) => {
@@ -139,7 +139,7 @@ describe("lazy", () => {
 
   it("passes the trigger element to init", async () => {
     let receivedEl: Element | null = null;
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => Promise.resolve({}),
       init: (_m, el) => {
@@ -152,7 +152,7 @@ describe("lazy", () => {
   });
 
   it("disconnects after the first intersection", () => {
-    lazy({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
+    registerLazyImport({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
     expect(disconnectCount).toBe(0);
     capturedCallback([makeEntry(true)], {} as IntersectionObserver);
     expect(disconnectCount).toBe(1);
@@ -160,30 +160,30 @@ describe("lazy", () => {
 
   it("returns a noop dispose function when element is not found", () => {
     lg.document.querySelector = () => null;
-    const dispose = lazy({ ref: "missing", load: () => Promise.resolve({}), init: () => {} });
+    const dispose = registerLazyImport({ ref: "missing", load: () => Promise.resolve({}), init: () => {} });
     expect(observedElements).toHaveLength(0);
     expect(() => dispose()).not.toThrow();
   });
 
   it("passes rootMargin to the IntersectionObserver constructor", () => {
-    lazy({ ref: "target", rootMargin: "200px", load: () => Promise.resolve({}), init: () => {} });
+    registerLazyImport({ ref: "target", rootMargin: "200px", load: () => Promise.resolve({}), init: () => {} });
     expect(capturedOptions?.rootMargin).toBe("200px");
   });
 
   it("passes threshold to the IntersectionObserver constructor", () => {
-    lazy({ ref: "target", threshold: 0.5, load: () => Promise.resolve({}), init: () => {} });
+    registerLazyImport({ ref: "target", threshold: 0.5, load: () => Promise.resolve({}), init: () => {} });
     expect(capturedOptions?.threshold).toBe(0.5);
   });
 
   it("dispose disconnects the observer before intersection occurs", () => {
-    const dispose = lazy({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
+    const dispose = registerLazyImport({ ref: "target", load: () => Promise.resolve({}), init: () => {} });
     dispose();
     expect(disconnectCount).toBe(1);
   });
 
   it("does not call init when entry is not intersecting", async () => {
     let initCalled = false;
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => Promise.resolve({}),
       init: () => {
@@ -200,7 +200,7 @@ describe("lazy", () => {
     const errors: unknown[] = [];
     let initCalled = false;
 
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => Promise.reject(failure),
       init: () => {
@@ -221,7 +221,7 @@ describe("lazy", () => {
       seen.push(args[1]);
     });
     try {
-      const dispose = lazy({ ref: "target", load: () => Promise.reject(new Error("chunk fetch failed")), init: () => {} });
+      const dispose = registerLazyImport({ ref: "target", load: () => Promise.reject(new Error("chunk fetch failed")), init: () => {} });
       intersect();
       await flush();
       expect(() => dispose()).not.toThrow();
@@ -233,7 +233,7 @@ describe("lazy", () => {
   });
 
   it("re-observes the element after a failed load so a later intersection retries", async () => {
-    lazy({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
+    registerLazyImport({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
     expect(observedElements).toHaveLength(1);
 
     intersect();
@@ -244,7 +244,7 @@ describe("lazy", () => {
   });
 
   it("waits out the retry delay before re-observing", async () => {
-    lazy({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
+    registerLazyImport({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
 
     intersect();
     await flush();
@@ -258,7 +258,7 @@ describe("lazy", () => {
 
   it("stops retrying at the attempt cap", async () => {
     let attempts = 0;
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => {
         attempts += 1;
@@ -283,7 +283,7 @@ describe("lazy", () => {
     let calls = 0;
     let initMod: unknown = null;
 
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => {
         calls += 1;
@@ -310,7 +310,7 @@ describe("lazy", () => {
     const errors: unknown[] = [];
     let loads = 0;
 
-    lazy({
+    registerLazyImport({
       ref: "target",
       load: () => {
         loads += 1;
@@ -332,7 +332,7 @@ describe("lazy", () => {
   });
 
   it("does not re-observe when disposed while the retry timer is pending", async () => {
-    const dispose = lazy({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
+    const dispose = registerLazyImport({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
 
     intersect();
     await flush();
@@ -345,7 +345,7 @@ describe("lazy", () => {
   });
 
   it("clears the armed retry on dispose rather than leaving one timer per disposed mount", async () => {
-    const dispose = lazy({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
+    const dispose = registerLazyImport({ ref: "target", load: () => Promise.reject(new Error("boom")), init: () => {}, onError: () => {} });
 
     intersect();
     await flush();
@@ -356,7 +356,7 @@ describe("lazy", () => {
 
   it("does not re-observe when disposed while the load is in flight", async () => {
     let failLoad: (error: unknown) => void = () => {};
-    const dispose = lazy({
+    const dispose = registerLazyImport({
       ref: "target",
       load: () =>
         new Promise<unknown>((_resolve, reject) => {
@@ -379,7 +379,7 @@ describe("lazy", () => {
     let initCalls = 0;
     const errors: unknown[] = [];
 
-    const dispose = lazy({
+    const dispose = registerLazyImport({
       ref: "target",
       load: () =>
         new Promise<unknown>((resolve) => {
@@ -406,7 +406,7 @@ describe("lazy", () => {
       capturedSelector = selector;
       return null;
     };
-    lazy({ ref: "a'b", load: () => Promise.resolve({}), init: () => {} });
+    registerLazyImport({ ref: "a'b", load: () => Promise.resolve({}), init: () => {} });
     expect(capturedSelector).toBe("[data-ref='a\\'b']");
   });
 });

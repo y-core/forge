@@ -4,7 +4,7 @@ import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { redactSigninReason } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
@@ -17,7 +17,7 @@ import { fakeFactorCaller, installTimingProbe } from "./factors.fixture";
 import type { TimingProbeHandle } from "./types";
 
 const SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const NOW = 1_760_000_000_000;
 import { AUTH_OTP_COOLDOWN_MS, AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_MAX_PENDING, AUTH_OTP_TTL_MS } from "../config";
 
@@ -180,7 +180,7 @@ describe("createEmailOtpFactor — issuing", () => {
 
   it("spaces per identity, so one user's issue does not delay another's", async () => {
     const { factor } = await harness({ cooldownMs: COOLDOWN_MS });
-    const other = uuidv7();
+    const other = generateUuidv7();
     await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
     expect(await factor.createChallenge(USER_ID, NOW, fakeFactorCaller())).toEqual({ ok: false, error: "too-soon" });
     expect((await factor.createChallenge(other, NOW, fakeFactorCaller())).ok).toBe(true);
@@ -273,7 +273,7 @@ describe("createEmailOtpFactor — verifying", () => {
     const { factor, notifier, state } = await harness();
     await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
     const stolen = await state.read(USER_ID, NOW, BINDING_A);
-    const other = uuidv7();
+    const other = generateUuidv7();
     if (!stolen.ok || !stolen.data) throw new Error("no state");
     await state.issue(other, stolen.data, 0, BINDING_A, AUTH_OTP_MAX_PENDING);
     expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognised" });

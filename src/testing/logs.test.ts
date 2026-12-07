@@ -6,7 +6,7 @@ import { createConsoleChannel } from "../logging/channels";
 import { LOG_REDACTED } from "../logging/log-clone";
 import { createLogger } from "../logging/logger";
 import type { LogChannel } from "../logging/types";
-import { captureLogs, quietChannel } from "./logs";
+import { captureLogs, createQuietChannel } from "./logs";
 import { mapHandler } from "./route";
 
 describe("captureLogs", () => {
@@ -39,16 +39,16 @@ describe("captureLogs", () => {
   });
 });
 
-describe("quietChannel", () => {
+describe("createQuietChannel", () => {
   it("drops a record without keeping or returning anything", () => {
-    const channel = quietChannel();
+    const channel = createQuietChannel();
 
     expect(channel.write({ level: "error", prefix: "test", message: "dropped", timestamp: "2026-11-24T00:00:00.000Z" })).toBeUndefined();
     expect(channel.read).toBeUndefined();
   });
 
   it("serves as a logger's channel, children and flush included", async () => {
-    const logger = createLogger("test", { channels: [quietChannel()] });
+    const logger = createLogger("test", { channels: [createQuietChannel()] });
 
     logger.child({ source: "action" }).error("Action threw");
 
@@ -102,8 +102,8 @@ describe("an app's composition root taking its log channels", () => {
     ]);
   });
 
-  it("emits nothing on the console or stdout during a request when given quietChannel()", async () => {
-    const res = await buildApp(() => [quietChannel()]).request("/orders");
+  it("emits nothing on the console or stdout during a request when given createQuietChannel()", async () => {
+    const res = await buildApp(() => [createQuietChannel()]).request("/orders");
 
     expect({ status: res.status, body: await res.text() }).toStrictEqual({ status: 200, body: "orders" });
     expect(emitted).toStrictEqual([]);

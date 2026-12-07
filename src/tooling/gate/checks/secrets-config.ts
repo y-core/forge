@@ -1,10 +1,10 @@
 import { listDeployments } from "../../cf/config/environment";
 import type { ResolvedDeployment } from "../../cf/config/types";
-import { describeSecretsProblem, judgeSecretsConfig } from "../../cf/secrets/config";
+import { describeSecretsProblem, assessSecretsConfig } from "../../cf/secrets/config";
 import { loadSecretDeclaration } from "../../cf/secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../../cf/secrets/fixtures";
 import type { SecretsConfigProblem } from "../../cf/secrets/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { SecretsCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -24,7 +24,7 @@ function fixOf(problem: SecretsConfigProblem): string {
 }
 
 function problemFinding(problem: SecretsConfigProblem, file: string): Finding {
-  return fail(describeSecretsProblem(problem), { file, rule: ruleOf(problem), detail: [fixOf(problem)] });
+  return createFailure(describeSecretsProblem(problem), { file, rule: ruleOf(problem), detail: [fixOf(problem)] });
 }
 
 function undeclaredFix(module: string): string {
@@ -46,12 +46,12 @@ export async function checkSecretsConfig(config: SecretsCheckConfig): Promise<Ch
     definitions = await loadSecretDeclaration(config.root, config.module);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return checkResult([fail(error.message, { file: module })], "");
+    return checkResult([createFailure(error.message, { file: module })], "");
   }
   if (definitions === undefined) {
     const requiring = listDeployments(read.config).filter(({ effective }) => (effective.secrets?.required ?? []).length > 0);
     const findings = requiring.map((deployment) =>
-      fail(`${deploymentName(deployment)} lists \`secrets.required\`, but no secrets declaration exists at \`${module}\``, {
+      createFailure(`${deploymentName(deployment)} lists \`secrets.required\`, but no secrets declaration exists at \`${module}\``, {
         file: workerConfig,
         rule: "forge-secrets-required-match",
         detail: [undeclaredFix(module)],
@@ -59,6 +59,6 @@ export async function checkSecretsConfig(config: SecretsCheckConfig): Promise<Ch
     );
     return checkResult(findings, `no secrets declaration at \`${module}\`, and no deployment in \`${workerConfig}\` lists \`secrets.required\``);
   }
-  const findings = judgeSecretsConfig(read.config, definitions).map((problem) => problemFinding(problem, workerConfig));
+  const findings = assessSecretsConfig(read.config, definitions).map((problem) => problemFinding(problem, workerConfig));
   return checkResult(findings, `every deployment in \`${workerConfig}\` requires exactly the secrets \`${module}\` declares`);
 }

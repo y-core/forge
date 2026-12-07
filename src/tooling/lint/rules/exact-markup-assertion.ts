@@ -12,7 +12,7 @@ const SUBSTRING_MATCHERS = new Set(["toContain", "toMatch"]);
 const LIST_METHODS = new Set(["split", "map", "filter", "flatMap", "concat", "matchAll"]);
 
 /** Fixture helpers whose declared return is a list, reached by import so no annotation is in the file. */
-const LIST_HELPERS = ["classesOf", "tagsOf", "elementsOf", "attrValuesOf"];
+const LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
 
 /** A function whose body is judged for the renderer it calls. */
 interface FunctionNode extends AstNode {

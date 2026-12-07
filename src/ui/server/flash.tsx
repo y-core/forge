@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { oobSwap } from "../../render/htmx/htmx-patterns";
+import { createOobSwapAttrs } from "../../render/htmx/htmx-patterns";
 import type { FC } from "../../render/jsx/types";
 import type { Tone } from "../contracts/types";
 import { Toast } from "../core/toast";
@@ -36,7 +36,7 @@ export const Flash: FC<{ messages?: FlashMessage[] }> = ({ messages }) => {
 /** Renders flash messages as htmx out-of-band swaps into an existing container. @public */
 export const FlashOob: FC<{ messages?: FlashMessage[]; selector?: string; strategy?: string }> = ({ messages, selector, strategy }) => {
   if (!messages || messages.length === 0) return null;
-  const oobAttrs = oobSwap({ strategy: strategy ?? "beforeend", selector: selector ?? "#flash-container" });
+  const oobAttrs = createOobSwapAttrs({ strategy: strategy ?? "beforeend", selector: selector ?? "#flash-container" });
   return (
     <>
       {messages.map((m, i) => (

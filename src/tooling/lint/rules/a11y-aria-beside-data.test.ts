@@ -9,7 +9,7 @@ describe("a11y-aria-beside-data", () => {
       const found = runRule(a11yAriaBesideData, element("div", attribute(`data-${state}`, literal(""))));
 
       expect(found).toHaveLength(1);
-      expect(found[0]).toContain(`hand-written \`data-${state}\` — emit it through \`stateAttrs\`, beside its \`aria-${state}\``);
+      expect(found[0]).toContain(`hand-written \`data-${state}\` — emit it through \`createStateAttrs\`, beside its \`aria-${state}\``);
     }
   });
 

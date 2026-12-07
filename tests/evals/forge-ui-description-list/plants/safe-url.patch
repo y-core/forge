@@ -6,7 +6,7 @@ index a8dd5f36..8233c09f 100644
  /** @jsxRuntime automatic */
  /** @jsxImportSource @y-core/forge/render/jsx */
  import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-+import { safeUrl } from "../../html/escape";
++import { sanitizeUrl } from "../../html/escape";
  import { slotToken } from "./utils/as-child";
  import { cn } from "./utils/cn";
  
@@ -15,7 +15,7 @@ index a8dd5f36..8233c09f 100644
        children
      ) : (
 -      <a data-slot='description-list-link' href={href} class={TERM_LINK}>
-+      <a data-slot='description-list-link' href={safeUrl(href)} class={TERM_LINK}>
++      <a data-slot='description-list-link' href={sanitizeUrl(href)} class={TERM_LINK}>
          {children}
        </a>
      )}

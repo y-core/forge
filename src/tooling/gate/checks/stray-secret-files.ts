@@ -5,7 +5,7 @@ import { SECRETS_MODULE_DEFAULT } from "../../cf/secrets/fixtures";
 import { localSecretsExposure } from "../../cf/secrets/local";
 import { detectStraySecretFiles } from "../../cf/secrets/stray";
 import type { LocalSecretsProblem, StraySecretFile } from "../../cf/secrets/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { SecretsCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -47,19 +47,19 @@ function strayFix(stray: StraySecretFile): string {
 
 function strayFinding(root: string, stray: StraySecretFile): Finding {
   const file = relative(root, stray.file).split(sep).join(posix.sep);
-  return fail(describeStray(stray, file), { file, rule: "forge-secrets-no-stray-file", detail: [strayFix(stray)] });
+  return createFailure(describeStray(stray, file), { file, rule: "forge-secrets-no-stray-file", detail: [strayFix(stray)] });
 }
 
 function exposureFinding(root: string, problem: LocalSecretsProblem): Finding {
   const file = relative(root, problem.path).split(sep).join(posix.sep);
   if (problem.kind === "tracked") {
-    return fail(`\`${file}\` is tracked by git, so the secret values in it are committed`, {
+    return createFailure(`\`${file}\` is tracked by git, so the secret values in it are committed`, {
       file,
       rule: "forge-local-secrets-gitignored",
       detail: [`run \`git rm --cached ${file}\`, then add \`.forge/\` to \`.gitignore\``],
     });
   }
-  return fail(`\`${file}\` is not ignored by git, so \`git add -A\` would commit the secret values forge writes there`, {
+  return createFailure(`\`${file}\` is not ignored by git, so \`git add -A\` would commit the secret values forge writes there`, {
     file,
     rule: "forge-local-secrets-gitignored",
     detail: ["add `.forge/` to `.gitignore`"],
@@ -75,7 +75,7 @@ export async function checkStraySecretFiles(config: SecretsCheckConfig): Promise
     definitions = (await loadSecretDeclaration(config.root, config.module)) ?? {};
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return checkResult([fail(error.message, { file: module })], "");
+    return checkResult([createFailure(error.message, { file: module })], "");
   }
 
   const read = readWorkerConfig(config.root, workerConfig, "stray-secret-files");

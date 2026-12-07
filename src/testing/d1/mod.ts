@@ -102,13 +102,13 @@ export async function explainPlan(d1: TestD1, query: string, params: readonly un
 const quoted = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** True when some step reaches its rows through the named index. @public */
-export function usesIndex(plan: readonly PlanStep[], index: string): boolean {
+export function hasIndexLookup(plan: readonly PlanStep[], index: string): boolean {
   const pattern = new RegExp(`\\bUSING (?:COVERING )?INDEX ${quoted(index)}(?:\\s|$)`);
   return plan.some((step) => pattern.test(step.detail));
 }
 
 /** True when some step reads every row of a table with no index to narrow it; `name` is what the query calls the table — its alias where it gives one, since the plan names nothing else. @public */
-export function scansTable(plan: readonly PlanStep[], name: string): boolean {
+export function hasTableScan(plan: readonly PlanStep[], name: string): boolean {
   const pattern = new RegExp(`^SCAN ${quoted(name)}$`);
   return plan.some((step) => pattern.test(step.detail));
 }

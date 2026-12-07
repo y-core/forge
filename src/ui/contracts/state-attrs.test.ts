@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PRESENCE_STATES } from "../../tooling/lint/rules/a11y-aria-beside-data";
 import { STATE_ATTR_KEYS } from "../../tooling/lint/rules/a11y-state-attrs-source";
 import { ISLAND_STATE_ATTR } from "./island-contract";
-import { applyStateAttrs, STATE_ATTRS, stateAttrs } from "./state-attrs";
+import { applyStateToElement, STATE_ATTRS, createStateAttrs } from "./state-attrs";
 import type { Align, Orientation, Side, StateAttrsProps } from "./types";
 import { PRESENTATION_ATTRS } from "./vocabulary";
 import { WIRING_ATTRS, WIRING_PREFIXES } from "./wiring-attrs.fixture";
@@ -40,9 +40,9 @@ function collectSourceFiles(dir: string): string[] {
   return out;
 }
 
-describe("stateAttrs", () => {
+describe("createStateAttrs", () => {
   it('emits boolean states by presence with an empty value, never "true"', () => {
-    expect(stateAttrs({ pressed: true, disabled: true, invalid: true, checked: true })).toEqual({
+    expect(createStateAttrs({ pressed: true, disabled: true, invalid: true, checked: true })).toEqual({
       "data-pressed": "",
       "data-disabled": "",
       "data-invalid": "",
@@ -51,15 +51,15 @@ describe("stateAttrs", () => {
   });
 
   it("emits nothing for a falsy presence state", () => {
-    expect(stateAttrs({ pressed: false, disabled: false, invalid: false, checked: false })).toEqual({});
+    expect(createStateAttrs({ pressed: false, disabled: false, invalid: false, checked: false })).toEqual({});
   });
 
   it("emits nothing at all for an empty state", () => {
-    expect(stateAttrs({})).toEqual({});
+    expect(createStateAttrs({})).toEqual({});
   });
 
   it("carries the three valued states through verbatim", () => {
-    expect(stateAttrs({ orientation: "vertical", side: "top", align: "end" })).toEqual({
+    expect(createStateAttrs({ orientation: "vertical", side: "top", align: "end" })).toEqual({
       "data-orientation": "vertical",
       "data-side": "top",
       "data-align": "end",
@@ -67,12 +67,12 @@ describe("stateAttrs", () => {
   });
 
   it("carries a component-local state through verbatim", () => {
-    expect(stateAttrs({ state: "current" })).toEqual({ "data-state": "current" });
+    expect(createStateAttrs({ state: "current" })).toEqual({ "data-state": "current" });
   });
 
   it("drops an empty valued state rather than emitting it as a presence flag", () => {
     expect(
-      stateAttrs({ orientation: "" as unknown as Orientation, side: "" as unknown as Side, align: "" as unknown as Align, state: "" }),
+      createStateAttrs({ orientation: "" as unknown as Orientation, side: "" as unknown as Side, align: "" as unknown as Align, state: "" }),
     ).toEqual({});
   });
 
@@ -98,7 +98,7 @@ describe("stateAttrs", () => {
   });
 });
 
-describe("applyStateAttrs", () => {
+describe("applyStateToElement", () => {
   function fakeElement() {
     const attrs = new Map<string, string>();
     return {
@@ -114,30 +114,30 @@ describe("applyStateAttrs", () => {
 
   it("writes the same attributes the SSR builder would", () => {
     const el = fakeElement();
-    applyStateAttrs(el, { pressed: true, side: "bottom" });
-    expect(Object.fromEntries(el.attrs)).toEqual(stateAttrs({ pressed: true, side: "bottom" }));
+    applyStateToElement(el, { pressed: true, side: "bottom" });
+    expect(Object.fromEntries(el.attrs)).toEqual(createStateAttrs({ pressed: true, side: "bottom" }));
   });
 
   it("clears a presence state that has become false", () => {
     const el = fakeElement();
-    applyStateAttrs(el, { pressed: true });
-    applyStateAttrs(el, { pressed: false });
+    applyStateToElement(el, { pressed: true });
+    applyStateToElement(el, { pressed: false });
     expect(el.attrs.size).toBe(0);
   });
 
   it("writes a component-local state and removes it once the state is empty", () => {
     const el = fakeElement();
-    applyStateAttrs(el, { state: "poor" });
+    applyStateToElement(el, { state: "poor" });
     expect(Object.fromEntries(el.attrs)).toEqual({ "data-state": "poor" });
-    applyStateAttrs(el, { state: "" });
+    applyStateToElement(el, { state: "" });
     expect(el.attrs.size).toBe(0);
   });
 
   it("leaves a component-local state alone when the key is omitted or undefined", () => {
     const el = fakeElement();
-    applyStateAttrs(el, { state: "poor" });
-    applyStateAttrs(el, { pressed: false });
-    applyStateAttrs(el, { state: undefined });
+    applyStateToElement(el, { state: "poor" });
+    applyStateToElement(el, { pressed: false });
+    applyStateToElement(el, { state: undefined });
     expect(Object.fromEntries(el.attrs)).toEqual({ "data-state": "poor" });
   });
 
@@ -155,12 +155,12 @@ describe("applyStateAttrs", () => {
   it("round-trips every side of the union, logical spellings included, through both writers", () => {
     const sides = Object.keys(EVERY_SIDE) as Side[];
 
-    expect(sides.map((side) => stateAttrs({ side })["data-side"])).toEqual(Object.values(EVERY_SIDE));
+    expect(sides.map((side) => createStateAttrs({ side })["data-side"])).toEqual(Object.values(EVERY_SIDE));
 
     expect(
       sides.map((side) => {
         const el = fakeElement();
-        applyStateAttrs(el, { side });
+        applyStateToElement(el, { side });
         return el.attrs.get("data-side");
       }),
     ).toEqual(Object.values(EVERY_SIDE));
@@ -168,8 +168,8 @@ describe("applyStateAttrs", () => {
 
   it("leaves attributes owned by keys the caller did not name", () => {
     const el = fakeElement();
-    applyStateAttrs(el, { orientation: "vertical", pressed: true });
-    applyStateAttrs(el, { pressed: false });
+    applyStateToElement(el, { orientation: "vertical", pressed: true });
+    applyStateToElement(el, { pressed: false });
     expect(Object.fromEntries(el.attrs)).toEqual({ "data-orientation": "vertical" });
   });
 });
@@ -211,7 +211,7 @@ describe("every name STATE_ATTRS declares", () => {
     .filter((file) => !file.endsWith("state-attrs.ts"))
     .map((file) => readFileSync(file, "utf-8"));
   const produced = (key: string, attr: string): boolean => {
-    const call = new RegExp(`(?:applyStateAttrs|stateAttrs)\\([^)]*\\b${key}\\b|setAttribute\\(STATE_ATTRS\\.${key}\\b`);
+    const call = new RegExp(`(?:applyStateToElement|createStateAttrs)\\([^)]*\\b${key}\\b|setAttribute\\(STATE_ATTRS\\.${key}\\b`);
     return sources.some((source) => call.test(source) || source.includes(`"${attr}"`));
   };
 
@@ -243,7 +243,7 @@ describe("the state names the lint rules hand-list", () => {
   };
 
   it("emits every attribute in the convention's order", () => {
-    expect(Object.keys(stateAttrs(EVERY_STATE))).toEqual([
+    expect(Object.keys(createStateAttrs(EVERY_STATE))).toEqual([
       "data-pressed",
       "data-checked",
       "data-selected",
@@ -257,8 +257,8 @@ describe("the state names the lint rules hand-list", () => {
     ]);
   });
 
-  it("names exactly the flags `stateAttrs` emits with an empty value", () => {
-    const emitted = Object.entries(stateAttrs(EVERY_STATE))
+  it("names exactly the flags `createStateAttrs` emits with an empty value", () => {
+    const emitted = Object.entries(createStateAttrs(EVERY_STATE))
       .filter(([, value]) => value === "")
       .map(([name]) => name.slice("data-".length));
 
@@ -273,10 +273,10 @@ describe("the state names the lint rules hand-list", () => {
 describe("client repaints — each pinned by its controller's test", () => {
   const clientDir = join(UI_DIR, "client");
   const repainters = readdirSync(clientDir).filter(
-    (name) => /^[a-z-]+\.ts$/.test(name) && readFileSync(join(clientDir, name), "utf-8").includes("applyStateAttrs("),
+    (name) => /^[a-z-]+\.ts$/.test(name) && readFileSync(join(clientDir, name), "utf-8").includes("applyStateToElement("),
   );
 
-  it("finds the controllers that repaint through applyStateAttrs", () => {
+  it("finds the controllers that repaint through applyStateToElement", () => {
     expect(repainters.length).toBeGreaterThan(0);
   });
 

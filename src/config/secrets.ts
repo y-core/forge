@@ -3,7 +3,7 @@ import { err, ok } from "../result/result";
 import type { Result } from "../result/types";
 import { formatEnvIssues } from "../validation/format-issues";
 import { parseEnv } from "../validation/parse-env";
-import { safeCheck } from "../validation/safe-check";
+import { createVouchedCheck } from "../validation/safe-check";
 import { v } from "../validation/validation";
 import type {
   DeclaredSecrets,
@@ -172,7 +172,7 @@ export function defineSecrets<const D extends SecretDefinitions>(definitions: D)
 }
 
 /** Lists the binding names a declaration requires and the root selector vars it implies, in declaration order. @public */
-export function secretBindingNames(definitions: SecretDefinitions): SecretBindingNames {
+export function listSecretBindingNames(definitions: SecretDefinitions): SecretBindingNames {
   const required: string[] = [];
   const selectors: string[] = [];
   for (const [name, definition] of Object.entries(definitions)) {
@@ -186,10 +186,10 @@ export function secretBindingNames(definitions: SecretDefinitions): SecretBindin
   return { required, selectors };
 }
 
-const SLOT_SCHEMA = v.pipe(v.string(), safeCheck(isHexKey, SLOT_REFUSAL));
+const SLOT_SCHEMA = v.pipe(v.string(), createVouchedCheck(isHexKey, SLOT_REFUSAL));
 const SELECTOR_SCHEMA = v.pipe(
   v.string(),
-  safeCheck((selector: string) => selector === "A" || selector === "B", 'must be "A" or "B"'),
+  createVouchedCheck((selector: string) => selector === "A" || selector === "B", 'must be "A" or "B"'),
 );
 
 function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
@@ -198,7 +198,7 @@ function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
   const distinct = (input: Record<string, string>): boolean => input[slotA]?.toLowerCase() !== input[slotB]?.toLowerCase();
   return v.pipe(
     v.object({ [slotA]: SLOT_SCHEMA, [slotB]: SLOT_SCHEMA, [selector]: SELECTOR_SCHEMA }),
-    v.forward(safeCheck(distinct, `must hold a different key from ${slotA}`), [slotB]),
+    v.forward(createVouchedCheck(distinct, `must hold a different key from ${slotA}`), [slotB]),
     v.transform((input: Record<string, string>): RootSlots => {
       const [a, b] = [input[slotA] as string, input[slotB] as string];
       return Object.freeze(input[selector] === "A" ? [a, b] : [b, a]) as RootSlots;
@@ -212,7 +212,7 @@ function providedSchema(name: string, definition: ProvidedSecretDefinition<unkno
     v.object({
       [name]: v.pipe(
         v.string(),
-        safeCheck((value: string) => value !== "", "missing"),
+        createVouchedCheck((value: string) => value !== "", "missing"),
         definition.schema,
       ),
     }),
@@ -257,8 +257,8 @@ function providedState(definition: ProvidedSecretDefinition<unknown>, value: str
   return v.safeParse(definition.schema, value).success ? "ok" : "invalid";
 }
 
-/** Each binding a declaration requires, in declaration order, judged against `values`: absent or `""` is missing, a slot not a hex key or equal to its sibling is invalid, as is a provided value its schema refuses. @public */
-export function secretValueStates(
+/** Each binding a declaration requires, in declaration order, assessed against `values`: absent or `""` is missing, a slot not a hex key or equal to its sibling is invalid, as is a provided value its schema refuses. @public */
+export function assessSecretValues(
   definitions: SecretDefinitions,
   values: Readonly<Record<string, string | undefined>>,
 ): ReadonlyMap<string, SecretValueState> {

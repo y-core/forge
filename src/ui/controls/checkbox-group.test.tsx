@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { classesOf } from "../../testing/markup";
+import { readClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { CheckboxGroup } from "./checkbox-group";
 
@@ -72,6 +72,6 @@ describe("controls/CheckboxGroup — the root's size reaches a bound item", () =
       </CheckboxGroup>,
     );
 
-    expect(classesOf(html, 'data-slot="checkbox-group-input"').at(-1)).toBe("size-5");
+    expect(readClasses(html, 'data-slot="checkbox-group-input"').at(-1)).toBe("size-5");
   });
 });

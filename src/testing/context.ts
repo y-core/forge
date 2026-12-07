@@ -5,7 +5,7 @@ import type { Logger } from "../logging/types";
 import type { CollectedExecutionContext, TestContextOptions } from "./types";
 
 /** Returns an `ExecutionContext` whose `waitUntil`/`passThroughOnException` are no-ops. @public */
-export function mockExecutionContext(): ExecutionContext {
+export function createMockExecutionContext(): ExecutionContext {
   // oxlint-disable-next-line typescript/no-explicit-any -- mock context for testing only
   return { waitUntil: () => {}, passThroughOnException: () => {} } as any;
 }
@@ -46,7 +46,7 @@ export function createTestContext<Bindings = Record<string, unknown>, ConfigData
 ): AppContext<Bindings, Record<string, string>, ConfigData> {
   const context = new RequestContext(request);
   context.set(EnvKey, options.env ?? ({} as Bindings), { property: "env" });
-  context.set(ExecutionContextKey, options.executionCtx ?? mockExecutionContext(), { property: "executionCtx" });
+  context.set(ExecutionContextKey, options.executionCtx ?? createMockExecutionContext(), { property: "executionCtx" });
   context.set(ConfigKey, options.config, { property: "config" });
   requestLog.set(context, options.logger ?? nullLogger);
   return context as unknown as AppContext<Bindings, Record<string, string>, ConfigData>;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import type { CliContext } from "../cli/types";
 import { createColorize, PLAIN } from "../term/color";
-import { confirmPrinter, resolveDbContext, SHARED_DB_FLAGS } from "./context";
+import { resolveConfirmPrinter, resolveDbContext, SHARED_DB_FLAGS } from "./context";
 import { fakeDbIo, minimalWranglerConfig } from "./db.fixture";
 import { DEFAULT_DB_CONFIG } from "./declared";
 import type { SharedDbFlags } from "./types";
@@ -129,7 +129,7 @@ describe("resolveDbContext()", () => {
   });
 });
 
-describe("confirmPrinter()", () => {
+describe("resolveConfirmPrinter()", () => {
   it("sends a confirmation to stderr under --json, so stdout stays the one JSON document, and to stdout otherwise", async () => {
     const root = appRoot();
     const io = fakeDbIo();
@@ -140,8 +140,8 @@ describe("confirmPrinter()", () => {
       err: PLAIN,
       width: 80,
     };
-    confirmPrinter(await resolveDbContext(flags({ root, json: true }), ctx, { io }))("About to restore");
-    confirmPrinter(await resolveDbContext(flags({ root }), ctx, { io }))("About to reset");
+    resolveConfirmPrinter(await resolveDbContext(flags({ root, json: true }), ctx, { io }))("About to restore");
+    resolveConfirmPrinter(await resolveDbContext(flags({ root }), ctx, { io }))("About to reset");
     expect([io.logs, printed]).toEqual([["About to restore"], ["About to reset"]]);
   });
 });

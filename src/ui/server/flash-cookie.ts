@@ -1,6 +1,6 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import { pendingCookieValue, replacePendingCookie } from "../../context/pending-headers";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../../crypto/keyring/resolver";
 import type { KeyRing } from "../../crypto/keyring/types";
@@ -12,7 +12,7 @@ import type { FlashCookieOptions, Flasher } from "./types";
 /** How long a flash cookie lives by default, in seconds. @public */
 export const FLASH_MAX_AGE_SECONDS_DEFAULT = 60;
 
-const flashQueue = contextVar<Promise<unknown>>("__flashQueue");
+const flashQueue = createContextVar<Promise<unknown>>("__flashQueue");
 
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
 function inTurn<T>(c: RequestContext<any, any>, step: () => Promise<T>): Promise<T> {

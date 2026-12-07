@@ -2,15 +2,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 
 import { LEDGER_ID, ledgerIdMessage } from "../../../src/tooling/gate/checks/ledger-ids";
-import { githubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
+import { deriveGithubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
-import { checkResult, fail, scannedNothing, warn } from "../../../src/tooling/gate/finding";
+import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { chunkDocument } from "../corpus/chunk";
-import { parseId } from "../corpus/ident";
-import { localSources } from "../corpus/source";
-import { findSubpathCitations, quickReference } from "./docs-parse";
+import { parseCorpusId } from "../corpus/ident";
+import { listLocalSources } from "../corpus/source";
+import { findSubpathCitations, parseQuickReference } from "./docs-parse";
 import {
   headingCaseFindings,
   spellingFindings,
@@ -262,8 +262,8 @@ export function parseSections(file: string, lines: readonly string[]): { section
     if (!numbered) {
       findings.push(
         /^\d+\.\d/.test(rest)
-          ? fail(`dot-notation heading \`${rest}\` — use \`Na.\``, { file, line: i + 1 })
-          : fail(`unnumbered heading \`${rest}\` — every section needs a citable number`, { file, line: i + 1 }),
+          ? createFailure(`dot-notation heading \`${rest}\` — use \`Na.\``, { file, line: i + 1 })
+          : createFailure(`unnumbered heading \`${rest}\` — every section needs a citable number`, { file, line: i + 1 }),
       );
       continue;
     }
@@ -271,13 +271,13 @@ export function parseSections(file: string, lines: readonly string[]): { section
     const [, number = "", title = ""] = numbered;
     const previous = seen.get(number);
     if (previous !== undefined) {
-      findings.push(fail(`duplicate section number \`${number}\` (first seen at line ${previous})`, { file, line: i + 1 }));
+      findings.push(createFailure(`duplicate section number \`${number}\` (first seen at line ${previous})`, { file, line: i + 1 }));
     }
     seen.set(number, i + 1);
 
     if (level === 2) parent = number;
     else if (parent !== null && !number.startsWith(parent)) {
-      findings.push(fail(`\`### ${number}.\` is not prefixed by its parent \`## ${parent}.\``, { file, line: i + 1 }));
+      findings.push(createFailure(`\`### ${number}.\` is not prefixed by its parent \`## ${parent}.\``, { file, line: i + 1 }));
     }
 
     sections.push({ number, title, level, line: i + 1 });
@@ -306,11 +306,11 @@ export function validateNoRot(file: string, lines: readonly string[]): Finding[]
     const line = lines[i];
     if (line === undefined) continue;
     const date = line.match(/\d{4}-\d{2}-\d{2}/);
-    if (date) findings.push(fail(`calendar date \`${date[0]}\` — governing docs carry no history`, { file, line: i + 1 }));
+    if (date) findings.push(createFailure(`calendar date \`${date[0]}\` — governing docs carry no history`, { file, line: i + 1 }));
     const ticket = line.match(/\b[A-Z]{1,3}\d+-\d+(?:\.\d+)*\b/);
-    if (ticket) findings.push(fail(`ticket identifier \`${ticket[0]}\` — governing docs carry no task IDs`, { file, line: i + 1 }));
+    if (ticket) findings.push(createFailure(`ticket identifier \`${ticket[0]}\` — governing docs carry no task IDs`, { file, line: i + 1 }));
     const ledgerId = LEDGER_ID.exec(line);
-    if (ledgerId) findings.push(fail(ledgerIdMessage(ledgerId[0], "a governing doc"), { file, line: i + 1 }));
+    if (ledgerId) findings.push(createFailure(ledgerIdMessage(ledgerId[0], "a governing doc"), { file, line: i + 1 }));
 
     // A count inside quotation marks is a mention rather than a claim about the system, wherever in
     // the sentence it sits — the shape a rule takes when it quotes the spellings it forbids.
@@ -321,7 +321,9 @@ export function validateNoRot(file: string, lines: readonly string[]): Finding[]
     // argument that the set is closed; the count is then the rule rather than a tally of it.
     const argued = tally !== null && tally[1] === undefined && ENUMERATION.test(prose.slice((tally.index ?? 0) + tally[0].length));
     if (tally && !argued && !NOT_A_PLURAL.has(noun) && !UNIT_NOUN.has(noun) && !APPROXIMATION.test(tally[0])) {
-      findings.push(fail(`inventory count \`${tally[0]}\` — a governing doc records that a thing exists, not how many`, { file, line: i + 1 }));
+      findings.push(
+        createFailure(`inventory count \`${tally[0]}\` — a governing doc records that a thing exists, not how many`, { file, line: i + 1 }),
+      );
     }
   }
   return findings;
@@ -345,7 +347,7 @@ function leadPhrase(text: string): string {
 
 /** Every Quick Reference line must still name the heading it summarises. */
 function validateQuickReferenceAgreement(file: string, lines: readonly string[], sections: readonly Section[]): Finding[] {
-  const entries = quickReference(lines);
+  const entries = parseQuickReference(lines);
   const findings: Finding[] = [];
 
   for (const section of sections) {
@@ -359,7 +361,7 @@ function validateQuickReferenceAgreement(file: string, lines: readonly string[],
     if (heading.startsWith(summary) || summary.startsWith(heading)) continue;
 
     findings.push(
-      fail(`Quick Reference §${section.number} says \`${summary}\` where the heading says \`${heading}\` — one of the two is stale`, {
+      createFailure(`Quick Reference §${section.number} says \`${summary}\` where the heading says \`${heading}\` — one of the two is stale`, {
         file,
         line: section.line + 1,
       }),
@@ -373,7 +375,7 @@ function validateRotProse(file: string, lines: readonly string[]): Finding[] {
   const findings: Finding[] = [];
   for (let i = 0; i < lines.length; i++) {
     const match = lines[i]?.replace(INLINE_CODE, " ").match(ROT_PROSE);
-    if (match) findings.push(fail(`historical phrasing \`${match[0]}\` — governing docs carry no history`, { file, line: i + 1 }));
+    if (match) findings.push(createFailure(`historical phrasing \`${match[0]}\` — governing docs carry no history`, { file, line: i + 1 }));
   }
   return findings;
 }
@@ -385,7 +387,7 @@ function validatePaths(file: string, lines: readonly string[], root: string): Fi
     for (const match of (lines[i] ?? "").matchAll(BACKTICKED_PATH)) {
       const path = (match[1] ?? "").replace(/\/+$/, "");
       if (path === "" || UNRESOLVABLE_PATH.test(path)) continue;
-      if (!existsSync(resolve(root, path))) findings.push(fail(`path \`${path}\` does not exist`, { file, line: i + 1 }));
+      if (!existsSync(resolve(root, path))) findings.push(createFailure(`path \`${path}\` does not exist`, { file, line: i + 1 }));
     }
   }
   return findings;
@@ -417,9 +419,9 @@ export function validateFrontmatter(
   descriptionMax: number,
   required: readonly Omit<FrontmatterRule, "dir" | "fileName">[] = [],
 ): Finding[] {
-  if (!source.startsWith("---\n")) return [fail("missing YAML frontmatter", { file })];
+  if (!source.startsWith("---\n")) return [createFailure("missing YAML frontmatter", { file })];
   const end = source.indexOf("\n---", 4);
-  if (end === -1) return [fail("unterminated YAML frontmatter", { file })];
+  if (end === -1) return [createFailure("unterminated YAML frontmatter", { file })];
 
   const block = source.slice(4, end);
   const findings: Finding[] = [];
@@ -428,7 +430,7 @@ export function validateFrontmatter(
   for (const match of block.matchAll(/^([A-Za-z][A-Za-z0-9_-]*):/gm)) {
     const [, key = ""] = match;
     if (!allowed.has(key)) {
-      findings.push(fail(`unexpected frontmatter key \`${key}\` — ${listOf([...allowed])} only`, { file }));
+      findings.push(createFailure(`unexpected frontmatter key \`${key}\` — ${listOf([...allowed])} only`, { file }));
     }
   }
 
@@ -438,22 +440,22 @@ export function validateFrontmatter(
       ?.trim()
       .replace(/^["']|["']$/g, "");
     if (value === undefined || value === "") {
-      findings.push(fail(`frontmatter is missing \`${rule.key}\` — one of ${listOf(rule.values)}`, { file }));
+      findings.push(createFailure(`frontmatter is missing \`${rule.key}\` — one of ${listOf(rule.values)}`, { file }));
     } else if (!rule.values.includes(value)) {
-      findings.push(fail(`frontmatter \`${rule.key}: ${value}\` is not one of ${listOf(rule.values)}`, { file }));
+      findings.push(createFailure(`frontmatter \`${rule.key}: ${value}\` is not one of ${listOf(rule.values)}`, { file }));
     }
   }
 
-  if (!block.match(/^title:\s*(.+)$/m)?.[1]?.trim()) findings.push(fail("frontmatter is missing `title`", { file }));
+  if (!block.match(/^title:\s*(.+)$/m)?.[1]?.trim()) findings.push(createFailure("frontmatter is missing `title`", { file }));
 
   const description = block.match(/^description:\s*(.+)$/m)?.[1]?.trim();
   if (!description) {
-    findings.push(fail("frontmatter is missing `description`", { file }));
+    findings.push(createFailure("frontmatter is missing `description`", { file }));
     return findings;
   }
   const text = description.replace(/^["']|["']$/g, "");
   if (text.length > descriptionMax) {
-    findings.push(fail(`frontmatter \`description\` is ${text.length} chars (max ${descriptionMax}) — one sentence`, { file }));
+    findings.push(createFailure(`frontmatter \`description\` is ${text.length} chars (max ${descriptionMax}) — one sentence`, { file }));
   }
   return findings;
 }
@@ -464,7 +466,7 @@ const REGISTER = "SOURCE_OF_TRUTH.md";
 function registerFindings(root: string, decisionsDir: string): Finding[] {
   const file = `${decisionsDir}/${REGISTER}`;
   if (existsSync(resolve(root, file))) return [];
-  return [fail(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
+  return [createFailure(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
 }
 
 /** An inline link into another document, which a governing document writes reference-style instead. */
@@ -473,7 +475,9 @@ function inlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
     [...line.replace(INLINE_CODE, " ").matchAll(INLINE_HREF)]
       .map((match) => match[1] ?? "")
       .filter((href) => !ABSOLUTE_HREF.test(href) && (href.split("#")[0] ?? "").endsWith(".md"))
-      .map((href) => fail(`inline link to \`${href}\` — write it reference-style, defined once at the foot of the file`, { file, line: i + 1 })),
+      .map((href) =>
+        createFailure(`inline link to \`${href}\` — write it reference-style, defined once at the foot of the file`, { file, line: i + 1 }),
+      ),
   );
 }
 
@@ -489,14 +493,14 @@ function definitionBlockFindings(file: string, stripped: readonly string[]): Fin
   for (const { id, destination, line } of defined) {
     const earlier = firstFor.get(destination);
     if (earlier === undefined) firstFor.set(destination, id);
-    else findings.push(fail(`\`[${id}]\` defines \`${destination}\` a second time — reuse \`[${earlier}]\``, { file, line }));
+    else findings.push(createFailure(`\`[${id}]\` defines \`${destination}\` a second time — reuse \`[${earlier}]\``, { file, line }));
   }
   const lastText = stripped.findLastIndex((line) => line.trim() !== "") + 1;
   const first = defined[0]?.line ?? 0;
   const contiguous = defined.every(({ line }, k) => line === first + k) && (defined.at(-1)?.line ?? 0) === lastText;
-  if (!contiguous) findings.push(fail("link definitions are not one block at the end of the file", { file, line: first }));
+  if (!contiguous) findings.push(createFailure("link definitions are not one block at the end of the file", { file, line: first }));
   const unsorted = defined.findIndex(({ id }, k) => k > 0 && id < (defined[k - 1]?.id ?? ""));
-  if (unsorted !== -1) findings.push(fail("link definitions are not sorted by id", { file, line: defined[unsorted]?.line ?? first }));
+  if (unsorted !== -1) findings.push(createFailure("link definitions are not sorted by id", { file, line: defined[unsorted]?.line ?? first }));
   return findings;
 }
 
@@ -541,12 +545,12 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   if (existsSync(decisionsPath)) {
     files.push(...collectFiles(root, decisionsDir, (name) => name.endsWith(".md")));
     // A directory that exists and yields nothing is a discovery bug, not a clean repository.
-    if (files.length === 0) findings.push(fail(`\`${decisionsDir}/\` exists but holds no documents`, { file: decisionsDir }));
+    if (files.length === 0) findings.push(createFailure(`\`${decisionsDir}/\` exists but holds no documents`, { file: decisionsDir }));
     else if (config.decisionsDir !== undefined && config.kind !== undefined) findings.push(...registerFindings(root, decisionsDir));
   } else if (config.decisionsDir !== undefined) {
     // A configured directory that is not there validates nothing while the other roots still fill
     // `files` — a silent green, and the failure mode a mistyped `decisionsDir` lands in.
-    findings.push(fail(`\`${decisionsDir}/\` is configured but does not exist`, { file: decisionsDir }));
+    findings.push(createFailure(`\`${decisionsDir}/\` is configured but does not exist`, { file: decisionsDir }));
   }
   if (existsSync(resolve(root, guideIndexOwner))) files.push(guideIndexOwner);
   if (existsSync(resolve(root, rootReadme))) files.push(rootReadme);
@@ -564,7 +568,11 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
   files.sort();
 
   if (files.length === 0)
-    return scannedNothing(`\`${decisionsDir}\`, \`${guideIndexOwner}\`, \`${rootReadme}\` and \`${sourceDir}\` hold no document`, "docs", "read");
+    return createEmptyScanResult(
+      `\`${decisionsDir}\`, \`${guideIndexOwner}\`, \`${rootReadme}\` and \`${sourceDir}\` hold no document`,
+      "docs",
+      "read",
+    );
 
   const isGoverning = (file: string): boolean =>
     file.startsWith(`${decisionsDir}/`) || file === guideIndexOwner || extraDirs.some(({ dir }) => file === dir || file.startsWith(`${dir}/`));
@@ -679,7 +687,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       stripFences(readFileSync(path, "utf-8"))
         .map((line) => line.match(ATX_HEADING)?.[1])
         .filter((title) => title !== undefined)
-        .map((title) => githubSlug(title)),
+        .map((title) => deriveGithubSlug(title)),
     );
     headingCache.set(path, slugs);
     return slugs;
@@ -753,7 +761,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
 
   // A chunk id names its corpus, so it resolves inside that corpus alone, and against the sections
   // warden chunks: a README's `~slug` headings included, the Quick Reference excluded.
-  const projectPaths = new Set(localSources(root, config.kind ?? "shared", decisionsDir).map((doc) => doc.path));
+  const projectPaths = new Set(listLocalSources(root, config.kind ?? "shared", decisionsDir).map((doc) => doc.path));
   const chunkSectionCache = new Map<string, Set<string>>();
   const chunkSectionsOf = (target: string): Set<string> => {
     const held = chunkSectionCache.get(target);
@@ -782,9 +790,9 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       const id = match[1] ?? "";
       if (PLACEHOLDER.test(id)) return [];
       const at = { file, line };
-      const parts = parseId(id);
+      const parts = parseCorpusId(id);
       if (parts?.section === undefined) {
-        return [fail(`\`${id}\` does not resolve to a section — it is not a \`<corpus>:<path>#<section>\` id`, at)];
+        return [createFailure(`\`${id}\` does not resolve to a section — it is not a \`<corpus>:<path>#<section>\` id`, at)];
       }
       const { corpus, path, section } = parts;
       const targets =
@@ -793,10 +801,10 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
             ? [{ key: path, target: resolve(root, path) }]
             : []
           : canonKeysFor(file, path).map((key) => ({ key, target: canonFileOf.get(key) ?? key }));
-      if (targets.length === 0) return [fail(`\`${id}\` does not resolve to a section — no ${corpus} document is \`${path}\``, at)];
+      if (targets.length === 0) return [createFailure(`\`${id}\` does not resolve to a section — no ${corpus} document is \`${path}\``, at)];
       return targets
         .filter(({ target }) => !chunkSectionsOf(target).has(section))
-        .map(({ key }) => fail(`\`${id}\` does not resolve to a section in ${targets.length === 1 ? "that document" : `\`${key}\``}`, at));
+        .map(({ key }) => createFailure(`\`${id}\` does not resolve to a section in ${targets.length === 1 ? "that document" : `\`${key}\``}`, at));
     });
 
   for (const file of files) {
@@ -807,7 +815,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       if (kind === "prose") proseBound.add(subpath);
       if (documentedNonExports.has(subpath)) continue;
       if (!isExportSubpath(subpath)) {
-        findings.push(fail(`\`${packageName}${raw}\` is not reachable through package.json exports`, { file, line }));
+        findings.push(createFailure(`\`${packageName}${raw}\` is not reachable through package.json exports`, { file, line }));
       }
     }
 
@@ -827,10 +835,10 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       const path = hash === -1 ? spelling : spelling.slice(0, hash);
       const anchor = hash === -1 ? undefined : spelling.slice(hash + 1);
       const target = path === "" ? resolve(root, file) : resolve(fileDir, path);
-      if (!existsSync(target)) return [fail(`link target \`${path}\` does not exist`, { file, line: at })];
+      if (!existsSync(target)) return [createFailure(`link target \`${path}\` does not exist`, { file, line: at })];
       if (anchor === undefined || anchor === "" || !target.endsWith(".md")) return [];
       if (slugsOf(target).has(anchor)) return [];
-      return [fail(`\`#${anchor}\` names no heading in \`${path === "" ? "this file" : path}\``, { file, line: at })];
+      return [createFailure(`\`#${anchor}\` names no heading in \`${path === "" ? "this file" : path}\``, { file, line: at })];
     };
 
     // A citation wrapped across a line break is one citation: the link ends a line and its §N opens
@@ -852,7 +860,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       for (const match of outsideCode.matchAll(REFERENCE_USE)) {
         const id = (match[1] ?? "").toLowerCase();
         if (definitions.has(id)) usedIds.add(id);
-        else findings.push(fail(`\`[${id}]\` is used as a link but nothing defines it`, { file, line: i + 1 }));
+        else findings.push(createFailure(`\`[${id}]\` is used as a link but nothing defines it`, { file, line: i + 1 }));
       }
 
       const continuation = wrappedContinuations.has(i + 1) ? (stripped[i + 1] ?? "") : "";
@@ -864,13 +872,15 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
         bare = bare.replace(pair, " ");
         const { keys, ambiguous } = resolveDocKey(file, doc, citationLine);
         if (ambiguous !== undefined) {
-          findings.push(fail(`\`${doc} §${section}\` is ambiguous — ${ambiguous.join(" and ")} both match; cite the path`, { file, line: i + 1 }));
+          findings.push(
+            createFailure(`\`${doc} §${section}\` is ambiguous — ${ambiguous.join(" and ")} both match; cite the path`, { file, line: i + 1 }),
+          );
           continue;
         }
         // Skipping here is how a typo'd or renamed document name passed: a citation naming a
         // document in neither corpus resolves to nothing, and nothing is not a finding by default.
         if (keys === undefined) {
-          findings.push(fail(`\`${doc} §${section}\` names no document in this repository or the canon`, { file, line: i + 1 }));
+          findings.push(createFailure(`\`${doc} §${section}\` names no document in this repository or the canon`, { file, line: i + 1 }));
           continue;
         }
         const cited = [section, ...[...conjuncts.matchAll(BARE_SECTION)].map((conjunct) => conjunct[1] ?? "")];
@@ -878,7 +888,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
           for (const key of keys) {
             if (sectionsByDoc.get(key)?.has(number)) continue;
             const where = keys.length === 1 ? "that document" : `\`${key}\``;
-            findings.push(fail(`\`${doc} §${number}\` does not resolve to a section in ${where}`, { file, line: i + 1 }));
+            findings.push(createFailure(`\`${doc} §${number}\` does not resolve to a section in ${where}`, { file, line: i + 1 }));
           }
         }
       }
@@ -887,7 +897,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
       for (const match of bare.matchAll(BARE_SECTION)) {
         const [, section = ""] = match;
         if (!ownSections.has(section)) {
-          findings.push(fail(`intra-document \`§${section}\` does not resolve to a section in this file`, { file, line: i + 1 }));
+          findings.push(createFailure(`intra-document \`§${section}\` does not resolve to a section in this file`, { file, line: i + 1 }));
         }
       }
     }
@@ -896,7 +906,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     // check stays green while the link the definition was written for is gone.
     for (const [id, definition] of definitions) {
       if (usedIds.has(id)) findings.push(...targetFindings(definition.destination, definition.line));
-      else findings.push(fail(`link definition \`[${id}]\` is never used`, { file, line: definition.line }));
+      else findings.push(createFailure(`link definition \`[${id}]\` is never used`, { file, line: definition.line }));
     }
 
     findings.push(
@@ -921,16 +931,16 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     if (config.kind !== undefined) findings.push(...inlineDocLinks(file, stripped), ...definitionBlockFindings(file, stripped));
 
     const lineCount = source.split("\n").length;
-    if (lineCount > sizeFail) findings.push(fail(`${lineCount} lines exceeds the ${sizeFail}-line hard limit — split or cut`, { file }));
-    else if (lineCount > sizeWarn) findings.push(warn(`${lineCount} lines exceeds the ${sizeWarn}-line target`, { file }));
+    if (lineCount > sizeFail) findings.push(createFailure(`${lineCount} lines exceeds the ${sizeFail}-line hard limit — split or cut`, { file }));
+    else if (lineCount > sizeWarn) findings.push(createWarning(`${lineCount} lines exceeds the ${sizeWarn}-line target`, { file }));
 
     const quickRef = blockAfter(stripped, /^## 0\. /);
     if (quickRef === null) {
-      findings.push(fail("no `## 0. Quick Reference` — the document has no section map", { file }));
+      findings.push(createFailure("no `## 0. Quick Reference` — the document has no section map", { file }));
     } else {
       const listed = new Set([...quickRef.lines.join("\n").matchAll(/§([0-9][A-Za-z0-9]*)/g)].map((match) => match[1]));
       const missing = (parsed.get(file) ?? []).filter((s) => s.number !== "0" && !listed.has(s.number)).map((s) => s.number);
-      if (missing.length > 0) findings.push(warn(`Quick Reference omits ${missing.map((n) => `§${n}`).join(", ")}`, { file }));
+      if (missing.length > 0) findings.push(createWarning(`Quick Reference omits ${missing.map((n) => `§${n}`).join(", ")}`, { file }));
       findings.push(...validateQuickReferenceAgreement(file, stripped, parsed.get(file) ?? []));
     }
   }
@@ -947,7 +957,7 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
 
   for (const subpath of [...exportSubpaths].sort()) {
     if (proseBound.has(subpath) || unbound.has(subpath) || documentedNonExports.has(subpath)) continue;
-    findings.push(fail(`\`${subpath}\` is published but no prose rule binds it — add one, or exempt it in \`unboundSubpaths\``));
+    findings.push(createFailure(`\`${subpath}\` is published but no prose rule binds it — add one, or exempt it in \`unboundSubpaths\``));
   }
 
   const warnings = findings.filter((finding) => finding.level === "warn").length;

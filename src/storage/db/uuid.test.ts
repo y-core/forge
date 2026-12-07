@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { createUuidv7, createUuidv7Bytes, uuidFromBytes, uuidToBytes, uuidv7, uuidv7Bytes } from "./uuid";
+import { createUuidv7, createUuidv7Bytes, convertBytesToUuid, convertUuidToBytes, generateUuidv7, generateUuidv7Bytes } from "./uuid";
 
 /** Canonical UUIDv7 string form: 8-4-4-4-12 lowercase hex, version `7`, variant `10xx`. */
 const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -20,7 +20,7 @@ function frozenClock(ms: number): () => number {
   return () => ms;
 }
 
-describe("uuidv7 — string form", () => {
+describe("generateUuidv7 — string form", () => {
   it("produces the canonical 8-4-4-4-12 lowercase hyphenated form", () => {
     const id = createUuidv7()();
     expect(id).toMatch(UUIDV7_RE);
@@ -44,7 +44,7 @@ describe("uuidv7 — string form", () => {
   });
 });
 
-describe("uuidv7 — timestamp field", () => {
+describe("generateUuidv7 — timestamp field", () => {
   it("encodes the clock's millisecond big-endian in the leading 48 bits", () => {
     const id = createUuidv7({ now: frozenClock(0x0102_0304_0506) })();
     expect(timestampHex(id)).toBe("010203040506");
@@ -71,7 +71,7 @@ describe("uuidv7 — timestamp field", () => {
   });
 });
 
-describe("uuidv7 — monotonicity under a frozen clock", () => {
+describe("generateUuidv7 — monotonicity under a frozen clock", () => {
   it("keeps 1000 IDs minted in one frozen millisecond unique and in sort order", () => {
     const generate = createUuidv7({ now: frozenClock(1_700_000_000_000) });
     const ids = Array.from({ length: 1000 }, generate);
@@ -101,7 +101,7 @@ describe("uuidv7 — monotonicity under a frozen clock", () => {
   });
 });
 
-describe("uuidv7 — counter overflow", () => {
+describe("generateUuidv7 — counter overflow", () => {
   it("borrows the next millisecond on rollover and stays in sort order", () => {
     const frozen = 1_700_000_000_000;
     const generate = createUuidv7({ now: frozenClock(frozen) });
@@ -126,7 +126,7 @@ describe("uuidv7 — counter overflow", () => {
   });
 });
 
-describe("uuidv7 — clock movement", () => {
+describe("generateUuidv7 — clock movement", () => {
   it("follows an advancing clock and reseeds the counter each millisecond", () => {
     let ms = 1_700_000_000_000;
     const generate = createUuidv7({ now: () => ms });
@@ -160,29 +160,29 @@ describe("uuidv7 — clock movement", () => {
   });
 });
 
-describe("uuidv7 — invalid clock", () => {
+describe("generateUuidv7 — invalid clock", () => {
   it("throws when the clock returns NaN", () => {
-    expect(() => createUuidv7({ now: () => Number.NaN })()).toThrow("uuidv7: clock returned an invalid Unix millisecond value: NaN");
+    expect(() => createUuidv7({ now: () => Number.NaN })()).toThrow("generateUuidv7: clock returned an invalid Unix millisecond value: NaN");
   });
 
   it("throws when the clock returns Infinity", () => {
     expect(() => createUuidv7({ now: () => Number.POSITIVE_INFINITY })()).toThrow(
-      "uuidv7: clock returned an invalid Unix millisecond value: Infinity",
+      "generateUuidv7: clock returned an invalid Unix millisecond value: Infinity",
     );
   });
 
   it("throws when the clock returns a negative millisecond", () => {
-    expect(() => createUuidv7({ now: () => -1 })()).toThrow("uuidv7: clock returned an invalid Unix millisecond value: -1");
+    expect(() => createUuidv7({ now: () => -1 })()).toThrow("generateUuidv7: clock returned an invalid Unix millisecond value: -1");
   });
 
   it("throws when the timestamp exceeds the 48-bit field", () => {
     expect(() => createUuidv7({ now: frozenClock(0x1_0000_0000_0000) })()).toThrow(
-      "uuidv7: timestamp 281474976710656 exceeds the 48-bit unix_ts_ms field",
+      "generateUuidv7: timestamp 281474976710656 exceeds the 48-bit unix_ts_ms field",
     );
   });
 });
 
-describe("uuidv7 — generator isolation", () => {
+describe("generateUuidv7 — generator isolation", () => {
   it("gives each createUuidv7 generator independent counter state", () => {
     const clock = frozenClock(1_700_000_000_000);
     const a = createUuidv7({ now: clock });
@@ -205,9 +205,9 @@ describe("uuidv7 — generator isolation", () => {
   });
 });
 
-describe("uuidv7 — default generator", () => {
+describe("generateUuidv7 — default generator", () => {
   it("produces canonical, unique, sort-ordered IDs from the real clock", () => {
-    const ids = Array.from({ length: 500 }, uuidv7);
+    const ids = Array.from({ length: 500 }, generateUuidv7);
 
     for (const id of ids) expect(id).toMatch(UUIDV7_RE);
     expect(new Set(ids).size).toBe(500);
@@ -215,8 +215,8 @@ describe("uuidv7 — default generator", () => {
   });
 
   it("continues in sort order across separate calls", () => {
-    const first = uuidv7();
-    const second = uuidv7();
+    const first = generateUuidv7();
+    const second = generateUuidv7();
     expect(second > first).toBe(true);
   });
 });
@@ -234,88 +234,88 @@ function compareBytes(a: Uint8Array, b: Uint8Array): number {
   return a.length - b.length;
 }
 
-describe("uuidFromBytes", () => {
+describe("convertBytesToUuid", () => {
   it("renders a number[] — the shape D1 returns for a BLOB column", () => {
-    expect(uuidFromBytes(FIXTURE_BYTES)).toBe(FIXTURE_ID);
+    expect(convertBytesToUuid(FIXTURE_BYTES)).toBe(FIXTURE_ID);
   });
 
   it("renders a Uint8Array", () => {
-    expect(uuidFromBytes(new Uint8Array(FIXTURE_BYTES))).toBe(FIXTURE_ID);
+    expect(convertBytesToUuid(new Uint8Array(FIXTURE_BYTES))).toBe(FIXTURE_ID);
   });
 
   it("renders an ArrayBuffer", () => {
-    expect(uuidFromBytes(new Uint8Array(FIXTURE_BYTES).buffer)).toBe(FIXTURE_ID);
+    expect(convertBytesToUuid(new Uint8Array(FIXTURE_BYTES).buffer)).toBe(FIXTURE_ID);
   });
 
   it("honours byteOffset when handed a view into a larger buffer", () => {
     const padded = new Uint8Array([0xff, 0xff, ...FIXTURE_BYTES, 0xff]);
-    expect(uuidFromBytes(padded.subarray(2, 18))).toBe(FIXTURE_ID);
+    expect(convertBytesToUuid(padded.subarray(2, 18))).toBe(FIXTURE_ID);
   });
 
   it("zero-pads octets below 0x10", () => {
-    expect(uuidFromBytes(new Uint8Array(16))).toBe("00000000-0000-0000-0000-000000000000");
+    expect(convertBytesToUuid(new Uint8Array(16))).toBe("00000000-0000-0000-0000-000000000000");
   });
 
   it("throws on a short value", () => {
-    expect(() => uuidFromBytes(FIXTURE_BYTES.slice(0, 15))).toThrow("uuidFromBytes: expected 16 bytes, received 15");
+    expect(() => convertBytesToUuid(FIXTURE_BYTES.slice(0, 15))).toThrow("convertBytesToUuid: expected 16 bytes, received 15");
   });
 
   it("throws on a long value", () => {
-    expect(() => uuidFromBytes([...FIXTURE_BYTES, 0x00])).toThrow("uuidFromBytes: expected 16 bytes, received 17");
+    expect(() => convertBytesToUuid([...FIXTURE_BYTES, 0x00])).toThrow("convertBytesToUuid: expected 16 bytes, received 17");
   });
 
   it("throws on an empty value", () => {
-    expect(() => uuidFromBytes([])).toThrow("uuidFromBytes: expected 16 bytes, received 0");
+    expect(() => convertBytesToUuid([])).toThrow("convertBytesToUuid: expected 16 bytes, received 0");
   });
 });
 
-describe("uuidToBytes", () => {
+describe("convertUuidToBytes", () => {
   it("parses the canonical form to its 16 octets", () => {
-    expect([...uuidToBytes(FIXTURE_ID)]).toEqual(FIXTURE_BYTES);
+    expect([...convertUuidToBytes(FIXTURE_ID)]).toEqual(FIXTURE_BYTES);
   });
 
   it("accepts uppercase and emits identical bytes", () => {
-    expect([...uuidToBytes(FIXTURE_ID.toUpperCase())]).toEqual(FIXTURE_BYTES);
+    expect([...convertUuidToBytes(FIXTURE_ID.toUpperCase())]).toEqual(FIXTURE_BYTES);
   });
 
-  it("round-trips with uuidFromBytes", () => {
-    const id = uuidv7();
-    expect(uuidFromBytes(uuidToBytes(id))).toBe(id);
+  it("round-trips with convertBytesToUuid", () => {
+    const id = generateUuidv7();
+    expect(convertBytesToUuid(convertUuidToBytes(id))).toBe(id);
   });
 
   it("round-trips a value that arrived as a D1 number[]", () => {
-    const bytes = [...uuidv7Bytes()];
-    expect([...uuidToBytes(uuidFromBytes(bytes))]).toEqual(bytes);
+    const bytes = [...generateUuidv7Bytes()];
+    expect([...convertUuidToBytes(convertBytesToUuid(bytes))]).toEqual(bytes);
   });
 
   it("throws on an unhyphenated 32-character string", () => {
-    expect(() => uuidToBytes(FIXTURE_ID.replace(/-/g, ""))).toThrow("uuidToBytes: expected a canonical 36-character UUID");
+    expect(() => convertUuidToBytes(FIXTURE_ID.replace(/-/g, ""))).toThrow("convertUuidToBytes: expected a canonical 36-character UUID");
   });
 
   it("throws on a non-hex character", () => {
-    expect(() => uuidToBytes("0192f8a1-b2c3-7d4e-8f01-23456789zzzz")).toThrow("uuidToBytes: expected a canonical 36-character UUID");
+    expect(() => convertUuidToBytes("0192f8a1-b2c3-7d4e-8f01-23456789zzzz")).toThrow("convertUuidToBytes: expected a canonical 36-character UUID");
   });
 
   it("throws on a truncated string", () => {
-    expect(() => uuidToBytes("0192f8a1-b2c3-7d4e-8f01")).toThrow("uuidToBytes: expected a canonical 36-character UUID");
+    expect(() => convertUuidToBytes("0192f8a1-b2c3-7d4e-8f01")).toThrow("convertUuidToBytes: expected a canonical 36-character UUID");
   });
 
   it("throws on an empty string", () => {
-    expect(() => uuidToBytes("")).toThrow('uuidToBytes: expected a canonical 36-character UUID, received ""');
+    expect(() => convertUuidToBytes("")).toThrow('convertUuidToBytes: expected a canonical 36-character UUID, received ""');
   });
 });
 
-describe("uuidv7Bytes", () => {
+describe("generateUuidv7Bytes", () => {
   it("returns exactly 16 octets", () => {
-    expect(uuidv7Bytes().byteLength).toBe(16);
+    expect(generateUuidv7Bytes().byteLength).toBe(16);
   });
 
   it("sets the version nibble in the high half of octet 6", () => {
-    for (let i = 0; i < 50; i++) expect((uuidv7Bytes()[6] ?? 0) >>> 4).toBe(7);
+    for (let i = 0; i < 50; i++) expect((generateUuidv7Bytes()[6] ?? 0) >>> 4).toBe(7);
   });
 
   it("sets the variant bits in the high half of octet 8", () => {
-    for (let i = 0; i < 50; i++) expect((uuidv7Bytes()[8] ?? 0) & 0xc0).toBe(0x80);
+    for (let i = 0; i < 50; i++) expect((generateUuidv7Bytes()[8] ?? 0) & 0xc0).toBe(0x80);
   });
 
   it("encodes the clock's millisecond in the leading six octets", () => {
@@ -327,27 +327,27 @@ describe("uuidv7Bytes", () => {
     const generate = createUuidv7Bytes({ now: frozenClock(1_700_000_000_000) });
     const minted = Array.from({ length: 1000 }, generate);
 
-    expect([...minted].sort(compareBytes).map(uuidFromBytes)).toEqual(minted.map(uuidFromBytes));
-    expect(minted.map(uuidFromBytes).sort()).toEqual(minted.map(uuidFromBytes));
+    expect([...minted].sort(compareBytes).map(convertBytesToUuid)).toEqual(minted.map(convertBytesToUuid));
+    expect(minted.map(convertBytesToUuid).sort()).toEqual(minted.map(convertBytesToUuid));
   });
 
   it("keeps memcmp order across a counter rollover into a borrowed millisecond", () => {
     const generate = createUuidv7Bytes({ now: frozenClock(1_700_000_000_000) });
     const minted = Array.from({ length: 5000 }, generate);
 
-    expect(new Set(minted.map(uuidFromBytes)).size).toBe(5000);
-    expect([...minted].sort(compareBytes).map(uuidFromBytes)).toEqual(minted.map(uuidFromBytes));
+    expect(new Set(minted.map(convertBytesToUuid)).size).toBe(5000);
+    expect([...minted].sort(compareBytes).map(convertBytesToUuid)).toEqual(minted.map(convertBytesToUuid));
   });
 
   it("returns an independent buffer per call", () => {
-    const first = uuidv7Bytes();
+    const first = generateUuidv7Bytes();
     const snapshot = [...first];
-    uuidv7Bytes();
+    generateUuidv7Bytes();
     expect([...first]).toEqual(snapshot);
   });
 
-  it("shares one counter with uuidv7, so the two forms stay ordered against each other", () => {
-    const interleaved = Array.from({ length: 200 }, (_, i) => (i % 2 === 0 ? uuidv7() : uuidFromBytes(uuidv7Bytes())));
+  it("shares one counter with generateUuidv7, so the two forms stay ordered against each other", () => {
+    const interleaved = Array.from({ length: 200 }, (_, i) => (i % 2 === 0 ? generateUuidv7() : convertBytesToUuid(generateUuidv7Bytes())));
 
     expect(new Set(interleaved).size).toBe(200);
     expect([...interleaved].sort()).toEqual(interleaved);

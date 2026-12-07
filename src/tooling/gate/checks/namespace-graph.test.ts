@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
 import { checkNamespaceGraph, resolveNamespaces, validateNoEnumeration, validateNoValueCycles } from "./namespace-graph";
 import type { DeclaredGraph, EdgeKind, ExportsMap } from "./types";
@@ -153,7 +153,7 @@ describe("checkNamespaceGraph() — the vacuity refusal", () => {
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([
-      fail("`src` resolved no namespace from the export map — refusing to report a green namespace-graph gate that scanned nothing"),
+      createFailure("`src` resolved no namespace from the export map — refusing to report a green namespace-graph gate that scanned nothing"),
     ]);
     expect(result.summary).toBe("");
   });
@@ -163,7 +163,9 @@ describe("checkNamespaceGraph() — the vacuity refusal", () => {
     const result = checkNamespaceGraph({ root, exports: EXPORTS, graph: EMPTY_GRAPH });
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src` matched no source — refusing to report a green namespace-graph gate that scanned nothing")]);
+    expect(result.findings).toEqual([
+      createFailure("`src` matched no source — refusing to report a green namespace-graph gate that scanned nothing"),
+    ]);
     expect(result.summary).toBe("");
   });
 });
@@ -349,7 +351,7 @@ describe("checkNamespaceGraph() — an edge narrowed to named files of its targe
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([
-      fail(
+      createFailure(
         "`alpha` imports `src/beta/mod`, but `EDGE_MODULES` admits `alpha` into `beta` only through `src/beta/b.ts` — import from it, or name the module there",
         { file: "src/alpha/a.ts", line: 2 },
       ),

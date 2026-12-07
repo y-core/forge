@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { githubSlug, parseMarkdown, renderMarkdown, splitTableRow, validateMarkdown } from "./markdown-parse";
+import { deriveGithubSlug, parseMarkdown, renderMarkdown, splitTableRow, validateMarkdown } from "./markdown-parse";
 import type { MarkdownRules } from "./types";
 
 const ALIASED: MarkdownRules = { fence: { style: "backtick", requireLanguage: true, aliases: { typescript: "ts", sh: "bash" } } };
@@ -204,14 +204,14 @@ describe("validateMarkdown() — the report-only rules", () => {
   });
 });
 
-describe("githubSlug()", () => {
+describe("deriveGithubSlug()", () => {
   it("slugs a heading the way a browser anchors it", () => {
-    expect(githubSlug("1g. Transactions — batch() Is the Boundary")).toBe("1g-transactions--batch-is-the-boundary");
-    expect(githubSlug("4c. Structural Contracts — Cast-Free Platform Bindings")).toBe("4c-structural-contracts--cast-free-platform-bindings");
+    expect(deriveGithubSlug("1g. Transactions — batch() Is the Boundary")).toBe("1g-transactions--batch-is-the-boundary");
+    expect(deriveGithubSlug("4c. Structural Contracts — Cast-Free Platform Bindings")).toBe("4c-structural-contracts--cast-free-platform-bindings");
   });
 
   it("flattens an inline link, because a heading anchors as it renders", () => {
-    expect(githubSlug("See [the rule](./X.md)")).toBe("see-the-rule");
+    expect(deriveGithubSlug("See [the rule](./X.md)")).toBe("see-the-rule");
   });
 });
 

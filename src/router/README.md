@@ -10,11 +10,11 @@ Routes in a forge app are **data**: a map of names to `{ method, pattern }` pair
 what dispatch, URL generation, and middleware wiring all read, so a path exists in exactly one place.
 
 The namespace is a curated re-export of the [`@remix-run/fetch-router`](https://github.com/remix-run/fetch-router) engine and the
-[`@remix-run/route-pattern`](https://github.com/remix-run/route-pattern) URL helpers, plus forge's own `routePaths` and `createMethodFilter`. Pattern syntax
+[`@remix-run/route-pattern`](https://github.com/remix-run/route-pattern) URL helpers, plus forge's own `listRoutePaths` and `createMethodFilter`. Pattern syntax
 and the resource helpers are upstream's to document.
 
 ```ts
-import { createController, get, post, route, routePaths } from "@y-core/forge/router";
+import { createController, get, post, route, listRoutePaths } from "@y-core/forge/router";
 ```
 
 ---
@@ -99,7 +99,7 @@ routes.admin.logs.href(); // "/admin/logs"
 ```
 
 A nested name is addressed by its path through the map. The controller's `actions` object has the same shape. Prefer a base pattern to repeating
-the prefix in each child: a renamed mount point then changes one line, and every `href` and `routePaths` result follows it.
+the prefix in each child: a renamed mount point then changes one line, and every `href` and `listRoutePaths` result follows it.
 
 ---
 
@@ -162,16 +162,16 @@ params differ types its context on a route carrying only the params they share (
 
 ## Listing the paths a route map declares
 
-`routePaths` flattens the map into its declared path strings. It recurses into nested maps and keeps the declaration order. Use it to drive a
+`listRoutePaths` flattens the map into its declared path strings. It recurses into nested maps and keeps the declaration order. Use it to drive a
 navigation menu, a sitemap or a middleware loop from the routes themselves, instead of from a second hand-written list.
 
 ```ts
-import { createMethodFilter, routePaths } from "@y-core/forge/router";
+import { createMethodFilter, listRoutePaths } from "@y-core/forge/router";
 
-routePaths(routes); // every declared path, in order
-routePaths(routes, { method: "POST" }); // paths that serve POST
+listRoutePaths(routes); // every declared path, in order
+listRoutePaths(routes, { method: "POST" }); // paths that serve POST
 
-for (const path of routePaths(routes, { method: "POST" })) {
+for (const path of listRoutePaths(routes, { method: "POST" })) {
   app.use(path, createMethodFilter("POST", auditMutation));
 }
 ```

@@ -35,7 +35,7 @@ export function isGreaterThan(next: SemVer, prev: SemVer): boolean {
 }
 
 /** Returns `v` bumped by `kind`, resetting the lower components to zero. */
-export function bumpSemVer(v: SemVer, kind: BumpKind): SemVer {
+export function incrementSemVer(v: SemVer, kind: BumpKind): SemVer {
   switch (kind) {
     case "major":
       return { major: v.major + 1, minor: 0, patch: 0 };

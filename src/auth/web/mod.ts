@@ -43,7 +43,7 @@ export {
 } from "./guards";
 export type { AuthIdentity } from "./types";
 export type { AuthNavContext, AuthNavOptions } from "./types";
-export { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, authNav } from "./nav";
+export { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 export {
   authCtx,
   AUTH_PENDING_SIGNIN_SESSION_KEY,
@@ -81,7 +81,7 @@ export {
 } from "./loaders";
 export type { AuthIconName, AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions, AuthWebPaths } from "./types";
 export type { AuthAccountPaths, AuthAdminPaths, AuthEntryPaths, AuthPathMap } from "./types";
-export { authEnrolmentPaths, createAuthPaths } from "./paths";
+export { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
 export { registerAccount, registerAdmin, registerAuth } from "./register";
 export type {
   AuthPasskeyOffer,
@@ -99,17 +99,17 @@ export { AUTH_VIEW_GUARDS, resolveAuthView } from "./resolve";
 export type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
 export { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes, AUTH_ROUTE_GROUPS } from "./routes";
 export {
-  authAdminElevateSchema,
-  authAdminSearchSchema,
-  approvalSchema,
-  authAdminUserSchema,
-  authEmailChangeSchema,
-  authPasskeyLabelSchema,
-  authSessionRevokeSchema,
-  authSigninSchema,
-  authSignupSchema,
-  authTotpEnrolSchema,
-  authVerifySchema,
+  createAuthAdminElevateSchema,
+  createAuthAdminSearchSchema,
+  createApprovalSchema,
+  createAuthAdminUserSchema,
+  createAuthEmailChangeSchema,
+  createAuthPasskeyLabelSchema,
+  createAuthSessionRevokeSchema,
+  createAuthSigninSchema,
+  createAuthSignupSchema,
+  createAuthTotpEnrolSchema,
+  createAuthVerifySchema,
 } from "./schemas";
 export type { AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";

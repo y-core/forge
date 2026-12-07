@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { checkContrast, resolveColor } from "./contrast";
 import type { AcceptedRow, ContrastCheckConfig, ContrastPairInput, ParsedTheme } from "./types";
 
@@ -59,7 +59,7 @@ function fixture(light: string, options: FixtureOptions = {}): ContrastCheckConf
 }
 
 describe("checkContrast() — the floor", () => {
-  it("fails a pair below the floor that rounds up to it, which `liveRatios` also fails", () => {
+  it("fails a pair below the floor that rounds up to it, which `listLiveRatios` also fails", () => {
     // 4.4994:1 — `toFixed(2)` prints it as 4.50, so the message reads as a near-miss and the
     // verdict must still be red. Rounding before the comparison is what made the two disagree.
     const result = checkContrast(fixture("#158a00"));
@@ -95,7 +95,7 @@ describe("checkContrast() — the vacuity refusal", () => {
     const result = checkContrast({ ...fixture("#158a00"), pairs: [] });
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("no audited pairs — refusing to report a green contrast gate that measured nothing")]);
+    expect(result.findings).toEqual([createFailure("no audited pairs — refusing to report a green contrast gate that measured nothing")]);
     expect(result.summary).toBe("");
   });
 

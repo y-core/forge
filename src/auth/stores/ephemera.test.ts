@@ -4,7 +4,7 @@ import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "../../logging/redact";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database, D1DatabaseLike, D1Result } from "../../storage/db/types";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -12,10 +12,10 @@ import { purgeAuthEphemera } from "./ephemera";
 
 const AT = 1_700_000_000_000;
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(returned: (sql: string, params: unknown[]) => number = () => 0, options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1((sql, params) => Array.from({ length: returned(sql, params) }, (_, index) => ({ rowid: index + 1 })), options);
+  const db = createFakeD1((sql, params) => Array.from({ length: returned(sql, params) }, (_, index) => ({ rowid: index + 1 })), options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 

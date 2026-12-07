@@ -1,6 +1,15 @@
-import { applyStateAttrs } from "../contracts/state-attrs";
-import { asElement, closestAcross, contains, eventTarget, ownerDocument, ownerWindow, queryTrees, shadowTrees } from "./dom";
-import { effect } from "./signal";
+import { applyStateToElement } from "../contracts/state-attrs";
+import {
+  convertToElement,
+  findClosestAcross,
+  hasDescendant,
+  readEventTarget,
+  readOwnerDocument,
+  readOwnerWindow,
+  queryTrees,
+  findShadowTrees,
+} from "./dom";
+import { createEffect } from "./signal";
 import type { SignalRecord } from "./types";
 
 interface ControlElement extends HTMLElement {
@@ -58,14 +67,14 @@ export function paintControl(el: ControlElement, value: unknown): void {
       return;
     }
     if (el.getAttribute("aria-pressed") !== String(chosen)) el.setAttribute("aria-pressed", String(chosen));
-    if (el.hasAttribute("data-pressed") !== chosen) applyStateAttrs(el, { pressed: chosen });
+    if (el.hasAttribute("data-pressed") !== chosen) applyStateToElement(el, { pressed: chosen });
     return;
   }
   if (typeof value === "boolean") {
     if (el.checked !== value) el.checked = value;
     return;
   }
-  // The `value` setter on a file input throws `InvalidStateError` for anything but `""`, and `effect`
+  // The `value` setter on a file input throws `InvalidStateError` for anything but `""`, and `createEffect`
   // rethrows on its first run, which would leave every sibling control in the scope unbound.
   if (isFileInput(el)) return;
   if (typeof value === "number") {
@@ -91,8 +100,8 @@ export function paintControl(el: ControlElement, value: unknown): void {
 /** Two-way-binds every `[data-field]` control under `root` to `signals`, and returns a disposer. @public */
 export function bindControls<T extends Record<string, unknown>>(root: HTMLElement, signals: SignalRecord<T>): () => void {
   const onInteract = (event: Event) => {
-    const el = closestAcross<ControlElement>(asElement(eventTarget(event)), FIELD_SELECTOR);
-    if (!el || !contains(root, el)) return;
+    const el = findClosestAcross<ControlElement>(convertToElement(readEventTarget(event)), FIELD_SELECTOR);
+    if (!el || !hasDescendant(root, el)) return;
     const field = el.dataset.field as keyof T | undefined;
     if (field === undefined) return;
     const signal = signals[field];
@@ -103,39 +112,39 @@ export function bindControls<T extends Record<string, unknown>>(root: HTMLElemen
     signal.value = readControl(el, signal.value) as T[typeof field];
   };
 
-  let trees = shadowTrees(root);
+  let trees = findShadowTrees(root);
 
   // Every shadow root under a bound root is a consumer's, forge authoring none (`UI_SSR_COMPONENTS.md` §1k); a detached one still answers
   // `querySelectorAll`, so its stale hit would read as live and the control the swap put on screen would never be painted.
   const isStale = (tree: Element | Document | DocumentFragment): boolean => {
     const host = (tree as Partial<ShadowRoot>).host;
-    return host != null && !contains(root, host);
+    return host != null && !hasDescendant(root, host);
   };
 
   const paintField = (field: keyof T, value: unknown) => {
     const selector = `[data-field="${CSS.escape(String(field))}"]`;
     let found = trees.some(isStale) ? [] : queryTrees<ControlElement>(trees, selector);
     if (found.length === 0) {
-      trees = shadowTrees(root);
+      trees = findShadowTrees(root);
       found = queryTrees<ControlElement>(trees, selector);
     }
     for (const el of found) paintControl(el, value);
   };
 
-  const disposers = (Object.keys(signals) as Array<keyof T>).map((field) => effect(() => paintField(field, signals[field].value)));
+  const disposers = (Object.keys(signals) as Array<keyof T>).map((field) => createEffect(() => paintField(field, signals[field].value)));
 
-  const doc = ownerDocument(root);
+  const doc = readOwnerDocument(root);
   const lifetime = new AbortController();
   const onReset = (event: Event) => {
     const form = event.target as Node | null;
     if (!form) return;
-    const governed = contains(form, root) || queryTrees<ControlElement>(shadowTrees(root), FIELD_SELECTOR).some((el) => el.form === form);
+    const governed = hasDescendant(form, root) || queryTrees<ControlElement>(findShadowTrees(root), FIELD_SELECTOR).some((el) => el.form === form);
     if (!governed) return;
     // A reset the reader clicks drains microtasks between firing `reset` and reverting the controls,
     // so the repaint waits a task, which runs after the revert either way.
-    ownerWindow(root).setTimeout(() => {
+    readOwnerWindow(root).setTimeout(() => {
       if (lifetime.signal.aborted) return;
-      trees = shadowTrees(root);
+      trees = findShadowTrees(root);
       for (const field of Object.keys(signals) as Array<keyof T>) paintField(field, signals[field].value);
     }, 0);
   };

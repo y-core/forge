@@ -4,8 +4,8 @@ import type { Page } from "@playwright/test";
 import type { JSXNode } from "../../render/jsx/types";
 import { render } from "../../testing/render";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
-import { scopeAttrs } from "../contracts/scope-attrs";
-import { contrastRatio } from "../contracts/theme/color";
+import { createScopeAttrs } from "../contracts/scope-attrs";
+import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
 import { Menu } from "./menu";
 
@@ -36,7 +36,7 @@ async function menuMarkup(rows: Row[]): Promise<string> {
         id: row.id,
         for: row.keepOpen ? false : "file-menu",
         ...(row.disabled ? { disabled: true } : {}),
-        ...scopeAttrs({ onClick: "pick" }),
+        ...createScopeAttrs({ onClick: "pick" }),
         children: row.label,
       }),
     ),
@@ -1080,7 +1080,7 @@ async function ratioFailures(page: Page, label: string, color: string, behind: R
   const failing: string[] = [];
   for (const [against, value] of Object.entries(behind)) {
     const backdrop = await paintedHex(page, value);
-    const ratio = Number(contrastRatio(painted, backdrop).toFixed(2));
+    const ratio = Number(computeContrastRatio(painted, backdrop).toFixed(2));
     if (ratio < floor) failing.push(`${label} ${painted} on ${against} ${backdrop} = ${ratio}`);
   }
   return failing;

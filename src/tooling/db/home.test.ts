@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { CliError } from "../cli/errors";
 import { fakeDbIo } from "./db.fixture";
-import { appHome, clearLocalState, resolveHome, scratchHome, standbyHome, standbyStatePath, synthesizeHome } from "./home";
+import { appHome, clearLocalState, resolveHome, scratchHome, createStandbyHome, deriveStandbyStatePath, synthesizeHome } from "./home";
 import type { D1Entry, DbConfig } from "./types";
 
 const ENTRY: D1Entry = { binding: "DB", databaseName: "app-db", databaseId: null, previewDatabaseId: null };
@@ -206,10 +206,10 @@ describe("synthesizeHome() — under --env", () => {
   });
 });
 
-describe("standbyHome()", () => {
+describe("createStandbyHome()", () => {
   it("names the database after the app's and puts it under .forge/standby", () => {
     const io = fakeDbIo();
-    const home = standbyHome(dbConfig({ target: { place: "standby", database: null } }), io);
+    const home = createStandbyHome(dbConfig({ target: { place: "standby", database: null } }), io);
     expect([home.label, home.database, home.dir, home.synthesized]).toEqual([
       "standby",
       "app-db-standby",
@@ -220,17 +220,17 @@ describe("standbyHome()", () => {
 
   it("honours the database the target names", () => {
     const io = fakeDbIo();
-    const home = standbyHome(dbConfig({ target: { place: "standby", database: "rehearsal" } }), io);
+    const home = createStandbyHome(dbConfig({ target: { place: "standby", database: "rehearsal" } }), io);
     expect([home.database, home.dir]).toEqual(["rehearsal", "/app/.forge/standby/rehearsal"]);
   });
 });
 
-describe("standbyStatePath()", () => {
+describe("deriveStandbyStatePath()", () => {
   it("is the persist directory the standby home writes to, without writing anything", () => {
     const io = fakeDbIo();
     const config = dbConfig({ target: { place: "standby", database: null } });
-    expect(standbyStatePath(config)).toBe("/app/.forge/standby/app-db-standby/.wrangler/state");
-    expect(standbyHome(config, io).persistTo).toBe(standbyStatePath(config));
+    expect(deriveStandbyStatePath(config)).toBe("/app/.forge/standby/app-db-standby/.wrangler/state");
+    expect(createStandbyHome(config, io).persistTo).toBe(deriveStandbyStatePath(config));
   });
 });
 
@@ -271,9 +271,9 @@ describe("clearLocalState()", () => {
     expect(closedFirst).toBe(true);
   });
 
-  it("accepts a real standbyHome, which is the precondition `runStandbyReset` leans on", async () => {
+  it("accepts a real createStandbyHome, which is the precondition `runStandbyReset` leans on", async () => {
     const io = fakeDbIo({ [`/app/.forge/standby/app-db-standby/.wrangler/state/${STATE}`]: "" });
-    await clearLocalState(io, standbyHome(dbConfig({ target: { place: "standby", database: null } }), io));
+    await clearLocalState(io, createStandbyHome(dbConfig({ target: { place: "standby", database: null } }), io));
     expect(io.exists(`/app/.forge/standby/app-db-standby/.wrangler/state/${STATE}`)).toBe(false);
   });
 

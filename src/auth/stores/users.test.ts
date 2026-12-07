@@ -2,22 +2,22 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import type { AuthUser } from "../types";
 import { eventParams, securityEventText } from "./events.fixture";
 import { createUserStore } from "./users";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const HELD = { emailKey: "aurora@example.test", requestedAt: 5_000 };
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -30,7 +30,7 @@ function writerOf(
 
 function userRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: uuidToBytes(USER_ID),
+    id: convertUuidToBytes(USER_ID),
     email: "Aurora@Example.test",
     email_key: "aurora@example.test",
     email_verified_at: null,
@@ -80,7 +80,7 @@ describe("createUserStore — reads", () => {
   });
 
   it("reads a BLOB column back from bytes, an ArrayBuffer or a number array alike", async () => {
-    const bytes = uuidToBytes(USER_ID);
+    const bytes = convertUuidToBytes(USER_ID);
     for (const shape of [bytes, bytes.buffer, [...bytes]]) {
       const [client] = clientOf(() => [userRow({ id: shape })]);
       const found = await createUserStore(client).findById(USER_ID);
@@ -124,7 +124,7 @@ describe("createUserStore — writes", () => {
   it("moves the row only while it holds the address key and request stamp the link was minted against", async () => {
     const [client, db] = writerOf(() => 1);
     await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
-    expect(db.calls[0]?.params.slice(4)).toEqual([uuidToBytes(USER_ID), "aurora@example.test", 5_000]);
+    expect(db.calls[0]?.params.slice(4)).toEqual([convertUuidToBytes(USER_ID), "aurora@example.test", 5_000]);
   });
 
   it("records `email-changed` directly after the move and deletes every session the user holds, in the batch that moves the address", async () => {
@@ -144,8 +144,8 @@ describe("createUserStore — writes", () => {
           "DELETE FROM auth_sessions WHERE user_id = ? AND changes() > 0",
         ],
       ],
-      event: ["event-id", uuidToBytes(USER_ID), "email-changed", null, null, 9_000],
-      deleted: [uuidToBytes(USER_ID)],
+      event: ["event-id", convertUuidToBytes(USER_ID), "email-changed", null, null, 9_000],
+      deleted: [convertUuidToBytes(USER_ID)],
     });
   });
 
@@ -216,9 +216,9 @@ describe("createUserStore — the WebAuthn handle", () => {
     expect(db.calls.map((call) => ({ sql: call.sql.replace(/\s+/g, " ").trim(), params: call.params }))).toEqual([
       {
         sql: "UPDATE auth_users SET webauthn_id = ?, updated_at = ? WHERE id = ? AND webauthn_id IS NULL",
-        params: [HANDLE, 9_000, uuidToBytes(USER_ID)],
+        params: [HANDLE, 9_000, convertUuidToBytes(USER_ID)],
       },
-      { sql: "SELECT * FROM auth_users WHERE id = ?", params: [uuidToBytes(USER_ID)] },
+      { sql: "SELECT * FROM auth_users WHERE id = ?", params: [convertUuidToBytes(USER_ID)] },
     ]);
   });
 
@@ -302,7 +302,7 @@ describe("createUserStore — the address-change cooldown", () => {
     expect(db.calls.map((call) => [normalized(call.sql), call.params])).toEqual([
       [
         "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)",
-        [500_000, uuidToBytes(USER_ID), 200_000],
+        [500_000, convertUuidToBytes(USER_ID), 200_000],
       ],
     ]);
   });

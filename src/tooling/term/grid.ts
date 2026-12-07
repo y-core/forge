@@ -1,7 +1,7 @@
 import { BORDERS } from "./border";
 import type { BorderSlot, BorderStyle } from "./types";
 import type { DefinitionEntry, DefinitionOptions, GridColumn, GridOptions } from "./types";
-import { stringWidth, truncate } from "./width";
+import { measureStringWidth, truncate } from "./width";
 import { padAlign, wrapLines } from "./wrap";
 
 function toColumn(spec: string | GridColumn): GridColumn {
@@ -71,7 +71,7 @@ export function renderGrid(rows: readonly Readonly<Record<string, string>>[], op
   if (columns.length === 0) return [];
 
   const natural = columns.map((column) =>
-    Math.max(withHeader ? stringWidth(headerOf(column)) : 0, ...rows.map((row) => stringWidth(row[column.key] ?? ""))),
+    Math.max(withHeader ? measureStringWidth(headerOf(column)) : 0, ...rows.map((row) => measureStringWidth(row[column.key] ?? ""))),
   );
   const widths =
     options.maxWidth === undefined
@@ -113,7 +113,7 @@ export function renderGrid(rows: readonly Readonly<Record<string, string>>[], op
 }
 
 /** Renders `term` and `description` as two aligned columns, with descriptions wrapping to `width`. @public */
-export function definitionList(entries: readonly DefinitionEntry[], options: DefinitionOptions = {}): string[] {
+export function renderDefinitionList(entries: readonly DefinitionEntry[], options: DefinitionOptions = {}): string[] {
   return renderGrid(
     entries.map((entry) => ({ term: entry.term, description: entry.description })),
     {

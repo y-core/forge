@@ -16,7 +16,7 @@ export { applyMiddlewareChain } from "./middleware-chain";
 export type { RefuseAsFragmentOptions, RefusalPanel } from "./types";
 export { refuseAsFragment, refuseAsProblem } from "./refusal";
 export type { MetaOptions, MetaTag, OgType, PageMeta, RobotsDirective } from "./types";
-export { mergeMeta, metaTags } from "./meta";
+export { mergeMeta, renderMetaTags } from "./meta";
 export type { PageShell, ShellDocument, ShellSlot } from "./types";
 export { createPageShell, renderShell } from "./shell";
 export { readTurnstileKey } from "./turnstile";

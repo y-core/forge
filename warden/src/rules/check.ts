@@ -54,7 +54,7 @@ const LOOKAROUND = /\(\?<?[=!]|\\[1-9]/;
 const MATCH_CAP = 200;
 
 /** The `rg` command a detector stands for, so a reviewer can rerun it by hand. @public */
-export function rgArgv(detector: RgDetector): string[] {
+export function buildRgArgv(detector: RgDetector): string[] {
   return [
     "rg",
     "-n",
@@ -196,7 +196,7 @@ function readText(path: string): string | undefined {
 }
 
 /** Matches every `rg` detector of `rules` over the tree, a file list or a diff, line by line as `rg -n` does. @public */
-export function sweepRules(options: CheckOptions): Result<CheckReport, string> {
+export function matchRulePatterns(options: CheckOptions): Result<CheckReport, string> {
   const { root } = options;
   const ids = options.ids === undefined ? undefined : new Set(options.ids);
   if (ids !== undefined) {

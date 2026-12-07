@@ -172,23 +172,23 @@ These look wrong and are correct.
 | `node:fs` / `node:path` in `src/testing/snapshot.ts`, `src/testing/harness.ts` or `src/testing/d1/*.ts` | A node-only module of a mixed namespace: a fixture comparison reads the disk, a harness starts workerd and a local D1 runs under node, and each module is off the `./testing` barrel so no Worker-typed program can reach it — [`NAMESPACES.md`][n-4a] §4a, [`TEST_RUNNERS.md`][tr-7f] §7f |
 | `export const X = "…"` at module scope | A constant is not mutable state — [`CODE_RULES.md`][cr-1c] §1c |
 | A mutable module-scope `WeakMap` / `Map` cache in `ui/client` | Browser-only modules are exempt from the zero-global-state rule — [`CODE_RULES.md`][cr-1e] §1e. Keying on `Document` keeps it test-isolated without a reset export; the live instance is `announcers` in `src/ui/client/announce.ts` |
-| `contextVar` used inside forge source | It is the intended mechanism for a namespace's own accessors — [`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a |
+| `createContextVar` used inside forge source | It is the intended mechanism for a namespace's own accessors — [`ROUTING_AND_MIDDLEWARE.md`][ram-4a] §4a |
 | `sideEffects` entries in `package.json` | A deliberate bundler hint — [`UI_CLIENT_RUNTIME.md`][ucr-4] §4 |
 | A non-null assertion in a test file | Permitted by the `**/*.test.ts` oxlint override; the rule is `error` in production source |
-| `ok` / `err` not following `create*` | The one documented naming exception — [`FORGE_ERRORS.md`][fe-1a] §1a |
-| `authNav`, `authEnrolmentPaths`, `routePaths` or `fragmentResponse` not verb-first | A recorded carve-out: each names the value it returns — [`NAMESPACES.md`][n-5e] §5e |
+| `ok` / `err` not verb-first | The contract class — [`NAMESPACES.md`][n-5e] §5e, [`FORGE_ERRORS.md`][fe-1a] §1a |
+| `html`, `sql`, `cn`, `cva`, `jsx`, `jsxs` or `jsxDEV` not verb-first | The contract class: each keeps the name of the library it mirrors — [`NAMESPACES.md`][n-5e] §5e |
 | `serveObject` returning a `Response`, not a `Result` | A ratified boundary exception — [`FORGE_ERRORS.md`][fe-5e] §5e |
 | `Input` exported from both `ui/core` and `ui/controls` | Deliberate shadowing — [`NAMESPACES.md`][n-5b] §5b |
 | `@public` / `@internal` on a TSDoc line | Machine-readable visibility markers, explicitly budgeted — [`CODE_RULES.md`][cr-5a] §5a |
 | An inline comment of one or two lines carrying an external _why_ | The third budgeted form, subject to the conditions in [`CODE_RULES.md`][cr-5a] §5a |
 | A one-line note on an adversarial test fixture | The one test-side addition to the budget — [`CODE_RULES.md`][cr-5d] §5d |
 | A `page.evaluate` callback whose destructured parameter repeats an outer name | The callback runs in the browser realm and _cannot_ close over the Node-side binding; the repeated name is what documents the marshaled argument — §7b |
-| `[--tone:var(--color-…)]` arbitrary-property classes, and `bg-(--tone)` reading them | The tone mechanism, not a stray arbitrary value: `toneVariants` sets the properties and one recipe per appearance reads them — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
+| `[--tone:var(--color-…)]` arbitrary-property classes, and `bg-(--tone)` reading them | The tone mechanism, not a stray arbitrary value: `resolveToneClasses` sets the properties and one recipe per appearance reads them — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `state-invalid` or `cursor-pointer` passed as a separate `cn` argument, outside the base literal | Not an untidy call: the narrower recipe's group is a subset of an earlier one's, so folding it into the literal deletes it — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `data-size` on `Avatar`, `Turnstile`, or a field control | A presentational attribute carrying a chosen value, not a state hook — it is declared beside the state table rather than in it — [`STATE_ATTRIBUTES.md`][sa-2] §2 |
 | A `js:`-prefixed `hx-vals`/`hx-headers` left as a raw string | A ratified fail-open exception: a `js:` value is one htmx evaluates, so the control is that the value be developer-authored — [`HTMX.md`][h-7b] §7b, [`BOUNDARIES.md`][b-5c] §5c |
 | A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][b-5c] §5c |
-| A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `safeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
+| A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `sanitizeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
 
 ---
 
@@ -219,7 +219,7 @@ The rest of the category's hits are mostly false positives.
 | Rule | What it caught |
 | --- | --- |
 | `eslint/preserve-caught-error` | One site rethrowing with the message interpolated and no `cause`, discarding the original stack |
-| `eslint/no-shadow` | Locals shadowing an imported or same-module symbol the file also calls — `err` from `result` inside a `catch` in `csrf.ts`, and the exported `env()` builder in `config.ts` |
+| `eslint/no-shadow` | Locals shadowing an imported or same-module symbol the file also calls — `err` from `result` inside a `catch` in `csrf.ts` |
 
 `no-shadow`'s only sanctioned exception is the cross-realm `page.evaluate` case in §6.
 
@@ -240,7 +240,7 @@ _recurs_: every future correct `role="status"` would owe a fresh suppression. A 
 `control-has-associated-label`, `tabindex-no-positive`, `aria-proptypes` — because feeding a linter's own bad input is what those tests are for
 ([`TESTING.md`][t]).
 
-**Every written suppression is load-bearing**, and proven so by `report-unused-disable-directives-severity error` on `typeAwareLintStep`.
+**Every written suppression is load-bearing**, and proven so by `report-unused-disable-directives-severity error` on `createTypeAwareLintStep`.
 `rg "oxlint-disable-next-line jsx-a11y/" src/` lists them, and each directive states its reason after `--`. Directives are honored both in JSX
 attribute position and inside a `{/* … */}` container.
 
@@ -299,7 +299,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [n-5e]: ./NAMESPACES.md#5e-exported-factory-and-type-naming-convention
 [nd-2c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#2c-granting-an-exemption
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
-[ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor
+[ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-createcontextvar-typed-accessor
 [sa-2]: ./STATE_ATTRIBUTES.md#2-presentational-attributes-are-declared-too
 [t]: ../warden/canon/libs/TESTING.md
 [t-2a]: ../warden/canon/libs/TESTING.md#2a-test-file-selection-and-naming

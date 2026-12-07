@@ -10,7 +10,7 @@ When your route accepts a form, you cap its bytes before reading them, verify it
 This namespace does all three, and each is a separate function, so your route composes only what it needs.
 
 ```ts
-import { mintCsrf, parseFormData, formToObject, verifyTurnstile } from "@y-core/forge/form";
+import { issueCsrfToken, parseFormData, convertFormToObject, verifyTurnstile } from "@y-core/forge/form";
 ```
 
 **Most routes call almost none of it.** `defineAction` (`@y-core/forge/app`) runs the read, the bot guard and the parse itself, so a route names a
@@ -29,9 +29,9 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 import { createConfig, defineSecrets } from "@y-core/forge/config";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderSuccess } from "@y-core/forge/render/htmx";
-import { formMultilineText, formText, v } from "@y-core/forge/validation";
+import { createFormMultilineText, createFormText, v } from "@y-core/forge/validation";
 
 import { defineAction } from "./handlers"; // createHandlerFactory<Bindings, AppConfig>()
 import { routes } from "./routes";
@@ -52,9 +52,9 @@ applyMiddlewareChain<AppEnv>(app, {
 });
 
 const ContactSchema = v.strictObject({
-  name: v.pipe(formText(), v.minLength(2)),
-  email: v.pipe(formText(), v.email()),
-  message: v.pipe(formMultilineText(), v.minLength(10)),
+  name: v.pipe(createFormText(), v.minLength(2)),
+  email: v.pipe(createFormText(), v.email()),
+  message: v.pipe(createFormMultilineText(), v.minLength(10)),
 });
 
 const contactAction = defineAction(routes.contact, {
@@ -62,7 +62,7 @@ const contactAction = defineAction(routes.contact, {
   turnstile: { action: "contact" },
   handle: async (data) => {
     await sendEmail(data);
-    return fragmentResponse(renderSuccess("Thanks — we'll be in touch."));
+    return createFragmentResponse(renderSuccess("Thanks — we'll be in touch."));
   },
 });
 ```
@@ -76,17 +76,17 @@ bad key fails where the config resolves ([`INPUT_VALIDATION.md`][iv-5a] §5a). V
 
 ## Rendering the token into a form
 
-A form that posts back to its own page renders `await mintCsrf(c, c.url.pathname)` into `<Form csrfToken={…}>` from `@y-core/forge/ui/core`,
+A form that posts back to its own page renders `await issueCsrfToken(c, c.url.pathname)` into `<Form csrfToken={…}>` from `@y-core/forge/ui/core`,
 which writes both the hidden `_csrf` input and the `hx-headers` entry htmx submits it on. A form htmx or the browser submits by GET or DELETE gets
 the header alone, because those verbs put the form's fields in the URL. For a DELETE form that also works without JavaScript, see
 [`ui/core`'s form section][ui-form].
 
 ```tsx
-import { mintCsrf } from "@y-core/forge/form";
+import { issueCsrfToken } from "@y-core/forge/form";
 import { Form } from "@y-core/forge/ui/core";
 
 async function contactPage(c) {
-  return <Form csrfToken={await mintCsrf(c, c.url.pathname)} hx-post='/contact' />;
+  return <Form csrfToken={await issueCsrfToken(c, c.url.pathname)} hx-post='/contact' />;
 }
 ```
 
@@ -152,7 +152,7 @@ applyMiddlewareChain<AppEnv>(app, {
 });
 ```
 
-Nothing is minted on an excluded path either, so `mintCsrf` throws in a handler there.
+Nothing is minted on an excluded path either, so `issueCsrfToken` throws in a handler there.
 
 **`unboundPaths` names paths whose tokens carry no subject**, for a form that works without a session, such as a contact form beside a
 bound sign-out control. The token's target path decides, at mint and at verify, so one page can carry both. A malformed pattern throws at
@@ -218,18 +218,18 @@ registered with `app.use` runs before it. Without the chain no trust in Cloudfla
 
 ## Minting a token for another path
 
-When the form posts somewhere other than the page it renders on, mint a token for the path it posts to. `mintCsrf` uses the minter the CSRF
+When the form posts somewhere other than the page it renders on, mint a token for the path it posts to. `issueCsrfToken` uses the minter the CSRF
 policy put on the context, under the policy's own `subject`:
 
 ```ts
-import { mintCsrf } from "@y-core/forge/form";
+import { issueCsrfToken } from "@y-core/forge/form";
 
-const token = await mintCsrf(c, "/api/contact"); // throws if the CSRF policy does not cover this request
+const token = await issueCsrfToken(c, "/api/contact"); // throws if the CSRF policy does not cover this request
 ```
 
-**`mintCsrf` throws on a request that the policy does not cover**, so shared chrome such as a sign-out control renders only on paths outside its
-`exclude`. The token's target path decides its subject, so a token minted on an unbound page for a bound path is still bound
-([`INPUT_VALIDATION.md`][iv-3a] §3a). For the auth navbar, `authNav` (`@y-core/forge/auth/web`) mints its sign-out token this way.
+**`issueCsrfToken` throws on a request that the policy does not cover**, so shared chrome such as a sign-out control renders only on paths outside
+its `exclude`. The token's target path decides its subject, so a token minted on an unbound page for a bound path is still bound
+([`INPUT_VALIDATION.md`][iv-3a] §3a). For the auth navbar, `renderAuthNav` (`@y-core/forge/auth/web`) mints its sign-out token this way.
 
 ---
 
@@ -263,7 +263,7 @@ something the target can show:
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { createAnonymousSession } from "@y-core/forge/session";
 
 applyMiddlewareChain<AppEnv>(app, {
@@ -276,7 +276,7 @@ applyMiddlewareChain<AppEnv>(app, {
     ring: csrfRing,
     subject: "session",
   },
-  onRefuse: (_c, refusal) => fragmentResponse("<p>That did not go through. Reload the page and try again.</p>", refusal.status),
+  onRefuse: (_c, refusal) => createFragmentResponse("<p>That did not go through. Reload the page and try again.</p>", refusal.status),
 });
 ```
 
@@ -345,18 +345,18 @@ anything else signed under the same ring. It refuses the auth key ring, which `i
 
 ## Reading a body outside `defineAction`
 
-A handler that cannot use the pipeline reads the body with `parseFormData` and converts it with `formToObject`. The parse is memoized against the
-`Request`, so the CSRF check and the handler share one read of the stream.
+A handler that cannot use the pipeline reads the body with `parseFormData` and converts it with `convertFormToObject`. The parse is memoized against
+the `Request`, so the CSRF check and the handler share one read of the stream.
 
 ```ts
-import { csrfFieldCtx, formToObject, parseFormData } from "@y-core/forge/form";
+import { csrfFieldCtx, convertFormToObject, parseFormData } from "@y-core/forge/form";
 import { describeValidationIssue, v } from "@y-core/forge/validation";
 
 async function contactAction(c) {
   const formData = await parseFormData(c);
 
   const consumed = csrfFieldCtx.getOptional(c);
-  const body = formToObject(formData, { drop: new Set(consumed === undefined ? [] : [consumed]) });
+  const body = convertFormToObject(formData, { drop: new Set(consumed === undefined ? [] : [consumed]) });
 
   const parsed = v.safeParse(ContactSchema, body, { abortEarly: true });
   if (!parsed.success) {
@@ -369,10 +369,10 @@ async function contactAction(c) {
 **Under the CSRF policy, that `drop` is not optional.** Without it a strict schema refuses `_csrf` and the route rejects every legitimate request.
 Read the name from `csrfFieldCtx`, which carries the policy's `tokenField` ([`INPUT_VALIDATION.md`][iv-3a] §3a).
 
-`formToObject` carries **every** entry through: an absent field stays absent rather than becoming `""`, a repeated key arrives as an array rather
-than last-wins, a `File` survives, and the result has no prototype. Call `Object.hasOwn(body, name)` instead: `body.hasOwnProperty` is `undefined`,
-and calling it throws. Text normalization is the schema's job, via `formText()`, `formMultilineText()` and `formDigits()`
-([`INPUT_VALIDATION.md`][iv-1d] §1d).
+`convertFormToObject` carries **every** entry through: an absent field stays absent rather than becoming `""`, a repeated key arrives as an array
+rather than last-wins, a `File` survives, and the result has no prototype. Call `Object.hasOwn(body, name)` instead: `body.hasOwnProperty` is
+`undefined`, and calling it throws. Text normalization is the schema's job, via `createFormText()`, `createFormMultilineText()` and
+`createFormDigits()` ([`INPUT_VALIDATION.md`][iv-1d] §1d).
 
 `parseFormData` caps the body at `FORM_MAX_BYTES_DEFAULT` and takes `{ maxBytes }` to raise it; an oversized body rejects with an `Error`
 carrying `{ status: 413 }`.
@@ -466,7 +466,7 @@ since a testing secret throws there.
 [iv-2c]: ../../docs/INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit
 [iv-3a]: ../../docs/INPUT_VALIDATION.md#3a-the-csrf-policy--guard-mutating-routes
 [iv-3b]: ../../docs/INPUT_VALIDATION.md#3b-the-csrf-key-ring--import-and-rotation
-[iv-3c]: ../../docs/INPUT_VALIDATION.md#3c-mintcsrf--token-minting-for-form-injection
+[iv-3c]: ../../docs/INPUT_VALIDATION.md#3c-issuecsrftoken--token-minting-for-form-injection
 [iv-3d]: ../../docs/INPUT_VALIDATION.md#3d-createcsrftoken-and-verifycsrftoken--lower-level-api
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [iv-4b]: ../../docs/INPUT_VALIDATION.md#4b-guard-refusal-shape-and-its-residual-oracle

@@ -4,7 +4,7 @@ import type { Route } from "@remix-run/fetch-router/routes";
 
 import type { LogChannel, Logger, LogRecord } from "../logging/types";
 import type { RouteParams } from "../router/types";
-/** One enrolled factor on a `fakeAuthD1` user. @public */
+/** One enrolled factor on a `createFakeAuthD1` user. @public */
 export interface FakeAuthFactor {
   readonly kind: string;
   /** Canonical UUID; defaults to one derived from the row's position. */
@@ -17,7 +17,7 @@ export interface FakeAuthFactor {
   readonly confirmedAt?: number | null;
 }
 
-/** One account `fakeAuthD1` answers the auth stores with. @public */
+/** One account `createFakeAuthD1` answers the auth stores with. @public */
 export interface FakeAuthUser {
   /** Canonical UUID — the store binds it as the 16 `BLOB` bytes, which this does for you. */
   readonly id: string;
@@ -39,7 +39,7 @@ export interface TestContextOptions<Bindings = Record<string, unknown>, ConfigDa
   env?: Bindings;
   /** Resolved app config exposed as `c.config` and via `ConfigKey`. */
   config?: ConfigData;
-  /** Execution context exposed as `c.executionCtx`; defaults to `mockExecutionContext()`. */
+  /** Execution context exposed as `c.executionCtx`; defaults to `createMockExecutionContext()`. */
   executionCtx?: ExecutionContext;
   /** Request logger installed on the context; defaults to `nullLogger`. */
   logger?: Logger;
@@ -63,13 +63,13 @@ export interface CapturedLogs {
   records: readonly LogRecord[];
 }
 
-/** Options for `fakeKV`. @public */
+/** Options for `createFakeKV`. @public */
 export interface FakeKVOptions {
   /** Millisecond clock the expiry of every write is resolved and judged against; defaults to `Date.now`. */
   now?: () => number;
 }
 
-/** Options for `fakeCacheStorage`. @public */
+/** Options for `createFakeCacheStorage`. @public */
 export interface FakeCacheStorageOptions {
   /** Answers every request `addAll` makes; omitted, the network is unreachable and `addAll` rejects. */
   fetch?: (request: Request) => Promise<Response>;
@@ -77,7 +77,7 @@ export interface FakeCacheStorageOptions {
   baseUrl?: string;
 }
 
-/** Options for `fakeD1`. @public */
+/** Options for `createFakeD1`. @public */
 export interface FakeD1Options {
   /** Consulted before every executed statement; returning an `Error` makes that operation reject. */
   failOn?: (sql: string, params: unknown[]) => Error | null;

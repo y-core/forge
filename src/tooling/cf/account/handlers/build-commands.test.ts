@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { SyncResult } from "../../types";
-import { failsRun, pendingRows } from "../commands";
+import { isRunFailing, filterPendingRows } from "../commands";
 import { createBuildCommandsHandler } from "./build-commands";
 import type { HandlerContext } from "./types";
 
@@ -115,8 +115,8 @@ describe("createBuildCommandsHandler — a command that bypasses forge", () => {
   it("reports a production wrangler deploy as drift, so it is pending", async () => {
     const { results } = await reconcile(withScripts({}), { settings: production("npx wrangler deploy") });
     expect(results).toEqual([row("drift", `production · "npx wrangler deploy" runs "npx wrangler deploy" directly — ${PRODUCTION_FIX}`)]);
-    expect(pendingRows(results)).toEqual(results);
-    expect(failsRun(results)).toBe(false);
+    expect(filterPendingRows(results)).toEqual(results);
+    expect(isRunFailing(results)).toBe(false);
   });
 
   for (const command of ["npx wrangler versions upload", "npx wrangler preview"]) {
@@ -175,7 +175,7 @@ describe("createBuildCommandsHandler — a forge verb wrong for its scope", () =
       row("in-sync", 'production · "bun run deploy"'),
       row("drift", `previews · "bun run deploy" runs \`forge cf deploy\` through script "deploy", which deploys production — ${PREVIEWS_FIX}`),
     ]);
-    expect(pendingRows(results)).toEqual([results[1]]);
+    expect(filterPendingRows(results)).toEqual([results[1]]);
   });
 
   it("reports a production forge cf preview as drift", async () => {
@@ -221,7 +221,7 @@ describe("createBuildCommandsHandler — a forge verb given arguments it refuses
         'production · "npx forge cf deploy -- --env staging" passes "-- --env staging" to `forge cf deploy`, which refuses them before deploying anything — it takes only --env, --check, --secrets; drop them',
       ),
     ]);
-    expect(pendingRows(results)).toEqual(results);
+    expect(filterPendingRows(results)).toEqual(results);
   });
 
   it("reports a previews forge cf preview given a flag it does not take, naming the preview verb's flags", async () => {
@@ -260,7 +260,7 @@ describe("createBuildCommandsHandler — a command that runs forge", () => {
   it("reports a script running forge cf deploy as in sync, and sends only GETs", async () => {
     const { results, sent } = await reconcile(withScripts({ deploy: "forge cf deploy" }), { settings: production("bun run deploy") });
     expect(results).toEqual([row("in-sync", 'production · "bun run deploy"')]);
-    expect(pendingRows(results)).toEqual([]);
+    expect(filterPendingRows(results)).toEqual([]);
     expect(sent.map((r) => r.method)).toEqual(["GET", "GET"]);
   });
 
@@ -296,7 +296,7 @@ describe("createBuildCommandsHandler — what it cannot judge", () => {
     expect(results).toEqual([
       { resourceType: "build_commands", binding: "deploy_command", action: "unavailable", detail: "worker script · not deployed: worker" },
     ]);
-    expect(pendingRows(results)).toEqual([]);
+    expect(filterPendingRows(results)).toEqual([]);
   });
 
   it("reports a Worker with no Workers Builds configuration as unavailable", async () => {
@@ -309,7 +309,7 @@ describe("createBuildCommandsHandler — what it cannot judge", () => {
         detail: "worker script · no Workers Builds configuration for worker",
       },
     ]);
-    expect(pendingRows(results)).toEqual([]);
+    expect(filterPendingRows(results)).toEqual([]);
   });
 
   it("notes a token without Workers CI instead of failing the run", async () => {
@@ -318,14 +318,14 @@ describe("createBuildCommandsHandler — what it cannot judge", () => {
     expect(notes).toHaveLength(1);
     expect(notes?.[0]).toContain('"Workers CI"');
     expect(notes?.[0]).toEndWith("— the Workers Builds deploy commands are unchecked");
-    expect(failsRun(results)).toBe(false);
+    expect(isRunFailing(results)).toBe(false);
   });
 
   it("reports any other settings failure as an error that fails the run", async () => {
     const { results } = await reconcile(withScripts({}), { failSettings: { status: 500, codes: [1234], message: "Internal failure" } });
     expect(results).toHaveLength(1);
     expect(results[0]?.action).toBe("error");
-    expect(failsRun(results)).toBe(true);
+    expect(isRunFailing(results)).toBe(true);
   });
 });
 
@@ -400,7 +400,7 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
     const { results, notes } = await previewsOf({ failPreviews: { status: 404, codes: [7003] } });
     expect(results).toEqual(BASE_ROWS);
     expect(notes).toBeUndefined();
-    expect(failsRun(results)).toBe(false);
+    expect(isRunFailing(results)).toBe(false);
   });
 
   it("reports any other listing failure as one error row that fails the run", async () => {
@@ -408,7 +408,7 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
     expect(results).toHaveLength(3);
     expect(results[2]?.action).toBe("error");
     expect(results[2]?.detail).toContain("previews");
-    expect(failsRun(results)).toBe(true);
+    expect(isRunFailing(results)).toBe(true);
   });
 
   it("notes a listing refused for auth, keeping the base rows", async () => {

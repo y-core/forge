@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createColorize } from "../term/color";
-import { checkResult, fail, formatCheckResult, formatFinding, scannedNothing, warn } from "./finding";
+import { checkResult, createFailure, formatCheckResult, formatFinding, createEmptyScanResult, createWarning } from "./finding";
 
 describe("checkResult() — deriving the verdict", () => {
   it("is green when there is nothing to report", () => {
@@ -9,56 +9,56 @@ describe("checkResult() — deriving the verdict", () => {
   });
 
   it("is red when any finding is a fail", () => {
-    expect(checkResult([warn("a"), fail("b")], "…").ok).toBe(false);
+    expect(checkResult([createWarning("a"), createFailure("b")], "…").ok).toBe(false);
   });
 
   it("stays green when every finding is a warning", () => {
-    expect(checkResult([warn("a"), warn("b")], "…").ok).toBe(true);
+    expect(checkResult([createWarning("a"), createWarning("b")], "…").ok).toBe(true);
   });
 
   it("keeps findings in the order they were found", () => {
-    const result = checkResult([fail("first"), warn("second")], "…");
+    const result = checkResult([createFailure("first"), createWarning("second")], "…");
 
     expect(result.findings.map((finding) => finding.message)).toEqual(["first", "second"]);
   });
 });
 
-describe("fail() / warn()", () => {
+describe("createFailure() / createWarning()", () => {
   it("sets the level and carries the location through", () => {
-    expect(fail("broken", { file: "src/a.ts", line: 12 })).toEqual({ level: "fail", message: "broken", file: "src/a.ts", line: 12 });
+    expect(createFailure("broken", { file: "src/a.ts", line: 12 })).toEqual({ level: "fail", message: "broken", file: "src/a.ts", line: 12 });
   });
 
   it("omits absent location fields rather than setting them undefined", () => {
-    expect(Object.keys(warn("noted"))).toEqual(["level", "message"]);
+    expect(Object.keys(createWarning("noted"))).toEqual(["level", "message"]);
   });
 });
 
 describe("formatFinding()", () => {
   it("tags the level and states the message when there is no location", () => {
-    expect(formatFinding(fail("no [Unreleased] section"))).toBe("FAIL: no [Unreleased] section");
+    expect(formatFinding(createFailure("no [Unreleased] section"))).toBe("FAIL: no [Unreleased] section");
   });
 
   it("names the file when there is one", () => {
-    expect(formatFinding(fail("missing pragma", { file: "src/a.tsx" }))).toBe("FAIL src/a.tsx: missing pragma");
+    expect(formatFinding(createFailure("missing pragma", { file: "src/a.tsx" }))).toBe("FAIL src/a.tsx: missing pragma");
   });
 
   it("appends the line only when a file was given", () => {
-    expect(formatFinding(fail("bad", { file: "src/a.tsx", line: 4 }))).toBe("FAIL src/a.tsx:4: bad");
+    expect(formatFinding(createFailure("bad", { file: "src/a.tsx", line: 4 }))).toBe("FAIL src/a.tsx:4: bad");
   });
 
   it("opens the message with the rule id when the finding names one", () => {
-    expect([formatFinding(fail("msg", { rule: "x" })), formatFinding(warn("msg", { file: "src/a.ts", line: 2, rule: "x" }))]).toEqual([
-      "FAIL: [x] msg",
-      "warn src/a.ts:2: [x] msg",
-    ]);
+    expect([
+      formatFinding(createFailure("msg", { rule: "x" })),
+      formatFinding(createWarning("msg", { file: "src/a.ts", line: 2, rule: "x" })),
+    ]).toEqual(["FAIL: [x] msg", "warn src/a.ts:2: [x] msg"]);
   });
 
   it("marks a warning distinctly from a failure, so a reader can tell them apart at a glance", () => {
-    expect(formatFinding(warn("no link definition"))).toBe("warn: no link definition");
+    expect(formatFinding(createWarning("no link definition"))).toBe("warn: no link definition");
   });
 
   it("indents detail lines beneath the message as evidence", () => {
-    const rendered = formatFinding(fail("JSX contract violated", { file: "src/a.tsx", detail: ["missing: x", "line 4: y"] }));
+    const rendered = formatFinding(createFailure("JSX contract violated", { file: "src/a.tsx", detail: ["missing: x", "line 4: y"] }));
 
     expect(rendered).toBe("FAIL src/a.tsx: JSX contract violated\n    missing: x\n    line 4: y");
   });
@@ -70,13 +70,13 @@ describe("formatCheckResult()", () => {
   });
 
   it("prints the findings and withholds the summary on a failure", () => {
-    const rendered = formatCheckResult(checkResult([fail("broken", { file: "src/a.ts" })], "1 file scanned."));
+    const rendered = formatCheckResult(checkResult([createFailure("broken", { file: "src/a.ts" })], "1 file scanned."));
 
     expect(rendered).toBe("FAIL src/a.ts: broken");
   });
 
   it("still prints the summary when only warnings were reported", () => {
-    const rendered = formatCheckResult(checkResult([warn("noted")], "3 files scanned."));
+    const rendered = formatCheckResult(checkResult([createWarning("noted")], "3 files scanned."));
 
     expect(rendered).toBe("warn: noted\n  ok 3 files scanned.");
   });
@@ -86,11 +86,11 @@ describe("finding color", () => {
   const style = createColorize(1);
 
   it("reds the FAIL tag", () => {
-    expect(formatFinding(fail("broken"), style)).toBe(`${style.red("FAIL")}: broken`);
+    expect(formatFinding(createFailure("broken"), style)).toBe(`${style.red("FAIL")}: broken`);
   });
 
   it("yellows the warn tag", () => {
-    expect(formatFinding(warn("odd"), style)).toBe(`${style.yellow("warn")}: odd`);
+    expect(formatFinding(createWarning("odd"), style)).toBe(`${style.yellow("warn")}: odd`);
   });
 
   it("greens the ok that closes a passing result", () => {
@@ -98,29 +98,29 @@ describe("finding color", () => {
   });
 
   it("emits nothing but text when no styler is given", () => {
-    expect(formatFinding(fail("broken"))).toBe("FAIL: broken");
+    expect(formatFinding(createFailure("broken"))).toBe("FAIL: broken");
   });
 });
 
-describe("scannedNothing() — the refusal a check returns when its scan set is empty", () => {
+describe("createEmptyScanResult() — the refusal a check returns when its scan set is empty", () => {
   it("fails, so a check that matched nothing can never report green", () => {
-    expect(scannedNothing("`src` matched no source", "class-order").ok).toBe(false);
+    expect(createEmptyScanResult("`src` matched no source", "class-order").ok).toBe(false);
   });
 
   it("names what was empty and which gate is refusing", () => {
-    expect(scannedNothing("`src` matched no source", "class-order").findings).toEqual([
-      fail("`src` matched no source — refusing to report a green class-order gate that scanned nothing"),
+    expect(createEmptyScanResult("`src` matched no source", "class-order").findings).toEqual([
+      createFailure("`src` matched no source — refusing to report a green class-order gate that scanned nothing"),
     ]);
   });
 
   it("takes a verb, because a unit that is a config array was measured rather than scanned", () => {
-    expect(scannedNothing("no audited pairs", "contrast", "measured").findings).toEqual([
-      fail("no audited pairs — refusing to report a green contrast gate that measured nothing"),
+    expect(createEmptyScanResult("no audited pairs", "contrast", "measured").findings).toEqual([
+      createFailure("no audited pairs — refusing to report a green contrast gate that measured nothing"),
     ]);
   });
 
   it("carries an empty summary, which is what keeps the count off a refusal", () => {
-    expect(formatCheckResult(scannedNothing("`src` matched no source", "jsx"))).toBe(
+    expect(formatCheckResult(createEmptyScanResult("`src` matched no source", "jsx"))).toBe(
       "FAIL: `src` matched no source — refusing to report a green jsx gate that scanned nothing",
     );
   });

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { cloneElement, isValidElement } from "../../render/jsx/element";
 import type { FC, JSX, JSXNode, PropsWithChildren } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { fieldControlId } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -40,7 +40,11 @@ export const Field: FC<PropsWithChildren<FieldProps>> = ({
 }) => {
   const captionId = captionIdOf(children);
   return (
-    <div data-slot={slotToken("field-stack", inherited)} {...stateAttrs({ orientation })} class={cn(FIELD_LAYOUT[orientation], cls)} {...props}>
+    <div
+      data-slot={slotToken("field-stack", inherited)}
+      {...createStateAttrs({ orientation })}
+      class={cn(FIELD_LAYOUT[orientation], cls)}
+      {...props}>
       <span data-slot='field-stack-label' id={captionId} class='text-xs font-medium text-muted-foreground'>
         {label}
       </span>

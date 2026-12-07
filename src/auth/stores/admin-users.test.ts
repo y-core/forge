@@ -2,22 +2,22 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
-const ADMIN_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
+const ADMIN_ID = generateUuidv7();
 const GUARD = "(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)";
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -48,7 +48,7 @@ function removerOf(deleted: number): [D1Client, FakeDb] {
 
 function userRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: uuidToBytes(USER_ID),
+    id: convertUuidToBytes(USER_ID),
     email: "Aurora@Example.test",
     email_key: "aurora@example.test",
     email_verified_at: null,
@@ -67,7 +67,7 @@ describe("createAdminUserStore", () => {
     await createAdminUserStore(client).list({ limit: 10, after: OTHER_ID });
     expect(db.calls[0]?.sql).toContain("ORDER BY id DESC");
     expect(db.calls[0]?.sql).not.toContain("created_at");
-    expect(db.calls[0]?.params).toEqual([uuidToBytes(OTHER_ID), 10]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(OTHER_ID), 10]);
   });
 
   it("counts admins in one statement", async () => {
@@ -140,7 +140,7 @@ describe("createAdminUserStore", () => {
     const [client, db] = clientOf(() => []);
     await createAdminUserStore(client).search("ada", { after: OTHER_ID });
     expect(db.calls[0]?.sql).toContain("email_key >= ? AND email_key < ? AND id < ?");
-    expect(db.calls[0]?.params).toEqual(["ada", "adb", uuidToBytes(OTHER_ID), 50]);
+    expect(db.calls[0]?.params).toEqual(["ada", "adb", convertUuidToBytes(OTHER_ID), 50]);
   });
 });
 
@@ -154,12 +154,12 @@ describe("createAdminUserStore — resetFactors", () => {
   it("probes, records the reset under the acting admin, deletes every credential, factor and recovery code, revokes the access tokens, and deletes the sessions, in one batch", async () => {
     const [client, db] = resetterOf(1);
     expect(await createAdminUserStore(client).resetFactors(USER_ID, 9_000, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       { sql: "SELECT COUNT(*) AS present FROM auth_users WHERE id = ?", params: [key] },
       {
         sql: securityEventText({ guard: "EXISTS (SELECT 1 FROM auth_users WHERE id = ?)" }),
-        params: ["event-id", key, "factors-reset", null, uuidToBytes(ADMIN_ID), 9_000, key],
+        params: ["event-id", key, "factors-reset", null, convertUuidToBytes(ADMIN_ID), 9_000, key],
       },
       { sql: "DELETE FROM auth_credentials WHERE user_id = ?", params: [key] },
       { sql: "DELETE FROM auth_factors WHERE user_id = ?", params: [key] },
@@ -201,7 +201,7 @@ describe("createAdminUserStore — the sessions a deactivation ends", () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
     expect(await createAdminUserStore(client).setDeactivated(USER_ID, true, 9_000, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params }).toEqual({
       batches: [
         [
@@ -210,7 +210,7 @@ describe("createAdminUserStore — the sessions a deactivation ends", () => {
           "DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)",
         ],
       ],
-      event: ["event-id", key, "account-deactivated", null, uuidToBytes(ADMIN_ID), 9_000],
+      event: ["event-id", key, "account-deactivated", null, convertUuidToBytes(ADMIN_ID), 9_000],
       deleted: [key, key],
     });
   });
@@ -226,7 +226,7 @@ describe("createAdminUserStore — the sessions a deactivation ends", () => {
           securityEventText({ guard: "changes() > 0" }),
         ],
       ],
-      event: ["event-id", uuidToBytes(USER_ID), "account-reactivated", null, uuidToBytes(ADMIN_ID), 9_000],
+      event: ["event-id", convertUuidToBytes(USER_ID), "account-reactivated", null, convertUuidToBytes(ADMIN_ID), 9_000],
     });
   });
 
@@ -437,7 +437,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
     const [client, db] = writerOf(() => 1);
     const rotation = { replaces: new Uint8Array(32).fill(1), tokenHash: new Uint8Array(32).fill(2) };
     expect(await createAdminUserStore(client).claimFirstAdmin(USER_ID, 9_000, rotation)).toEqual({ ok: true, data: "changed" });
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     expect(db.calls.map((call, index) => [squashSql(call.sql), index === 1 ? eventParams(call.params) : call.params])).toEqual([
       [
         "UPDATE auth_users SET is_admin = 1, updated_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)",
@@ -484,8 +484,8 @@ describe("createAdminUserStore — the last-admin guard", () => {
     expect({ batches: batches.map((batch) => batch[1]), events }).toEqual({
       batches: [securityEventText({ guard: "changes() > 0" }), securityEventText({ guard: "changes() > 0" })],
       events: [
-        ["event-id", uuidToBytes(USER_ID), "admin-granted", null, uuidToBytes(ADMIN_ID), 9_000],
-        ["event-id", uuidToBytes(USER_ID), "admin-revoked", null, uuidToBytes(ADMIN_ID), 9_000],
+        ["event-id", convertUuidToBytes(USER_ID), "admin-granted", null, convertUuidToBytes(ADMIN_ID), 9_000],
+        ["event-id", convertUuidToBytes(USER_ID), "admin-revoked", null, convertUuidToBytes(ADMIN_ID), 9_000],
       ],
     });
   });

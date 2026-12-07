@@ -9,7 +9,7 @@ import { diffConfig } from "../config/diff";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, fixSecretsConfig, flipSelectorConfig, judgeSecretsConfig } from "./config";
+import { describeSecretsProblem, repairSecretsConfig, flipSelectorConfig, assessSecretsConfig } from "./config";
 import type { SecretsConfigProblem } from "./types";
 
 const roots: string[] = [];
@@ -26,7 +26,7 @@ const { definitions } = defineSecrets({
 const REQUIRED = { required: ["APP_KEY_A", "APP_KEY_B", "API_TOKEN"] };
 const SELECTED = { APP_KEY_ACTIVE: "A" };
 
-describe("judgeSecretsConfig", () => {
+describe("assessSecretsConfig", () => {
   const cases: { name: string; config: WranglerConfig; expected: SecretsConfigProblem[] }[] = [
     {
       name: "nothing for a config requiring exactly the declared names with a valid selector in every deployment",
@@ -102,7 +102,7 @@ describe("judgeSecretsConfig", () => {
 
   for (const { name, config, expected } of cases) {
     it(`reports ${name}`, () => {
-      expect(judgeSecretsConfig(config, definitions)).toEqual(expected);
+      expect(assessSecretsConfig(config, definitions)).toEqual(expected);
     });
   }
 });
@@ -143,26 +143,26 @@ describe("describeSecretsProblem", () => {
 
   it("prints no var value when a var shadows a secret", () => {
     const config: WranglerConfig = { name: "app", secrets: REQUIRED, vars: { ...SELECTED, API_TOKEN: "token-value-xyz" } };
-    const lines = judgeSecretsConfig(config, definitions).map(describeSecretsProblem);
+    const lines = assessSecretsConfig(config, definitions).map(describeSecretsProblem);
     expect([lines.length, lines.filter((line) => line.includes("token-value-xyz"))]).toEqual([1, []]);
   });
 });
 
-describe("fixSecretsConfig", () => {
-  it("leaves nothing for judgeSecretsConfig to report when no var shadows a secret", () => {
+describe("repairSecretsConfig", () => {
+  it("leaves nothing for assessSecretsConfig to report when no var shadows a secret", () => {
     const config: WranglerConfig = { name: "app", env: { staging: {} } };
-    expect(judgeSecretsConfig(fixSecretsConfig(config, definitions), definitions)).toEqual([]);
+    expect(assessSecretsConfig(repairSecretsConfig(config, definitions), definitions)).toEqual([]);
   });
 
   it("writes `required` in declaration order, replacing a stale list, in every block", () => {
     const config: WranglerConfig = { name: "app", secrets: { required: ["OLD_SECRET", "API_TOKEN"] }, vars: SELECTED, env: { staging: {} } };
-    const fixed = fixSecretsConfig(config, definitions);
+    const fixed = repairSecretsConfig(config, definitions);
     expect([fixed.secrets, fixed.env?.staging?.secrets]).toEqual([REQUIRED, REQUIRED]);
   });
 
   it('adds a missing selector as "A" and keeps one already set to "B"', () => {
     const config: WranglerConfig = { name: "app", vars: { MODE: "prod" }, env: { staging: { vars: { APP_KEY_ACTIVE: "B" } }, dev: {} } };
-    const fixed = fixSecretsConfig(config, definitions);
+    const fixed = repairSecretsConfig(config, definitions);
     expect([fixed.vars, fixed.env?.staging?.vars, fixed.env?.dev?.vars]).toEqual([
       { MODE: "prod", APP_KEY_ACTIVE: "A" },
       { APP_KEY_ACTIVE: "B" },
@@ -172,8 +172,8 @@ describe("fixSecretsConfig", () => {
 
   it("removes no var, so a var shadowing a secret is still reported for a person to delete", () => {
     const config: WranglerConfig = { name: "app", vars: { ...SELECTED, API_TOKEN: "token-value" } };
-    const fixed = fixSecretsConfig(config, definitions);
-    expect([fixed.vars, judgeSecretsConfig(fixed, definitions)]).toEqual([
+    const fixed = repairSecretsConfig(config, definitions);
+    expect([fixed.vars, assessSecretsConfig(fixed, definitions)]).toEqual([
       { ...SELECTED, API_TOKEN: "token-value" },
       [{ kind: "var-shadows-secret", prefix: "", name: "API_TOKEN" }],
     ]);
@@ -181,12 +181,12 @@ describe("fixSecretsConfig", () => {
 
   it("keeps the other members of an existing secrets block", () => {
     const config = { name: "app", secrets: { required: [], note: "kept" }, vars: SELECTED } as WranglerConfig;
-    expect(fixSecretsConfig(config, definitions).secrets).toEqual({ ...REQUIRED, note: "kept" });
+    expect(repairSecretsConfig(config, definitions).secrets).toEqual({ ...REQUIRED, note: "kept" });
   });
 
   it("leaves the input config untouched", () => {
     const config: WranglerConfig = { name: "app", env: { staging: {} } };
-    fixSecretsConfig(config, definitions);
+    repairSecretsConfig(config, definitions);
     expect(config).toEqual({ name: "app", env: { staging: {} } });
   });
 });
@@ -228,7 +228,7 @@ describe("flipSelectorConfig", () => {
   });
 });
 
-describe("fixSecretsConfig written back, as `cf sync --commit` writes it", () => {
+describe("repairSecretsConfig written back, as `cf sync --commit` writes it", () => {
   function wranglerFile(source: string): string {
     const dir = mkdtempSync(join(tmpdir(), "forge-secrets-fix-"));
     roots.push(dir);
@@ -252,11 +252,11 @@ describe("fixSecretsConfig written back, as `cf sync --commit` writes it", () =>
   it("writes a file that judges clean, every comment kept", () => {
     const path = wranglerFile(DRIFTED);
     const loaded = loadWranglerConfig(path);
-    const write = writeWranglerConfig(loaded, fixSecretsConfig(loaded.config, definitions));
+    const write = writeWranglerConfig(loaded, repairSecretsConfig(loaded.config, definitions));
     const written = readFileSync(path, "utf-8");
     const comments = ["// the worker", "// drifted", "// staging has neither block"].filter((comment) => written.includes(comment));
 
-    expect([write.ok, judgeSecretsConfig(loadWranglerConfig(path).config, definitions), comments.length]).toEqual([true, [], 3]);
+    expect([write.ok, assessSecretsConfig(loadWranglerConfig(path).config, definitions), comments.length]).toEqual([true, [], 3]);
   });
 
   it("writes nothing to a config already in step", () => {
@@ -268,7 +268,7 @@ describe("fixSecretsConfig written back, as `cf sync --commit` writes it", () =>
 }
 `);
     const loaded = loadWranglerConfig(path);
-    const write = writeWranglerConfig(loaded, fixSecretsConfig(loaded.config, definitions));
+    const write = writeWranglerConfig(loaded, repairSecretsConfig(loaded.config, definitions));
     expect(write).toEqual({ ok: true, data: { path, written: false, edits: 0 } });
   });
 });

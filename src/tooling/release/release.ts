@@ -7,10 +7,10 @@ import { createCommand } from "../cli/command";
 import { loadConfigModule } from "../cli/config-module";
 import type { Command } from "../cli/types";
 import { worktreeChanges } from "../cli/worktree";
-import { changelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
+import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import type { ChangelogParse } from "../gate/types";
-import { definitionList } from "../term/grid";
+import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
 import {
   commit,
@@ -113,7 +113,7 @@ function bodyMatchesManifest(changelog: ChangelogParse, manifest: string | null,
   const body = changelog.data.versions.find((heading) => heading.version === version)?.body;
   try {
     const recorded = (JSON.parse(manifest) as Record<string, unknown>)[version];
-    return body !== undefined && recorded === changelogSectionDigest(body);
+    return body !== undefined && recorded === deriveChangelogSectionDigest(body);
   } catch {
     return false;
   }
@@ -475,7 +475,7 @@ export function createReleaseCommand(
 
       // One definition list rather than four literals whose alignment lived inside the label
       // strings, where renaming one silently misaligned the other three.
-      for (const line of definitionList(
+      for (const line of renderDefinitionList(
         [
           { term: "previous:", description: result.previous ?? "(none)" },
           { term: "next:", description: `${version}  (${result.reason})` },

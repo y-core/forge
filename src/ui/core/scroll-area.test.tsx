@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { ScrollArea } from "./scroll-area";
 
@@ -23,39 +23,39 @@ describe("ScrollArea", () => {
   });
 
   it("defaults to a vertical region and says so in the state attribute", async () => {
-    expect(attrsOf(await render(<ScrollArea />))).toEqual({ "data-slot": "scroll-area", "data-orientation": "vertical" });
+    expect(readAttributes(await render(<ScrollArea />))).toEqual({ "data-slot": "scroll-area", "data-orientation": "vertical" });
   });
 
   it("carries a horizontal orientation through without changing the containing box, which the viewport's overflow already handles", async () => {
     const html = await render(<ScrollArea orientation='horizontal' />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "scroll-area", "data-orientation": "horizontal" });
-    expect(variantClasses(html, await render(<ScrollArea />))).toEqual({ added: [], dropped: [] });
+    expect(readAttributes(html)).toEqual({ "data-slot": "scroll-area", "data-orientation": "horizontal" });
+    expect(diffClasses(html, await render(<ScrollArea />))).toEqual({ added: [], dropped: [] });
   });
 
   it("appends a caller class after its own, so a caller sizes the box the viewport scrolls inside", async () => {
-    expect(classesOf(await render(<ScrollArea class='h-48 w-64' />)).at(-1)).toBe("w-64");
+    expect(readClasses(await render(<ScrollArea class='h-48 w-64' />)).at(-1)).toBe("w-64");
   });
 
   it("keeps its own slot token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<ScrollArea data-slot='log-pane' />), "data-slot")).toBe("scroll-area log-pane");
+    expect(readAttribute(await render(<ScrollArea data-slot='log-pane' />), "data-slot")).toBe("scroll-area log-pane");
   });
 });
 
 describe("ScrollArea.Viewport", () => {
   it("is a named tab stop, because a keyboard user who cannot reach the region cannot scroll it", async () => {
-    expect(attrsOf(await viewport())).toEqual({ "data-slot": "scroll-area-viewport", "aria-label": "Log", tabindex: "0" });
+    expect(readAttributes(await viewport())).toEqual({ "data-slot": "scroll-area-viewport", "aria-label": "Log", tabindex: "0" });
   });
 
   it("is the element that scrolls, bounded by an inherited max-height so it cannot spill out of the root", async () => {
-    const classes = classesOf(await viewport());
+    const classes = readClasses(await viewport());
 
     expect(classes.filter((token) => token.startsWith("over"))).toEqual(["overflow-auto", "overscroll-contain"]);
     expect(classes.filter((token) => token.startsWith("max-h"))).toEqual(["max-h-[inherit]"]);
   });
 
   it("lets a caller class override the conflicting overflow utility rather than stacking on it", async () => {
-    expect(variantClasses(await viewport({ class: "overflow-hidden" }), await viewport())).toEqual({
+    expect(diffClasses(await viewport({ class: "overflow-hidden" }), await viewport())).toEqual({
       added: ["overflow-hidden"],
       dropped: ["overflow-auto"],
     });
@@ -64,7 +64,7 @@ describe("ScrollArea.Viewport", () => {
   it("merges a caller class last and keeps its own slot token ahead of an inherited one", async () => {
     const html = await viewport({ class: "p-2", "data-slot": "log-viewport" });
 
-    expect(classesOf(html).at(-1)).toBe("p-2");
-    expect(attrOf(html, "data-slot")).toBe("scroll-area-viewport log-viewport");
+    expect(readClasses(html).at(-1)).toBe("p-2");
+    expect(readAttribute(html, "data-slot")).toBe("scroll-area-viewport log-viewport");
   });
 });

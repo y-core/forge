@@ -10,7 +10,7 @@ You keep a value that outlives the request — a cached response, a flag set, a 
 through a codec you choose, keeps several logical stores apart in one namespace with a prefix, and answers each call with a `Result`.
 
 ```ts
-import { createKVStore, jsonCodec } from "@y-core/forge/storage/kv";
+import { createKVStore, createJsonCodec } from "@y-core/forge/storage/kv";
 ```
 
 ---
@@ -21,13 +21,13 @@ Check the binding at app level, then resolve the store in the handler with its o
 `required: false` alone; under the default it throws, so the non-null assertion is correct here:
 
 ```ts
-import { jsonCodec, resolveKVStore, validateKVBinding } from "@y-core/forge/storage/kv";
+import { createJsonCodec, resolveKVStore, validateKVBinding } from "@y-core/forge/storage/kv";
 
 app.use("*", validateKVBinding("SESSIONS_KV"));
 
 const sessions = resolveKVStore<Bindings, StoredSession>(c, {
   binding: (c) => c.env.SESSIONS_KV,
-  store: { codec: jsonCodec<StoredSession>() },
+  store: { codec: createJsonCodec<StoredSession>() },
 })!;
 ```
 
@@ -39,9 +39,9 @@ Why the resolver throws on an absent binding while every read answers a `Result`
 ## Caching values in KV
 
 ```ts
-import { createKVStore, jsonCodec } from "@y-core/forge/storage/kv";
+import { createKVStore, createJsonCodec } from "@y-core/forge/storage/kv";
 
-const cache = createKVStore<Flags>(c.env.CACHE, { codec: jsonCodec<Flags>(), prefix: "flags", defaultTtl: 3600 });
+const cache = createKVStore<Flags>(c.env.CACHE, { codec: createJsonCodec<Flags>(), prefix: "flags", defaultTtl: 3600 });
 
 // Read-through: returns the cached value, or computes it, writes it, and returns it.
 const flags = await cache.getOrSet("v1", () => fetchFlagsFromOrigin(), { ttl: 300 });
@@ -66,13 +66,13 @@ The codec is the one choice `createKVStore` makes you think about: it selects bo
 through every operation.
 
 ```ts
-import { bytesCodec, createKVStore, textCodec } from "@y-core/forge/storage/kv";
+import { createBytesCodec, createKVStore, createTextCodec } from "@y-core/forge/storage/kv";
 
-const tokens = createKVStore<string>(c.env.TOKENS, { codec: textCodec() }); // strings on the wire, unchanged
-const blobs = createKVStore<Uint8Array>(c.env.BLOBS, { codec: bytesCodec() }); // Uint8Array here, ArrayBuffer there
+const tokens = createKVStore<string>(c.env.TOKENS, { codec: createTextCodec() }); // strings on the wire, unchanged
+const blobs = createKVStore<Uint8Array>(c.env.BLOBS, { codec: createBytesCodec() }); // Uint8Array here, ArrayBuffer there
 ```
 
-`jsonCodec<T>()` is the default, for records and arrays. Which to pick for a given namespace is [`STORAGE_BINDINGS.md`][sb-2a] §2a's.
+`createJsonCodec<T>()` is the default, for records and arrays. Which to pick for a given namespace is [`STORAGE_BINDINGS.md`][sb-2a] §2a's.
 
 The store reads with the wire form that a custom codec's `type` names, so `decode` receives that form and no other.
 
@@ -84,12 +84,12 @@ The store reads with the wire form that a custom codec's `type` names, so `decod
 `@y-core/forge/storage/r2` takes the same option.
 
 ```ts
-import { jsonCodec, resolveKVStore } from "@y-core/forge/storage/kv";
+import { createJsonCodec, resolveKVStore } from "@y-core/forge/storage/kv";
 
 const logStore = resolveKVStore<Bindings>(c, {
   binding: (c) => c.env.LOGS_KV,
   required: false, // null when absent — drop the KV log channel locally
-  store: { codec: jsonCodec() },
+  store: { codec: createJsonCodec() },
 });
 ```
 
@@ -102,13 +102,13 @@ Declare the same binding `optional: true` in the env schema so the registered ch
 ## Testing against a fake namespace
 
 The store is written against `KVNamespaceLike`, a structural contract that describes only the surface forge calls, so a stub implementing that
-much is accepted with no cast ([`STORAGE_BINDINGS.md`][sb-4c] §4c). `fakeKV` from `@y-core/forge/testing` is one:
+much is accepted with no cast ([`STORAGE_BINDINGS.md`][sb-4c] §4c). `createFakeKV` from `@y-core/forge/testing` is one:
 
 ```ts
-import { createKVStore, jsonCodec } from "@y-core/forge/storage/kv";
-import { fakeKV } from "@y-core/forge/testing";
+import { createKVStore, createJsonCodec } from "@y-core/forge/storage/kv";
+import { createFakeKV } from "@y-core/forge/testing";
 
-const kv = createKVStore<StoredSession>(fakeKV({ "sess||abc": JSON.stringify(session) }), { codec: jsonCodec<StoredSession>(), prefix: "sess" });
+const kv = createKVStore<StoredSession>(createFakeKV({ "sess||abc": JSON.stringify(session) }), { codec: createJsonCodec<StoredSession>(), prefix: "sess" });
 ```
 
 Seed the fake in the **stored** key space, not the store's: its keys carry the `prefix||` join, because that is what the store writes. The fakes

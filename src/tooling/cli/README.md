@@ -169,7 +169,7 @@ Choose the primitive by what you do with the outcome:
 | Run a tool and read stdout and stderr separately, e.g. to parse JSON from stdout | `captureStreams` |
 | Assert several tools up front, each with its own install hint | `requireTools` |
 | Ask whether an executable is on `PATH` | `hasTool` |
-| Ask whether the thing a tool needs is there | `probeOk` |
+| Ask whether the thing a tool needs is there | `isCommandRunnable` |
 | Make `node_modules/.bin` resolvable to everything you spawn afterwards | `insertPath` |
 
 [`proc.ts`](./proc.ts) owns each signature and the options it takes.
@@ -190,12 +190,12 @@ reported as a non-zero exit. Without it, no deadline applies, because gate steps
 from a kill or a failed start.
 
 **Probe for the thing, not for the CLI that uses it.** `hasTool` runs `<cmd> --version`, which passes vacuously when the CLI is installed but the
-browser, the service or the credential it needs is not. That case needs a probe command of its own, and `probeOk` runs it:
+browser, the service or the credential it needs is not. That case needs a probe command of its own, and `isCommandRunnable` runs it:
 
 ```ts
-import { probeOk } from "@y-core/forge/tooling/cli";
+import { isCommandRunnable } from "@y-core/forge/tooling/cli";
 
-if (!probeOk("docker", ["compose", "ps", "--status=running", "--quiet"])) {
+if (!isCommandRunnable("docker", ["compose", "ps", "--status=running", "--quiet"])) {
   throw new Error("no running container — docker compose up -d");
 }
 ```
@@ -271,7 +271,7 @@ const forgeRoot = resolveAppRoot(resolve(dirname(fileURLToPath(import.meta.url))
 ```
 
 **Nothing here walks the disk looking for a marker file.** A root is stated or derived, never discovered ([`BUILD_TOOLING.md`][bt-2h] §2h). Call
-`installedAppRoot()` instead when an uninstalled forge should yield `undefined` rather than throw.
+`findInstalledAppRoot()` instead when an uninstalled forge should yield `undefined` rather than throw.
 
 ---
 

@@ -1,6 +1,6 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { matchedRoutePattern } from "../context/route-pattern";
 import { getAppContext } from "../context/types";
 import { createLogger } from "./logger";
@@ -8,7 +8,7 @@ import { serializeError } from "./serialize-error";
 import type { Logger, LogLevel, RequestLoggerOptions } from "./types";
 
 /** Typed accessor for the per-request logger that `createRequestLogger` sets on the context. @public */
-export const requestLog = contextVar<Logger>("logger");
+export const requestLog = createContextVar<Logger>("logger");
 
 /** The context's request logger bound to `source`, or `fallback` when no request logger is set. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access

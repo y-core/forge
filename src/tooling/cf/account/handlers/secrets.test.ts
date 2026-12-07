@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { defineSecrets } from "../../../../config/secrets";
 import { v } from "../../../../validation/validation";
-import { createSyncAccountCommand, failsRun } from "../commands";
+import { createSyncAccountCommand, isRunFailing } from "../commands";
 import { syncBindings } from "../engine";
 import { createSecretsHandler } from "./secrets";
 
@@ -347,7 +347,7 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
       sent.map((s) => `${s.method} ${s.url}`),
       results.map((row) => [row.remoteName, row.binding, row.action, row.action === "error" ? row.detail : ""]),
       notes,
-      failsRun(results),
+      isRunFailing(results),
     ]).toEqual([
       [`GET ${BASE}/app/secrets`, `GET ${BASE}/app-staging/secrets`],
       [
@@ -364,7 +364,7 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
 
   it("treats an unpruned stale name as nothing to write: no error row, and the run does not fail", async () => {
     const { results, sent } = await reconcile(false, { app: ["APP_KEY_A", "APP_KEY_B", "OLD_KEY"] }, { env: null, processEnv: SANDBOX });
-    expect([writes(sent), results.map((row) => [row.binding, row.action]), failsRun(results)]).toEqual([
+    expect([writes(sent), results.map((row) => [row.binding, row.action]), isRunFailing(results)]).toEqual([
       [],
       [
         ["APP_KEY", "in-sync"],

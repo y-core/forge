@@ -1,21 +1,21 @@
 export {
   ACCENT_RAMP,
   CHROMA_MAX,
-  contrastRatio,
+  computeContrastRatio,
   GRAY_RAMP,
-  hexToOklch,
-  oklabToLinearSrgb,
-  oklchCss,
-  oklchToHex,
-  relativeLuminance,
-  srgbGamma,
-  toSrgbGamut,
+  convertHexToOklch,
+  convertOklabToLinearSrgb,
+  formatOklchCss,
+  convertOklchToHex,
+  computeRelativeLuminance,
+  applySrgbGamma,
+  convertToSrgbGamut,
 } from "./color";
 export type { Mode, Oklch, Ramp } from "./types";
 export type { Scale } from "./types";
 export { ACCEPTED_CONTRAST } from "./contrast-accepted";
 export type { AcceptedContrastRow } from "./types";
-export { ACCENT_CONTRAST, CONTRAST_PAIRS, CRITERION, scalePairs, sideStep } from "./contrast-pairs";
+export { ACCENT_CONTRAST, CONTRAST_PAIRS, CRITERION, listScalePairs, resolveSideStep } from "./contrast-pairs";
 export type { ContrastPair, ContrastSide, Criterion, ScalePair, ScaleSide } from "./types";
 export type { SideStep } from "./types";
 export {
@@ -28,29 +28,29 @@ export {
   COPY_TARGETS,
   CUSTOMISE_SCOPE,
   DIALS,
-  dialQuery,
+  formatDialQuery,
   HEX_ATTR,
-  leverRows,
-  lightDark,
-  liveRatios,
+  listLeverRows,
+  formatLightDark,
+  listLiveRatios,
   matchPreset,
   PRESET_ACTION,
   PRESET_CUSTOM,
   PRESET_FIELDS,
   PRESET_PARAM,
   RADIUS_PROPERTY,
-  ratioKey,
+  deriveRatioKey,
   SCALE_ROW_ATTR,
   SCALE_ROWS,
   SCHEME_PRESETS,
   SHAPE_PROPERTIES,
   type ScaleFamily,
   STEP_SEGMENTS,
-  scaleVars,
-  schemeCss,
-  shapeVars,
+  listScaleVars,
+  formatSchemeCss,
+  listShapeVars,
   splitLightDark,
-  stepProperty,
+  deriveStepProperty,
 } from "./theme-contract";
 export type { CopyTarget, Dial, DialValues, GeneratedTheme, LiveRatio } from "./types";
 export type { SchemePreset } from "./types";

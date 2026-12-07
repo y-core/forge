@@ -3,9 +3,17 @@ import { resolve } from "node:path";
 
 import { classGroup } from "../../../ui/core/utils/class-groups";
 import { utilityOf } from "../../../ui/core/utils/cn";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { blankComments, endOfCssString, isTestSource, lineAt, resolveSources, stringLiterals, unresolvedSourceEntries } from "./source-scan";
+import {
+  maskComments,
+  endOfCssString,
+  isTestSource,
+  findLineAtIndex,
+  resolveSources,
+  extractStringLiterals,
+  unresolvedSourceEntries,
+} from "./source-scan";
 import type { ContrastPairInput, FadedTextCheckConfig } from "./types";
 
 const SCANNED = (name: string): boolean => (/\.tsx?$/.test(name) || name.endsWith(".css")) && !isTestSource(name);
@@ -99,7 +107,7 @@ function judgeToken(
   if (strength === "unmeasurable") {
     seen.add(key);
     return [
-      fail(`\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`, {
+      createFailure(`\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`, {
         file,
         line,
       }),
@@ -111,7 +119,7 @@ function judgeToken(
     if (heldBy(tokens, chain.join(":"), strength, pairs)) return [];
     seen.add(key);
     return [
-      fail(
+      createFailure(
         `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the color beside it and audit a pair whose foreground carries \`alpha: ${strength}\``,
         { file, line },
       ),
@@ -122,7 +130,7 @@ function judgeToken(
   if (pairs.some((pair) => pair.foreground.token === color && pair.foreground.alpha === strength)) return [];
   seen.add(key);
   return [
-    fail(
+    createFailure(
       `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${strength}\``,
       { file, line },
     ),
@@ -164,7 +172,7 @@ function paintsOnlyDisabled(prelude: string): boolean {
 }
 
 function appliedFades(file: string, source: string, pairs: readonly ContrastPairInput[]): Finding[] {
-  const css = blankComments(source);
+  const css = maskComments(source);
   const preludes: string[] = [];
   const findings: Finding[] = [];
   const seen = new Set<string>();
@@ -174,9 +182,12 @@ function appliedFades(file: string, source: string, pairs: readonly ContrastPair
     if (char === '"' || char === "'") {
       const end = endOfCssString(css, i);
       if (end === -1) {
-        const line = lineAt(css, i);
+        const line = findLineAtIndex(css, i);
         findings.push(
-          fail(`a \`${char}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`, { file, line }),
+          createFailure(`a \`${char}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`, {
+            file,
+            line,
+          }),
         );
         break;
       }
@@ -192,7 +203,7 @@ function appliedFades(file: string, source: string, pairs: readonly ContrastPair
       continue;
     }
     if (statement.trim().startsWith("@apply") && !preludes.some(paintsOnlyDisabled)) {
-      const line = lineAt(css, statementStart + statement.indexOf("@apply"));
+      const line = findLineAtIndex(css, statementStart + statement.indexOf("@apply"));
       const tokens = statement.trim().slice("@apply".length).split(/\s+/).filter(Boolean);
       for (const token of tokens) findings.push(...judgeToken(file, line, token, tokens, pairs, seen));
     }
@@ -202,11 +213,11 @@ function appliedFades(file: string, source: string, pairs: readonly ContrastPair
 }
 
 /** Every fade below full strength in one file — class strings, or `@apply` in a stylesheet — that no disabled state or audited alpha pair holds. @public */
-export function fadedText(file: string, source: string, pairs: readonly ContrastPairInput[]): Finding[] {
+export function findFadedText(file: string, source: string, pairs: readonly ContrastPairInput[]): Finding[] {
   if (file.endsWith(".css")) return appliedFades(file, source, pairs);
   const findings: Finding[] = [];
   const seen = new Set<string>();
-  for (const literal of stringLiterals(source)) {
+  for (const literal of extractStringLiterals(source)) {
     const tokens = literal.text.split(/\s+/).filter(Boolean);
     for (const token of tokens) findings.push(...judgeToken(file, literal.line, token, tokens, pairs, seen));
   }
@@ -220,8 +231,8 @@ export function checkFadedText(config: FadedTextCheckConfig): CheckResult {
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const files = resolveSources(root, sources, SCANNED);
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "faded-text");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "faded-text");
 
-  const findings = files.flatMap((file) => fadedText(file, readFileSync(resolve(root, file), "utf-8"), pairs));
+  const findings = files.flatMap((file) => findFadedText(file, readFileSync(resolve(root, file), "utf-8"), pairs));
   return checkResult(findings, `${files.length} files scanned.`);
 }

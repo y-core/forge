@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createColorize } from "../term/color";
-import { checkResult, fail, warn } from "./finding";
+import { checkResult, createFailure, createWarning } from "./finding";
 import {
   commandFailures,
   findingFailures,
@@ -261,25 +261,25 @@ describe("formatFindingBlock()", () => {
   });
 
   it("indents each finding to the depth a command step's failure excerpt uses", () => {
-    expect(formatFindingBlock([fail("barrel omits `parseThing`", { file: "src/tooling/gate/mod.ts", line: 12 })])).toBe(
+    expect(formatFindingBlock([createFailure("barrel omits `parseThing`", { file: "src/tooling/gate/mod.ts", line: 12 })])).toBe(
       "    FAIL src/tooling/gate/mod.ts:12: barrel omits `parseThing`",
     );
   });
 
   it("indents a finding's evidence lines too, rather than letting them escape the block", () => {
-    expect(formatFindingBlock([fail("two subpaths unresolved", { detail: ["./ui/gallery", "./ui/chrome"] })])).toBe(
+    expect(formatFindingBlock([createFailure("two subpaths unresolved", { detail: ["./ui/gallery", "./ui/chrome"] })])).toBe(
       ["    FAIL: two subpaths unresolved", "        ./ui/gallery", "        ./ui/chrome"].join("\n"),
     );
   });
 
   it("keeps warnings in the block, since a passing step is the only place they are ever printed", () => {
-    expect(formatFindingBlock([warn("622 lines exceeds the 600-line target", { file: "docs/A.md" })])).toBe(
+    expect(formatFindingBlock([createWarning("622 lines exceeds the 600-line target", { file: "docs/A.md" })])).toBe(
       "    warn docs/A.md: 622 lines exceeds the 600-line target",
     );
   });
 
   it("renders every finding in order, never truncating to a tail the way captured output is", () => {
-    const findings = Array.from({ length: 40 }, (_, index) => fail(`finding ${index}`));
+    const findings = Array.from({ length: 40 }, (_, index) => createFailure(`finding ${index}`));
 
     expect(formatFindingBlock(findings).split("\n")).toHaveLength(40);
   });

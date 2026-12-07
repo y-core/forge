@@ -1,8 +1,8 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogAlertAttrs, dialogNameAttrs } from "../contracts/dialog-contract";
-import { stateAttrs } from "../contracts/state-attrs";
+import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogAlertAttrs, createDialogNameAttrs } from "../contracts/dialog-contract";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { DialogAlertFlags, DialogNaming, PhysicalSide } from "../contracts/types";
 import { createDialogParts } from "./dialog-parts";
 import { slotToken } from "./utils/as-child";
@@ -57,14 +57,14 @@ const DrawerRoot: FC<DrawerProps> = ({
       id={id}
       data-slot={slotToken("drawer", inherited)}
       role={alerting.role}
-      {...dialogNameAttrs(id, { label, labelledby, titled })}
-      aria-labelledby={mergeIdRefs(ownLabelledBy, [dialogNameAttrs(id, { label, labelledby, titled })["aria-labelledby"]])}
+      {...createDialogNameAttrs(id, { label, labelledby, titled })}
+      aria-labelledby={mergeIdRefs(ownLabelledBy, [createDialogNameAttrs(id, { label, labelledby, titled })["aria-labelledby"]])}
       aria-describedby={mergeIdRefs(describedBy, [alerting["aria-describedby"]])}
       {...(open && !openModal ? { open: true } : {})}
       {...(openModal ? { "data-scope": DIALOG_SCOPE, [DIALOG_OPEN_MODAL_ATTR]: "" } : {})}
       {...(open && !openModal ? {} : { closedby: alerting.closedby })}
       class={cn(DRAWER_BASE, DRAWER_AXIS[side], cls)}
-      {...stateAttrs({ side })}
+      {...createStateAttrs({ side })}
       {...props}>
       {children}
     </dialog>

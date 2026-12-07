@@ -52,13 +52,13 @@ const APPEARANCE_RECIPES = Object.fromEntries(
 ) as Record<Appearance, string>;
 
 /** Resolves the `tone` × `appearance` paint every toned control composes over, its hover feedback included. @public */
-export const toneVariants = cva({
+export const resolveToneClasses = cva({
   variants: { tone: TONE_VARS, appearance: APPEARANCE_RECIPES },
   defaultVariants: { tone: "neutral", appearance: "solid" },
 });
 
-/** Resolves the same paint as {@link toneVariants} without the hover feedback, for a toned surface the pointer cannot act on. @public */
-export const toneSurface = cva({
+/** Resolves the same paint as {@link resolveToneClasses} without the hover feedback, for a toned surface the pointer cannot act on. @public */
+export const resolveToneSurfaceClasses = cva({
   variants: { tone: TONE_VARS, appearance: APPEARANCE_PAINT },
   defaultVariants: { tone: "neutral", appearance: "solid" },
 });

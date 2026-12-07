@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Badge } from "./badge";
 import { TONES } from "./utils/tone";
@@ -19,11 +19,11 @@ describe("Badge", () => {
   });
 
   it("stamps both axes as attributes, so a variant is readable without reading a class list", async () => {
-    expect(attrsOf(await chip())).toEqual({ "data-slot": "badge", "data-tone": "neutral", "data-appearance": "soft" });
+    expect(readAttributes(await chip())).toEqual({ "data-slot": "badge", "data-tone": "neutral", "data-appearance": "soft" });
   });
 
   it("names the tone it was given on the attribute a stylesheet and a reader both key on", async () => {
-    expect(attrsOf(await chip({ tone: "warning", appearance: "solid" }))).toEqual({
+    expect(readAttributes(await chip({ tone: "warning", appearance: "solid" }))).toEqual({
       "data-slot": "badge",
       "data-tone": "warning",
       "data-appearance": "solid",
@@ -31,7 +31,7 @@ describe("Badge", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await chip({ tone: "primary" }), await chip());
+    const { added, dropped } = diffClasses(await chip({ tone: "primary" }), await chip());
 
     expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -41,36 +41,36 @@ describe("Badge", () => {
   it("paints no hover fill in any tone or appearance, since a badge takes no pointer action", async () => {
     const appearances = ["solid", "soft", "outline"] as const;
     const chips = await Promise.all(TONES.flatMap((tone) => appearances.map((appearance) => chip({ tone, appearance }))));
-    expect(chips.flatMap((html) => classesOf(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
+    expect(chips.flatMap((html) => readClasses(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
   });
 
   it("gives the solid appearance its own fill and evicts the soft one it conflicts with", async () => {
-    expect(variantClasses(await chip({ appearance: "solid" }), await chip())).toEqual({
+    expect(diffClasses(await chip({ appearance: "solid" }), await chip())).toEqual({
       added: ["border-transparent", "bg-(--tone)", "text-(--tone-fg)", "[--focus-ring:var(--tone-fg)]"],
       dropped: ["border-(--tone-soft-border)", "bg-(--tone-soft)", "text-(--tone-soft-fg)", "[--focus-ring:var(--color-ring)]"],
     });
   });
 
   it("gives the outline appearance a border in the tone's own text color and no fill", async () => {
-    const { added } = variantClasses(await chip({ appearance: "outline" }), await chip());
+    const { added } = diffClasses(await chip({ appearance: "outline" }), await chip());
 
     expect(added).toEqual(["border-(--tone-text)", "bg-transparent", "text-(--tone-text)"]);
   });
 
   it("tightens the padding and drops a type step at the sm size, which nothing but the classes says", async () => {
-    expect(variantClasses(await chip({ size: "sm" }), await chip())).toEqual({
+    expect(diffClasses(await chip({ size: "sm" }), await chip())).toEqual({
       added: ["px-2", "py-px", "text-[0.6875rem]"],
       dropped: ["px-2.5", "py-0.5", "text-xs"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Badge class='uppercase'>New</Badge>)).at(-1)).toBe("uppercase");
+    expect(readClasses(await render(<Badge class='uppercase'>New</Badge>)).at(-1)).toBe("uppercase");
   });
 
   it("forwards an id and a data attribute, with the value escaped", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Badge id='b1' data-note='a&b'>
             x

@@ -34,7 +34,7 @@ audience: consumer
 - §3 Contrast audit contract: the pair list forge measures itself against
 - §3a Audited pairs and criteria: the declaration the gate consumes, and what a pair records
 - §3b Exemptions are recorded, not omitted: a mandatory reason, a pinned value, and no third state
-- §3c The live readout reuses the audit: why `liveRatios` measures the same pairs, and what it cannot measure
+- §3c The live readout reuses the audit: why `listLiveRatios` measures the same pairs, and what it cannot measure
 - §3d Focus rings read against their surface: the audited row, the fill the gray step fails, and why the choice is per-appearance
 - §4 A status hue holds its fill: the accent ramp's shape applied to the status intents
 - §4a One value cannot be fill and text: the defect the hold fixes, and what flips instead
@@ -58,8 +58,8 @@ prose here; [`SOURCE_OF_TRUTH.md`][sot-2d] §2d registers the dial contract and 
 
 ### 1a. The dial declaration and its units
 
-**A dial is declared once, in `DIALS`, and carries everything about itself.** So `dialQuery`, `leverRows` and a customizer's loader, sliders and
-browser scope all read one row, and adding a dial is a data edit rather than a change in each of them.
+**A dial is declared once, in `DIALS`, and carries everything about itself.** So `formatDialQuery`, `listLeverRows` and a customizer's loader,
+sliders and browser scope all read one row, and adding a dial is a data edit rather than a change in each of them.
 
 **One unit convention is not derivable and is therefore stated: a chroma dial carries thousandths.** A dial steps in whole numbers, and
 `buildTheme` divides on the way in. A reader who assumes the dial value is the OKLCh chroma is out by three orders of magnitude, and the scheme
@@ -67,15 +67,15 @@ still renders.
 
 ### 1b. The query string is the whole state
 
-**Every dial travels in the query string, so a loader needs nothing else.** Each dial declares its own parameter and `dialQuery` writes all of
+**Every dial travels in the query string, so a loader needs nothing else.** Each dial declares its own parameter and `formatDialQuery` writes all of
 them, an absent or non-finite value as the dial's fallback. A loader that reads the dials from the query string alone needs no storage, no cookie
 and no server-side session. A scheme is therefore a link: sharing one is sharing the URL, and reloading is reproducing it exactly.
 
 **This is why a customizer built on it needs no pre-paint script**: [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b reserves one for state the server cannot
 know, and every dial arrives in the request.
 
-**Nothing in the contract navigates.** `dialQuery` returns the equivalent link as a string, so a browser half can repaint in place and _publish_
-that link rather than write it into the address bar — a drag then costs no history entry and no request.
+**Nothing in the contract navigates.** `formatDialQuery` returns the equivalent link as a string, so a browser half can repaint in place and
+_publish_ that link rather than write it into the address bar — a drag then costs no history entry and no request.
 
 ### 1c. Presets: fitted aliases, not a second source
 
@@ -110,7 +110,7 @@ the same cascade a scheme uses. Its name deliberately does not start with `theme
 [`UI_CLASS_COMPOSITION.md`][ucc-2f] §2f names as overloaded between color and width, so the width recipe is declared as a static utility in
 `forge-ui.css` where `cn` reads its compiled signature unambiguously.
 
-**The shape dials in `DIALS` drive these tokens directly**, as `--radius` is (§2c); `SHAPE_PROPERTIES` and `shapeVars` own which are dialled.
+**The shape dials in `DIALS` drive these tokens directly**, as `--radius` is (§2c); `SHAPE_PROPERTIES` and `listShapeVars` own which are dialled.
 `--radius-selector`, `--border-width` and `--elevation` are not, because each is a look a shape file chooses rather than a quantity a slider should
 move.
 
@@ -135,7 +135,7 @@ a color a byte off what renders.
 
 ### 2b. One OKLab conversion, two gamut policies
 
-**`src/ui/contracts/theme/color.ts` owns the arithmetic** — `oklabToLinearSrgb` and the `srgbGamma` transfer function, both `@public`.
+**`src/ui/contracts/theme/color.ts` owns the arithmetic** — `convertOklabToLinearSrgb` and the `applySrgbGamma` transfer function, both `@public`.
 `src/ui/assets/build/color.ts` and the gate's `src/tooling/gate/checks/color.ts` import them; a third copy is where the three would drift
 apart while every test kept passing.
 
@@ -144,15 +144,15 @@ _outgoing_ edges only: other namespaces can import it, and it imports from none.
 hold the shared function, which `@y-core/forge/ui/contracts/theme` publishes.
 
 **Both gamut policies exist, and only one of them is a policy of its own.** Reducing chroma at constant lightness and hue, as CSS Color 4 specifies,
-is what any emitted coordinate needs, so it lives once in `toSrgbGamut` beside the arithmetic; `ui/assets/build`'s `oklchToSrgb` composes over it
-and converts the mapped coordinate rather than restating the bisection. The gate's `oklchToPaintedHex` **clips per channel**, because a browser
-clips and a conformance measurement is valid only when it matches what is painted. That is the one separate policy.
-`src/tooling/gate/checks/color.test.ts` pins both: the two agree on the conversion, and `oklchToPaintedHex(0.505, 0.213, 27.518)` is asserted to be
-`#c10007` and explicitly _not_ the chroma-reduced `#bf000f`.
+is what any emitted coordinate needs, so it lives once in `convertToSrgbGamut` beside the arithmetic; `ui/assets/build`'s `oklchToSrgb` composes
+over it and converts the mapped coordinate rather than restating the bisection. The gate's `convertOklchToPaintedHex` **clips per channel**, because
+a browser clips and a conformance measurement is valid only when it matches what is painted. That is the one separate policy.
+`src/tooling/gate/checks/color.test.ts` pins both: the two agree on the conversion, and `convertOklchToPaintedHex(0.505, 0.213, 27.518)` is asserted
+to be `#c10007` and explicitly _not_ the chroma-reduced `#bf000f`.
 
 **A translucent foreground is blended the way a browser composites it, and the result is a model rather than a pixel match.** The gate's
-`compositeOver` blends in gamma-encoded sRGB, not in linear light, and `color.test.ts` pins that. An engine rounds an opacity layer on its own
-terms, so a painted pixel can differ slightly from the gate's figure; a pair that passes only by that margin passes on the model, not on every
+`computeCompositeColor` blends in gamma-encoded sRGB, not in linear light, and `color.test.ts` pins that. An engine rounds an opacity layer on its
+own terms, so a painted pixel can differ slightly from the gate's figure; a pair that passes only by that margin passes on the model, not on every
 screen.
 
 ### 2c. The emitter meets the declaration contract
@@ -175,7 +175,8 @@ rem, each radius as an offset from `--radius`, which heads the block so the radi
 into ([`UI_CLIENT_RUNTIME.md`][ucr-2i] §2i), owned by [`UI_SSR_COMPONENTS.md`][usc-1a] §1a.
 
 **The consequence is a real constraint on that page, not an implementation detail.** Server-rendered markup carries the _structure_ of the preview
-and the _keys_ the painter writes into — `SCALE_ROW_ATTR`, `HEX_ATTR` and `ratioKey` name them — and the color arrives only once the scope resumes.
+and the _keys_ the painter writes into — `SCALE_ROW_ATTR`, `HEX_ATTR` and `deriveRatioKey` name them — and the color arrives only once the scope
+resumes.
 
 ---
 
@@ -215,19 +216,19 @@ These properties make the list a contract rather than a suppression list:
 
 ### 3c. The live readout reuses the audit
 
-**`liveRatios` measures the same pairs the gate does**, from the same declaration, so a generated scheme is judged by the criteria forge enforces on
-its own. **Both compare the ratio unrounded** and round only the displayed number, so a pair failing by less than the shown rounding fails on both
-sides.
+**`listLiveRatios` measures the same pairs the gate does**, from the same declaration, so a generated scheme is judged by the criteria forge
+enforces on its own. **Both compare the ratio unrounded** and round only the displayed number, so a pair failing by less than the shown rounding
+fails on both sides.
 
 **A side names the family it is a step of, and may name a step per mode.** Both families are generated, so a side resolves as
-`theme[family][mode].solid[sideStep(side, mode)]` and nothing else reads `.step`. `--accent-contrast` takes the per-mode form —
+`theme[family][mode].solid[resolveSideStep(side, mode)]` and nothing else reads `.step`. `--accent-contrast` takes the per-mode form —
 `--gray-1` in light and `--gray-12` in dark — and that asymmetry is why dark carries less headroom than light at any given step 9.
 `ACCENT_RAMP.dark.lightness[8]` sits just below the light ramp's, so `--accent-9` is a held fill nudged per mode (§4): the shipped scheme
 declares it with `light-dark()`, as it does every accent step.
 
 **Only the pairs whose two sides are both steps of a generated scale can be measured live**, and that boundary is in the data rather than in a
 comment: a pair resolving through a fixed token has no generated value to measure, because `buildTheme` generates scales and not the semantic layer
-above them. **A translucent side is measured by the gate only**: `liveRatios` reads a scale step as opaque, so no scale pair carries an
+above them. **A translucent side is measured by the gate only**: `listLiveRatios` reads a scale step as opaque, so no scale pair carries an
 opacity, and `color.test.ts` holds that.
 
 **The readout's key carries the background as well as the token**, because one token is audited against two backgrounds; a `LiveRatio` carries the
@@ -278,8 +279,8 @@ Each intent owns three tokens, mirroring primary:
 decision already taken. Every call site that paints error or status text reads the `-text` token, through `--tone-text` or directly.
 
 The audit follows the tokens: the "as text on a page surface" rows measure `--destructive-text` / `--info-text` / `--success-text` on step 11, and
-`--warning-text` carries one of its own. No status pair is live-measured — `scalePairs()` keeps only pairs with both sides on a generated scale, and
-every status side is fixed — so the contrast step is the sole detector of a regression here.
+`--warning-text` carries one of its own. No status pair is live-measured — `listScalePairs()` keeps only pairs with both sides on a generated scale,
+and every status side is fixed — so the contrast step is the sole detector of a regression here.
 
 ### 4c. Success unifies on emerald
 

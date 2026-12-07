@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { canonVersion } from "./version";
+import { readCanonVersion } from "./version";
 
-describe("canonVersion()", () => {
+describe("readCanonVersion()", () => {
   it("reads the installed forge version, which is the only way the canon changes in a consumer", () => {
-    expect(canonVersion()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(readCanonVersion()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it("is stable across calls, so an index stamped with it is not invalidated by reading it twice", () => {
-    expect(canonVersion()).toBe(canonVersion());
+    expect(readCanonVersion()).toBe(readCanonVersion());
   });
 });

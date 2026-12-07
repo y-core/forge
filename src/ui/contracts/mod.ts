@@ -19,13 +19,13 @@ export {
   bindTextAttr,
   isBindAttrRefused,
   parseBindAttr,
-  safeBindAttrValue,
+  sanitizeBindAttrValue,
   URL_BOUND_ATTRS,
 } from "./bind-contract";
 export { ACTIVE_COMPOSITE_ITEM } from "./composite-contract";
-export { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogNameAttrs } from "./dialog-contract";
+export { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, createDialogNameAttrs } from "./dialog-contract";
 export { FAILURE_FRAGMENT_HEADER, HTMX_TRUSTED_TYPES_POLICY } from "./htmx-contract";
-export { descriptionId, nameAttrs, tabId, titleId, triggerId } from "./naming";
+export { deriveDescriptionId, createNameAttrs, deriveTabId, deriveTitleId, deriveTriggerId } from "./naming";
 export type { ContainerNaming, DialogNaming, MenuPopupNaming } from "./types";
 export { ISLAND_STATE_ATTR, ISLAND_STATE_KEY } from "./island-contract";
 export { LABEL_DEFAULTS, STEP_STATE_LABELS } from "./labels";
@@ -36,7 +36,7 @@ export {
   MENU_KEEP_OPEN_ATTR,
   MENU_RADIO_SELECTOR,
   MENU_SCOPE,
-  menuItemAttrs,
+  createMenuItemAttrs,
 } from "./menu-contract";
 export type { MenuAction } from "./types";
 export type { MenuItemAttrsOptions } from "./types";
@@ -46,21 +46,21 @@ export { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "./navbar
 export type { NavbarAction } from "./types";
 export { NUMBER_FIELD_SCOPE } from "./number-field-contract";
 export { OTP_INPUT_SCOPE, OTP_LENGTH_ATTR } from "./otp-input-contract";
-export { ANCHOR_X_PROPERTY, ANCHOR_Y_PROPERTY, invokerAttrs, POPOVER_COORDS_ATTR, POPOVER_SCOPE } from "./overlay-contract";
+export { ANCHOR_X_PROPERTY, ANCHOR_Y_PROPERTY, createInvokerAttrs, POPOVER_COORDS_ATTR, POPOVER_SCOPE } from "./overlay-contract";
 export type { PopupKind } from "./types";
-export { scopeAttrs } from "./scope-attrs";
+export { createScopeAttrs } from "./scope-attrs";
 export type { ScopeAttrsProps } from "./types";
 export { SCOPE_EVENTS } from "./scope-events";
 export type { ScopeEvent } from "./types";
 export { SLIDER_SCOPE } from "./slider-contract";
 export type { SliderAction } from "./types";
-export { applyStateAttrs, currentAttrs, STATE_ATTRS, stateAttrs } from "./state-attrs";
+export { applyStateToElement, createCurrentAttrs, STATE_ATTRS, createStateAttrs } from "./state-attrs";
 export type { Align, Orientation, PhysicalSide, Side, StateAttrName } from "./types";
 export type { StateAttrsProps } from "./types";
 export { THEME_SCOPE } from "./theme-toggle-contract";
 export type { ThemeAction } from "./types";
 export { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "./toast-contract";
-export { APPEARANCES, PRESENTATION_ATTRS, presentationAttrs, TONES } from "./vocabulary";
+export { APPEARANCES, PRESENTATION_ATTRS, createPresentationAttrs, TONES } from "./vocabulary";
 export type { Appearance, InvokerShape, PresentationAttrName, PresentationAttrsProps, Shape, Size } from "./types";
 export type { Tone } from "./types";
 export { TAB_SELECTOR, TABLIST_SELECTOR, TABS_MOUNTED_ATTR, TABS_SCOPE } from "./tabs-contract";

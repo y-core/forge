@@ -2,8 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -29,13 +29,13 @@ export const FileInput: FC<FileInputProps> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
 
   return (
     <input
       type='file'
       data-slot={slotToken("file-input", inherited)}
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       class={cn(FILE_INPUT_BASE, FIELD_SIZE[size], cls)}
       {...resolved}
       {...fieldStateProps(invalid, busy)}

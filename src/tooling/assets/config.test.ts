@@ -198,8 +198,8 @@ describe("loadConfig()", () => {
 
   it("resolves a bundle entry alongside its defines rather than instead of them", async () => {
     const root = appRoot(
-      `import { flag } from "${join(import.meta.dir, "config.ts")}";
-       export default { js: { bundles: [{ entry: "src/client/main.ts", outdir: "js", define: { __E2E__: flag("E2E") } }] } };`,
+      `import { createBuildFlagRef } from "${join(import.meta.dir, "config.ts")}";
+       export default { js: { bundles: [{ entry: "src/client/main.ts", outdir: "js", define: { __E2E__: createBuildFlagRef("E2E") } }] } };`,
     );
     const config = await loadConfig({ root, env: { E2E: "true" } });
 
@@ -253,8 +253,8 @@ describe("loadConfig()", () => {
 
   it("resolves the service-worker entry and its defines, and answers null when none is declared", async () => {
     const root = appRoot(
-      `import { env } from "${join(import.meta.dir, "config.ts")}";
-       export default { js: { serviceWorker: { entry: "src/client/sw.ts", conditions: ["worker"], define: { VERSION: env("VERSION") } } } };`,
+      `import { createBuildEnvRef } from "${join(import.meta.dir, "config.ts")}";
+       export default { js: { serviceWorker: { entry: "src/client/sw.ts", conditions: ["worker"], define: { VERSION: createBuildEnvRef("VERSION") } } } };`,
     );
     const config = await loadConfig({ root, env: { VERSION: "v7" } });
     const bare = await loadConfig({ root: appRoot("export default {};") });
@@ -281,7 +281,7 @@ describe("loadConfig()", () => {
     expect(config.sprites.remote?.sources[0]?.path).toBe("https://cdn.example.com/icons/");
   });
 
-  // `forgeUiSpriteSources()` returns paths inside the installed package, which no application root
+  // `listForgeUiSpriteSources()` returns paths inside the installed package, which no application root
   // contains — resolving one against the root would have to leave it alone to keep working.
   it("leaves an already-absolute sprite source path alone", async () => {
     const root = appRoot(
@@ -308,7 +308,7 @@ describe("loadConfig()", () => {
     expect(config.cursors?.sources[0]?.template).toEqual({ path: join(root, "src", "svg"), file: "template.svg" });
   });
 
-  // A written path is a manifest key that `safeJoin` contains under the asset root at build time, so
+  // A written path is a manifest key that `joinWithinBase` contains under the asset root at build time, so
   // making it absolute here would both break the key and defeat the containment.
   it("leaves every written path relative", async () => {
     const root = appRoot(

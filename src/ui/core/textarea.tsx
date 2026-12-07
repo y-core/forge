@@ -2,8 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -31,12 +31,12 @@ export const Textarea: FC<TextareaProps> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
 
   return (
     <textarea
       data-slot={slotToken("textarea", inherited)}
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       class={cn(TEXTAREA_BASE, TEXTAREA_TEXT[size], cls)}
       {...resolved}
       {...fieldStateProps(invalid, busy)}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { formDigits } from "../../validation/form-digits";
+import { createFormDigits } from "../../validation/form-digits";
 import { v } from "../../validation/validation";
 import { applyFormat, INPUT_FORMAT_ATTR, INPUT_FORMAT_SCOPE, stripFormat } from "./input-format-contract";
 
@@ -172,7 +172,7 @@ describe("applyFormat", () => {
 });
 
 describe("applyFormat — the wire value a digit schema reads", () => {
-  const Card = v.pipe(formDigits(), v.length(16));
+  const Card = v.pipe(createFormDigits(), v.length(16));
 
   it("lets a digit schema accept the formatted string a form actually posts", () => {
     const result = v.safeParse(Card, applyFormat(CARD, "4111111111111111"));
@@ -181,7 +181,7 @@ describe("applyFormat — the wire value a digit schema reads", () => {
   });
 
   it("posts the dialled prefix's digit along with the national number", () => {
-    const result = v.safeParse(formDigits(), applyFormat(DIALLED, "4155551212"));
+    const result = v.safeParse(createFormDigits(), applyFormat(DIALLED, "4155551212"));
     expect(result.success && result.output).toBe("14155551212");
   });
 
@@ -191,8 +191,8 @@ describe("applyFormat — the wire value a digit schema reads", () => {
 
   for (const value of VALUES) {
     it(`parses ${JSON.stringify(value)} to the same digits formatted or not`, () => {
-      const bare = v.safeParse(formDigits(), value);
-      const formatted = v.safeParse(formDigits(), applyFormat(CARD, value));
+      const bare = v.safeParse(createFormDigits(), value);
+      const formatted = v.safeParse(createFormDigits(), applyFormat(CARD, value));
       expect(bare.success && formatted.success && formatted.output).toBe(bare.success ? bare.output : "");
     });
   }

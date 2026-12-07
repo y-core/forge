@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, tagOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Collapsible } from "./collapsible";
 import { createIcon } from "./icon";
@@ -17,11 +17,11 @@ describe("Collapsible", () => {
   });
 
   it("stays closed unless it was told to open, carrying nothing but its slot", async () => {
-    expect(attrsOf(await render(<Collapsible />))).toEqual({ "data-slot": "collapsible" });
+    expect(readAttributes(await render(<Collapsible />))).toEqual({ "data-slot": "collapsible" });
   });
 
   it("stamps the platform `open` attribute, which is what actually holds it open", async () => {
-    expect(attrsOf(await render(<Collapsible open />))).toEqual({ "data-slot": "collapsible", open: "" });
+    expect(readAttributes(await render(<Collapsible open />))).toEqual({ "data-slot": "collapsible", open: "" });
   });
 
   it("treats an explicit open={false} exactly as the default", async () => {
@@ -29,11 +29,11 @@ describe("Collapsible", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Collapsible class='rounded-md border' />)).slice(-2)).toEqual(["rounded-md", "border"]);
+    expect(readClasses(await render(<Collapsible class='rounded-md border' />)).slice(-2)).toEqual(["rounded-md", "border"]);
   });
 
   it("keeps its own slot token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Collapsible data-slot='filters' />), "data-slot")).toBe("collapsible filters");
+    expect(readAttribute(await render(<Collapsible data-slot='filters' />), "data-slot")).toBe("collapsible filters");
   });
 
   it("leaves a nested disclosure no ancestor group to rotate its chevron by", async () => {
@@ -42,7 +42,7 @@ describe("Collapsible", () => {
         <Collapsible.Trigger icon={icon}>Advanced</Collapsible.Trigger>
       </Collapsible>,
     );
-    const groupClasses = (selector: string) => classesOf(html, selector).filter((name) => name.startsWith("group"));
+    const groupClasses = (selector: string) => readClasses(html, selector).filter((name) => name.startsWith("group"));
 
     expect({ root: groupClasses('data-slot="collapsible"'), chevron: groupClasses('data-slot="icon"') }).toEqual({ root: [], chevron: [] });
   });
@@ -64,12 +64,12 @@ describe("Collapsible.Trigger", () => {
   it("renders a summary, which is what makes the disclosure work without script", async () => {
     const html = await render(<Collapsible.Trigger icon={icon}>Advanced</Collapsible.Trigger>);
 
-    expect(tagOf(html).startsWith("<summary ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "collapsible-trigger" });
+    expect(findTag(html).startsWith("<summary ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "collapsible-trigger" });
   });
 
   it("takes its focus ring from focus-ring alone, with no outline-none of its own beside it", async () => {
-    const classes = classesOf(await render(<Collapsible.Trigger icon={icon}>Advanced</Collapsible.Trigger>));
+    const classes = readClasses(await render(<Collapsible.Trigger icon={icon}>Advanced</Collapsible.Trigger>));
 
     expect(classes).toContain("focus-ring");
     expect(classes.filter((name) => name === "outline-none")).toEqual([]);
@@ -89,8 +89,8 @@ describe("Collapsible.Trigger", () => {
       </Collapsible.Trigger>,
     );
 
-    expect(attrOf(html, "data-slot")).toBe("collapsible-trigger filters-trigger");
-    expect(classesOf(html).at(-1)).toBe("justify-between");
+    expect(readAttribute(html, "data-slot")).toBe("collapsible-trigger filters-trigger");
+    expect(readClasses(html).at(-1)).toBe("justify-between");
   });
 
   it("accepts a sheet narrowed to the glyphs it renders, uncast", async () => {
@@ -113,8 +113,8 @@ describe("Collapsible.Content", () => {
   it("renders the panel as a plain div carrying only its slot", async () => {
     const html = await render(<Collapsible.Content>Nothing here yet.</Collapsible.Content>);
 
-    expect(tagOf(html).startsWith("<div ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "collapsible-content" });
+    expect(findTag(html).startsWith("<div ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "collapsible-content" });
   });
 
   it("merges a caller class, appends an inherited slot token, and escapes children", async () => {
@@ -124,8 +124,8 @@ describe("Collapsible.Content", () => {
       </Collapsible.Content>,
     );
 
-    expect(attrOf(html, "data-slot")).toBe("collapsible-content filters-panel");
-    expect(classesOf(html).at(-1)).toBe("pt-1");
+    expect(readAttribute(html, "data-slot")).toBe("collapsible-content filters-panel");
+    expect(readClasses(html).at(-1)).toBe("pt-1");
     expect(textNodes(html)).toEqual(["R&amp;D&#39;s &lt;options&gt;"]);
   });
 });

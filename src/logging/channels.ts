@@ -1,6 +1,6 @@
 import { urlNarrowing } from "./log-value";
 import type { LogChannel, LogLevel, LogRecord } from "./types";
-import { levelAtLeast } from "./types";
+import { isLevelAtLeast } from "./types";
 
 /** Emits structured JSON to console: `{ level, prefix, message, timestamp, ...data }`. */
 export function createConsoleChannel(): LogChannel {
@@ -18,7 +18,7 @@ export function createConsoleChannel(): LogChannel {
 export function withMinLevel(channel: LogChannel, min: LogLevel): LogChannel {
   return {
     write(record: LogRecord): void | Promise<void> {
-      if (!levelAtLeast(record.level, min)) return;
+      if (!isLevelAtLeast(record.level, min)) return;
       return channel.write(record);
     },
     ...(channel.read ? { read: channel.read.bind(channel) } : {}),

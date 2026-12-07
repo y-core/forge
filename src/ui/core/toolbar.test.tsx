@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { FC, JSX } from "../../render/jsx/types";
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button } from "./button";
 import { Link } from "./link";
@@ -14,7 +14,7 @@ const defaultItem = () => render(<Toolbar.Button>Bold</Toolbar.Button>);
 
 describe("Toolbar", () => {
   it("renders the root with the scope, the role and the orientation pair", async () => {
-    expect(attrsOf(await render(<Toolbar label='Formatting'>x</Toolbar>))).toEqual({
+    expect(readAttributes(await render(<Toolbar label='Formatting'>x</Toolbar>))).toEqual({
       role: "toolbar",
       "aria-label": "Formatting",
       "data-slot": "toolbar",
@@ -31,7 +31,7 @@ describe("Toolbar", () => {
       </Toolbar>,
     );
 
-    expect(attrsOf(vertical)).toEqual({
+    expect(readAttributes(vertical)).toEqual({
       role: "toolbar",
       "aria-label": "Formatting",
       "data-slot": "toolbar",
@@ -39,7 +39,7 @@ describe("Toolbar", () => {
       "data-orientation": "vertical",
       "aria-orientation": "vertical",
     });
-    expect(variantClasses(vertical, await render(<Toolbar label='Formatting'>x</Toolbar>))).toEqual({ added: ["flex-col"], dropped: [] });
+    expect(diffClasses(vertical, await render(<Toolbar label='Formatting'>x</Toolbar>))).toEqual({ added: ["flex-col"], dropped: [] });
   });
 });
 
@@ -51,7 +51,7 @@ describe("Toolbar — the name it must be given", () => {
     const unnamed = <Toolbar>x</Toolbar>;
     void unnamed;
 
-    expect(attrOf(await render(<Toolbar labelledby='editor-heading'>x</Toolbar>), "aria-labelledby")).toBe("editor-heading");
+    expect(readAttribute(await render(<Toolbar labelledby='editor-heading'>x</Toolbar>), "aria-labelledby")).toBe("editor-heading");
   });
 });
 
@@ -68,12 +68,12 @@ describe("Toolbar.Button", () => {
   });
 
   it("omits the pressed pair entirely for a one-state item, and marks it as an item all the same", async () => {
-    expect(attrsOf(await defaultItem())).toEqual({ type: "button", "data-slot": "toolbar-button", "data-toolbar-item": "" });
+    expect(readAttributes(await defaultItem())).toEqual({ type: "button", "data-slot": "toolbar-button", "data-toolbar-item": "" });
   });
 
   it("takes core/Button's variant and size, the outline border replacing the ghost one", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Toolbar.Button tone='neutral' appearance='outline' shape='icon'>
             B
@@ -85,20 +85,20 @@ describe("Toolbar.Button", () => {
   });
 
   it("sizes to its container with `square`", async () => {
-    expect(variantClasses(await render(<Toolbar.Button shape='square'>B</Toolbar.Button>), await defaultItem())).toEqual({
+    expect(diffClasses(await render(<Toolbar.Button shape='square'>B</Toolbar.Button>), await defaultItem())).toEqual({
       added: ["aspect-square", "h-auto", "w-full", "p-0"],
       dropped: ["h-control-sm", "px-3"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Toolbar.Button class='my-item'>B</Toolbar.Button>)).at(-1)).toBe("my-item");
+    expect(readClasses(await render(<Toolbar.Button class='my-item'>B</Toolbar.Button>)).at(-1)).toBe("my-item");
   });
 
   // Pressed is not the tab stop: several items may be pressed, and `composite.ts` takes the first
   // marked item and ignores the rest.
   it("stamps the pressed pair and claims no tab stop", async () => {
-    expect(attrsOf(await render(<Toolbar.Button pressed>Bold</Toolbar.Button>))).toEqual({
+    expect(readAttributes(await render(<Toolbar.Button pressed>Bold</Toolbar.Button>))).toEqual({
       type: "button",
       "data-slot": "toolbar-button",
       "data-toolbar-item": "",
@@ -108,7 +108,7 @@ describe("Toolbar.Button", () => {
   });
 
   it("lets the app mark the tab stop explicitly, on an item pressed or not", async () => {
-    expect(attrsOf(await render(<Toolbar.Button data-composite-item-active=''>Save</Toolbar.Button>))).toEqual({
+    expect(readAttributes(await render(<Toolbar.Button data-composite-item-active=''>Save</Toolbar.Button>))).toEqual({
       type: "button",
       "data-slot": "toolbar-button",
       "data-toolbar-item": "",
@@ -117,7 +117,7 @@ describe("Toolbar.Button", () => {
   });
 
   it("announces an explicitly unpressed item without claiming the tab stop", async () => {
-    expect(attrsOf(await render(<Toolbar.Button pressed={false}>Bold</Toolbar.Button>))).toEqual({
+    expect(readAttributes(await render(<Toolbar.Button pressed={false}>Bold</Toolbar.Button>))).toEqual({
       type: "button",
       "data-slot": "toolbar-button",
       "data-toolbar-item": "",
@@ -132,15 +132,15 @@ describe("Toolbar.Button", () => {
       </Toolbar.Button>,
     );
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       href: "/x",
       "data-toolbar-item": "",
       "aria-pressed": "true",
       "data-pressed": "",
       "data-slot": "toolbar-button",
     });
-    expect(classesOf(html)).toEqual([
-      ...classesOf(await defaultItem()),
+    expect(readClasses(html)).toEqual([
+      ...readClasses(await defaultItem()),
       "data-pressed:bg-accent",
       "data-pressed:text-accent-foreground",
       "data-pressed:inset-shadow-[0_-2px_0_0_currentColor]",
@@ -149,7 +149,7 @@ describe("Toolbar.Button", () => {
 
   it("strips both the native disabled attribute and the href from a non-button asChild child", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Toolbar.Button asChild disabled>
             <a href='/x'>Go</a>
@@ -167,7 +167,7 @@ describe("Toolbar.Button", () => {
   });
 
   it("models a caller's aria-disabled rather than passing it through unread", async () => {
-    expect(attrsOf(await render(<Toolbar.Button aria-disabled='true'>Paste</Toolbar.Button>))).toEqual({
+    expect(readAttributes(await render(<Toolbar.Button aria-disabled='true'>Paste</Toolbar.Button>))).toEqual({
       type: "button",
       "data-toolbar-item": "",
       "aria-disabled": "true",
@@ -177,7 +177,7 @@ describe("Toolbar.Button", () => {
   });
 
   it("drops the href of an aria-disabled link, which the platform would follow regardless", async () => {
-    expect(attrsOf(await render(<Toolbar.Link href='/x' aria-disabled='true' />))).toEqual({
+    expect(readAttributes(await render(<Toolbar.Link href='/x' aria-disabled='true' />))).toEqual({
       "data-toolbar-item": "",
       "aria-disabled": "true",
       "data-disabled": "",
@@ -192,9 +192,11 @@ describe("Toolbar.Button", () => {
   });
 
   it("keeps its own slot token ahead of one handed down through props, on its own element or the caller's", async () => {
-    expect(attrOf(await render(<Toolbar.Button data-slot='toolbar-action'>B</Toolbar.Button>), "data-slot")).toBe("toolbar-button toolbar-action");
+    expect(readAttribute(await render(<Toolbar.Button data-slot='toolbar-action'>B</Toolbar.Button>), "data-slot")).toBe(
+      "toolbar-button toolbar-action",
+    );
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Toolbar.Button asChild data-slot='toolbar-action'>
             <a href='/x'>Go</a>
@@ -206,7 +208,7 @@ describe("Toolbar.Button", () => {
   });
 
   it("treats an empty inherited token as none rather than emitting a trailing space", async () => {
-    expect(attrOf(await render(<Toolbar.Button data-slot=''>B</Toolbar.Button>), "data-slot")).toBe("toolbar-button");
+    expect(readAttribute(await render(<Toolbar.Button data-slot=''>B</Toolbar.Button>), "data-slot")).toBe("toolbar-button");
   });
 });
 
@@ -214,13 +216,13 @@ describe("Toolbar.Link", () => {
   it("shares the item base and adds its own underline affordance", async () => {
     const html = await render(<Toolbar.Link href='/docs'>Docs</Toolbar.Link>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "toolbar-link", "data-toolbar-item": "", href: "/docs" });
-    expect(variantClasses(html, await defaultItem())).toEqual({ added: ["underline-offset-4", "hover:underline"], dropped: [] });
+    expect(readAttributes(html)).toEqual({ "data-slot": "toolbar-link", "data-toolbar-item": "", href: "/docs" });
+    expect(diffClasses(html, await defaultItem())).toEqual({ added: ["underline-offset-4", "hover:underline"], dropped: [] });
   });
 
   it("keeps its own slot token ahead of one handed down through props, on its own element or the caller's", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Toolbar.Link href='/docs' data-slot='rail-tool'>
             Docs
@@ -230,7 +232,7 @@ describe("Toolbar.Link", () => {
       ),
     ).toBe("toolbar-link rail-tool");
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Toolbar.Link asChild data-slot='rail-tool'>
             <button type='button'>Docs</button>
@@ -246,7 +248,7 @@ describe("Toolbar — the pressed cue", () => {
   it("paints no pressed cue on an item that declares no pressed axis", async () => {
     const items = [await defaultItem(), await render(<Toolbar.Link href='/docs'>Docs</Toolbar.Link>)];
 
-    expect(items.map((html) => classesOf(html).filter((token) => token.startsWith("data-pressed:")))).toEqual([[], []]);
+    expect(items.map((html) => readClasses(html).filter((token) => token.startsWith("data-pressed:")))).toEqual([[], []]);
   });
 });
 
@@ -254,15 +256,15 @@ describe("Toolbar.Input", () => {
   it("is a focus stop like any other item", async () => {
     const html = await render(<Toolbar.Input placeholder='Search' />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "toolbar-input", "data-toolbar-item": "", placeholder: "Search" });
-    expect(classesOf(html)).toEqual(["field-chrome", "w-auto", "focus-ring", "h-control-sm", "text-sm", "px-3"]);
+    expect(readAttributes(html)).toEqual({ "data-slot": "toolbar-input", "data-toolbar-item": "", placeholder: "Search" });
+    expect(readClasses(html)).toEqual(["field-chrome", "w-auto", "focus-ring", "h-control-sm", "text-sm", "px-3"]);
   });
 
   it("takes a size like the toolbar's buttons, never as the native size attribute", async () => {
     const html = await render(<Toolbar.Input size='lg' aria-label='Find' />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "toolbar-input", "data-toolbar-item": "", "aria-label": "Find" });
-    expect(variantClasses(html, await render(<Toolbar.Input aria-label='Find' />))).toEqual({
+    expect(readAttributes(html)).toEqual({ "data-slot": "toolbar-input", "data-toolbar-item": "", "aria-label": "Find" });
+    expect(diffClasses(html, await render(<Toolbar.Input aria-label='Find' />))).toEqual({
       added: ["h-control-lg", "text-base", "px-6"],
       dropped: ["h-control-sm", "text-sm", "px-3"],
     });
@@ -270,7 +272,7 @@ describe("Toolbar.Input", () => {
 
   it("pads at each size with the class Button takes at that size, both read from one scale", async () => {
     const sizes = ["sm", "md", "lg"] as const;
-    const padded = (html: string, size: (typeof sizes)[number]) => classesOf(html).includes(CONTROL_PADDING[size]);
+    const padded = (html: string, size: (typeof sizes)[number]) => readClasses(html).includes(CONTROL_PADDING[size]);
 
     for (const size of sizes) {
       expect(padded(await render(<Toolbar.Input size={size} aria-label='Find' />), size)).toBe(true);
@@ -283,8 +285,8 @@ describe("Toolbar.Separator", () => {
   it("defaults to the axis across a horizontal toolbar", async () => {
     const html = await render(<Toolbar.Separator />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "toolbar-separator", "aria-orientation": "vertical" });
-    expect(variantClasses(html, await render(<Toolbar.Separator orientation='horizontal' />))).toEqual({
+    expect(readAttributes(html)).toEqual({ "data-slot": "toolbar-separator", "aria-orientation": "vertical" });
+    expect(diffClasses(html, await render(<Toolbar.Separator orientation='horizontal' />))).toEqual({
       added: ["h-5", "w-px"],
       dropped: ["h-px", "w-full"],
     });
@@ -293,8 +295,8 @@ describe("Toolbar.Separator", () => {
   it("takes a caller class for the margins a rail needs", async () => {
     const html = await render(<Toolbar.Separator orientation='horizontal' class='my-1' />);
 
-    expect(attrOf(html, "aria-orientation")).toBe("horizontal");
-    expect(classesOf(html).at(-1)).toBe("my-1");
+    expect(readAttribute(html, "aria-orientation")).toBe("horizontal");
+    expect(readClasses(html).at(-1)).toBe("my-1");
   });
 });
 
@@ -318,7 +320,7 @@ const BareButton: FC<JSX.IntrinsicElements["button"]> = (props) => <button {...p
 describe("Toolbar.Button asChild — a component child's type", () => {
   it("keeps a Button child's own type='submit', so it still submits its form", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Toolbar.Button asChild>
             <Button type='submit'>Save</Button>
@@ -330,7 +332,7 @@ describe("Toolbar.Button asChild — a component child's type", () => {
 
   it("gives no type to a component child that sets none, since it cannot see what the child renders", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Toolbar.Button asChild>
             <BareButton>Save</BareButton>
@@ -341,10 +343,10 @@ describe("Toolbar.Button asChild — a component child's type", () => {
   });
 
   it("gives no type to a Link child, adding only its slot token and the roving-focus marker", async () => {
-    const bare = attrsOf(await render(<Link href='/x'>Docs</Link>));
+    const bare = readAttributes(await render(<Link href='/x'>Docs</Link>));
 
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Toolbar.Button asChild>
             <Link href='/x'>Docs</Link>
@@ -365,12 +367,12 @@ describe("Toolbar.Button asChild — an intrinsic button child's type", () => {
       </form>,
     );
 
-    expect(attrsOf(html, "data-toolbar-item")).toEqual({ type: "submit", "data-slot": "toolbar-button", "data-toolbar-item": "" });
+    expect(readAttributes(html, "data-toolbar-item")).toEqual({ type: "submit", "data-slot": "toolbar-button", "data-toolbar-item": "" });
   });
 
   it("lets the caller's own type override the child's", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Toolbar.Button type='submit' asChild>
             <button type='button'>Save</button>
@@ -391,8 +393,8 @@ describe("Toolbar — a separator runs across the toolbar's own axis", () => {
     );
     const separator = 'data-slot="toolbar-separator"';
 
-    expect(attrOf(html, "aria-orientation", separator)).toBe("horizontal");
-    expect(classesOf(html, separator).slice(0, 2)).toEqual(["h-px", "w-full"]);
+    expect(readAttribute(html, "aria-orientation", separator)).toBe("horizontal");
+    expect(readClasses(html, separator).slice(0, 2)).toEqual(["h-px", "w-full"]);
   });
 });
 
@@ -406,7 +408,7 @@ describe("Toolbar — a group stacks along the toolbar's own axis", () => {
     );
 
   it("stacks a vertical toolbar's group into a column", async () => {
-    expect(variantClasses(await inToolbar("vertical"), await inToolbar("horizontal"), group)).toEqual({ added: ["flex-col"], dropped: [] });
+    expect(diffClasses(await inToolbar("vertical"), await inToolbar("horizontal"), group)).toEqual({ added: ["flex-col"], dropped: [] });
   });
 
   it("reaches a separator inside a vertical toolbar's group and lays it across the column", async () => {
@@ -417,15 +419,15 @@ describe("Toolbar — a group stacks along the toolbar's own axis", () => {
         <Toolbar.Separator />
       </Toolbar.Group>,
     );
-    expect(attrOf(html, "aria-orientation", 'data-slot="toolbar-separator"')).toBe("horizontal");
+    expect(readAttribute(html, "aria-orientation", 'data-slot="toolbar-separator"')).toBe("horizontal");
   });
 
   it("keeps a group the caller set horizontal as a row, inside a vertical toolbar", async () => {
     const html = await inToolbar("vertical", <Toolbar.Group orientation='horizontal'>x</Toolbar.Group>);
-    expect(classesOf(html, group)).not.toContain("flex-col");
+    expect(readClasses(html, group)).not.toContain("flex-col");
   });
 
   it("leaves a horizontal toolbar's group a row", async () => {
-    expect(classesOf(await inToolbar("horizontal"), group)).not.toContain("flex-col");
+    expect(readClasses(await inToolbar("horizontal"), group)).not.toContain("flex-col");
   });
 });

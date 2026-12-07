@@ -1,6 +1,6 @@
 import type { D1DatabaseLike } from "../storage/db/types";
-import { uuidToBytes } from "../storage/db/uuid";
-import { fakeD1 } from "./fakes";
+import { convertUuidToBytes } from "../storage/db/uuid";
+import { createFakeD1 } from "./fakes";
 import type { FakeD1Options } from "./types";
 import type { FakeAuthUser } from "./types";
 
@@ -18,7 +18,7 @@ interface SessionSeed {
   readonly device: string | null;
 }
 
-/** The challenge, nonce, session and security event rows one `fakeAuthD1` holds, so a take spends, a replay loses and a revoked session stays gone. */
+/** The challenge, nonce, session and security event rows one `createFakeAuthD1` holds, so a take spends, a replay loses and a revoked session stays gone. */
 interface AuthEphemera {
   readonly challenges: Map<string, { value: string; expiresAt: number }>;
   readonly nonces: Set<string>;
@@ -112,7 +112,7 @@ function inKeyRange(user: FakeAuthUser, from: unknown, to: unknown): boolean {
 
 function userRow(user: FakeAuthUser, emailChanges: ReadonlyMap<string, number>): Record<string, unknown> {
   return {
-    id: uuidToBytes(user.id),
+    id: convertUuidToBytes(user.id),
     email: user.email,
     email_key: user.emailKey ?? user.email.toLowerCase(),
     // Not `??`: `null` is the account that never answered a link, and it has to stay unverified.
@@ -122,14 +122,14 @@ function userRow(user: FakeAuthUser, emailChanges: ReadonlyMap<string, number>):
     deactivated_at: user.deactivatedAt ?? null,
     created_at: user.createdAt ?? EPOCH,
     updated_at: user.updatedAt ?? EPOCH,
-    email_change_requested_at: emailChanges.get(hex(uuidToBytes(user.id))) ?? null,
+    email_change_requested_at: emailChanges.get(hex(convertUuidToBytes(user.id))) ?? null,
   };
 }
 
 function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
   return (user.factors ?? []).map((factor, index) => ({
-    id: uuidToBytes(factor.id ?? derivedId(index)),
-    user_id: uuidToBytes(user.id),
+    id: convertUuidToBytes(factor.id ?? derivedId(index)),
+    user_id: convertUuidToBytes(user.id),
     kind: factor.kind,
     secret: factor.secret ?? null,
     last_counter: factor.lastCounter ?? null,
@@ -150,7 +150,7 @@ function respond(
   params: readonly unknown[],
 ): Record<string, unknown>[] | null {
   const accountRow = (user: FakeAuthUser): Record<string, unknown> => userRow(user, ephemera.emailChanges);
-  const owner = (): FakeAuthUser | undefined => users.find((user) => sameBytes(params[0], uuidToBytes(user.id)));
+  const owner = (): FakeAuthUser | undefined => users.find((user) => sameBytes(params[0], convertUuidToBytes(user.id)));
 
   if (sql === "SELECT * FROM auth_users WHERE id = ?") {
     const found = owner();
@@ -158,7 +158,7 @@ function respond(
   }
   if (sql === "SELECT id FROM auth_users WHERE id = ?") {
     const found = owner();
-    return found ? [{ id: uuidToBytes(found.id) }] : [];
+    return found ? [{ id: convertUuidToBytes(found.id) }] : [];
   }
   const stateRead =
     /^SELECT \((deactivated_at IS NOT NULL|deactivated_at IS NULL|is_admin = 1|is_admin = 0)\) AS held FROM auth_users WHERE id = \?$/.exec(sql);
@@ -230,12 +230,12 @@ function respond(
   const resolved = SESSION_RESOLVE.exec(sql);
   if (resolved) {
     const held = params[0] instanceof Uint8Array ? ephemera.sessions.get(hex(params[0])) : undefined;
-    const found = held === undefined ? undefined : users.find((user) => hex(uuidToBytes(user.id)) === held.userKey);
+    const found = held === undefined ? undefined : users.find((user) => hex(convertUuidToBytes(user.id)) === held.userKey);
     if (held === undefined || found === undefined || held.expiresAt <= Number(params[1]) || (found.deactivatedAt ?? null) !== null) return [];
     if (resolved[1] !== undefined && held.lastSeenAt <= Number(params[2])) return [];
     return [
       {
-        id: uuidToBytes(found.id),
+        id: convertUuidToBytes(found.id),
         email: found.email,
         is_admin: found.isAdmin ? 1 : 0,
         session_id: held.id,
@@ -312,7 +312,7 @@ function respond(
       .filter((user) => user.emailVerifiedAt === null && (user.createdAt ?? EPOCH) <= Number(params[0]))
       .sort((left, right) => (left.createdAt ?? EPOCH) - (right.createdAt ?? EPOCH))
       .slice(0, Number(params[1]))
-      .map((user) => hex(uuidToBytes(user.id)));
+      .map((user) => hex(convertUuidToBytes(user.id)));
     for (const key of doomed) removeAccount(ephemera, key);
     return doomed.map((_, index) => ({ rowid: index + 1 }));
   }
@@ -321,7 +321,7 @@ function respond(
     "SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present, (SELECT COUNT(*) FROM auth_users WHERE id = ? AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)) AS deletable"
   ) {
     const key = keyOf(params[0]);
-    return [{ present: users.some((user) => hex(uuidToBytes(user.id)) === key) ? 1 : 0, deletable: removableOwner(users, key) ? 1 : 0 }];
+    return [{ present: users.some((user) => hex(convertUuidToBytes(user.id)) === key) ? 1 : 0, deletable: removableOwner(users, key) ? 1 : 0 }];
   }
   // The one read that spends what it reads, which is the whole of the store's single-statement
   // guarantee: a second take finds nothing, so two requests cannot be handed one challenge.
@@ -352,7 +352,7 @@ function keyOf(value: unknown): string | null {
 
 /** Whether the seeded account `key` names passes `NOT_LAST_ADMIN` — present, and not the last admin who could sign in. */
 function removableOwner(users: readonly FakeAuthUser[], key: string | null): boolean {
-  const found = users.find((user) => hex(uuidToBytes(user.id)) === key);
+  const found = users.find((user) => hex(convertUuidToBytes(user.id)) === key);
   if (found === undefined) return false;
   const activeAdmins = users.filter((user) => user.isAdmin === true && (user.deactivatedAt ?? null) === null).length;
   return found.isAdmin !== true || (found.deactivatedAt ?? null) !== null || activeAdmins > 1;
@@ -365,7 +365,7 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?"
   ) {
     const key = keyOf(params[4]);
-    const found = users.find((user) => hex(uuidToBytes(user.id)) === key);
+    const found = users.find((user) => hex(convertUuidToBytes(user.id)) === key);
     if (key === null || !found || (found.emailKey ?? found.email.toLowerCase()) !== params[5] || ephemera.emailChanges.get(key) !== params[6])
       return 0;
     const [email, emailKey, emailVerifiedAt, updatedAt] = [String(params[0]), String(params[1]), Number(params[2]), Number(params[3])];
@@ -378,7 +378,8 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   ) {
     const key = keyOf(params[1]);
     const last = key === null ? undefined : ephemera.emailChanges.get(key);
-    if (key === null || !users.some((user) => hex(uuidToBytes(user.id)) === key) || (last !== undefined && last > Number(params[2]))) return 0;
+    if (key === null || !users.some((user) => hex(convertUuidToBytes(user.id)) === key) || (last !== undefined && last > Number(params[2])))
+      return 0;
     ephemera.emailChanges.set(key, Number(params[0]));
     return 1;
   }
@@ -387,14 +388,14 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     "UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)"
   ) {
     const key = keyOf(params[2]);
-    const active = users.some((user) => hex(uuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) === null);
+    const active = users.some((user) => hex(convertUuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) === null);
     if (key === null || !active || !removableOwner(users, key)) return 0;
     ephemera.accounts.set(key, { ...ephemera.accounts.get(key), deactivatedAt: Number(params[0]), updatedAt: Number(params[1]) });
     return 1;
   }
   if (sql === "UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL") {
     const key = keyOf(params[1]);
-    if (key === null || !users.some((user) => hex(uuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) !== null)) return 0;
+    if (key === null || !users.some((user) => hex(convertUuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) !== null)) return 0;
     ephemera.accounts.set(key, { ...ephemera.accounts.get(key), deactivatedAt: null, updatedAt: Number(params[0]) });
     return 1;
   }
@@ -421,9 +422,9 @@ function removeAccount(ephemera: AuthEphemera, key: string): void {
 function accountsOf(users: readonly FakeAuthUser[], ephemera: AuthEphemera): readonly FakeAuthUser[] {
   if (ephemera.accounts.size === 0 && ephemera.removed.size === 0) return users;
   return users
-    .filter((user) => !ephemera.removed.has(hex(uuidToBytes(user.id))))
+    .filter((user) => !ephemera.removed.has(hex(convertUuidToBytes(user.id))))
     .map((user) => {
-      const written = ephemera.accounts.get(hex(uuidToBytes(user.id)));
+      const written = ephemera.accounts.get(hex(convertUuidToBytes(user.id)));
       return written === undefined ? user : { ...user, ...written };
     });
 }
@@ -484,7 +485,7 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   if (
     sql === "DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)"
   ) {
-    const deactivated = users.some((user) => hex(uuidToBytes(user.id)) === owner && (user.deactivatedAt ?? null) !== null);
+    const deactivated = users.some((user) => hex(convertUuidToBytes(user.id)) === owner && (user.deactivatedAt ?? null) !== null);
     return deactivated ? dropSessions(ephemera, (_key, seed) => seed.userKey === owner) : 0;
   }
   return null;
@@ -541,8 +542,8 @@ function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: stri
   return null;
 }
 
-/** A `fakeD1` that answers forge's auth stores from accounts stated in domain terms, holding the challenge, nonce, session and security event rows and the deactivations, deletions and email-change claims it is written. @public */
-export function fakeAuthD1(
+/** A `createFakeD1` that answers forge's auth stores from accounts stated in domain terms, holding the challenge, nonce, session and security event rows and the deactivations, deletions and email-change claims it is written. @public */
+export function createFakeAuthD1(
   users: readonly FakeAuthUser[],
   options?: FakeD1Options,
 ): D1DatabaseLike & { calls: { sql: string; params: unknown[] }[] } {
@@ -558,12 +559,15 @@ export function fakeAuthD1(
   };
   // An unmodelled SELECT answers no rows rather than throwing: every store reads "no rows" as the
   // absence it is, not as a failure it cannot describe.
-  return fakeD1((sql, params) => firstRowOf(squash(sql), (statement) => respond(accountsOf(users, ephemera), ephemera, statement, params) ?? []), {
-    ...options,
-    rowsWritten: (sql, params) => {
-      const written = options?.rowsWritten?.(sql, params) ?? write(accountsOf(users, ephemera), ephemera, squash(sql), params);
-      if (D1_WRITE.test(squash(sql))) ephemera.changes = written ?? 0;
-      return written;
+  return createFakeD1(
+    (sql, params) => firstRowOf(squash(sql), (statement) => respond(accountsOf(users, ephemera), ephemera, statement, params) ?? []),
+    {
+      ...options,
+      rowsWritten: (sql, params) => {
+        const written = options?.rowsWritten?.(sql, params) ?? write(accountsOf(users, ephemera), ephemera, squash(sql), params);
+        if (D1_WRITE.test(squash(sql))) ephemera.changes = written ?? 0;
+        return written;
+      },
     },
-  });
+  );
 }

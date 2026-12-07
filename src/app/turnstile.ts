@@ -1,4 +1,4 @@
-import { requiredGroup } from "../config/config";
+import { createRequiredGroup } from "../config/config";
 import type { AppContext } from "../context/types";
 import type { TurnstileVerifyOptions } from "../form/types";
 import { cfHeadersTrustedCtx } from "../security/request-id";
@@ -9,11 +9,11 @@ const SITE_KEY = { TURNSTILE_SITE_KEY: v.string() };
 const SECRET_KEY = { TURNSTILE_SECRET_KEY: v.string() };
 const TURNSTILE_KEY_SCHEMAS = {
   siteKey: v.pipe(
-    requiredGroup(SITE_KEY),
+    createRequiredGroup(SITE_KEY),
     v.transform((keys) => keys.TURNSTILE_SITE_KEY),
   ),
   secretKey: v.pipe(
-    requiredGroup(SECRET_KEY),
+    createRequiredGroup(SECRET_KEY),
     v.transform((keys) => keys.TURNSTILE_SECRET_KEY),
   ),
 };

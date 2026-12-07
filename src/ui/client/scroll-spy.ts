@@ -1,4 +1,4 @@
-import { ownerDocument, ownerWindow } from "./dom";
+import { readOwnerDocument, readOwnerWindow } from "./dom";
 import { mountFragmentObserver } from "./fragment-observer";
 import type { FragmentEntry } from "./types";
 import type { ScrollSpyOptions } from "./types";
@@ -16,8 +16,8 @@ const EDGE_PX = 1;
 const mountedSpies = new WeakMap<Element, () => void>();
 
 function offsetLine(root: Element, entries: FragmentEntry[]): number {
-  const view = ownerWindow(root);
-  const doc = ownerDocument(root);
+  const view = readOwnerWindow(root);
+  const doc = readOwnerDocument(root);
   const declared = view.getComputedStyle(doc.documentElement).scrollPaddingTop;
   const viewportHeight = (doc.scrollingElement ?? doc.documentElement).clientHeight;
   const padding = declared.endsWith("%") ? (parseFloat(declared) / 100) * viewportHeight : parseFloat(declared) || 0;

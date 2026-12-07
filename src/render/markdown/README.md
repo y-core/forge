@@ -30,14 +30,14 @@ element the writer may emit and the policy every URL attribute passes through.
 ```ts
 import { isSafeUrl, parseMarkdown, renderMarkdownHtml } from "@y-core/forge/render/markdown";
 import type { HtmlSchema } from "@y-core/forge/render/markdown";
-import { rawHtml } from "@y-core/forge/html";
+import { markSafeHtml } from "@y-core/forge/html";
 
 const schema: HtmlSchema = {
   elements: { p: {}, em: {}, strong: {}, code: {}, a: { attributes: ["href", "title"], urls: ["href"], requires: ["href"] } },
   url: (candidate) => (isSafeUrl(candidate) ? candidate.value : null),
 };
 
-const body = rawHtml(renderMarkdownHtml(parseMarkdown(source), { schema }));
+const body = markSafeHtml(renderMarkdownHtml(parseMarkdown(source), { schema }));
 ```
 
 ---
@@ -171,10 +171,10 @@ walkMarkdown(parseMarkdown(source), (node) => {
 });
 ```
 
-Return `false` from the visitor to skip a node's children. `markdownChildren` answers the children `walkMarkdown` would visit: a callout's
+Return `false` from the visitor to skip a node's children. `readMarkdownChildren` answers the children `walkMarkdown` would visit: a callout's
 title before its body, and none for an image, whose description is its alt text. A leaf block keeps its source lines as `segments` rather
-than a copy of the text: `codeBlockText(document.source, unit.start, node.segments)` reads a code block's content back, and
-`inlinePlainText(nodes)` the text of inline nodes. `lineAtOffset(document.lineStarts, offset)` answers the 1-based line an offset is on.
+than a copy of the text: `readCodeBlockText(document.source, unit.start, node.segments)` reads a code block's content back, and
+`inlinePlainText(nodes)` the text of inline nodes. `findLineAtOffset(document.lineStarts, offset)` answers the 1-based line an offset is on.
 
 ## Reading and ticking tasks
 
@@ -290,12 +290,12 @@ Each kind of construct sees only a bounded span, so no construct's scan can make
 error.
 
 ```ts
-import { codeBlockText, DEFAULT_MARKDOWN_HANDLERS, sanitizeSvg, writeSvg } from "@y-core/forge/render/markdown";
+import { readCodeBlockText, DEFAULT_MARKDOWN_HANDLERS, sanitizeSvg, writeSvg } from "@y-core/forge/render/markdown";
 import type { MarkdownNodeHandler } from "@y-core/forge/render/markdown";
 
 const svgCode: MarkdownNodeHandler = {
   enter: (node, context) => {
-    const svg = node.type === "code" && node.lang === "svg" ? sanitizeSvg(codeBlockText(context.document.source, context.unit.start, node.segments)) : null;
+    const svg = node.type === "code" && node.lang === "svg" ? sanitizeSvg(readCodeBlockText(context.document.source, context.unit.start, node.segments)) : null;
     if (svg?.ok) writeSvg(svg.data, context.writer);
     else DEFAULT_MARKDOWN_HANDLERS.code?.enter(node, context);
   },

@@ -69,6 +69,6 @@ export async function withDbRun<T>(
 }
 
 /** Where a confirmation prints: stderr under `--json`, so stdout stays the one JSON document, and stdout otherwise. @public */
-export function confirmPrinter(run: DbRunContext): (line: string) => void {
+export function resolveConfirmPrinter(run: DbRunContext): (line: string) => void {
   return run.json ? (line) => run.io.log(line) : run.print;
 }

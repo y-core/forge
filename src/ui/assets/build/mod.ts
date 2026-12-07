@@ -1,5 +1,5 @@
-export { parseColor, toHex } from "./color";
+export { parseColor, convertRgbToHex } from "./color";
 export { readThemeTokens, resolveToken } from "./css-tokens";
 export { buildCursors } from "./cursors";
-export { forgeUiSpriteSources } from "./glyph-sources";
-export { extractViewBoxes, sanitizeSVG, svgToSymbol } from "./svg-symbols";
+export { listForgeUiSpriteSources } from "./glyph-sources";
+export { extractViewBoxes, sanitizeSpriteSvg, convertSvgToSymbol } from "./svg-symbols";

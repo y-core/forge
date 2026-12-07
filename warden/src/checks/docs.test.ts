@@ -1012,7 +1012,7 @@ describe("checkDocs() — Quick Reference agreement", () => {
   });
 
   it("accepts a Quick Reference that abbreviates the heading it summarises", () => {
-    expect(messages(at(drifted("`htmlResponse` Pattern", "htmlResponse: full-page render")))).toEqual([]);
+    expect(messages(at(drifted("`createHtmlResponse` Pattern", "createHtmlResponse: full-page render")))).toEqual([]);
   });
 
   it("compares only the leading phrase of a wrapped line, so its continuation never reads as drift", () => {

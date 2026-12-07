@@ -32,7 +32,7 @@ import { checkFadedText } from "./checks/faded-text";
 import { checkIccProfile } from "./checks/icc-profile";
 import { checkImportBoundary } from "./checks/import-boundary";
 import { checkJsx } from "./checks/jsx";
-import { checkMarkdown, fixMarkdown } from "./checks/markdown";
+import { checkMarkdown, repairMarkdown } from "./checks/markdown";
 import { checkMenuNaming } from "./checks/menu-naming";
 import { checkModernCss } from "./checks/modern-css";
 import { checkNamespaceGraph } from "./checks/namespace-graph";
@@ -123,7 +123,7 @@ function markdownWatches(entries: readonly string[]): string[] {
 const STYLESHEET_WATCHES = "**/*.css";
 
 /** Wraps a check function as a step, applying the prerequisite and watches an option table overrides. @public */
-export function checkStep(
+export function createCheckStep(
   label: string,
   run: CheckStep["run"],
   options: StepOptions,
@@ -139,12 +139,12 @@ export function checkStep(
 }
 
 /** `bun check`. Belongs first in a table: a type failure cascades into misleading lint and test failures. @public */
-export function typecheckStep(options: StepOptions = {}): CommandStep {
+export function createTypecheckStep(options: StepOptions = {}): CommandStep {
   return { label: "typecheck", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty"], ...watching(options.watches) };
 }
 
 /** `oxlint` over `sources` (default `src/`), with `--fix` as its fixer. @public */
-export function lintStep(options: SourceStepOptions = {}): CommandStep {
+export function createLintStep(options: SourceStepOptions = {}): CommandStep {
   const sources = options.sources ?? ["src/"];
   return {
     label: "lint",
@@ -156,8 +156,8 @@ export function lintStep(options: SourceStepOptions = {}): CommandStep {
   };
 }
 
-/** `bun fmt --check` over `sources` (default `src/`), with a bare `bun fmt` run as its fixer. Ordered after `lintStep` so the formatter owns the final byte layout. @public */
-export function formatStep(options: SourceStepOptions = {}): CommandStep {
+/** `bun fmt --check` over `sources` (default `src/`), with a bare `bun fmt` run as its fixer. Ordered after `createLintStep` so the formatter owns the final byte layout. @public */
+export function createFormatStep(options: SourceStepOptions = {}): CommandStep {
   const sources = options.sources ?? ["src/"];
   return {
     label: "format",
@@ -169,7 +169,7 @@ export function formatStep(options: SourceStepOptions = {}): CommandStep {
 }
 
 /** `oxlint --type-aware` over `sources` (default `src/`), the slowest row of the `static` tier at a few seconds. @public */
-export function typeAwareLintStep(options: SourceStepOptions = {}): CommandStep {
+export function createTypeAwareLintStep(options: SourceStepOptions = {}): CommandStep {
   const sources = options.sources ?? ["src/"];
   return {
     label: "lint:types",
@@ -182,11 +182,11 @@ export function typeAwareLintStep(options: SourceStepOptions = {}): CommandStep 
 }
 
 /** `bun test` over `sources`, or the whole project when none are named, in a random order so a test leaning on another's leftovers fails; `parallel` spreads the files over one worker per core. @public */
-export function testStep(
+export function createTestStep(
   options: SourceStepOptions & { label?: string; leavesNoTemp?: boolean; parallel?: boolean; timeoutMs?: number } = {},
 ): CommandStep {
   if (options.timeoutMs !== undefined && (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1))
-    throw new Error(`testStep: timeoutMs is ${options.timeoutMs}, and needs a positive whole number of milliseconds`);
+    throw new Error(`createTestStep: timeoutMs is ${options.timeoutMs}, and needs a positive whole number of milliseconds`);
   return {
     label: options.label ?? "test",
     tail: 120,
@@ -304,7 +304,7 @@ export function browserRequired(server: PlaywrightServer, probes: Partial<Browse
 }
 
 /** `playwright test --project=chromium` under node, behind the Playwright server. Always run whole. @public */
-export function browserStep(options: PlaywrightStepOptions = {}): CommandStep {
+export function createBrowserStep(options: PlaywrightStepOptions = {}): CommandStep {
   return {
     label: "test:browser",
     tail: 120,
@@ -319,7 +319,7 @@ export function browserStep(options: PlaywrightStepOptions = {}): CommandStep {
 }
 
 /** `playwright test --project=firefox --project=webkit` on the compat server. Always run whole. @public */
-export function crossEngineStep(options: PlaywrightStepOptions = {}): CommandStep {
+export function createCrossEngineStep(options: PlaywrightStepOptions = {}): CommandStep {
   return {
     label: "test:browser:cross-engine",
     tail: 120,
@@ -330,7 +330,7 @@ export function crossEngineStep(options: PlaywrightStepOptions = {}): CommandSte
 }
 
 /** `playwright test --project=workerd` over `sources` (default every spec the project matches), behind the workerd runtime. Always run whole. @public */
-export function workerdStep(
+export function createWorkerdStep(
   options: { hint?: string; leavesNoTemp?: boolean; sources?: readonly string[] } & PlaywrightStepOptions = {},
 ): CommandStep {
   return {
@@ -374,19 +374,19 @@ function installedForgeVersion(cwd: string): string | undefined {
 
 function dbWatches(root: string | undefined, exercises: readonly string[] | undefined, graph: DeclaredGraph | undefined): string[] | undefined {
   if (exercises === undefined) return undefined;
-  if (graph === undefined) throw new Error("dbSteps: `exercises` names namespaces, so it needs the `graph` to expand them through");
+  if (graph === undefined) throw new Error("createDbSteps: `exercises` names namespaces, so it needs the `graph` to expand them through");
   let watched: string[];
   try {
     watched = namespaceWatches(exercises, graph);
   } catch (error) {
-    throw new Error(`dbSteps: \`exercises\` names ${messageOf(error)}`, { cause: error });
+    throw new Error(`createDbSteps: \`exercises\` names ${messageOf(error)}`, { cause: error });
   }
   if (root === undefined || isAbsolute(root)) return undefined;
   return [...watched, `${root.replace(/\/+$/, "")}/**`];
 }
 
 /** The `forge db` rows: the schema digests as `static` rows; the lint, which reads the local database, the schema replay and the row-types check as `runtime` rows, behind the installed runtime. `forge` is the command that runs the CLI, `["forge"]` by default. Watching a relative `root` and every namespace `exercises` reaches through `graph`, else every change; a source file in `forge` runs them whole when its import closure changes. @public */
-export function dbSteps(
+export function createDbSteps(
   options: { root?: string; forge?: readonly [string, ...string[]]; hint?: string; exercises?: readonly string[]; graph?: DeclaredGraph } = {},
 ): { static: [CommandStep]; runtime: [CommandStep, CommandStep, CommandStep] } {
   const forge = options.forge ?? ["forge"];
@@ -435,118 +435,118 @@ export function dbSteps(
 }
 
 /** Audits the `exports` map against what is on disk and what is published. @public */
-export function exportsStep(config: ExportsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-exports", () => checkExports(config), options);
+export function createExportsStep(config: ExportsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-exports", () => checkExports(config), options);
 }
 
 /** Diffs the observed cross-namespace imports against the declared graph. @public */
-export function namespaceGraphStep(config: NamespaceGraphCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-namespace-graph", () => checkNamespaceGraph(config), options);
+export function createNamespaceGraphStep(config: NamespaceGraphCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-namespace-graph", () => checkNamespaceGraph(config), options);
 }
 
 /** Diffs the files the assets pipeline writes to the asset root against the `run_worker_first` exclusions. @public */
-export function assetRootStep(config: AssetRootCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-asset-root", () => checkAssetRoot(config), options);
+export function createAssetRootStep(config: AssetRootCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-asset-root", () => checkAssetRoot(config), options);
 }
 
 /** Fails on any Worker config key whose default runs toward exposure being unstated, in the top level and every `env.*` block; requiring a *value* rather than statedness is opt-in via `require`. @public */
-export function exposureStep(config: ExposureCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-exposure", () => checkExposure(config), options, { watches: [config.workerConfig ?? "wrangler.jsonc"] });
+export function createExposureStep(config: ExposureCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-exposure", () => checkExposure(config), options, { watches: [config.workerConfig ?? "wrangler.jsonc"] });
 }
 
 /** Fails a Worker config whose `compatibility_flags` omits or contradicts the runtime posture, in the top level and every `env.*` block that states a set of its own. @public */
-export function compatibilityStep(config: CompatibilityCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-compatibility", () => checkCompatibility(config), options, {
+export function createCompatibilityStep(config: CompatibilityCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-compatibility", () => checkCompatibility(config), options, {
     watches: [...(config.workerConfigs ?? ["wrangler.jsonc"])],
   });
 }
 
 /** Checks every path the emitted assets manifest maps to exists under the served asset directory. @public */
-export function assetManifestStep(config: AssetManifestCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-asset-manifest", (gateTier) => checkAssetManifest(config, gateTier), options);
+export function createAssetManifestStep(config: AssetManifestCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-asset-manifest", (gateTier) => checkAssetManifest(config, gateTier), options);
 }
 
 /** Checks the built service worker against the inputs its build recorded, so a worker behind its sources fails before a test reads it. @public */
-export function serviceWorkerStep(config: ServiceWorkerCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-service-worker", (gateTier) => checkServiceWorker(config, gateTier), options);
+export function createServiceWorkerStep(config: ServiceWorkerCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-service-worker", (gateTier) => checkServiceWorker(config, gateTier), options);
 }
 
 /** Checks every CSS entry of the assets config imports the `sources.css` of each library namespace the app's source imports. @public */
-export function consumerCssSourcesStep(config: ConsumerCssSourcesCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-consumer-css-sources", () => checkConsumerCssSources(config), options);
+export function createConsumerCssSourcesStep(config: ConsumerCssSourcesCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-consumer-css-sources", () => checkConsumerCssSources(config), options);
 }
 
 /** Checks every source module has a test beside it, so deleting one is loud rather than silent. @public */
-export function coLocationStep(config: CoLocationCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-co-location", () => checkCoLocation(config), options, { watches: sourceWatches(config.sources) });
+export function createCoLocationStep(config: CoLocationCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-co-location", () => checkCoLocation(config), options, { watches: sourceWatches(config.sources) });
 }
 
 /** Checks every comment against the budget, so prose the code already states cannot accumulate unseen. @public */
-export function commentBudgetStep(config: CommentBudgetCheckConfig, options: StepOptions = {}): CheckStep {
+export function createCommentBudgetStep(config: CommentBudgetCheckConfig, options: StepOptions = {}): CheckStep {
   // Under `coverTracked` a file anywhere can be the one left out, so no path list bounds the row.
   const watches = config.coverTracked === true ? undefined : sourceWatches(config.sources);
-  return checkStep("validate-comment-budget", () => checkCommentBudget(config), options, watches === undefined ? {} : { watches });
+  return createCheckStep("validate-comment-budget", () => checkCommentBudget(config), options, watches === undefined ? {} : { watches });
 }
 
 /** Fails any row of the table `steps` returns that builds the library; called when the step runs, so the table declaring it can pass its own rows. @public */
-export function noBuildStep(config: { steps: () => readonly Step[] }, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-no-build", () => checkNoBuild(config.steps()), options, {
+export function createNoBuildStep(config: { steps: () => readonly Step[] }, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-no-build", () => checkNoBuild(config.steps()), options, {
     watches: ["config/steps.config.ts", "src/tooling/gate/**"],
   });
 }
 
 /** Checks that the published tarball carries no module only a test imports. @public */
-export function packagingStep(config: PackagingCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-packaging", () => checkPackaging(config), options);
+export function createPackagingStep(config: PackagingCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-packaging", () => checkPackaging(config), options);
 }
 
 /** Checks that no server-rendered file imports the browser-only runtime. It declares no `watches`, since the tsconfig `extends` chain it reads has no bounding path list, so it runs on every change. @public */
-export function ssrBoundaryStep(config: SsrBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-ssr-boundary", () => checkSsrBoundary(config), options);
+export function createSsrBoundaryStep(config: SsrBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-ssr-boundary", () => checkSsrBoundary(config), options);
 }
 
 /** Checks that nothing outside a guarded tree, save a named crossing, imports it at value. It declares no `watches`, since the tsconfig `extends` chain it reads has no bounding path list, so it runs on every change. @public */
-export function importBoundaryStep(config: ImportBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-import-boundary", () => checkImportBoundary(config), options);
+export function createImportBoundaryStep(config: ImportBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-import-boundary", () => checkImportBoundary(config), options);
 }
 
 /** Checks that no deployable module names a development entry or a dev-only module. @public */
-export function devBoundaryStep(config: DevBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
+export function createDevBoundaryStep(config: DevBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
   const workerConfig = config.workerConfig === undefined ? ["wrangler.jsonc"] : config.workerConfig === null ? [] : [config.workerConfig];
-  return checkStep("validate-dev-boundary", () => checkDevBoundary(config), options, {
+  return createCheckStep("validate-dev-boundary", () => checkDevBoundary(config), options, {
     watches: [...sourceWatches(config.sources ?? ["src"]), ...workerConfig, "package.json"],
   });
 }
 
 /** Checks that no deploy reads an armed artifact or carries a development setting. It declares no `watches`, so it runs on every change. @public */
-export function deployUnarmedStep(config: DeployUnarmedCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-deploy-unarmed", () => checkDeployUnarmed(config), options);
+export function createDeployUnarmedStep(config: DeployUnarmedCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-deploy-unarmed", () => checkDeployUnarmed(config), options);
 }
 
 /** Bundles the deployed `main` and checks that no module in it is development code. @public */
-export function devBundleStep(config: DevBundleCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-dev-bundle", () => checkDevBundle(config), options);
+export function createDevBundleStep(config: DevBundleCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-dev-bundle", () => checkDevBundle(config), options);
 }
 
 /** Holds each wrangler deployment's `secrets.required` and root selector vars to the app's secrets declaration. It declares no `watches`, so it runs on every change. @public */
-export function secretsConfigStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-secrets-config", () => checkSecretsConfig(config), options);
+export function createSecretsConfigStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-secrets-config", () => checkSecretsConfig(config), options);
 }
 
 /** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`, and a `.forge/secrets` file git tracks or does not ignore. @public */
-export function straySecretFilesStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options);
+export function createStraySecretFilesStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options);
 }
 
 /** Refuses Worker-reachable source that imports or requires secret fixtures or tooling, directly, through `#imports` or tsconfig `paths`, or by package name, or names `.forge/secrets`. It declares no `watches`, so it runs on every change. @public */
-export function secretsBoundaryStep(config: SecretsBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options);
+export function createSecretsBoundaryStep(config: SecretsBoundaryCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options);
 }
 
 /** Holds every `config/*.config.ts` to one default export that calls an imported `define*` helper. @public */
-export function configFileStep(config: ConfigFileCheckConfig, options: StepOptions = {}): CheckStep {
+export function createConfigFileStep(config: ConfigFileCheckConfig, options: StepOptions = {}): CheckStep {
   const scansProgram = (config.workerPrograms ?? (config.baseline === true ? ["tsconfig.json"] : [])).length > 0;
-  if (scansProgram) return checkStep("validate-config-files", () => checkConfigFiles(config), options);
+  if (scansProgram) return createCheckStep("validate-config-files", () => checkConfigFiles(config), options);
   const watches = [
     "config/**",
     ...(config.baseline === true
@@ -556,44 +556,44 @@ export function configFileStep(config: ConfigFileCheckConfig, options: StepOptio
         : []),
     ...(config.nodeSubpaths === undefined ? [] : ["playwright.config.ts", "package.json"]),
   ];
-  return checkStep("validate-config-files", () => checkConfigFiles(config), options, { watches });
+  return createCheckStep("validate-config-files", () => checkConfigFiles(config), options, { watches });
 }
 
 /** Checks markdown against the house conventions, with a fixer for the mechanical rules. @public */
-export function markdownStep(config: MarkdownCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-markdown", () => checkMarkdown(config), options, {
-    fix: () => fixMarkdown(config),
+export function createMarkdownStep(config: MarkdownCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-markdown", () => checkMarkdown(config), options, {
+    fix: () => repairMarkdown(config),
     watches: markdownWatches(config.sources ?? ["src"]),
   });
 }
 
 /** Checks every shipped `.tsx` file carries the runtime pragmas. @public */
-export function jsxStep(config: JsxCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-jsx", () => checkJsx(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
+export function createJsxStep(config: JsxCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-jsx", () => checkJsx(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
 }
 
 /** Checks every `triggered` menu popup is paired with the trigger it takes its name from. @public */
-export function menuNamingStep(config: MenuNamingCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-menu-naming", () => checkMenuNaming(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
+export function createMenuNamingStep(config: MenuNamingCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-menu-naming", () => checkMenuNaming(config), options, { watches: sourceWatches(config.sources ?? ["src"]) });
 }
 
 /** Checks every top-level browser spec block that reads an engine-computed value carries the `@cross-engine` tag. @public */
-export function crossEngineTagsStep(config: CrossEngineTagsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-cross-engine-tags", () => checkCrossEngineTags(config), options, {
+export function createCrossEngineTagsStep(config: CrossEngineTagsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-cross-engine-tags", () => checkCrossEngineTags(config), options, {
     watches: sourceWatches(config.sources ?? ["src"]),
   });
 }
 
 /** Checks that no shipped module names a global only the repository's private type stubs declare. @public */
-export function stubGlobalsStep(config: StubGlobalsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-stub-globals", () => checkStubGlobals(config), options, {
+export function createStubGlobalsStep(config: StubGlobalsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-stub-globals", () => checkStubGlobals(config), options, {
     watches: sourceWatches([...config.stubs, ...config.sources]),
   });
 }
 
 /** Fails an import of a package the root `package.json` does not declare. @public */
-export function declaredImportsStep(config: DeclaredImportsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-declared-imports", () => checkDeclaredImports(config), options, {
+export function createDeclaredImportsStep(config: DeclaredImportsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-declared-imports", () => checkDeclaredImports(config), options, {
     watches: [...sourceWatches(config.sources), "package.json", "tsconfig*.json"],
   });
 }
@@ -605,86 +605,89 @@ const tailwindRequired = (): StepRequirement => ({ tool: "tailwindcss", probe: h
 const esbuildRequired = (): StepRequirement => ({ tool: "esbuild", probe: hasEsbuild, hint: "run `bun add -d esbuild`" });
 
 /** Measures every audited foreground/background pair against its contrast criterion. @public */
-export function contrastStep(config: ContrastCheckConfig, options: StepOptions = {}): CheckStep {
+export function createContrastStep(config: ContrastCheckConfig, options: StepOptions = {}): CheckStep {
   const defaults = config.palettePath === undefined ? {} : { requires: tailwindRequired() };
-  return checkStep("validate-contrast", () => checkContrast(config), options, defaults);
+  return createCheckStep("validate-contrast", () => checkContrast(config), options, defaults);
 }
 
 /** Fails an `opacity-*` that fades a class's text below full strength, unless a disabled variant or an audited alpha pair holds it. @public */
-export function fadedTextStep(config: FadedTextCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-faded-text", () => checkFadedText(config), options, { watches: sourceWatches(config.sources) });
+export function createFadedTextStep(config: FadedTextCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-faded-text", () => checkFadedText(config), options, { watches: sourceWatches(config.sources) });
 }
 
 /** Regenerates `cn`'s conflict table from the design system and fails on any drift from the committed copy. @public */
-export function classGroupsStep(config: ClassGroupsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-class-groups", () => checkClassGroups(config), options, {
+export function createClassGroupsStep(config: ClassGroupsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-class-groups", () => checkClassGroups(config), options, {
     requires: tailwindRequired(),
     watches: [STYLESHEET_WATCHES, config.table],
   });
 }
 
 /** Regenerates the design-scale data forge's oxlint plugin reads and fails on any drift from the committed copy. @public */
-export function designScaleStep(config: DesignScaleCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-design-scale", () => checkDesignScale(config), options, {
+export function createDesignScaleStep(config: DesignScaleCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-design-scale", () => checkDesignScale(config), options, {
     requires: tailwindRequired(),
     watches: [STYLESHEET_WATCHES, config.table],
   });
 }
 
 /** Re-encodes the committed ICC module from the profile beside it and fails on any drift. @public */
-export function iccProfileStep(config: IccProfileCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-icc-profile", () => checkIccProfile(config), options, { watches: [config.profile, config.module] });
+export function createIccProfileStep(config: IccProfileCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-icc-profile", () => checkIccProfile(config), options, { watches: [config.profile, config.module] });
 }
 
 /** Rebuilds a committed bundle under `label` and fails on any drift from its TypeScript source. @public */
-export function bundleStep(label: string, config: BundleCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep(label, () => checkBundle(config), options, { requires: esbuildRequired() });
+export function createBundleStep(label: string, config: BundleCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep(label, () => checkBundle(config), options, { requires: esbuildRequired() });
 }
 
 /** Checks every `forge.node` export points `import` at a generated `.mjs`, and every `.mjs` export is listed there. @public */
-export function nodeExportsStep(config: NodeExportsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-node-exports", () => checkNodeExports(config), options, { watches: ["package.json"] });
+export function createNodeExportsStep(config: NodeExportsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-node-exports", () => checkNodeExports(config), options, { watches: ["package.json"] });
 }
 
 /** Checks no extensionless relative import reaches a `.mjs`, which Bun would load in place of the `.ts` source. @public */
-export function bundleShadowStep(config: BundleShadowCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-bundle-shadows", () => checkBundleShadows(config), options, { watches: sourceWatches(config.sources) });
+export function createBundleShadowStep(config: BundleShadowCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-bundle-shadows", () => checkBundleShadows(config), options, { watches: sourceWatches(config.sources) });
 }
 
 /** Checks every class literal is a fixed point of `cn`, so sorting one cannot change what it renders. @public */
-export function classOrderStep(config: ClassOrderCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-class-order", () => checkClassOrder(config), options, { watches: sourceWatches(config.sources) });
+export function createClassOrderStep(config: ClassOrderCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-class-order", () => checkClassOrder(config), options, { watches: sourceWatches(config.sources) });
 }
 
 /** Checks every class token resolves to CSS, so a misspelled utility fails rather than rendering nothing. @public */
-export function classTokensStep(config: ClassTokensCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-class-tokens", () => checkClassTokens(config), options, {
+export function createClassTokensStep(config: ClassTokensCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-class-tokens", () => checkClassTokens(config), options, {
     requires: tailwindRequired(),
     watches: [...sourceWatches(config.sources), STYLESHEET_WATCHES],
   });
 }
 
 /** Checks automatic source detection is off and every class-declaring source file is named by an `@source`. @public */
-export function cssCoverageStep(config: CssCoverageCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-css-coverage", () => checkCssCoverage(config), options, {
+export function createCssCoverageStep(config: CssCoverageCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-css-coverage", () => checkCssCoverage(config), options, {
     requires: tailwindRequired(),
     watches: [...sourceWatches(config.sources), STYLESHEET_WATCHES],
   });
 }
 
 /** Checks stylesheets and class literals for patterns the platform now expresses directly. @public */
-export function modernCssStep(config: ModernCssCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-modern-css", () => checkModernCss(config), options, { watches: sourceWatches(config.sources) });
+export function createModernCssStep(config: ModernCssCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-modern-css", () => checkModernCss(config), options, { watches: sourceWatches(config.sources) });
 }
 
 /** Checks every class-bearing directory is reached by an `@source` directive. @public */
-export function cssSourcesStep(config: CssSourcesCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-css-sources", () => checkCssSources(config), options, {
+export function createCssSourcesStep(config: CssSourcesCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-css-sources", () => checkCssSources(config), options, {
     watches: sourceWatches([config.uiDir, config.cssDir, config.sourceDir, config.readme]),
   });
 }
 
 /** Checks no `@theme` token is declared in a namespace the utility vocabulary overloads. @public */
-export function cssTokensStep(config: CssTokensCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-css-tokens", () => checkCssTokens(config), options, { requires: tailwindRequired(), watches: [STYLESHEET_WATCHES] });
+export function createCssTokensStep(config: CssTokensCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-css-tokens", () => checkCssTokens(config), options, {
+    requires: tailwindRequired(),
+    watches: [STYLESHEET_WATCHES],
+  });
 }

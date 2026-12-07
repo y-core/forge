@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
-import { checkClassOrder, droppedToken, validateClassOrder } from "./class-order";
+import { checkClassOrder, findDroppedToken, validateClassOrder } from "./class-order";
 import { gateFixtureRoot } from "./gate.fixture";
 
 const roots: string[] = [];
@@ -16,29 +16,29 @@ const fixtureRoot = (files: Record<string, string>): string => {
   return root;
 };
 
-describe("droppedToken", () => {
+describe("findDroppedToken", () => {
   it("returns null for a literal no token of which conflicts", () => {
-    expect(droppedToken("flex items-center gap-2 rounded-lg")).toBe(null);
+    expect(findDroppedToken("flex items-center gap-2 rounded-lg")).toBe(null);
   });
 
   it("names the token a later same-group token displaces", () => {
-    expect(droppedToken("p-4 flex p-8")).toBe("p-4");
+    expect(findDroppedToken("p-4 flex p-8")).toBe("p-4");
   });
 
   it("names the token a shorthand override consumes", () => {
-    expect(droppedToken("px-2 p-4")).toBe("px-2");
+    expect(findDroppedToken("px-2 p-4")).toBe("px-2");
   });
 
   it("returns null for a literal that only differs by whitespace", () => {
-    expect(droppedToken("  flex   p-4 ")).toBe(null);
+    expect(findDroppedToken("  flex   p-4 ")).toBe(null);
   });
 
   it("returns null when two same-named utilities sit under different modifiers", () => {
-    expect(droppedToken("p-4 md:p-8")).toBe(null);
+    expect(findDroppedToken("p-4 md:p-8")).toBe(null);
   });
 
   it("returns null for the wrapping utilities a color once displaced", () => {
-    expect(droppedToken("text-sm text-muted-foreground text-pretty")).toBe(null);
+    expect(findDroppedToken("text-sm text-muted-foreground text-pretty")).toBe(null);
   });
 });
 

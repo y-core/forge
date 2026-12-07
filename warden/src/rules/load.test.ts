@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
-import { loadRuleSources, registerTrees, ruleDocuments } from "./load";
+import { loadRuleSources, registerTrees, listRuleDocuments } from "./load";
 
 const DEFINE = resolve(import.meta.dir, "define.ts");
 
@@ -34,7 +34,7 @@ describe("registerTrees()", () => {
   });
 });
 
-describe("ruleDocuments()", () => {
+describe("listRuleDocuments()", () => {
   const root = fixture({
     "canon/shared/AGENT_GUIDE.md": "# a\n",
     "canon/libs/CODE_RULES.md": "# b\n",
@@ -43,7 +43,7 @@ describe("ruleDocuments()", () => {
   });
 
   it("reads the canon documents of exactly the trees named, then the repository's own", () => {
-    const docs = ruleDocuments(root, "libs", ["shared", "apps"], join(root, "canon"));
+    const docs = listRuleDocuments(root, "libs", ["shared", "apps"], join(root, "canon"));
 
     expect(docs.map((doc) => `${doc.corpus}:${doc.tree ?? "-"}:${doc.path}`)).toEqual([
       "canon:shared:AGENT_GUIDE.md",

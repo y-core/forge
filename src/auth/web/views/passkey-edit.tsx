@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Button } from "../../../ui/core/button";
 import { Card } from "../../../ui/core/card";
@@ -50,7 +50,7 @@ export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
         <Form
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
-          {...hxAttrs({ patch: renamePath, target: `#${AUTH_PASSKEY_EDIT_ID}`, swap: "outerHTML" })}
+          {...createHxAttrs({ patch: renamePath, target: `#${AUTH_PASSKEY_EDIT_ID}`, swap: "outerHTML" })}
           class='flex flex-col gap-6'>
           <FormField invalid={fieldError !== undefined}>
             <FormField.Label name='label'>Name</FormField.Label>

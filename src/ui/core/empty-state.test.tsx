@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { EmptyState } from "./empty-state";
 
@@ -28,7 +28,7 @@ describe("EmptyState", () => {
   });
 
   it("keeps its own slot token ahead of one handed down, and forwards the rest of the caller's attributes", async () => {
-    expect(attrsOf(await render(<EmptyState id='no-projects' data-slot='panel' data-note='a&b' />))).toEqual({
+    expect(readAttributes(await render(<EmptyState id='no-projects' data-slot='panel' data-note='a&b' />))).toEqual({
       "data-slot": "empty-state panel",
       id: "no-projects",
       "data-note": "a&amp;b",
@@ -36,7 +36,7 @@ describe("EmptyState", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<EmptyState class='p-2' />)).at(-1)).toBe("p-2");
+    expect(readClasses(await render(<EmptyState class='p-2' />)).at(-1)).toBe("p-2");
   });
 
   it("changes only the Title's tag with the level, never its slot or its classes, which the hand-written-DOM path reads", async () => {
@@ -47,8 +47,8 @@ describe("EmptyState", () => {
 
       expect(heading).toStartWith(`<h${level} `);
       expect(heading).toEndWith(`</h${level}>`);
-      expect(attrsOf(heading)).toEqual(attrsOf(atThree));
-      expect(variantClasses(heading, atThree)).toEqual({ added: [], dropped: [] });
+      expect(readAttributes(heading)).toEqual(readAttributes(atThree));
+      expect(diffClasses(heading, atThree)).toEqual({ added: [], dropped: [] });
     }
   });
 });

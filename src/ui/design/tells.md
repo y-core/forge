@@ -163,7 +163,7 @@ measure that `forge-ui-measure-cap` produces. Justification without hyphenation 
 
 <!-- rule:forge-ui-tell-undersized-text --> `text-xs` on paragraphs, on button labels, or on anything else written to be read. It reads as generated
 because it is the visual signature of content fitted into a box that was decided first, like a screenshot shrunk to fit. Small text needs more
-contrast than it was given, not less. A control that does not fit moves down the `buttonVariants` size scale to `sm` and no further, per
+contrast than it was given, not less. A control that does not fit moves down the `resolveButtonClasses` size scale to `sm` and no further, per
 `forge-ui-density-floor-holds`.
 
 ### 3d. Letterspaced body copy

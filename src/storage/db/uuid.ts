@@ -32,10 +32,10 @@ function asBytes(value: UuidByteInput): Uint8Array {
 }
 
 /** Renders 16 octets as the canonical lowercase 8-4-4-4-12 hyphenated string. @public */
-export function uuidFromBytes(value: UuidByteInput): string {
+export function convertBytesToUuid(value: UuidByteInput): string {
   const bytes = asBytes(value);
   if (bytes.byteLength !== BYTE_LENGTH) {
-    throw new Error(`uuidFromBytes: expected ${BYTE_LENGTH} bytes, received ${bytes.byteLength}`);
+    throw new Error(`convertBytesToUuid: expected ${BYTE_LENGTH} bytes, received ${bytes.byteLength}`);
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -48,9 +48,9 @@ export function uuidFromBytes(value: UuidByteInput): string {
 }
 
 /** Parses a canonical UUID string into its 16 bytes, most-significant first, for binding against a `BLOB` column. @public */
-export function uuidToBytes(id: string): Uint8Array<ArrayBuffer> {
+export function convertUuidToBytes(id: string): Uint8Array<ArrayBuffer> {
   if (!CANONICAL_UUID_RE.test(id)) {
-    throw new Error(`uuidToBytes: expected a canonical 36-character UUID, received ${JSON.stringify(id)}`);
+    throw new Error(`convertUuidToBytes: expected a canonical 36-character UUID, received ${JSON.stringify(id)}`);
   }
 
   const hex = id.replace(/-/g, "");
@@ -70,7 +70,7 @@ export function createUuidv7Bytes(options?: Uuidv7Options): () => Uint8Array<Arr
   return (): Uint8Array<ArrayBuffer> => {
     const wall = Math.floor(now());
     if (!Number.isFinite(wall) || wall < 0) {
-      throw new Error(`uuidv7: clock returned an invalid Unix millisecond value: ${wall}`);
+      throw new Error(`generateUuidv7: clock returned an invalid Unix millisecond value: ${wall}`);
     }
 
     let timestamp: number;
@@ -88,7 +88,7 @@ export function createUuidv7Bytes(options?: Uuidv7Options): () => Uint8Array<Arr
     }
 
     if (timestamp > MAX_UNIX_TS_MS) {
-      throw new Error(`uuidv7: timestamp ${timestamp} exceeds the 48-bit unix_ts_ms field`);
+      throw new Error(`generateUuidv7: timestamp ${timestamp} exceeds the 48-bit unix_ts_ms field`);
     }
     lastMs = timestamp;
 
@@ -107,18 +107,18 @@ export function createUuidv7Bytes(options?: Uuidv7Options): () => Uint8Array<Arr
 /** Creates a UUIDv7 generator with its own monotonic state, emitting the canonical string form. @public */
 export function createUuidv7(options?: Uuidv7Options): () => string {
   const generate = createUuidv7Bytes(options);
-  return (): string => uuidFromBytes(generate());
+  return (): string => convertBytesToUuid(generate());
 }
 
-/** The process-wide default generator, shared by {@link uuidv7} and {@link uuidv7Bytes}. @internal */
+/** The process-wide default generator, shared by {@link generateUuidv7} and {@link generateUuidv7Bytes}. @internal */
 const defaultGenerator = createUuidv7Bytes();
 
 /** Generates a UUIDv7 — a time-ordered identifier suitable for a D1 primary key. @public */
-export function uuidv7(): string {
-  return uuidFromBytes(defaultGenerator());
+export function generateUuidv7(): string {
+  return convertBytesToUuid(defaultGenerator());
 }
 
 /** Generates a UUIDv7 as its raw 16 bytes, for a D1 `BLOB` primary key. @public */
-export function uuidv7Bytes(): Uint8Array<ArrayBuffer> {
+export function generateUuidv7Bytes(): Uint8Array<ArrayBuffer> {
   return defaultGenerator();
 }

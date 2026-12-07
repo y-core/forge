@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { FakeElement, FakeEvent, fakeTree } from "../client/dom.fixture";
 import { resume, resumeScope } from "../client/resume";
-import { effect } from "../client/signal";
+import { createEffect } from "../client/signal";
 import { ISLAND_STATE_ATTR } from "../contracts/island-contract";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "../contracts/navbar-contract";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
@@ -174,7 +174,7 @@ describe("isDark — stable accessor", () => {
 describe("isDark — reactive across resume and release", () => {
   it("re-runs an effect registered before resume when the theme turns dark, and again on the last release", () => {
     const seen: boolean[] = [];
-    const stop = effect(() => {
+    const stop = createEffect(() => {
       seen.push(isDark.value);
     });
     const doc = new FakeDocument({ stored: "dark" });

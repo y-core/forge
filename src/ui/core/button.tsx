@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Appearance, Shape, Size, Tone } from "../contracts/types";
 import { Spinner } from "./spinner";
 import type { ButtonProps } from "./types";
@@ -9,7 +9,7 @@ import { cloneAsChild, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
 import { CONTROL_PADDING } from "./utils/recipes";
-import { toneVariants } from "./utils/tone";
+import { resolveToneClasses } from "./utils/tone";
 
 /** Resolves the button box — size, shape and focus ring with no paint — for a primitive that must clear the Floor. @internal */
 export const buttonBox = cva({
@@ -37,7 +37,7 @@ const NEUTRAL_CHROME: Partial<Record<Appearance, string>> = {
 const VARIANT_CLASSES = new Map<string, string>();
 
 /** Resolves the shared button box, paint, size and shape classes for every button-shaped component. @public */
-export function buttonVariants(
+export function resolveButtonClasses(
   props: {
     tone?: Tone | undefined;
     appearance?: Appearance | undefined;
@@ -53,7 +53,7 @@ export function buttonVariants(
   if (variant === undefined) {
     variant = cn(
       buttonBox({ size: props.size, shape: props.shape }),
-      toneVariants({ tone, appearance }),
+      resolveToneClasses({ tone, appearance }),
       tone === "neutral" ? NEUTRAL_CHROME[appearance] : undefined,
     );
     VARIANT_CLASSES.set(key, variant);
@@ -77,10 +77,10 @@ export const Button: FC<ButtonProps> = ({
   "data-slot": inherited,
   ...rest
 }) => {
-  const className = buttonVariants({ tone, appearance, size, shape, class: cls });
+  const className = resolveButtonClasses({ tone, appearance, size, shape, class: cls });
   // `aria-disabled` beside `aria-busy`: a reader told only "busy" is not told the control is unavailable.
-  const busy = loading ? { "aria-busy": "true", "aria-disabled": "true", ...stateAttrs({ busy: true }) } : {};
-  // The invoker is withheld rather than gated, the rule `menuItemAttrs` states: the platform runs
+  const busy = loading ? { "aria-busy": "true", "aria-disabled": "true", ...createStateAttrs({ busy: true }) } : {};
+  // The invoker is withheld rather than gated, the rule `createMenuItemAttrs` states: the platform runs
   // `command` before any listener forge owns, so there is no sink downstream of it to refuse.
   const invoker = loading ? { command: undefined, commandfor: undefined } : {};
   const spinner = loading && loadingIcon ? <Spinner icon={loadingIcon} size={size ?? "md"} /> : null;

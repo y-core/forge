@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, innerOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { Meter, meterState } from "./meter";
 import type { MeterState } from "./types";
 
@@ -14,19 +14,19 @@ describe("Meter", () => {
   });
 
   it("names itself on the slot token a stylesheet and a controller both key on", async () => {
-    expect(attrsOf(await render(<Meter />))).toEqual({ "data-slot": "meter" });
+    expect(readAttributes(await render(<Meter />))).toEqual({ "data-slot": "meter" });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Meter class='my-meter' />)).at(-1)).toBe("my-meter");
+    expect(readClasses(await render(<Meter class='my-meter' />)).at(-1)).toBe("my-meter");
   });
 
   it("keeps its own slot token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Meter data-slot='quota-meter' />), "data-slot")).toBe("meter quota-meter");
+    expect(readAttribute(await render(<Meter data-slot='quota-meter' />), "data-slot")).toBe("meter quota-meter");
   });
 
   it("treats an empty inherited token as none rather than emitting a trailing space", async () => {
-    expect(attrOf(await render(<Meter data-slot='' />), "data-slot")).toBe("meter");
+    expect(readAttribute(await render(<Meter data-slot='' />), "data-slot")).toBe("meter");
   });
 
   it("nests the label, the track and the readout inside the root, in the order they were given", async () => {
@@ -46,8 +46,8 @@ describe("Meter.Label", () => {
   it("is a real label bound to the measurement it describes", async () => {
     const html = await render(<Meter.Label for='disk'>Disk usage</Meter.Label>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "meter-label", for: "disk" });
-    expect(innerOf(html)).toBe("Disk usage");
+    expect(readAttributes(html)).toEqual({ "data-slot": "meter-label", for: "disk" });
+    expect(readInnerMarkup(html)).toBe("Disk usage");
   });
 
   it("appends a caller class last and an inherited slot token after its own", async () => {
@@ -57,8 +57,8 @@ describe("Meter.Label", () => {
       </Meter.Label>,
     );
 
-    expect(classesOf(html).at(-1)).toBe("uppercase");
-    expect(attrOf(html, "data-slot")).toBe("meter-label field-label");
+    expect(readClasses(html).at(-1)).toBe("uppercase");
+    expect(readAttribute(html, "data-slot")).toBe("meter-label field-label");
   });
 });
 
@@ -66,12 +66,12 @@ describe("Meter.Track", () => {
   it("is the platform's own meter element, carrying the value and the band computed from it", async () => {
     const html = await render(<Meter.Track value={0.5} />);
 
-    expect(tagOf(html).startsWith("<meter ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "meter-track", "data-state": "optimum", value: "0.5" });
+    expect(findTag(html).startsWith("<meter ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "meter-track", "data-state": "optimum", value: "0.5" });
   });
 
   it("passes the platform's own threshold attributes straight through", async () => {
-    expect(attrsOf(await render(<Meter.Track value={0.72} min={0} max={1} low={0.3} high={0.8} optimum={0.2} />))).toEqual({
+    expect(readAttributes(await render(<Meter.Track value={0.72} min={0} max={1} low={0.3} high={0.8} optimum={0.2} />))).toEqual({
       "data-slot": "meter-track",
       "data-state": "suboptimum",
       value: "0.72",
@@ -86,8 +86,8 @@ describe("Meter.Track", () => {
   it("lets a caller height evict its own rather than stacking a second one", async () => {
     const html = await render(<Meter.Track value={0.5} class='h-3' data-slot='quota-track' />);
 
-    expect(variantClasses(html, await render(<Meter.Track value={0.5} />))).toEqual({ added: ["h-3"], dropped: ["h-2"] });
-    expect(attrOf(html, "data-slot")).toBe("meter-track quota-track");
+    expect(diffClasses(html, await render(<Meter.Track value={0.5} />))).toEqual({ added: ["h-3"], dropped: ["h-2"] });
+    expect(readAttribute(html, "data-slot")).toBe("meter-track quota-track");
   });
 
   it("emits every band through the state-attribute builder", async () => {
@@ -97,10 +97,10 @@ describe("Meter.Track", () => {
       { value: 0.9, state: "poor" },
     ];
     const emitted = await Promise.all(
-      bands.map(async ({ value }) => attrOf(await render(<Meter.Track value={value} low={0.3} high={0.8} optimum={0.2} />), "data-state")),
+      bands.map(async ({ value }) => readAttribute(await render(<Meter.Track value={value} low={0.3} high={0.8} optimum={0.2} />), "data-state")),
     );
 
-    expect(emitted).toEqual(bands.map(({ state }) => stateAttrs({ state })["data-state"]));
+    expect(emitted).toEqual(bands.map(({ state }) => createStateAttrs({ state })["data-state"]));
   });
 });
 
@@ -108,12 +108,12 @@ describe("Meter.Value", () => {
   it("is a readout span carrying the text it was given", async () => {
     const html = await render(<Meter.Value>72%</Meter.Value>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "meter-value" });
-    expect(innerOf(html)).toBe("72%");
+    expect(readAttributes(html)).toEqual({ "data-slot": "meter-value" });
+    expect(readInnerMarkup(html)).toBe("72%");
   });
 
   it("escapes interpolated children", async () => {
-    expect(innerOf(await render(<Meter.Value>{`>72% of R&D's quota`}</Meter.Value>))).toBe("&gt;72% of R&amp;D&#39;s quota");
+    expect(readInnerMarkup(await render(<Meter.Value>{`>72% of R&D's quota`}</Meter.Value>))).toBe("&gt;72% of R&amp;D&#39;s quota");
   });
 });
 

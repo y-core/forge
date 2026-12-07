@@ -3,16 +3,16 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { gateIndexPath, openDatabase, readMeta, writeMeta } from "./db";
+import { deriveGateIndexPath, openDatabase, readMeta, writeMeta } from "./db";
 
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-describe("gateIndexPath()", () => {
+describe("deriveGateIndexPath()", () => {
   it("puts the gate's index under `.forge/`, which is already a gitignored build artifact", () => {
-    expect(gateIndexPath("/repo")).toBe(join("/repo", ".forge", "warden", "gate.sqlite"));
+    expect(deriveGateIndexPath("/repo")).toBe(join("/repo", ".forge", "warden", "gate.sqlite"));
   });
 });
 

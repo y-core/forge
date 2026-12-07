@@ -84,7 +84,7 @@ export function mergeOverlay(body: string, overlay: string, file: string): strin
 }
 
 /** Every file a layered tree holds, rendered for `slug`: a later source's file replaces an earlier one's, and `X.overlay.md` fills the slots of `X.md`. @public */
-export function layerTree(from: readonly string[], slug: string): Map<string, string> {
+export function mergeLayeredTree(from: readonly string[], slug: string): Map<string, string> {
   const files = new Map<string, string>();
   for (const source of from) {
     for (const file of walk(source)) {
@@ -127,7 +127,7 @@ export function sync(repo: string, { trees, files, slug }: SyncPlan): string[] {
     rmSync(staged, { recursive: true, force: true });
     try {
       mkdirSync(staged, { recursive: true });
-      writeTree(staged, layerTree(sources, slug));
+      writeTree(staged, mergeLayeredTree(sources, slug));
       rmSync(to, { recursive: true, force: true });
       renameSync(staged, to);
     } finally {

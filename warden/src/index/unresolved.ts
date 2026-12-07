@@ -20,7 +20,7 @@ interface Row {
 }
 
 /** Every relation whose target resolved to nothing — the gate warns on these. @public */
-export function unresolved(db: Database, corpora?: readonly Corpus[]): Related[] {
+export function listUnresolvedRelations(db: Database, corpora?: readonly Corpus[]): Related[] {
   // The corpus is read off the id's own prefix rather than joined back to `source`: an edge's
   // `from_id` is a chunk id in one corpus and a source id in another, and both spell the corpus first.
   const scope = corpora === undefined ? "" : ` AND (${corpora.map(() => "from_id LIKE ? ESCAPE '\\'").join(" OR ")})`;

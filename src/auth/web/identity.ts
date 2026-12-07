@@ -1,6 +1,6 @@
 import type { Session } from "@remix-run/session";
 
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { randomBytes } from "../../crypto/primitives/bytes";
 import { sha256 } from "../../crypto/primitives/digest";
@@ -42,7 +42,7 @@ export const APPROVAL_SESSION_KEY = "approval.at";
 export const APPROVAL_CODE_SESSION_KEY = "approval.code";
 
 /** Per-request accessor for the identity `requireAuth` or `resolveAuth` establishes. @public */
-export const authCtx = contextVar<AuthIdentity>("auth.identity");
+export const authCtx = createContextVar<AuthIdentity>("auth.identity");
 
 /** The finite timestamp `session` holds under `key`, or `null` when it holds none. */
 function readStamp(session: Session, key: string): number | null {

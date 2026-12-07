@@ -1,4 +1,4 @@
-import { err, result } from "../../../result/result";
+import { err, captureResult } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { ATTACHMENT_RELATIONSHIPS } from "../limits";
 import type { PdfAttachment, PdfAttachmentRelationship } from "../types";
@@ -185,5 +185,5 @@ export async function readPdfAttachments(bytes: Uint8Array, limits: PdfAttachmen
   };
   if (bytes.length > bounded.maxInputBytes)
     return err(new Error(`the input is ${bytes.length} bytes, past the ${bounded.maxInputBytes}-byte limit`));
-  return await result(() => attachmentsOf(unsharedBytesOf(bytes), bounded));
+  return await captureResult(() => attachmentsOf(unsharedBytesOf(bytes), bounded));
 }

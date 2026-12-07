@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { renderToString } from "../../render/jsx/render-to-string";
-import { attrOf, attrsOf, classesOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
 import { Turnstile } from "./turnstile";
 
 const mount = (props: Omit<Parameters<typeof Turnstile>[0], "siteKey"> = {}) =>
@@ -36,7 +36,7 @@ describe("Turnstile", () => {
   });
 
   it("hands the controller the sitekey and the eager default, and stamps nothing for the other defaults", async () => {
-    expect(attrsOf(await mount())).toEqual(MOUNT_ATTRS);
+    expect(readAttributes(await mount())).toEqual(MOUNT_ATTRS);
   });
 
   it("ships a message for each failure mode, because the controller only unhides what the server wrote", async () => {
@@ -51,43 +51,43 @@ describe("Turnstile", () => {
   });
 
   it("reserves the compact widget's published box, so the form does not jump when the widget paints", async () => {
-    expect(variantClasses(await mount({ size: "compact" }), await mount(), FRAME)).toEqual({
+    expect(diffClasses(await mount({ size: "compact" }), await mount(), FRAME)).toEqual({
       added: ["h-35", "w-37.5"],
       dropped: ["h-16.25", "w-75"],
     });
   });
 
   it("reserves the flexible widget's box as a full-width band with Cloudflare's floor", async () => {
-    expect(variantClasses(await mount({ size: "flexible" }), await mount(), FRAME)).toEqual({ added: ["w-full", "min-w-75"], dropped: ["w-75"] });
+    expect(diffClasses(await mount({ size: "flexible" }), await mount(), FRAME)).toEqual({ added: ["w-full", "min-w-75"], dropped: ["w-75"] });
   });
 
   it("puts a consumer class on the root, never on the reserved frame", async () => {
     const html = await mount({ class: "mt-4" });
 
-    expect({ root: classesOf(html), frame: classesOf(html, FRAME) }).toEqual({ root: ["mt-4"], frame: ["h-16.25", "w-75"] });
+    expect({ root: readClasses(html), frame: readClasses(html, FRAME) }).toEqual({ root: ["mt-4"], frame: ["h-16.25", "w-75"] });
   });
 
   it("reserves nothing for an appearance that shows the widget only when it must, so no permanent hole is left", async () => {
     const html = await mount({ appearance: "interaction-only" });
 
-    expect(tagOf(html, FRAME)).toBe('<div data-ref="turnstile-frame">');
-    expect(attrOf(html, "data-appearance")).toBe("interaction-only");
+    expect(findTag(html, FRAME)).toBe('<div data-ref="turnstile-frame">');
+    expect(readAttribute(html, "data-appearance")).toBe("interaction-only");
   });
 
   it("carries the deferred challenge the controller passes to Cloudflare", async () => {
-    expect(attrOf(await mount({ challenge: "submit" }), "data-challenge")).toBe("submit");
+    expect(readAttribute(await mount({ challenge: "submit" }), "data-challenge")).toBe("submit");
   });
 
   it("stamps neither attribute for the defaults named explicitly, so an opted-out page renders the markup it always did", async () => {
-    expect(attrsOf(await mount({ challenge: "render", appearance: "always" }))).toEqual(MOUNT_ATTRS);
+    expect(readAttributes(await mount({ challenge: "render", appearance: "always" }))).toEqual(MOUNT_ATTRS);
   });
 
   it("defers the load to the trigger it was given, so a widget below the fold costs nothing until it is reached", async () => {
-    expect(attrOf(await mount({ load: "focus" }), "data-load")).toBe("focus");
+    expect(readAttribute(await mount({ load: "focus" }), "data-load")).toBe("focus");
   });
 
   it("carries all three token-scoping attributes, which is what makes expectedAction, expectedCData and a second widget reachable", async () => {
-    expect(attrsOf(await mount({ action: "signup", cData: "order-4821", responseFieldName: "signup-token" }))).toEqual({
+    expect(readAttributes(await mount({ action: "signup", cData: "order-4821", responseFieldName: "signup-token" }))).toEqual({
       ...MOUNT_ATTRS,
       "data-action": "signup",
       "data-cdata": "order-4821",
@@ -96,6 +96,10 @@ describe("Turnstile", () => {
   });
 
   it("carries the language and the iframe tabindex the controller passes to Cloudflare", async () => {
-    expect(attrsOf(await mount({ language: "en-US", tabindex: 3 }))).toEqual({ ...MOUNT_ATTRS, "data-language": "en-US", "data-tabindex": "3" });
+    expect(readAttributes(await mount({ language: "en-US", tabindex: 3 }))).toEqual({
+      ...MOUNT_ATTRS,
+      "data-language": "en-US",
+      "data-tabindex": "3",
+    });
   });
 });

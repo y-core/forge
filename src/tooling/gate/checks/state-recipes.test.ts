@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 
-import { signature } from "./class-groups-parse";
+import { deriveUtilitySignature } from "./class-groups-parse";
 import { loadDesignSystem } from "./design-system";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -69,7 +69,7 @@ describe("the state recipes reach a wrapped control through :has()", () => {
 describe("the @utility recipes claim the scope they paint at", () => {
   const system = loadDesignSystem(resolve(ROOT, STYLESHEET));
 
-  const signatureOf = async (utility: string): Promise<string> => signature((await system).candidatesToAst([utility])[0] ?? []);
+  const signatureOf = async (utility: string): Promise<string> => deriveUtilitySignature((await system).candidatesToAst([utility])[0] ?? []);
 
   for (const [utility, expected] of [
     ["border-field", "border-width"],

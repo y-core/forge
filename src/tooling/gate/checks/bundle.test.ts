@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { BUNDLE_FIXER, bundleSource, checkBundle, checkNodeExports, hasEsbuild, importEsbuild, nodeBundles, writeBundles } from "./bundle";
+import { BUNDLE_FIXER, bundleSource, checkBundle, checkNodeExports, hasEsbuild, importEsbuild, listNodeBundles, writeBundles } from "./bundle";
 import { packedConsumer } from "./packed-consumer.fixture";
 import { collectFiles } from "./source-scan";
 import type { BundleCheckConfig, ExportsMap, NodeManifest } from "./types";
@@ -17,7 +17,7 @@ const PACKAGE = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf-8"))
 > &
   Required<NodeManifest>;
 const DECLARED = { ...PACKAGE.dependencies, ...PACKAGE.peerDependencies };
-const BUNDLES = nodeBundles(ROOT, PACKAGE);
+const BUNDLES = listNodeBundles(ROOT, PACKAGE);
 const CONFIGS: readonly BundleCheckConfig[] = BUNDLES.map(({ entry, bundle }) => ({ root: ROOT, entry, bundle, fixer: BUNDLE_FIXER }));
 const PLUGIN_BUNDLE = "src/tooling/lint/plugin.node.mjs";
 const WRANGLER_BUNDLE = "src/tooling/cf/wrangler.node.mjs";
@@ -60,7 +60,7 @@ describe("the committed bundles", () => {
     });
   }
 
-  it("inlines the throwing request scope into every bundle carrying contextVar or getAppContext, and the source scope into none", () => {
+  it("inlines the throwing request scope into every bundle carrying createContextVar or getAppContext, and the source scope into none", () => {
     const carried = BUNDLES.map(({ bundle }) => {
       const inlined = inlinedModules(bundle);
       return { bundle, scopes: [NODE_SCOPE, SOURCE_SCOPE].filter((scope) => inlined.has(scope)) };
@@ -152,23 +152,23 @@ describe("checkNodeExports()", () => {
   });
 });
 
-describe("nodeBundles()", () => {
+describe("listNodeBundles()", () => {
   it("derives this repository's rows from `forge.node`, entry from `types` and bundle from `import`", () => {
-    expect(nodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle")).toMatchObject({
+    expect(listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle")).toMatchObject({
       entry: "src/testing/totp.ts",
       bundle: "src/testing/totp.node.mjs",
     });
   });
 
   it("takes the bundle from `node` ahead of `import`, as this repository's `storage/db` declares it", () => {
-    expect(nodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-storage-db-bundle")).toMatchObject({
+    expect(listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-storage-db-bundle")).toMatchObject({
       entry: "src/storage/db/mod.ts",
       bundle: "src/storage/db/mod.node.mjs",
     });
   });
 
   it("watches a module the entry reaches only transitively", () => {
-    const totp = nodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle");
+    const totp = listNodeBundles(ROOT, PACKAGE).find(({ label }) => label === "validate-testing-totp-bundle");
 
     expect(totp?.watches).toContain("src/crypto/primitives/hotp.ts");
   });
@@ -181,7 +181,7 @@ describe("nodeBundles()", () => {
     writeFileSync(resolve(dir, "src/scratch/helper.ts"), "export const helper = 1;\n", "utf-8");
     writeFileSync(resolve(dir, "src/scratch/unrelated.ts"), "export const unrelated = 1;\n", "utf-8");
 
-    const rows = nodeBundles(dir, {
+    const rows = listNodeBundles(dir, {
       exports: {
         "./scratch/entry": { types: "./src/scratch/entry.ts", import: "./src/scratch/entry.mjs" },
         "./scratch/source": { types: "./src/scratch/helper.ts", import: "./src/scratch/helper.ts" },
@@ -200,25 +200,25 @@ describe("nodeBundles()", () => {
   });
 
   it("derives nothing from a manifest with no `forge.node` declaration", () => {
-    expect(nodeBundles(ROOT, { exports: PACKAGE.exports })).toEqual([]);
+    expect(listNodeBundles(ROOT, { exports: PACKAGE.exports })).toEqual([]);
   });
 });
 
 describe("bundleSource()", () => {
   it.skipIf(!hasEsbuild())(
-    "resolves `#request-scope` to the scope that refuses a request, so a bundled contextVar throws where the source reads",
+    "resolves `#request-scope` to the scope that refuses a request, so a bundled createContextVar throws where the source reads",
     async () => {
       const dir = mkdtempSync(resolve(tmpdir(), "forge-scope-"));
       roots.push(dir);
       symlinkSync(resolve(ROOT, "node_modules"), resolve(dir, "node_modules"));
       const text = await bundleSource({ root: ROOT, entry: "src/context/accessor.ts", bundle: "unused.mjs", fixer: BUNDLE_FIXER });
       writeFileSync(resolve(dir, "accessor.mjs"), text, "utf-8");
-      const { contextVar } = (await import(resolve(dir, "accessor.mjs"))) as typeof import("../../../context/accessor");
+      const { createContextVar } = (await import(resolve(dir, "accessor.mjs"))) as typeof import("../../../context/accessor");
       const { RequestContext } = await import("@remix-run/fetch-router");
 
       const outcome = (() => {
         try {
-          return contextVar<string>("probe").getOptional(new RequestContext(new Request("http://localhost/"))) ?? "read";
+          return createContextVar<string>("probe").getOptional(new RequestContext(new Request("http://localhost/"))) ?? "read";
         } catch (error) {
           return (error as Error).name;
         }

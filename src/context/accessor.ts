@@ -6,7 +6,7 @@ import { requestScope } from "#request-scope";
 import type { ContextKey, ContextVar } from "./types";
 
 /** Binds a key and value type into one source of truth so get and set can never drift. @public */
-export function contextVar<T>(name: string): ContextVar<T> {
+export function createContextVar<T>(name: string): ContextVar<T> {
   const key: ContextKey<T> = createContextKey<T>();
   return {
     key,

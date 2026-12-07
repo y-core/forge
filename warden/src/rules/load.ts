@@ -5,7 +5,7 @@ import { posix, relative, resolve, sep } from "node:path";
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
 import { collectFiles, isTestSource } from "../../../src/tooling/gate/checks/source-scan";
-import { canonSources, localSources, repoRelative } from "../corpus/source";
+import { listCanonSources, listLocalSources, deriveRepoRelativePath } from "../corpus/source";
 import { CANON_ROOT, RULES_CANON_ROOT } from "../paths";
 import type { Kind, SourceDoc, Tree } from "../types";
 import { collectMarkers } from "./markers";
@@ -24,9 +24,9 @@ export function registerTrees(root: string, kind: Kind, canonRoot = CANON_ROOT):
 }
 
 /** The canon documents of `trees` and the repository's own, which is every document a marker may sit in. @public */
-export function ruleDocuments(root: string, kind: Kind, trees: readonly Tree[], canonRoot = CANON_ROOT): SourceDoc[] {
-  const canon = trees.flatMap((tree) => canonSources(tree, canonRoot).filter((doc) => doc.tree === tree));
-  return [...canon, ...localSources(root, kind)].map((doc) => ({ ...doc, path: doc.path.split(sep).join(posix.sep) }));
+export function listRuleDocuments(root: string, kind: Kind, trees: readonly Tree[], canonRoot = CANON_ROOT): SourceDoc[] {
+  const canon = trees.flatMap((tree) => listCanonSources(tree, canonRoot).filter((doc) => doc.tree === tree));
+  return [...canon, ...listLocalSources(root, kind)].map((doc) => ({ ...doc, path: doc.path.split(sep).join(posix.sep) }));
 }
 
 /** What `loadRuleSources` reads. @public */
@@ -63,13 +63,13 @@ export function loadRuleSources(options: RuleSourcesOptions): Result<RuleSource[
   if (existsSync(repoFile)) {
     const entries = entriesOf(repoFile, rulesFile);
     if (!entries.ok) return entries;
-    sources.push({ origin: "repo", file: repoRelative(root, repoFile), entries: entries.data });
+    sources.push({ origin: "repo", file: deriveRepoRelativePath(root, repoFile), entries: entries.data });
   }
 
   for (const tree of trees) {
     for (const entry of collectFiles(canonRulesRoot, tree, (name) => name.endsWith(".ts") && !isTestSource(name))) {
       const file = resolve(canonRulesRoot, entry);
-      const declaredIn = repoRelative(root, file);
+      const declaredIn = deriveRepoRelativePath(root, file);
       const entries = entriesOf(file, declaredIn);
       if (!entries.ok) return entries;
       const doc = `${entry.slice(tree.length + 1, -".ts".length)}.md`;
@@ -84,6 +84,6 @@ export function loadRegister(options: RuleSourcesOptions & { kind: Kind; canonRo
   const { root, kind, trees } = options;
   const sources = loadRuleSources(options);
   if (!sources.ok) return sources;
-  const { sites } = collectMarkers(root, ruleDocuments(root, kind, trees, options.canonRoot ?? CANON_ROOT));
+  const { sites } = collectMarkers(root, listRuleDocuments(root, kind, trees, options.canonRoot ?? CANON_ROOT));
   return ok(buildRegister(sources.data, sites, kind).rules);
 }

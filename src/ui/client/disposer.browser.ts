@@ -15,28 +15,28 @@ const EXPOSE = { expose: { forge: "./ui/client/mod" } };
 
 /** Barrel exports that address no element of the consumer's, so there is no element to be gone. */
 const NOT_CONTROLLERS = new Set([
-  "activeElement",
-  "afterTransitions",
+  "readActiveElement",
+  "registerAfterTransitions",
   "announce",
-  "asElement",
-  "closestAcross",
+  "convertToElement",
+  "findClosestAcross",
   "computed",
   "contains",
   "createSignal",
   "disposeScopesIn",
   "effect",
-  "elementById",
-  "eventTarget",
+  "findElementInTree",
+  "readEventTarget",
   "isRtl",
-  "ownerDocument",
-  "ownerWindow",
+  "readOwnerDocument",
+  "readOwnerWindow",
   "queryAcross",
   "queryTrees",
   "registerScope",
   "resumeScope",
-  "safeStorage",
-  "shadowTrees",
-  "signalRecord",
+  "readLocalStorage",
+  "findShadowTrees",
+  "createSignalRecord",
   "writeSignal",
 ]);
 
@@ -52,7 +52,10 @@ const CASES: readonly DisposerCase[] = [
     controller: "bindAttr",
     html: '<div id="root"><span data-bind-attr="title:name"></span></div>',
     install: () => {
-      window.dispose = window.forge.bindAttr(document.querySelector<HTMLElement>("#root") as HTMLElement, window.forge.signalRecord({ name: "a" }));
+      window.dispose = window.forge.bindAttr(
+        document.querySelector<HTMLElement>("#root") as HTMLElement,
+        window.forge.createSignalRecord({ name: "a" }),
+      );
     },
   },
   {
@@ -61,7 +64,7 @@ const CASES: readonly DisposerCase[] = [
     install: () => {
       window.dispose = window.forge.bindControls(
         document.querySelector<HTMLElement>("#root") as HTMLElement,
-        window.forge.signalRecord({ name: "a" }),
+        window.forge.createSignalRecord({ name: "a" }),
       );
     },
   },
@@ -69,14 +72,17 @@ const CASES: readonly DisposerCase[] = [
     controller: "bindText",
     html: '<div id="root"><span data-bind-text="name"></span></div>',
     install: () => {
-      window.dispose = window.forge.bindText(document.querySelector<HTMLElement>("#root") as HTMLElement, window.forge.signalRecord({ name: "a" }));
+      window.dispose = window.forge.bindText(
+        document.querySelector<HTMLElement>("#root") as HTMLElement,
+        window.forge.createSignalRecord({ name: "a" }),
+      );
     },
   },
   {
     controller: "lazy",
     html: '<div id="root" data-ref="widget" style="height: 40px">widget</div>',
     install: () => {
-      window.dispose = window.forge.lazy({ ref: "widget", load: () => new Promise(() => {}), init: () => {} });
+      window.dispose = window.forge.registerLazyImport({ ref: "widget", load: () => new Promise(() => {}), init: () => {} });
     },
   },
   {

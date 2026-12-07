@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { jsx } from "../../render/jsx/jsx-runtime";
 import { render } from "../../testing/render";
 import { compiledCss, mount, renderedClasses } from "../client/browser.fixture";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import { Resumable } from "../server/resumable";
 import { Button } from "./button";
 import { createIcon } from "./icon";
@@ -327,7 +327,7 @@ test.describe("Tooltip — an aria-disabled trigger fires nothing", { tag: "@cro
       Resumable({
         name: "editor",
         children: [
-          tip("act", { id: "act", for: "act-tip", disabled: true, ...scopeAttrs({ onClick: "act" }), children: "Act" }),
+          tip("act", { id: "act", for: "act-tip", disabled: true, ...createScopeAttrs({ onClick: "act" }), children: "Act" }),
           tip("cmd", { id: "cmd", for: "cmd-tip", disabled: true, command: "toggle-popover", commandfor: "cmd-pop", children: "Cmd" }),
           tip("pt", { id: "pt", for: "pt-tip", disabled: true, popovertarget: "pt-pop", children: "Pt" }),
           jsx("form", { id: "form", children: tip("sub", { id: "sub", for: "sub-tip", disabled: true, type: "submit", children: "Sub" }) }),
@@ -405,7 +405,7 @@ test.describe("Tooltip — a busy trigger still shows its tooltip", { tag: "@cro
                   type: "submit",
                   loading: true,
                   loadingIcon: createIcon("/sprite.svg", { "icon-spinner": "0 0 16 16" }),
-                  ...scopeAttrs({ onClick: "act" }),
+                  ...createScopeAttrs({ onClick: "act" }),
                   children: "Save",
                 }),
               }),

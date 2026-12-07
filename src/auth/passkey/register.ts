@@ -12,7 +12,7 @@ import { passkeyKeyImportable } from "./signature";
 import type { CborValue } from "./types";
 import type { PasskeyRegistrationInput, PasskeyRegistrationReason, PasskeyRegistrationVerifyOptions } from "./types";
 
-/** The same bound `authPasskeyLabelSchema` holds a rename to, applied here so the store never sees a longer one. */
+/** The same bound `createAuthPasskeyLabelSchema` holds a rename to, applied here so the store never sees a longer one. */
 const LABEL_MAX = 64;
 /** Six transports are defined; the list is a browser-supplied hint and is stored verbatim, so it is bounded on both axes. */
 const TRANSPORTS_MAX = 8;

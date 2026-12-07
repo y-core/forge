@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import { deriveClassGroups, renderClassGroups } from "./class-groups-parse";
-import { canonical, fileURLToPathish, loadDesignSystem } from "./design-system";
+import { canonicalizeModuleSource, convertFileUrlToPath, loadDesignSystem } from "./design-system";
 import type { ClassGroupTable } from "./types";
 import type { ClassGroupsCheckConfig } from "./types";
 
@@ -32,16 +32,16 @@ export function compareClassGroups(config: ClassGroupsCheckConfig, table: ClassG
   try {
     actual = readFileSync(path, "utf-8");
   } catch {
-    return checkResult([fail("the generated conflict table is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })], "");
+    return checkResult([createFailure("the generated conflict table is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })], "");
   }
 
-  if (canonical(actual) === canonical(expected)) {
+  if (canonicalizeModuleSource(actual) === canonicalizeModuleSource(expected)) {
     return checkResult([], `${config.table} matches the table \`${config.stylesheet}\` compiles to`);
   }
 
   return checkResult(
     [
-      fail("the committed conflict table no longer matches the design system", {
+      createFailure("the committed conflict table no longer matches the design system", {
         file: config.table,
         detail: [
           `\`${config.stylesheet}\` now compiles to a different table — a \`tailwindcss\` release, a theme edit, or a hand edit to the generated file`,
@@ -59,7 +59,7 @@ export async function writeClassGroups(config: ClassGroupsCheckConfig): Promise<
 }
 
 if (import.meta.main) {
-  const root = resolve(dirname(fileURLToPathish(import.meta.url)), "../../../..");
+  const root = resolve(dirname(convertFileUrlToPath(import.meta.url)), "../../../..");
   await writeClassGroups({
     root,
     stylesheet: "src/ui/assets/css/tailwind.css",

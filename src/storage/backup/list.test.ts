@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { fakeBackupBucket } from "./backup.fixture";
-import { databasePrefix, DEFAULT_BACKUP_PREFIX, latestD1Backup, listD1Backups, readBackupKey, restoreReportKey, sidecarKey } from "./list";
+import { databasePrefix, DEFAULT_BACKUP_PREFIX, findLatestD1Backup, listD1Backups, readBackupKey, restoreReportKey, sidecarKey } from "./list";
 
 const DB = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 
@@ -89,17 +89,17 @@ describe("listD1Backups()", () => {
   });
 });
 
-describe("latestD1Backup()", () => {
+describe("findLatestD1Backup()", () => {
   it("answers the newest complete dump, passing over one still without its sidecar", async () => {
     const bucket = fakeBackupBucket();
     seed(bucket, keyOn("2026-11-01"), 1, false);
     seed(bucket, keyOn("2026-10-31"));
-    expect((await latestD1Backup(bucket, { databaseId: DB }))?.key).toBe(keyOn("2026-10-31"));
+    expect((await findLatestD1Backup(bucket, { databaseId: DB }))?.key).toBe(keyOn("2026-10-31"));
   });
 
   it("answers null when no dump is complete", async () => {
     const bucket = fakeBackupBucket();
     seed(bucket, keyOn("2026-11-01"), 1, false);
-    expect(await latestD1Backup(bucket, { databaseId: DB })).toBeNull();
+    expect(await findLatestD1Backup(bucket, { databaseId: DB })).toBeNull();
   });
 });

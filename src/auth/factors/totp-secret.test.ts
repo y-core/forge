@@ -4,12 +4,12 @@ import { importKeyRing } from "../../crypto/keyring/ring";
 import { openAtRest } from "../../crypto/keyring/seal";
 import type { KeyRing } from "../../crypto/keyring/types";
 import { bytesToHex, hexToBytes, utf8Encode } from "../../crypto/primitives/mod";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { importAuthKeyRing } from "../keys/ring";
 import { openTotpSecret, sealTotpSecret } from "./totp-secret";
 
 const SECRET = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) as Uint8Array<ArrayBuffer>;
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 
 const ROOT_A = "e6064ea1614f137496a5d1ccd3408255da4cc39f26900b93f9dc63e4bd8543e8";
 const ROOT_B = "dfa8da70879b5fb481bb6db0032ab0fa7bda29421d4a3714fae42a018b54210d";
@@ -74,7 +74,7 @@ describe("openTotpSecret", () => {
     // move a working factor with it — and that is the frame failing, not the key being absent.
     const cases = {
       "key off the ring": openTotpSecret(ringB, USER_ID, sealed),
-      "sealed for another user": openTotpSecret(ringA, uuidv7(), sealed),
+      "sealed for another user": openTotpSecret(ringA, generateUuidv7(), sealed),
       "a flipped byte": openTotpSecret(ringA, USER_ID, tampered),
       "too short to hold a frame": openTotpSecret(ringA, USER_ID, sealed.slice(0, 18)),
     };

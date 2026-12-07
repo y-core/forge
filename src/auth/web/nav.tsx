@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { csrfMinterCtx, mintCsrf } from "../../form/csrf";
+import { csrfMinterCtx, issueCsrfToken } from "../../form/csrf";
 import type { JSXNode } from "../../render/jsx/types";
 import type { NavState } from "../../ui/chrome/types";
 import { Button } from "../../ui/core/button";
@@ -42,7 +42,7 @@ function signoutLink(href: string, inMenu: boolean, props: AuthNavOptions["signo
 // The identity and not the session decides: a session is on every request, so minting off it would
 // sign a token on every anonymous page render too.
 /** The `activeFilters` and `slots` a `Navbar` needs to show this request's viewer their own destinations. @public */
-export function authNav(options: AuthNavOptions): (context: AuthNavContext) => Promise<NavState> {
+export function renderAuthNav(options: AuthNavOptions): (context: AuthNavContext) => Promise<NavState> {
   const slotKey = options.slot ?? AUTH_NAV_SIGNOUT_SLOT;
 
   return async (context: AuthNavContext): Promise<NavState> => {
@@ -53,7 +53,7 @@ export function authNav(options: AuthNavOptions): (context: AuthNavContext) => P
       return { activeFilters, slots: { [slotKey]: ({ inMenu }) => signoutLink(options.signoutPath, inMenu, options.signout) } };
     }
 
-    const csrfToken = await mintCsrf(context, options.signoutPath);
+    const csrfToken = await issueCsrfToken(context, options.signoutPath);
     return {
       activeFilters,
       slots: {

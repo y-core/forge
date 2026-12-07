@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { EsbuildModule } from "../../assets/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { moduleImports } from "./packaging";
+import { listModuleImports } from "./packaging";
 import { collectFiles } from "./source-scan";
 import type { BundleCheckConfig, ExportsMap, NodeBundle, NodeExportsCheckConfig, NodeManifest } from "./types";
 
@@ -57,14 +57,14 @@ export async function checkBundle(config: BundleCheckConfig): Promise<CheckResul
   try {
     actual = readFileSync(path, "utf-8");
   } catch {
-    return checkResult([fail("the committed bundle is missing", { file: config.bundle, detail: [`run \`${config.fixer}\``] })], "");
+    return checkResult([createFailure("the committed bundle is missing", { file: config.bundle, detail: [`run \`${config.fixer}\``] })], "");
   }
 
   if (actual === expected) return checkResult([], `${config.bundle} matches a fresh bundle of ${config.entry}`);
 
   return checkResult(
     [
-      fail("the committed bundle no longer matches its source", {
+      createFailure("the committed bundle no longer matches its source", {
         file: config.bundle,
         detail: [
           `\`${config.entry}\` now bundles to something else — a source edit, an \`esbuild\` release, or a hand edit to the generated file`,
@@ -111,7 +111,7 @@ function importClosure(root: string, entry: string, present: ReadonlySet<string>
   const seen = new Set([entry]);
   const queue = [entry];
   for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
-    for (const next of moduleImports(root, file, present)) {
+    for (const next of listModuleImports(root, file, present)) {
       if (seen.has(next)) continue;
       seen.add(next);
       queue.push(next);
@@ -121,7 +121,7 @@ function importClosure(root: string, entry: string, present: ReadonlySet<string>
 }
 
 /** The bundle rows a manifest's `forge.node` declaration implies, each watching the module graph it is built from. @public */
-export function nodeBundles(root: string, manifest: NodeManifest): NodeBundle[] {
+export function listNodeBundles(root: string, manifest: NodeManifest): NodeBundle[] {
   const present = new Map<string, ReadonlySet<string>>();
   const sources = (entry: string): ReadonlySet<string> => {
     const dir = entry.slice(0, entry.indexOf("/"));
@@ -155,7 +155,7 @@ function sourceConditionFinding(subpath: string, target: Exclude<ExportsMap[stri
   ];
   if (misplaced.length === 0) return [];
   return [
-    fail(`\`${subpath}\` points \`node\` at a bundle but \`${misplaced.join("`, `")}\` does not keep its runtime on the \`.ts\` source`, {
+    createFailure(`\`${subpath}\` points \`node\` at a bundle but \`${misplaced.join("`, `")}\` does not keep its runtime on the \`.ts\` source`, {
       file: "package.json",
       detail: [
         "wrangler matches `workerd`, Bun matches `bun` and `node`, and each takes the first key that matches",
@@ -169,7 +169,7 @@ function sourceConditionFinding(subpath: string, target: Exclude<ExportsMap[stri
 function nodeExportFinding(subpath: string, target: ExportsMap[string] | undefined, fixer: string): Finding[] {
   if (target === undefined)
     return [
-      fail(`\`${subpath}\` is listed under \`forge.node\` but is not an export`, {
+      createFailure(`\`${subpath}\` is listed under \`forge.node\` but is not an export`, {
         file: "package.json",
         detail: [`add the export, or drop \`${subpath}\` from \`forge.node\``],
       }),
@@ -178,13 +178,13 @@ function nodeExportFinding(subpath: string, target: ExportsMap[string] | undefin
     return typeof target === "string" || target.node === undefined ? [] : sourceConditionFinding(subpath, target);
   if (nodeTarget(target)?.endsWith(".mjs") === true)
     return [
-      fail(`\`${subpath}\` points \`import\` at a \`.mjs\` but has no \`.ts\` \`types\` condition to build it from`, {
+      createFailure(`\`${subpath}\` points \`import\` at a \`.mjs\` but has no \`.ts\` \`types\` condition to build it from`, {
         file: "package.json",
         detail: [`add \`"types": "<entry>.ts"\` beside its \`import\`, then run \`${fixer}\``],
       }),
     ];
   return [
-    fail(`\`${subpath}\` is imported by Node but its export does not point \`import\` at a generated \`.mjs\``, {
+    createFailure(`\`${subpath}\` is imported by Node but its export does not point \`import\` at a generated \`.mjs\``, {
       file: "package.json",
       detail: [
         "Node refuses to strip types under `node_modules`, so a consumer cannot load a `.ts` target",
@@ -200,7 +200,7 @@ export function checkNodeExports(config: NodeExportsCheckConfig): CheckResult {
   const unlisted = Object.entries(config.exports)
     .filter(([subpath, target]) => nodeTarget(target)?.endsWith(".mjs") === true && !config.node.includes(subpath))
     .map(([subpath]) =>
-      fail(`\`${subpath}\` exports a \`.mjs\` bundle but is not listed under \`forge.node\``, {
+      createFailure(`\`${subpath}\` exports a \`.mjs\` bundle but is not listed under \`forge.node\``, {
         file: "package.json",
         detail: [`add \`${subpath}\` to \`forge.node\` so \`${config.fixer}\` regenerates it and the gate checks it`],
       }),
@@ -210,5 +210,5 @@ export function checkNodeExports(config: NodeExportsCheckConfig): CheckResult {
 
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "../../../..");
-  await writeBundles(root, nodeBundles(root, JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8")) as NodeManifest));
+  await writeBundles(root, listNodeBundles(root, JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8")) as NodeManifest));
 }

@@ -2,10 +2,10 @@ import type { AppContext } from "../context/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
 import { csrfFieldCtx } from "../form/csrf-context";
 import { isFormCapConflict, parseFormData } from "../form/parse-form-data";
-import { formToObject } from "../form/to-object";
+import { convertFormToObject } from "../form/to-object";
 import { verifyTurnstile } from "../form/turnstile";
 import type { ParseFormDataOptions, ReadonlyFormData, TurnstileResult, TurnstileVerifyOptions } from "../form/types";
-import { fragmentResponse } from "../http/response";
+import { createFragmentResponse } from "../http/response";
 import { createLogger } from "../logging/logger";
 import { loggerFor } from "../logging/request-logger";
 import { renderError, renderValidationErrors } from "../render/htmx/fragment";
@@ -23,7 +23,7 @@ export const PIPELINE_ONLY_KEYS = ["rateLimit", "turnstile", "onBotDetected", "o
 
 /** The one refusal this pipeline renders for a body it will not accept. */
 function refuseSubmission(messages: readonly string[]): Response {
-  return fragmentResponse(renderValidationErrors(messages), 422);
+  return createFragmentResponse(renderValidationErrors(messages), 422);
 }
 
 /** The first field a schema declares, or `undefined` for a schema that declares none. @internal */
@@ -90,9 +90,9 @@ export function createSubmissionPipeline<
       // Rethrown to the error boundary: a 400 fragment would hide a misconfiguration no submission can fix.
       if (isFormCapConflict(thrown)) throw thrown;
       if ((thrown as { status?: number }).status === 413) {
-        return err(fragmentResponse(renderError("The submitted form is too large. Please reduce its size and try again."), 413));
+        return err(createFragmentResponse(renderError("The submitted form is too large. Please reduce its size and try again."), 413));
       }
-      return err(fragmentResponse(renderError("Unable to process the form data. Please try again."), 400));
+      return err(createFragmentResponse(renderError("Unable to process the form data. Please try again."), 400));
     }
 
     for (const check of rateLimitChecks) {
@@ -121,7 +121,7 @@ export function createSubmissionPipeline<
     const csrfField = csrfFieldCtx.getOptional(c);
     const drop = new Set(csrfField === undefined ? declaredDrops : [...declaredDrops, csrfField]);
 
-    const parsed = v.safeParse(def.schema, formToObject(formData, { drop }), parseConfig);
+    const parsed = v.safeParse(def.schema, convertFormToObject(formData, { drop }), parseConfig);
     if (!parsed.success) {
       if (def.onValidationError) return err(await def.onValidationError(parsed.issues, c));
       return err(refuseSubmission(parsed.issues.map(describeValidationIssue)));

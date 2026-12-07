@@ -1,4 +1,4 @@
-import { elementById, ownerWindow } from "./dom";
+import { findElementInTree, readOwnerWindow } from "./dom";
 import type { FragmentEntry, FragmentObserverConfig } from "./types";
 
 /** `Node.DOCUMENT_POSITION_FOLLOWING`, spelled out rather than read off a bare `Node` global. */
@@ -14,7 +14,7 @@ export function resolveFragmentEntries(root: Element, selector: string): Fragmen
   for (const link of root.querySelectorAll(selector)) {
     const href = link.getAttribute("href") ?? "";
     if (!href.startsWith("#")) continue;
-    const target = elementById(link, href.slice(1));
+    const target = findElementInTree(link, href.slice(1));
     if (!target || seen.has(target)) continue;
     seen.add(target);
     entries.push({ link, target });
@@ -40,7 +40,7 @@ export function mountFragmentObserver(config: FragmentObserverConfig): () => voi
     return NOOP;
   }
 
-  const observerCtor = (ownerWindow(root) as Window & { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
+  const observerCtor = (readOwnerWindow(root) as Window & { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
   if (typeof observerCtor !== "function") {
     console.warn(`[${config.label}] IntersectionObserver is unavailable in this realm; ${config.degraded}`);
     return NOOP;

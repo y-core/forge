@@ -4,7 +4,7 @@ import { relative, resolve } from "node:path";
 
 import { CLASS_SHAPED } from "../../tooling/gate/checks/class-tokens";
 import { loadDesignSystem } from "../../tooling/gate/checks/design-system";
-import { stringLiterals } from "../../tooling/gate/checks/source-scan";
+import { extractStringLiterals } from "../../tooling/gate/checks/source-scan";
 import { utilityOf } from "./utils/cn";
 
 const UI_DIR = resolve(import.meta.dir, "..");
@@ -36,7 +36,7 @@ function followsShape(value: string): boolean {
 
 /** `file:line token` for every radius utility in `source` that compiles to a corner no shape token sets. */
 function radiusOffenders(file: string, source: string): string[] {
-  return stringLiterals(source).flatMap(({ line, text }) =>
+  return extractStringLiterals(source).flatMap(({ line, text }) =>
     text
       .split(/\s+/)
       .filter((token) => /^-?rounded(-|$)/.test(utilityOf(token)))
@@ -55,7 +55,7 @@ function readsBorderToken(value: string): boolean {
 
 /** `file:line token` for every all-sides border width in `source` that no shape token sets. */
 function borderOffenders(file: string, source: string): string[] {
-  return stringLiterals(source).flatMap(({ line, text }) => {
+  return extractStringLiterals(source).flatMap(({ line, text }) => {
     const compiled = text
       .split(/\s+/)
       .filter(Boolean)

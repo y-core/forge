@@ -9,7 +9,7 @@ import { CliError } from "../../cli/errors";
 import { gitWorkTree } from "../../cli/worktree.fixture";
 import type { WranglerConfig } from "../types";
 import { planSecrets } from "./remote";
-import { localSecretStatus, pruneFlag, remoteSecretStatus, renderSecretStatus } from "./status";
+import { assessLocalSecrets, pruneFlag, assessRemoteSecrets, renderSecretStatus } from "./status";
 import type { SecretStatusReport, SecretStatusRow } from "./types";
 
 const DEFINITIONS: SecretDefinitions = { APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } };
@@ -20,9 +20,9 @@ writeFileSync(configPath, "{}\n", "utf-8");
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("localSecretStatus", () => {
+describe("assessLocalSecrets", () => {
   it("shows a fresh clone's root slots as generated on first run, with no step remaining", () => {
-    const report = localSecretStatus({ configPath, definitions: DEFINITIONS, config: { name: "app" } });
+    const report = assessLocalSecrets({ configPath, definitions: DEFINITIONS, config: { name: "app" } });
     expect([report.rows.map((row) => [row.name, row.state]), report.remaining]).toEqual([
       [
         ["APP_KEY_A", "generated-on-first-run"],
@@ -83,7 +83,7 @@ function plant(path: string, content: string, mode = 0o600): void {
 }
 
 function status(app: { config: string }, definitions: SecretDefinitions = FULL): SecretStatusReport {
-  return localSecretStatus({ configPath: app.config, definitions, config: CONFIG });
+  return assessLocalSecrets({ configPath: app.config, definitions, config: CONFIG });
 }
 
 /** Every secret value this suite stores that appears anywhere in the report or its rendering. */
@@ -122,7 +122,7 @@ const MISSING_ACCOUNT: SecretStatusRow = {
 const ALL_SET = { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B };
 const ALL_PROVIDED = { TURNSTILE_SECRET_KEY: TURNSTILE, ACCOUNT_ID: ACCOUNT };
 
-describe("localSecretStatus — the rows of declared secrets", () => {
+describe("assessLocalSecrets — the rows of declared secrets", () => {
   it("on a fresh clone lists each slot under its root and each provided value with its source, sandbox note and egress step", () => {
     const report = status(freshApp());
     expect([report, leaked(report)]).toEqual([
@@ -146,7 +146,7 @@ describe("localSecretStatus — the rows of declared secrets", () => {
     const app = freshApp();
     const other = join(app.app, "wrangler.other.jsonc");
     writeFileSync(other, "{}\n", "utf-8");
-    const report = localSecretStatus({ configPath: other, definitions: FULL, config: CONFIG });
+    const report = assessLocalSecrets({ configPath: other, definitions: FULL, config: CONFIG });
     expect(report.rows.find((row) => row.name === "TURNSTILE_SECRET_KEY")?.next.at(-1)).toBe(
       `devctl egress allow --for ${APP_NAME} --apply challenges.cloudflare.com`,
     );
@@ -228,7 +228,7 @@ describe("localSecretStatus — the rows of declared secrets", () => {
   });
 });
 
-describe("localSecretStatus — the files", () => {
+describe("assessLocalSecrets — the files", () => {
   it("fails a group-readable provided.json, naming the file and its mode, and reads none of its values", () => {
     const app = freshApp();
     plant(join(app.secrets, "generated.json"), JSON.stringify(ALL_SET));
@@ -405,7 +405,7 @@ describe("localSecretStatus — the files", () => {
   }
 });
 
-describe("localSecretStatus — a file git could commit", () => {
+describe("assessLocalSecrets — a file git could commit", () => {
   const UNIGNORED = (name: string): SecretStatusRow => ({
     name,
     kind: "file",
@@ -463,7 +463,7 @@ describe("localSecretStatus — a file git could commit", () => {
   });
 });
 
-describe("localSecretStatus — stray secret files", () => {
+describe("assessLocalSecrets — stray secret files", () => {
   it("shows a stray .dev.vars as a step naming the file, and reads none of its values", () => {
     const app = freshApp();
     writeFileSync(
@@ -651,7 +651,7 @@ const slot = (name: string, missing: boolean): SecretStatusRow => ({
 const PROVIDED_MISSING: SecretStatusRow = { name: "API_KEY", kind: "provided", root: null, state: "missing", next: [SOURCE, SET_STAGING] };
 const PROVIDED_UNVERIFIED: SecretStatusRow = { name: "API_KEY", kind: "provided", root: null, state: "unverified", next: [] };
 
-describe("remoteSecretStatus — the rows and the ordered steps before a deploy", () => {
+describe("assessRemoteSecrets — the rows and the ordered steps before a deploy", () => {
   const cases: { case: string; remote: readonly string[] | null; config?: WranglerConfig; expected: Omit<SecretStatusReport, "target"> }[] = [
     {
       case: "a Worker that does not exist yet: the provided value first, drafting it; then sync; then deploy",
@@ -820,7 +820,7 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
   for (const { case: name, remote, config, expected } of cases) {
     it(`reports ${name}`, () => {
       const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote });
-      expect(remoteSecretStatus({ plan, definitions: REMOTE_DEFINITIONS, config: config ?? REMOTE_CONFIG })).toEqual({
+      expect(assessRemoteSecrets({ plan, definitions: REMOTE_DEFINITIONS, config: config ?? REMOTE_CONFIG })).toEqual({
         target: { kind: "remote", env: "staging", scriptName: "app-staging", workerExists: remote !== null },
         ...expected,
       });
@@ -830,7 +830,7 @@ describe("remoteSecretStatus — the rows and the ordered steps before a deploy"
   it("names the top-level Worker with --remote and the bare sync command and the Workers Builds deploy", () => {
     const config: WranglerConfig = { name: "app", ...SETTLED_BLOCK };
     const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: TOP, remote: ["APP_KEY_A"] });
-    const report = remoteSecretStatus({ plan, definitions: REMOTE_DEFINITIONS, config });
+    const report = assessRemoteSecrets({ plan, definitions: REMOTE_DEFINITIONS, config });
     expect([report.steps, report.rows.map((row) => row.next)]).toEqual([
       [
         `API_KEY — ${SOURCE}; then run \`forge cf secret set API_KEY --remote\` on the host or in the dashboard, never in a workspace`,
@@ -868,7 +868,7 @@ describe("pruneFlag", () => {
 describe("renderSecretStatus — a deployed Worker", () => {
   const render = (remote: readonly string[] | null) =>
     renderSecretStatus(
-      remoteSecretStatus({
+      assessRemoteSecrets({
         plan: planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote }),
         definitions: REMOTE_DEFINITIONS,
         config: REMOTE_CONFIG,

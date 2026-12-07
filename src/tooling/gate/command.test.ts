@@ -11,11 +11,11 @@ import { PLAIN } from "../term/color";
 import { browserRequired, COMPAT_SERVER, PRIMARY_SERVER } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import { createGateCommand } from "./command";
-import { checkResult, fail } from "./finding";
+import { checkResult, createFailure } from "./finding";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
-import { cloudflareWorkerSteps } from "./presets";
+import { createCloudflareWorkerSteps } from "./presets";
 import { withdrawReceipt, readReceipt, recordReceipt } from "./receipt";
-import { tier } from "./tiers";
+import { createTierRef } from "./tiers";
 import type { CommandStep, GateRunReport, Step, StepResults, StepTiers, TestFailure } from "./types";
 
 const roots: string[] = [];
@@ -56,7 +56,7 @@ const passing = (label: string, requires?: Step["requires"]): Step => ({
   ...(requires === undefined ? {} : { requires }),
 });
 
-const failing = (label: string): Step => ({ label, run: () => checkResult([fail("no good")], "") });
+const failing = (label: string): Step => ({ label, run: () => checkResult([createFailure("no good")], "") });
 
 function context(): { ctx: CliContext; logs: string[] } {
   const logs: string[] = [];
@@ -82,7 +82,7 @@ function isStepRows(table: readonly Step[] | StepTiers): table is readonly Step[
 }
 
 function ladder(statics: readonly Step[], runtime: readonly Step[] = []): StepTiers {
-  return { static: statics, unit: [tier("static")], runtime: [tier("unit"), ...runtime], scheduled: [tier("runtime")] };
+  return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], scheduled: [createTierRef("runtime")] };
 }
 
 /** Runs the gate over `table`, capturing `console.log` and the exit code the runner asked for. */
@@ -173,7 +173,7 @@ describe("createGateCommand() — resolving the tier", () => {
   });
 
   it("runs an undeclared tier as the nearest declared one below it, and says so in the verdict", async () => {
-    const { logs, code } = await run({ static: [trivial], unit: [tier("static")] }, { list: true });
+    const { logs, code } = await run({ static: [trivial], unit: [createTierRef("static")] }, { list: true });
 
     expect({ logs, code }).toEqual({ logs: ["verify (as unit) — 1 step\n  alpha"], code: undefined });
   });
@@ -181,7 +181,7 @@ describe("createGateCommand() — resolving the tier", () => {
   it("refuses a label the resolved table holds twice, in any tier, before any step runs", async () => {
     const called: string[] = [];
     const recording: Step = { label: "alpha", run: () => (called.push("alpha"), checkResult([], "")) };
-    const { logs, code } = await run({ static: [recording], scheduled: [tier("static"), passing("alpha")] }, { tier: "static" });
+    const { logs, code } = await run({ static: [recording], scheduled: [createTierRef("static"), passing("alpha")] }, { tier: "static" });
 
     expect({ logs, code, called }).toEqual({
       logs: [
@@ -485,7 +485,7 @@ describe("createGateCommand() — --list", () => {
 
   it("lists the service-worker check for an app with an asset config, between the manifest check and the tests that read the worker", async () => {
     const root = fixtureRoot();
-    const { logs } = await run(cloudflareWorkerSteps({ root, assetConfig: "assets.config.ts" }), { list: true, tier: "unit" }, { cwd: root });
+    const { logs } = await run(createCloudflareWorkerSteps({ root, assetConfig: "assets.config.ts" }), { list: true, tier: "unit" }, { cwd: root });
     const rows = (logs[0] ?? "").split("\n").map((line) => line.trim());
     const at = (label: string) => rows.indexOf(label);
 
@@ -1774,7 +1774,8 @@ describe("createGateCommand() — --json", () => {
   });
   const located: Step = {
     label: "validate-thing",
-    run: () => checkResult([fail("never do a", { file: "src/a.ts", line: 3, rule: "forge-a" }), { level: "warn", message: "only a warning" }], ""),
+    run: () =>
+      checkResult([createFailure("never do a", { file: "src/a.ts", line: 3, rule: "forge-a" }), { level: "warn", message: "only a warning" }], ""),
   };
 
   it("prints nothing but the failures, each with its step, rule, file and line, and exits 1", async () => {

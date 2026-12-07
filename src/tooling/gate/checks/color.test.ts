@@ -1,42 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { contrastRatio as uiContrastRatio, relativeLuminance as uiRelativeLuminance } from "../../../ui/contracts/theme/color";
-import { compositeOver, contrastRatio, oklchToPaintedHex, parseOklch, relativeLuminance } from "./color";
-import { parseThemeDeclarations, resolveStep } from "./contrast-parse";
+import { computeCompositeColor, convertOklchToPaintedHex, parseOklch } from "./color";
+import { parseThemeDeclarations, resolveRoleStepDeclaration } from "./contrast-parse";
 import type { Mode } from "./types";
-
-const SAMPLES = ["#000000", "#ffffff", "#646464", "#b4b4b4", "#f0f0f0", "#202020", "#c10007", "#ffa2a2", "#008236", "#1c398e"];
-
-describe("WCAG maths — the standard", () => {
-  it("gives black on white the maximum ratio", () => {
-    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
-  });
-
-  it("gives a color against itself a ratio of 1", () => {
-    expect(contrastRatio("#646464", "#646464")).toBeCloseTo(1, 10);
-  });
-
-  it("is order-independent, as the definition is", () => {
-    expect(contrastRatio("#646464", "#f0f0f0")).toBeCloseTo(contrastRatio("#f0f0f0", "#646464"), 10);
-  });
-
-  it("uses WCAG's transfer function, so mid-grey has its stated luminance", () => {
-    expect(relativeLuminance("#808080")).toBeCloseTo(0.21586, 4);
-  });
-});
-
-describe("agreement with src/ui/contracts/color.ts", () => {
-  it("computes the same relative luminance for every sample", () => {
-    for (const hex of SAMPLES) expect(relativeLuminance(hex)).toBeCloseTo(uiRelativeLuminance(hex), 12);
-  });
-
-  it("computes the same contrast ratio for every pair of samples", () => {
-    for (const a of SAMPLES) {
-      for (const b of SAMPLES) expect(contrastRatio(a, b)).toBeCloseTo(uiContrastRatio(a, b), 12);
-    }
-  });
-});
 
 describe("parseOklch()", () => {
   it("reads a percentage lightness, as Tailwind writes it", () => {
@@ -56,25 +23,25 @@ describe("parseOklch()", () => {
   });
 });
 
-describe("oklchToPaintedHex() — what Chromium paints", () => {
+describe("convertOklchToPaintedHex() — what Chromium paints", () => {
   it("reproduces an out-of-gamut Tailwind red", () => {
-    expect(oklchToPaintedHex(0.505, 0.213, 27.518)).toBe("#c10007");
+    expect(convertOklchToPaintedHex(0.505, 0.213, 27.518)).toBe("#c10007");
   });
 
   it("reproduces an out-of-gamut Tailwind light red", () => {
-    expect(oklchToPaintedHex(0.808, 0.114, 19.571)).toBe("#ffa2a2");
+    expect(convertOklchToPaintedHex(0.808, 0.114, 19.571)).toBe("#ffa2a2");
   });
 
   it("agrees with the in-gamut case, where clipping and chroma reduction cannot differ", () => {
-    expect(oklchToPaintedHex(0.5, 0, 0)).toBe("#636363");
+    expect(convertOklchToPaintedHex(0.5, 0, 0)).toBe("#636363");
   });
 
   it("differs from the generator's chroma-reduced conversion out of gamut", () => {
-    expect(oklchToPaintedHex(0.505, 0.213, 27.518)).not.toBe("#bf000f");
+    expect(convertOklchToPaintedHex(0.505, 0.213, 27.518)).not.toBe("#bf000f");
   });
 });
 
-describe("compositeOver()", () => {
+describe("computeCompositeColor()", () => {
   const cases = [
     { foreground: "#000000", background: "#ffffff", alpha: 0.5, painted: "#808080" },
     { foreground: "#ffffff", background: "#000000", alpha: 0.5, painted: "#808080" },
@@ -85,12 +52,12 @@ describe("compositeOver()", () => {
 
   for (const { foreground, background, alpha, painted } of cases) {
     it(`paints ${foreground} at ${alpha} over ${background} as ${painted}, the color Chromium paints`, () => {
-      expect(compositeOver(foreground, background, alpha)).toBe(painted);
+      expect(computeCompositeColor(foreground, background, alpha)).toBe(painted);
     });
   }
 
   it("blends in gamma-encoded sRGB, not in linear light", () => {
-    expect(compositeOver("#000000", "#ffffff", 0.5)).not.toBe("#bcbcbc");
+    expect(computeCompositeColor("#000000", "#ffffff", 0.5)).not.toBe("#bcbcbc");
   });
 });
 
@@ -129,7 +96,7 @@ describe("the shipped scheme files, read the way the audit reads them", () => {
       for (const mode of ["light", "dark"] as const) {
         baseline[mode].forEach((want, step) => {
           const property = `--${family}-${step + 1}`;
-          const value = resolveStep(declared, mode, property)?.value;
+          const value = resolveRoleStepDeclaration(declared, mode, property)?.value;
           if (value === undefined) {
             drift.push(`${file} ${mode} ${property}: declared nowhere`);
             return;
@@ -139,7 +106,7 @@ describe("the shipped scheme files, read the way the audit reads them", () => {
             drift.push(`${file} ${mode} ${property}: \`${value}\` is not an oklch() the gate parses`);
             return;
           }
-          const painted = oklchToPaintedHex(oklch.l, oklch.c, oklch.h);
+          const painted = convertOklchToPaintedHex(oklch.l, oklch.c, oklch.h);
           if (painted !== want) drift.push(`${file} ${mode} ${property}: \`${value}\` paints ${painted}, pinned ${want}`);
         });
       }

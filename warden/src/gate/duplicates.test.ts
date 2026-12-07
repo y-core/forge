@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { checkDuplicates, duplicatePairs } from "./duplicates";
+import { checkDuplicates, findDuplicatePairs } from "./duplicates";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -165,10 +165,10 @@ describe("checkDuplicates()", () => {
   });
 });
 
-describe("duplicatePairs()", () => {
+describe("findDuplicatePairs()", () => {
   it("carries the class the check sorts by, which a summary line cannot say", () => {
     const other = RULE.replace("deleted", "removed");
-    const pairs = duplicatePairs(
+    const pairs = findDuplicatePairs(
       config(
         repo("warden-dup-pairs-", [
           ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
@@ -199,7 +199,7 @@ describe("duplicatePairs()", () => {
       ["docs/CODE_RULES.md", doc("the comment budget", RULE)],
       ["README.md", doc("the comment budget", RULE)],
     ]);
-    const pairs = duplicatePairs({ ...config(root), dependencyRoot: library });
+    const pairs = findDuplicatePairs({ ...config(root), dependencyRoot: library });
 
     const involving = (id: string) => pairs.filter((pair) => pair.a.includes(id) || pair.b.includes(id));
 
@@ -211,6 +211,8 @@ describe("duplicatePairs()", () => {
   });
 
   it("reports nothing where the check reports nothing", () => {
-    expect(duplicatePairs(config(repo("warden-dup-pairs-none-", [["warden/canon/shared/CODE_RULES.md", doc("the budget", RULE)]])))).toEqual([]);
+    expect(findDuplicatePairs(config(repo("warden-dup-pairs-none-", [["warden/canon/shared/CODE_RULES.md", doc("the budget", RULE)]])))).toEqual(
+      [],
+    );
   });
 });

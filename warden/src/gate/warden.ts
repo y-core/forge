@@ -2,16 +2,16 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { canonical } from "../../../src/tooling/gate/checks/design-system";
-import { checkResult, fail, scannedNothing, warn } from "../../../src/tooling/gate/finding";
+import { canonicalizeModuleSource } from "../../../src/tooling/gate/checks/design-system";
+import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { renderCanon } from "../catalogue/render";
-import { type DependencyOptions, dependencyRootOf } from "../corpus/dependency";
-import { canonSources, discover, repoRelative } from "../corpus/source";
+import { type DependencyOptions, resolveDependencyRoot } from "../corpus/dependency";
+import { listCanonSources, discover, deriveRepoRelativePath } from "../corpus/source";
 import { type BuildReport, build, load } from "../index/build";
-import { gateIndexPath, openDatabase } from "../index/db";
-import { unresolved } from "../index/unresolved";
-import { CANON_ROOT, packageNameOf } from "../paths";
+import { deriveGateIndexPath, openDatabase } from "../index/db";
+import { listUnresolvedRelations } from "../index/unresolved";
+import { CANON_ROOT, readPackageName } from "../paths";
 import { ruleStatements } from "../rules/render";
 import { type Corpus, CORPORA, type SourceDoc, type Tree } from "../types";
 
@@ -35,7 +35,7 @@ export interface WardenCheckConfig extends DependencyOptions {
 /** Rebuilds the gate's index from disk and holds the corpus's section ids, citations, filenames and catalogue. @public */
 export function checkWarden(config: WardenCheckConfig): CheckResult {
   const { root, kind } = config;
-  const dependencyRoot = dependencyRootOf(config, root);
+  const dependencyRoot = resolveDependencyRoot(config, root);
   const sources = discover(root, kind, {
     ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
     ...(config.canonRoot === undefined ? {} : { canonRoot: config.canonRoot }),
@@ -43,10 +43,10 @@ export function checkWarden(config: WardenCheckConfig): CheckResult {
   });
 
   if (sources.length === 0) {
-    return scannedNothing("discovery found no document to index — the corpus roots are wrong", "warden", "read");
+    return createEmptyScanResult("discovery found no document to index — the corpus roots are wrong", "warden", "read");
   }
 
-  const db = openDatabase(config.indexPath ?? gateIndexPath(root));
+  const db = openDatabase(config.indexPath ?? deriveGateIndexPath(root));
   try {
     // A build that throws is a document the gate should name, not a stack trace the gate dies on —
     // a `UNIQUE` violation here means two sections claimed one id, which is a located finding.
@@ -54,15 +54,15 @@ export function checkWarden(config: WardenCheckConfig): CheckResult {
     let statements: ReadonlyMap<string, string> = new Map();
     try {
       statements = ruleStatements({ root, kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
-      report = build(db, sources, packageNameOf(root), statements);
+      report = build(db, sources, readPackageName(root), statements);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const collision = duplicateChunkId(sources, statements);
       return checkResult(
         [
           collision === undefined
-            ? fail(`the index could not be built — ${message}`)
-            : fail(`two sections claim the id \`${collision.id}\` — give one of them its own number`, { file: collision.file }),
+            ? createFailure(`the index could not be built — ${message}`)
+            : createFailure(`two sections claim the id \`${collision.id}\` — give one of them its own number`, { file: collision.file }),
         ],
         "the build failed.",
       );
@@ -121,7 +121,7 @@ function emptyDocuments(db: Database): Finding[] {
          AND id NOT IN (SELECT source_id FROM chunk) ORDER BY path`,
     )
     .all(...OWNED)
-    .map((row) => fail("produced no chunk — the document has no section to cite", { file: row.path }));
+    .map((row) => createFailure("produced no chunk — the document has no section to cite", { file: row.path }));
 }
 
 /** Every governing section must carry a Quick Reference line (`AGENT_GUIDE.md` §7). */
@@ -133,7 +133,7 @@ function missingGloss(db: Database, docsDir: string): Finding[] {
          AND (source.corpus = 'canon' OR (source.corpus = 'project' AND source.path LIKE ? ESCAPE '\\')) ORDER BY chunk.id`,
     )
     .all(`${docsDir}/%`)
-    .map((row) => fail(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line (\`AGENT_GUIDE.md\` §7)`, { file: row.path }));
+    .map((row) => createFailure(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line (\`AGENT_GUIDE.md\` §7)`, { file: row.path }));
 }
 
 /** A citation into a canon tree this repository is not subject to — `apps/` in a library. */
@@ -144,11 +144,11 @@ function outOfIndex(raw: string, canonRoot: string): boolean {
 
 /** A citation whose target resolved to nothing, warned rather than failed. */
 function unresolvedRelations(db: Database, canonRoot: string): Finding[] {
-  const rows = unresolved(db, OWNED).filter((row) => !outOfIndex(row.raw, canonRoot));
+  const rows = listUnresolvedRelations(db, OWNED).filter((row) => !outOfIndex(row.raw, canonRoot));
   if (rows.length === 0) return [];
   const sample = rows.slice(0, 5).map((row) => `${row.id ?? ""} → ${row.raw}`);
   return [
-    warn(
+    createWarning(
       `${rows.length} citation${rows.length === 1 ? "" : "s"} resolved to no indexed document: ${sample.join(", ")}${rows.length > 5 ? ", …" : ""}`,
       { file: "warden" },
     ),
@@ -160,7 +160,7 @@ function ambiguousCitations(report: BuildReport): Finding[] {
   return report.ambiguous
     .filter((entry) => OWNED.some((corpus) => entry.from.startsWith(`${corpus}:`)))
     .map((entry) =>
-      warn(`\`${entry.raw}\` is ambiguous — ${entry.ids.join(" and ")} both match; cite the path`, {
+      createWarning(`\`${entry.raw}\` is ambiguous — ${entry.ids.join(" and ")} both match; cite the path`, {
         file: entry.from.split("#")[0] ?? entry.from,
       }),
     );
@@ -176,8 +176,8 @@ function nameAddressed(doc: SourceDoc): boolean {
 function collisionSources(config: WardenCheckConfig, sources: readonly SourceDoc[]): readonly SourceDoc[] {
   if (config.canonHome !== true) return sources;
   const other: Tree = config.kind === "apps" ? "libs" : "apps";
-  // The other tree alone: `canonSources` also returns `shared`, which this index already holds.
-  return [...sources, ...canonSources(other, config.canonRoot ?? CANON_ROOT).filter((doc) => doc.tree === other)];
+  // The other tree alone: `listCanonSources` also returns `shared`, which this index already holds.
+  return [...sources, ...listCanonSources(other, config.canonRoot ?? CANON_ROOT).filter((doc) => doc.tree === other)];
 }
 
 /** How a colliding document is named in the finding that cites it. */
@@ -210,9 +210,9 @@ function filenameCollisions(root: string, sources: readonly SourceDoc[]): Findin
       const others = group.filter((other) => other !== doc && !exemptPair(doc, other) && precedence(other.corpus) <= precedence(doc.corpus));
       if (others.length === 0) continue;
       findings.push(
-        fail(
+        createFailure(
           `\`${name}\` is already the name of ${others.map(cite).join(" and ")} — rename this document, or delete it where it restates that one`,
-          { file: repoRelative(root, doc.file) },
+          { file: deriveRepoRelativePath(root, doc.file) },
         ),
       );
     }
@@ -225,9 +225,9 @@ function catalogueDrift(root: string, cataloguePath: string, canonRoot: string):
   const rendered = renderCanon(canonRoot);
   const file = resolve(root, cataloguePath);
   if (!existsSync(file)) {
-    return [fail("does not exist — run `warden catalogue --write`", { file: cataloguePath })];
+    return [createFailure("does not exist — run `warden catalogue --write`", { file: cataloguePath })];
   }
-  return canonical(readFileSync(file, "utf-8")) === canonical(rendered)
+  return canonicalizeModuleSource(readFileSync(file, "utf-8")) === canonicalizeModuleSource(rendered)
     ? []
-    : [fail("is out of step with the corpus — run `warden catalogue --write`", { file: cataloguePath })];
+    : [createFailure("is out of step with the corpus — run `warden catalogue --write`", { file: cataloguePath })];
 }

@@ -13,7 +13,7 @@ import {
 } from "../contracts/turnstile-contract";
 import type { TurnstileAbandonReason, TurnstileAbandonedDetail } from "../contracts/types";
 import { announce } from "./announce";
-import { activeElement, asElement, contains, eventTarget, ownerDocument, ownerWindow } from "./dom";
+import { readActiveElement, convertToElement, hasDescendant, readEventTarget, readOwnerDocument, readOwnerWindow } from "./dom";
 
 interface TurnstileAPI {
   render(el: HTMLElement, params: Record<string, unknown>): string;
@@ -114,9 +114,9 @@ export const TURNSTILE_FOCUS_GUARD_MS = 5_000;
 
 /** Puts focus back on `previous` when the widget took or dropped it, reporting whether it acted. @internal */
 export function restoreFocus(container: HTMLElement, previous: Element | null): boolean {
-  const current = activeElement(container);
+  const current = readActiveElement(container);
   if (current === previous) return false;
-  const widgetHasFocus = contains(container, current) || current === null || current === ownerDocument(container).body;
+  const widgetHasFocus = hasDescendant(container, current) || current === null || current === readOwnerDocument(container).body;
   if (!widgetHasFocus) return false;
   const target = previous as HTMLElement | null;
   if (!target?.isConnected || typeof target.focus !== "function") return false;
@@ -131,13 +131,13 @@ function replaySubmission(elt: HTMLElement, pressed: HTMLElement): void {
     elt.click();
     return;
   }
-  const { SubmitEvent } = ownerWindow(elt) as Window & typeof globalThis;
+  const { SubmitEvent } = readOwnerWindow(elt) as Window & typeof globalThis;
   elt.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: pressed === elt ? null : pressed }));
 }
 
 /** Mounts a resilient Cloudflare Turnstile controller for a `<Turnstile>` widget and returns a cleanup function. */
 export function mountTurnstile(root: HTMLElement): () => void {
-  const doc = ownerDocument(root);
+  const doc = readOwnerDocument(root);
   const container = findWidget(root);
   if (!container) {
     console.warn(`[turnstile] no [data-ref="${TURNSTILE.widget}"] under the mount root; the widget will not mount`);
@@ -157,7 +157,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
   const existing = mounted.get(container);
   if (existing) return existing;
 
-  const win = ownerWindow(container);
+  const win = readOwnerWindow(container);
   const sitekey = container.getAttribute("data-sitekey") ?? "";
   const size = container.getAttribute("data-size") ?? "normal";
   const action = container.getAttribute("data-action");
@@ -333,8 +333,8 @@ export function mountTurnstile(root: HTMLElement): () => void {
   };
 
   const onGuardFocusout = (event: Event) => {
-    const from = asElement(eventTarget(event));
-    if (!from || contains(container, from)) return;
+    const from = convertToElement(readEventTarget(event));
+    if (!from || hasDescendant(container, from)) return;
     // One settle tick, because the element focus actually moved to is only readable after the event.
     guardSettleId = win.setTimeout(() => {
       guardSettleId = 0;
@@ -381,7 +381,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     const theme = currentTheme();
     // `render` grabs focus before it returns, so the user's own position is held first; an eager
     // render answers page entry, where the body holds it and there is nothing of theirs to protect.
-    const previous = activeElement(container);
+    const previous = readActiveElement(container);
     const heldFocus = previous !== null && previous !== doc.body ? previous : null;
     const params: Record<string, unknown> = {
       sitekey,
@@ -496,7 +496,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
 
   const onFinallyRequest = (event: Event) => {
     const ctx = (event as CustomEvent<HtmxRequestDetail>).detail?.ctx;
-    if (!isOwnSubmission(asElement(ctx?.sourceElement))) return;
+    if (!isOwnSubmission(convertToElement(ctx?.sourceElement))) return;
     resetWidget();
     const status = ctx?.response?.status ?? 0;
     if (status >= 200 && status < 300) form.reset();
@@ -508,12 +508,12 @@ export function mountTurnstile(root: HTMLElement): () => void {
 
   const onConfigRequest = (event: Event) => {
     const ctx = (event as CustomEvent<HtmxRequestDetail>).detail?.ctx;
-    const elt = asElement(ctx?.sourceElement);
+    const elt = convertToElement(ctx?.sourceElement);
     if (elt === null || !isOwnSubmission(elt)) return;
     if (hasToken()) return;
     if (!hasTurnstileApi(win) || state !== "ready") return;
     event.preventDefault();
-    const pressed = asElement(ctx?.request?.submitter) ?? elt;
+    const pressed = convertToElement(ctx?.request?.submitter) ?? elt;
     // On a task of its own: a token answered inside `execute()` would otherwise replay inside the
     // dispatch it is replaying, and Firefox sends nothing for a submission dispatched there.
     const release = () => {

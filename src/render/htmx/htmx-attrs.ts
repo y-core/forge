@@ -7,7 +7,7 @@ function encodeMap(m: Record<string, string>): string | undefined {
 
 /** Converts a typed `HxAttrsProps` object into a flat `hx-*` attribute map, omitting undefined and empty values. @public */
 // Every value is emitted verbatim and unsanitized by design; selectors, trigger expressions and URLs must be developer-supplied (HTMX.md §7, §7a).
-export function hxAttrs(p: HxAttrsProps): HxAttrs {
+export function createHxAttrs(p: HxAttrsProps): HxAttrs {
   const out: HxAttrs = {};
   const add = (key: string, val: string | undefined) => {
     if (val !== undefined && val !== "") out[key] = val;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { defineAccountRoutes, defineAdminRoutes } from "../../../auth/web/routes";
-import { routePaths } from "../../../router/filter";
+import { listRoutePaths } from "../../../router/filter";
 import { resolveSiteConfig } from "../../../site/config";
 import type { SiteConfig } from "../../../site/types";
 import { ZonePatternError } from "../../../site/zone";
@@ -71,7 +71,7 @@ describe("planZoneRules", () => {
   });
 
   it("plans the auth route maps with no literal param", () => {
-    const paths = [...routePaths(defineAccountRoutes("/account")), ...routePaths(defineAdminRoutes("/admin"))];
+    const paths = [...listRoutePaths(defineAccountRoutes("/account")), ...listRoutePaths(defineAdminRoutes("/admin"))];
     const [firewall] = plan({ ...base, zone: { ...base.zone, allow: { action: "block", paths } } });
     const expression = firewall?.desired[0]?.expression ?? "";
     for (const clause of expression.split(" or ")) {

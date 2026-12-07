@@ -220,11 +220,11 @@ describe("exact-markup-assertion", () => {
   });
 
   it("leaves a `toContain` on an imported fixture helper known by name to return a list alone", () => {
-    expect(lint(program(rendered(), assertion(call("classesOf", identifier("out")), "toContain")))).toEqual([]);
+    expect(lint(program(rendered(), assertion(call("readClasses", identifier("out")), "toContain")))).toEqual([]);
   });
 
   it("leaves a `toContain` on each plural markup reader alone, whose answer is a list", () => {
-    for (const reader of ["tagsOf", "elementsOf", "attrValuesOf"]) {
+    for (const reader of ["findTags", "findElements", "readAttributeValues"]) {
       expect(lint(program(rendered(), assertion(call(reader, identifier("out")), "toContain")))).toEqual([]);
     }
   });

@@ -1,36 +1,36 @@
 import { describe, expect, it } from "bun:test";
 
-import { err, ok, result, toError } from "./result";
+import { err, ok, captureResult, convertToError } from "./result";
 import type { Result } from "./types";
 import type { GuardResult, ValidationResult } from "./types";
 
 describe("result — sync success", () => {
   it("returns { ok: true, data } for a primitive", () => {
-    expect(result(() => 42)).toEqual({ ok: true, data: 42 });
+    expect(captureResult(() => 42)).toEqual({ ok: true, data: 42 });
   });
 
   it("returns { ok: true, data } for an object", () => {
     const obj = { a: 1 };
-    expect(result(() => obj)).toEqual({ ok: true, data: { a: 1 } });
+    expect(captureResult(() => obj)).toEqual({ ok: true, data: { a: 1 } });
   });
 
   it("returns { ok: true, data: 0 } for falsy zero", () => {
-    expect(result(() => 0)).toEqual({ ok: true, data: 0 });
+    expect(captureResult(() => 0)).toEqual({ ok: true, data: 0 });
   });
 
   it("returns { ok: true, data: '' } for falsy empty string", () => {
-    expect(result(() => "")).toEqual({ ok: true, data: "" });
+    expect(captureResult(() => "")).toEqual({ ok: true, data: "" });
   });
 
   it("returns { ok: true, data: false } for falsy false", () => {
-    expect(result(() => false)).toEqual({ ok: true, data: false });
+    expect(captureResult(() => false)).toEqual({ ok: true, data: false });
   });
 });
 
 describe("result — sync error", () => {
   it("returns { ok: false, error } for a thrown Error", () => {
     const cause = new Error("boom");
-    const r = result(() => {
+    const r = captureResult(() => {
       throw cause;
     });
     expect(r.ok).toBe(false);
@@ -38,7 +38,7 @@ describe("result — sync error", () => {
   });
 
   it("returns { ok: false, error } for a thrown string", () => {
-    const r = result(() => {
+    const r = captureResult(() => {
       throw "oops";
     });
     expect(r.ok).toBe(false);
@@ -49,7 +49,7 @@ describe("result — sync error", () => {
   });
 
   it("returns { ok: false, error } for thrown undefined", () => {
-    const r = result(() => {
+    const r = captureResult(() => {
       throw undefined;
     });
     expect(r.ok).toBe(false);
@@ -60,7 +60,7 @@ describe("result — sync error", () => {
   });
 
   it("returns { ok: false, error } for thrown null", () => {
-    const r = result(() => {
+    const r = captureResult(() => {
       throw null;
     });
     expect(r.ok).toBe(false);
@@ -73,12 +73,12 @@ describe("result — sync error", () => {
 
 describe("result — async success", () => {
   it("resolves to { ok: true, data } for an async function", async () => {
-    const r = await result(async () => "hello");
+    const r = await captureResult(async () => "hello");
     expect(r).toEqual({ ok: true, data: "hello" });
   });
 
   it("resolves to { ok: true, data } for a promise-returning function", async () => {
-    const r = await result(() => Promise.resolve(99));
+    const r = await captureResult(() => Promise.resolve(99));
     expect(r).toEqual({ ok: true, data: 99 });
   });
 });
@@ -86,13 +86,13 @@ describe("result — async success", () => {
 describe("result — async error", () => {
   it("resolves to { ok: false, error } for a rejected promise", async () => {
     const cause = new Error("async fail");
-    const r = await result(() => Promise.reject(cause));
+    const r = await captureResult(() => Promise.reject(cause));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe(cause);
   });
 
   it("resolves to { ok: false, error } for an async throw", async () => {
-    const r = await result(async () => {
+    const r = await captureResult(async () => {
       throw new Error("async throw");
     });
     expect(r.ok).toBe(false);
@@ -105,13 +105,13 @@ describe("result — async error", () => {
 
 describe("result — bare promise", () => {
   it("resolves to { ok: true, data } for a bare resolved promise", async () => {
-    const r = await result(Promise.resolve("bare"));
+    const r = await captureResult(Promise.resolve("bare"));
     expect(r).toEqual({ ok: true, data: "bare" });
   });
 
   it("resolves to { ok: false, error } for a bare rejected promise", async () => {
     const cause = new Error("bare reject");
-    const r = await result(Promise.reject(cause));
+    const r = await captureResult(Promise.reject(cause));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe(cause);
   });
@@ -119,7 +119,7 @@ describe("result — bare promise", () => {
 
 describe("result — error coercion", () => {
   it("wraps thrown number with new Error(String(x))", () => {
-    const r = result(() => {
+    const r = captureResult(() => {
       throw 404;
     });
     expect(r.ok).toBe(false);
@@ -130,7 +130,7 @@ describe("result — error coercion", () => {
   });
 
   it("wraps thrown object with new Error(String(x))", () => {
-    const r = result(() => {
+    const r = captureResult(() => {
       throw { code: 1 };
     });
     expect(r.ok).toBe(false);
@@ -142,7 +142,7 @@ describe("result — error coercion", () => {
 
   it("preserves Error instances without wrapping", () => {
     const original = new TypeError("type err");
-    const r = result(() => {
+    const r = captureResult(() => {
       throw original;
     });
     expect(r.ok).toBe(false);
@@ -250,20 +250,20 @@ describe("GuardResult / ValidationResult narrowing", () => {
   });
 });
 
-describe("toError", () => {
+describe("convertToError", () => {
   it("returns an Error instance unchanged", () => {
     const cause = new Error("original");
-    expect(toError(cause)).toBe(cause);
+    expect(convertToError(cause)).toBe(cause);
   });
 
   it("wraps a thrown string into an Error with that message", () => {
-    const wrapped = toError("plain string failure");
+    const wrapped = convertToError("plain string failure");
     expect(wrapped).toBeInstanceOf(Error);
     expect(wrapped.message).toBe("plain string failure");
   });
 
   it("wraps a non-string, non-Error value into an Error", () => {
-    const wrapped = toError({ code: 42 });
+    const wrapped = convertToError({ code: 42 });
     expect(wrapped).toBeInstanceOf(Error);
     expect(typeof wrapped.message).toBe("string");
   });

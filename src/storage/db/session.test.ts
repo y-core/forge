@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Forge } from "../../app/forge-app";
 import { mergePendingHeaders } from "../../context/pending-headers";
 import { createTestContext } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import { resolveD1Client } from "./bindings";
 import { createD1Sessions, incomingBookmark, queryableFor } from "./session";
@@ -12,7 +12,7 @@ import type { D1Client, D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, 
 
 type Env = { DB?: D1DatabaseLike };
 
-/** The bookmark `fakeD1` mints for its first session, in the shape local D1 writes. */
+/** The bookmark `createFakeD1` mints for its first session, in the shape local D1 writes. */
 const BOOKMARK_1 = `00000000-00000001-00000000-${"0".repeat(32)}`;
 const BOOKMARK_2 = `00000000-00000002-00000000-${"0".repeat(32)}`;
 
@@ -36,7 +36,7 @@ function app(db: D1DatabaseLike, bookmark: D1SessionsOptions["bookmark"] | null 
 
 describe("createD1Sessions()", () => {
   it("starts a safe request on any replica when a carrier is set but the request carries no bookmark", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db);
     await forge.request("/", {}, env);
     expect(db.sessions).toEqual(["first-unconstrained"]);
@@ -48,7 +48,7 @@ describe("createD1Sessions()", () => {
       { method: "HEAD" },
       { headers: { "x-d1-bookmark": BOOKMARK_1, cookie: `d1b=${BOOKMARK_1}` } },
     ] satisfies RequestInit[]) {
-      const db = fakeD1();
+      const db = createFakeD1();
       const { forge, env } = app(db, null);
       const res = await forge.request("/", init, env);
       expect([init, res.status, db.sessions, res.headers.get("x-d1-bookmark"), res.headers.getSetCookie()]).toEqual([
@@ -62,7 +62,7 @@ describe("createD1Sessions()", () => {
   });
 
   it("resumes a GET from the bookmark the POST set in its cookie, across a 303", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const forge = new Forge<Env>();
     forge.use("*", createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { cookie: "d1b" } }));
     const client = (context: unknown) => resolveD1Client(context as never, { binding: (c: { env: Env }) => c.env.DB } as never);
@@ -85,7 +85,7 @@ describe("createD1Sessions()", () => {
   it("resumes a safe method from its bookmark and starts every other method on the primary, whatever the method's case", async () => {
     const opened: Record<string, string[]> = {};
     for (const method of ["GET", "HEAD", "OPTIONS", "TRACE", "options", "trace", "POST", "PUT", "PATCH", "DELETE", "patch", "delete"]) {
-      const db = fakeD1();
+      const db = createFakeD1();
       const context = createTestContext(deliveredAs(method, { headers: { "x-d1-bookmark": BOOKMARK_1 } }), { env: { DB: db } });
       await createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: { header: "x-d1-bookmark" } })(
         context as never,
@@ -112,14 +112,14 @@ describe("createD1Sessions()", () => {
   });
 
   it("starts a write on the primary, whatever bookmark it carries", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db);
     await forge.request("/", { method: "POST", headers: { "x-d1-bookmark": BOOKMARK_1 } }, env);
     expect(db.sessions).toEqual(["first-primary"]);
   });
 
   it("returns the session's bookmark on the response, and resumes from it on the next request: read-your-write across requests", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db);
     const written = await forge.request("/", { method: "POST" }, env);
     const bookmark = written.headers.get("x-d1-bookmark");
@@ -128,7 +128,7 @@ describe("createD1Sessions()", () => {
   });
 
   it("carries the bookmark in a cookie when told to", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db, { cookie: "d1b" });
     const written = await forge.request("/", { method: "POST" }, env);
     expect(written.headers.get("set-cookie")).toBe(`d1b=${BOOKMARK_1}; HttpOnly; Path=/; SameSite=Lax; Secure`);
@@ -138,7 +138,7 @@ describe("createD1Sessions()", () => {
 
   it("starts unconstrained rather than passing D1 a bookmark not in its shape", async () => {
     for (const malformed of ["'; DROP TABLE users", "-", "0", "abc", "00000000-00000001"]) {
-      const db = fakeD1();
+      const db = createFakeD1();
       const { forge, env } = app(db);
       await forge.request("/", { headers: { "x-d1-bookmark": malformed } }, env);
       expect([malformed, db.sessions]).toEqual([malformed, ["first-unconstrained"]]);
@@ -171,7 +171,7 @@ describe("createD1Sessions()", () => {
 
   it("sends every query of the request through its session: read-your-write within a request", async () => {
     const throughSession: string[] = [];
-    const db = fakeD1();
+    const db = createFakeD1();
     const sessioned: D1DatabaseLike = {
       ...db,
       withSession: (constraint) => {
@@ -192,8 +192,8 @@ describe("createD1Sessions()", () => {
   });
 
   it("resolves a binding to the request's session where createD1Sessions opened one, else to the binding itself", async () => {
-    const db = fakeD1();
-    const other = fakeD1();
+    const db = createFakeD1();
+    const other = createFakeD1();
     const context = createTestContext(new Request("http://x/"), { env: { DB: db } });
     const resolved: unknown[] = [];
     await createD1Sessions<Env>({ binding: (c) => c.env.DB })(context as never, async () => {
@@ -204,21 +204,21 @@ describe("createD1Sessions()", () => {
   });
 
   it("passes a binding with no withSession through untouched", async () => {
-    const { exec, prepare, batch } = fakeD1();
+    const { exec, prepare, batch } = createFakeD1();
     const { forge, env } = app({ exec, prepare, batch });
     const res = await forge.request("/", { method: "POST" }, env);
     expect([res.status, res.headers.get("x-d1-bookmark")]).toEqual([200, null]);
   });
 
   it("leaves the cookie off a read whose session returns the bookmark the request carried", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db, { cookie: "d1b" });
     const res = await forge.request("/", { headers: { cookie: `d1b=${BOOKMARK_1}` } }, env);
     expect([db.sessions, res.headers.getSetCookie()]).toEqual([[BOOKMARK_1], []]);
   });
 
   it("sets the cookie on a read whose session's bookmark moved past the one the request carried", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db, { cookie: "d1b" });
     await forge.request("/", { method: "POST" }, env);
     const res = await forge.request("/", { headers: { cookie: `d1b=${BOOKMARK_1}` } }, env);
@@ -226,7 +226,7 @@ describe("createD1Sessions()", () => {
   });
 
   it("sets the header carrier's header even when the bookmark is the one the request carried", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const { forge, env } = app(db);
     const res = await forge.request("/", { headers: { "x-d1-bookmark": BOOKMARK_1 } }, env);
     expect([db.sessions, res.headers.get("x-d1-bookmark")]).toEqual([[BOOKMARK_1], BOOKMARK_1]);
@@ -241,7 +241,7 @@ describe("createD1Sessions()", () => {
     },
   ] satisfies { carrier: D1SessionsOptions["bookmark"]; queued: (h: Headers) => unknown; expected: unknown }[]) {
     it(`returns the handler's own response object and queues the bookmark beside it, by ${Object.keys(carrier)[0]}`, async () => {
-      const db = fakeD1();
+      const db = createFakeD1();
       const context = createTestContext(new Request("http://x/", { method: "POST" }), { env: { DB: db } });
       const served = new Response("ok");
       const returned = await createD1Sessions<Env>({ binding: (c) => c.env.DB, bookmark: carrier })(context as never, async () => served);
@@ -258,7 +258,7 @@ const REFUSED = `0000000a-0000000a-0000000a-${"a".repeat(32)}`;
 const FORGED = `ffffffff-ffffffff-ffffffff-${"f".repeat(32)}`;
 
 function refusingBookmark(
-  db: ReturnType<typeof fakeD1>,
+  db: ReturnType<typeof createFakeD1>,
   refused: string,
   reject: (call: number) => Error | null = () => new Error("D1_ERROR: bookmark rejected"),
 ) {
@@ -333,7 +333,7 @@ const reported = (outcome: { ok: true; data: unknown } | { ok: false; error: { k
 describe("createD1Sessions() with a bookmark D1 refuses", () => {
   it("fails the read on the refused bookmark's own session, and returns no bookmark by header", async () => {
     const stub = refusingBookmark(
-      fakeD1(() => [{ id: 1 }]),
+      createFakeD1(() => [{ id: 1 }]),
       REFUSED,
     );
     const request = serving(stub.binding, { header: "x-d1-bookmark" }, async (client) => reported(await client.query(sql`SELECT id FROM users`)));
@@ -348,7 +348,7 @@ describe("createD1Sessions() with a bookmark D1 refuses", () => {
   });
 
   it("clears the cookie of a forged-ahead bookmark D1 refuses, so the next read starts on any replica", async () => {
-    const stub = refusingBookmark(fakeD1(), FORGED);
+    const stub = refusingBookmark(createFakeD1(), FORGED);
     const request = serving(stub.binding, { cookie: "d1b" }, async (client) => reported(await client.query(sql`SELECT 1`)));
 
     const res = await request({ cookie: `d1b=${FORGED}` });
@@ -367,7 +367,7 @@ describe("createD1Sessions() with a bookmark D1 refuses", () => {
     "D1_ERROR: UNIQUE constraint failed: users.email: SQLITE_CONSTRAINT",
   ]) {
     it(`sends a first run() and batch() failing "${message}" once, on the bookmark's session alone`, async () => {
-      const stub = refusingBookmark(fakeD1(), REFUSED, () => new Error(message));
+      const stub = refusingBookmark(createFakeD1(), REFUSED, () => new Error(message));
       const request = serving(stub.binding, { header: "x-d1-bookmark" }, async (client) => [
         (await client.execute(sql`INSERT INTO users (email) VALUES (${"a@example.com"})`)).ok,
         (await client.batch([sql`INSERT INTO users (email) VALUES (${"b@example.com"})`])).ok,
@@ -379,7 +379,7 @@ describe("createD1Sessions() with a bookmark D1 refuses", () => {
   }
 
   it("replays neither of two concurrent first calls that fail a constraint", async () => {
-    const stub = refusingBookmark(fakeD1(), REFUSED, () => new Error("D1_ERROR: UNIQUE constraint failed: users.email: SQLITE_CONSTRAINT"));
+    const stub = refusingBookmark(createFakeD1(), REFUSED, () => new Error("D1_ERROR: UNIQUE constraint failed: users.email: SQLITE_CONSTRAINT"));
     const request = serving(stub.binding, { header: "x-d1-bookmark" }, async (client) =>
       (await Promise.all([client.query(sql`SELECT 1`), client.query(sql`SELECT 2`)])).map((outcome) => outcome.ok),
     );
@@ -389,14 +389,14 @@ describe("createD1Sessions() with a bookmark D1 refuses", () => {
   });
 
   it("echoes the carried bookmark when the request makes no query, since D1 has not yet seen it", async () => {
-    const stub = refusingBookmark(fakeD1(), REFUSED);
+    const stub = refusingBookmark(createFakeD1(), REFUSED);
     const res = await serving(stub.binding, { header: "x-d1-bookmark" }, async () => null)({ "x-d1-bookmark": REFUSED });
     expect([stub.opened, res.headers.get("x-d1-bookmark")]).toEqual([[REFUSED], REFUSED]);
   });
 
   it("keeps a bookmark one query of the request was answered on, though a later query fails", async () => {
     const stub = refusingBookmark(
-      fakeD1(() => [{ id: 1 }]),
+      createFakeD1(() => [{ id: 1 }]),
       REFUSED,
       (call) => (call === 1 ? null : new Error("D1_ERROR: bookmark rejected")),
     );
@@ -410,7 +410,7 @@ describe("createD1Sessions() with a bookmark D1 refuses", () => {
   });
 
   it("hands a resumed session's batch the statements its own session prepared, bound values included", async () => {
-    const db = fakeD1((query, params) => [{ query, params }]);
+    const db = createFakeD1((query, params) => [{ query, params }]);
     const request = serving(db, { header: "x-d1-bookmark" }, async (client) => {
       const outcome = await client.batch([sql`SELECT ${1}`, sql`SELECT ${2}`]);
       return outcome.ok ? outcome.data.map((result) => result.results) : outcome.error.message;

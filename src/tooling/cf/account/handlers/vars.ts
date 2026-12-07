@@ -2,7 +2,7 @@ import { createCfClient } from "../../api/client";
 import { workerSettings } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { SyncResult } from "../../types";
-import { failureRows } from "./rows";
+import { createFailureRows } from "./rows";
 import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 type VarEntry = { name: string; value: string };
@@ -59,7 +59,7 @@ async function readWorkerVars(entries: VarEntry[], ctx: HandlerContext): Promise
   const getResult = await client.get(workerSettings(ctx.auth.accountId, ctx.scriptName), CF_OPERATIONS.getWorkerSettings);
 
   if (!getResult.ok) {
-    return { entries, results: failureRows("vars", identities(entries), getResult.error, ctx) };
+    return { entries, results: createFailureRows("vars", identities(entries), getResult.error, ctx) };
   }
 
   const remote = new Map(getResult.data.bindings.filter((b) => b.type === "plain_text").map((b) => [b.name, b.text ?? ""]));

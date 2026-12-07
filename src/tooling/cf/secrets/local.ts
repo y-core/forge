@@ -2,13 +2,13 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { basename, dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 
-import { secretValueStates } from "../../../config/secrets";
+import { assessSecretValues } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { CliError } from "../../cli/errors";
 import { worktreeTracked, worktreeUnignored } from "../../cli/worktree";
-import { randomSecret } from "./random";
+import { generateSecret } from "./random";
 import type { GeneratedSync, LocalAdoptRefusal, LocalSecretsProblem } from "./types";
 
 const OWNER_ONLY_DIR = 0o700;
@@ -179,14 +179,14 @@ export function syncGenerated(configPath: string, definitions: SecretDefinitions
   const current = read.data ?? {};
   const slots = rootSlotNames(definitions);
   const roots = Object.fromEntries(Object.entries(definitions).filter(([, definition]) => definition.kind === "root"));
-  const states = secretValueStates(roots, current);
+  const states = assessSecretValues(roots, current);
   const values: Record<string, string> = {};
   const generated: string[] = [];
   for (const slot of slots) {
     const kept = current[slot];
     if (states.get(slot) === "ok" && kept !== undefined) values[slot] = kept;
     else {
-      values[slot] = randomSecret();
+      values[slot] = generateSecret();
       generated.push(slot);
     }
   }
@@ -203,7 +203,7 @@ export function rotateGeneratedSlot(
 ): Result<GeneratedSync, LocalSecretsProblem[]> {
   const synced = syncGenerated(configPath, definitions);
   if (!synced.ok) return synced;
-  const values = { ...synced.data.values, [slot]: randomSecret() };
+  const values = { ...synced.data.values, [slot]: generateSecret() };
   writeGenerated(configPath, values);
   return ok({ values, generated: [...new Set([...synced.data.generated, slot])], pruned: synced.data.pruned });
 }

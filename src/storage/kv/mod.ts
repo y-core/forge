@@ -1,5 +1,5 @@
 export { resolveKVStore, validateKVBinding } from "./bindings";
-export { bytesCodec, jsonCodec, textCodec } from "./codec";
+export { createBytesCodec, createJsonCodec, createTextCodec } from "./codec";
 export { createKVStore } from "./store";
 export type {
   KVBindingOptions,

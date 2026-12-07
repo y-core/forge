@@ -384,25 +384,26 @@ why nothing it does can reach the local database's state, is [`DATABASE_MANAGEME
 ## Declaring what forge reads
 
 An optional `config/db.config.ts` default-exports `defineDbConfig({...})`, typed by `DbHostConfig`. Every field is optional. Each is a path
-relative to the root, or a package specifier such as the one `forgeSchema` returns:
+relative to the root, or a package specifier such as the one `deriveForgeSchemaSpecifier` returns:
 
 ```ts
-import { defineDbConfig, forgeSchema } from "@y-core/forge/tooling/db/host";
+import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
 export default defineDbConfig({
   // Loaded in this order, so a file with a FOREIGN KEY comes after the file declaring its target.
-  schemas: [forgeSchema("auth"), "config/db/schema.sql"],
+  schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"],
   seeds: ["config/db/seeds"],
 });
 ```
 
 `openTestD1` loads `config/db.config.ts` under node too, and node cannot load this namespace's barrel, so the file imports from `/host`. That
-subpath carries only what a host config needs, `defineDbConfig`, `forgeSchema` and their types, and it is published separately for the reason
-[`docs/NAMESPACES.md`][n-3c] §3c gives.
+subpath carries only what a host config needs, `defineDbConfig`, `deriveForgeSchemaSpecifier` and their types, and it is published separately for
+the reason [`docs/NAMESPACES.md`][n-3c] §3c gives.
 
 The default layout keeps everything under `config/db/`: `migrations` defaults to `config/db/migrations`, which is both where migrations are read
 from and where compose writes; `snapshot` defaults to `config/db/schema.snapshot.json`, and `types` defaults to `config/db/tables.ts`. An entry in
-`schemas` may be a file or a directory of `.sql` files. Name forge's own schema with `forgeSchema` ([`DATABASE_MANAGEMENT.md`][dm-8] §8).
+`schemas` may be a file or a directory of `.sql` files. Name forge's own schema with `deriveForgeSchemaSpecifier` ([`DATABASE_MANAGEMENT.md`][dm-8]
+§8).
 
 **Point wrangler at the same directory.** Every `forge db` verb refuses a `d1_databases` entry whose `migrations_dir` is not the directory forge
 applies from, and names the key to set. `migrations_dir` is resolved from the wrangler config's directory, so a config outside the root names the
@@ -443,9 +444,10 @@ forge db schema check                             # the files agree with each ot
 forge db migrate status --check --target remote   # the database agrees with the files
 ```
 
-To run the first line in the gate, take its rows from `dbSteps()` in `@y-core/forge/tooling/gate`, which adds `forge db lint`,
+To run the first line in the gate, take its rows from `createDbSteps()` in `@y-core/forge/tooling/gate`, which adds `forge db lint`,
 `forge db schema check --replay` and `forge db types --check` beside it, or from
-`cloudflareWorkerSteps({ db: true })` on the shared Worker table. `dbSteps` in `src/tooling/gate/builders.ts` sets which row runs in which tier.
+`createCloudflareWorkerSteps({ db: true })` on the shared Worker table. `createDbSteps` in `src/tooling/gate/builders.ts` sets which row runs in
+which tier.
 
 A Workers Builds build has no terminal, so `--yes` confirms the apply in the `deploy` row; `&&` deploys only when the migrate exits 0, so a
 refusal or a failed apply ships nothing. Why the command takes this form is [`DATABASE_MANAGEMENT.md`][dm-9a] §9a. Set `CLOUDFLARE_API_TOKEN`
@@ -505,7 +507,7 @@ const outcome = await withDbRun(
 A local verb reaches its database in process, through a binding that holds a workerd child open for as long as the run does. `withDbRun` releases it
 on the way out; a caller that resolves a context itself with `resolveDbContext` owns that release, and a process that skips it never exits.
 
-The barrel publishes an entry point on this pattern for some verbs — among them `runMigrate`, `checkSchema`, `composeMigration` and
+The barrel publishes an entry point on this pattern for some verbs — among them `runMigrate`, `checkSchemaDrift`, `composeMigration` and
 `runStandbyReset` — with a destructive verb split into a `prepare*` / `execute*` pair around its confirmation, as `prepareReset` and `executeReset`
 are.
 The engine beneath them is `@internal` and reached by file, not from the barrel.

@@ -2,24 +2,24 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { eventParams, securityEventText } from "./events.fixture";
 import { createRecoveryCodeStore } from "./recovery-codes";
 import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
 
-const USER_ID = uuidv7();
-const FACTOR_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const FACTOR_ID = generateUuidv7();
 const HASH = new Uint8Array(32).fill(7);
 const KEEP = new Uint8Array(32).fill(9);
 const ORIGIN = { keep: KEEP };
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -37,8 +37,8 @@ describe("createRecoveryCodeStore — stage", () => {
       "INSERT INTO auth_recovery_codes (id, user_id, code_hash, staged, used_at, created_at) VALUES (?, ?, ?, 1, ?, ?), (?, ?, ?, 1, ?, ?)",
     ]);
     expect(rowsOf(db.calls[1]?.params ?? []).map((row) => row.slice(1))).toEqual([
-      [uuidToBytes(USER_ID), hashes[0], null, 5_000],
-      [uuidToBytes(USER_ID), hashes[1], null, 5_000],
+      [convertUuidToBytes(USER_ID), hashes[0], null, 5_000],
+      [convertUuidToBytes(USER_ID), hashes[1], null, 5_000],
     ]);
     expect(db.calls.every((call) => !call.sql.includes("staged = 0"))).toBe(true);
   });
@@ -48,7 +48,9 @@ describe("createRecoveryCodeStore — stage", () => {
     const hashes = Array.from({ length: 10 }, (_, index) => new Uint8Array(32).fill(index));
     await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
     expect(db.calls.map((call) => call.params.length)).toEqual([1, 50]);
-    expect(rowsOf(db.calls[1]?.params ?? []).map((row) => row.slice(1))).toEqual(hashes.map((hash) => [uuidToBytes(USER_ID), hash, null, 5_000]));
+    expect(rowsOf(db.calls[1]?.params ?? []).map((row) => row.slice(1))).toEqual(
+      hashes.map((hash) => [convertUuidToBytes(USER_ID), hash, null, 5_000]),
+    );
   });
 
   it("splits more than twenty codes into inserts of at most twenty rows, every row binding its own five params", async () => {
@@ -57,7 +59,7 @@ describe("createRecoveryCodeStore — stage", () => {
     await createRecoveryCodeStore(client).stage(USER_ID, hashes, 5_000);
     expect(db.calls.map((call) => call.params.length)).toEqual([1, 100, 5]);
     const rows = db.calls.slice(1).flatMap((call) => rowsOf(call.params));
-    expect(rows.map((row) => row.slice(1))).toEqual(hashes.map((hash) => [uuidToBytes(USER_ID), hash, null, 5_000]));
+    expect(rows.map((row) => row.slice(1))).toEqual(hashes.map((hash) => [convertUuidToBytes(USER_ID), hash, null, 5_000]));
     expect(new Set(rows.map((row) => String(row[0]))).size).toBe(21);
   });
 
@@ -81,7 +83,7 @@ describe("createRecoveryCodeStore — stage", () => {
     const [client, db] = clientOf();
     expect(await createRecoveryCodeStore(client).stage(USER_ID, [], 5_000)).toEqual({ ok: true, data: undefined });
     expect(db.calls.map((call) => ({ sql: call.sql, params: call.params }))).toEqual([
-      { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 1", params: [uuidToBytes(USER_ID)] },
+      { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 1", params: [convertUuidToBytes(USER_ID)] },
     ]);
   });
 
@@ -132,7 +134,7 @@ describe("createRecoveryCodeStore — holdsStaged", () => {
   it("matches only a staged row of the same owner", async () => {
     const [client, db] = clientOf((sql) => (sql.includes("staged = 1") ? [{ held: 1 }] : []));
     expect(await createRecoveryCodeStore(client).holdsStaged(USER_ID, HASH)).toEqual({ ok: true, data: true });
-    expect(db.calls[0]?.params).toEqual([uuidToBytes(USER_ID), HASH]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(USER_ID), HASH]);
   });
 
   it("answers `false` when no staged row carries the hash", async () => {
@@ -149,7 +151,7 @@ describe("createRecoveryCodeStore — commit", () => {
     expect(dropLive).toContain("DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS");
     expect(promote).toContain("UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1");
     expect(confirm).toContain("confirmed_at = COALESCE(confirmed_at, ?), failed_attempts = 0");
-    expect(db.calls[4]?.params).toEqual([6_000, 6_000, uuidToBytes(FACTOR_ID), uuidToBytes(USER_ID)]);
+    expect(db.calls[4]?.params).toEqual([6_000, 6_000, convertUuidToBytes(FACTOR_ID), convertUuidToBytes(USER_ID)]);
   });
 
   it("signs every other session out when a staged set is swapped in, keeping the acting one, and none when there was no staged set", async () => {
@@ -187,7 +189,7 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
     await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: eventParams(db.calls[0]?.params) }).toEqual({
       sql: securityEventText({ session: true, guard: "EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1)" }),
-      params: ["event-id", uuidToBytes(USER_ID), "recovery-codes-issued", "recovery-code", KEEP, null, 6_000, uuidToBytes(USER_ID)],
+      params: ["event-id", convertUuidToBytes(USER_ID), "recovery-codes-issued", "recovery-code", KEEP, null, 6_000, convertUuidToBytes(USER_ID)],
     });
   });
 
@@ -196,7 +198,7 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
     await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[1]?.sql), params: db.calls[1]?.params }).toEqual({
       sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      params: [uuidToBytes(USER_ID), KEEP],
+      params: [convertUuidToBytes(USER_ID), KEEP],
     });
   });
 
@@ -206,9 +208,9 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
     expect(db.calls.slice(2, 4).map((call) => ({ sql: flat(call.sql), params: call.params }))).toEqual([
       {
         sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1)",
-        params: [uuidToBytes(USER_ID), uuidToBytes(USER_ID)],
+        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID)],
       },
-      { sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1", params: [uuidToBytes(USER_ID)] },
+      { sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1", params: [convertUuidToBytes(USER_ID)] },
     ]);
   });
 
@@ -237,7 +239,7 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
     await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: db.calls[0]?.params }).toEqual({
       sql: "UPDATE auth_recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND staged = 0 AND used_at IS NULL",
-      params: [7_000, uuidToBytes(USER_ID), HASH],
+      params: [7_000, convertUuidToBytes(USER_ID), HASH],
     });
   });
 
@@ -254,7 +256,7 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
     await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, ORIGIN);
     expect({ sql: flat(db.calls[1]?.sql), params: eventParams(db.calls[1]?.params) }).toEqual({
       sql: securityEventText({ session: true, guard: "changes() > 0" }),
-      params: ["event-id", uuidToBytes(USER_ID), "recovery-code-used", "recovery-code", KEEP, null, 7_000],
+      params: ["event-id", convertUuidToBytes(USER_ID), "recovery-code-used", "recovery-code", KEEP, null, 7_000],
     });
   });
 
@@ -263,7 +265,7 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
     await createRecoveryCodeStore(client).consume(USER_ID, FACTOR_ID, HASH, 7_000, ORIGIN);
     expect({ sql: flat(db.calls[2]?.sql), params: db.calls[2]?.params }).toEqual({
       sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      params: [uuidToBytes(USER_ID), KEEP],
+      params: [convertUuidToBytes(USER_ID), KEEP],
     });
   });
 
@@ -352,7 +354,7 @@ describe("createRecoveryCodeStore — consume", () => {
     expect(db.calls).toHaveLength(4);
     expect(db.calls[0]?.sql).toContain("staged = 0 AND used_at IS NULL");
     expect(db.calls[3]?.sql).toContain("SET failed_attempts = 0");
-    expect(db.calls[3]?.params).toEqual([uuidToBytes(FACTOR_ID), uuidToBytes(USER_ID), uuidToBytes(USER_ID), HASH, 7_000]);
+    expect(db.calls[3]?.params).toEqual([convertUuidToBytes(FACTOR_ID), convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID), HASH, 7_000]);
   });
 
   it("answers `false` for a code that was already used, staged, or another user's", async () => {

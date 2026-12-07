@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { deriveClassGroups } from "./class-groups-parse";
 import { loadDesignSystem } from "./design-system";
-import { blankComments, collectFiles, lineAt } from "./source-scan";
+import { maskComments, collectFiles, findLineAtIndex } from "./source-scan";
 import type { ClassGroupTable } from "./types";
 import type { CssTokensCheckConfig } from "./types";
 
@@ -17,7 +17,7 @@ interface ThemeToken {
 
 /** Every custom property declared inside a `@theme` block — the tokens that become utilities. @public */
 export function findThemeTokens(css: string): ThemeToken[] {
-  const source = blankComments(css);
+  const source = maskComments(css);
   const out: ThemeToken[] = [];
 
   for (const match of source.matchAll(/@theme\b[^{]*\{/g)) {
@@ -32,16 +32,16 @@ export function findThemeTokens(css: string): ThemeToken[] {
       }
     }
     const body = source.slice(start, end);
-    const lineBase = lineAt(source, start);
+    const lineBase = findLineAtIndex(source, start);
     for (const declared of body.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)) {
-      out.push({ property: declared[1] as string, line: lineBase + lineAt(body, declared.index) - 1 });
+      out.push({ property: declared[1] as string, line: lineBase + findLineAtIndex(body, declared.index) - 1 });
     }
   }
   return out;
 }
 
 /** The utility roots whose named value means one concern and whose enumerated values mean another. @public */
-export function overloadedRoots(table: ClassGroupTable): ReadonlyMap<string, ReadonlySet<string>> {
+export function findOverloadedRoots(table: ClassGroupTable): ReadonlyMap<string, ReadonlySet<string>> {
   const out = new Map<string, ReadonlySet<string>>();
   for (const [root, row] of table.roots) {
     if (row.named === undefined || row.exceptions === undefined) continue;
@@ -70,9 +70,9 @@ export async function checkCssTokens(config: CssTokensCheckConfig): Promise<Chec
 export function scanCssTokens(config: CssTokensCheckConfig, table: ClassGroupTable): CheckResult {
   const dir = resolve(config.root, config.cssDir);
   const files = collectFiles(dir, ".", (name) => name.endsWith(".css"));
-  if (files.length === 0) return scannedNothing(`\`${config.cssDir}\` matched no stylesheet`, "css-tokens");
+  if (files.length === 0) return createEmptyScanResult(`\`${config.cssDir}\` matched no stylesheet`, "css-tokens");
 
-  const overloaded = overloadedRoots(table);
+  const overloaded = findOverloadedRoots(table);
   const findings: Finding[] = [];
 
   let tokens = 0;
@@ -85,7 +85,7 @@ export function scanCssTokens(config: CssTokensCheckConfig, table: ClassGroupTab
       const enumerated = overloaded.get(match.root);
       if (enumerated === undefined || enumerated.has(match.value)) continue;
       findings.push(
-        fail(
+        createFailure(
           `\`${token.property}\` declares a token in the \`${match.root}-*\` namespace, where \`${utility}\` reads as the other concern that root carries — so \`cn\` drops it against a utility it does not actually conflict with`,
           {
             file: `${config.cssDir}/${name}`,

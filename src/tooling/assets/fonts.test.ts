@@ -85,7 +85,7 @@ describe("buildFonts()", () => {
     }
   });
 
-  it("throws when a download destination escapes publicDir (safeJoin guard)", async () => {
+  it("throws when a download destination escapes publicDir (joinWithinBase guard)", async () => {
     const tmpDir = join(tmpdir(), `forge-fonts-escape-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public");
     mkdirSync(publicDir, { recursive: true });

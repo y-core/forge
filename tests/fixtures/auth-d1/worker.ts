@@ -17,7 +17,7 @@ import type { Result } from "../../../src/result/types";
 import { createD1Client } from "../../../src/storage/db/client";
 import { requireRowsWritten } from "../../../src/storage/db/sql";
 import type { D1Database } from "../../../src/storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../../src/storage/db/uuid";
 import { mapHandler } from "../../../src/testing/route";
 
 interface Env {
@@ -613,12 +613,12 @@ async function probeReferenced(db: D1Database): Promise<Record<string, unknown>>
   await db.prepare("CREATE TABLE probe_owned (id INTEGER PRIMARY KEY NOT NULL, owner_id BLOB NOT NULL REFERENCES auth_users(id))").run();
   const kim = must(await users.create({ email: "kim@example.test", emailKey: "kim@example.test" }, AT), "create kim").id;
   must(await factors.enrol({ userId: kim, kind: "passkey" }, AT), "enrol kim's passkey");
-  await db.prepare("INSERT INTO probe_owned (id, owner_id) VALUES (1, ?)").bind(uuidToBytes(kim)).run();
+  await db.prepare("INSERT INTO probe_owned (id, owner_id) VALUES (1, ?)").bind(convertUuidToBytes(kim)).run();
 
   const refused = must(await admins.remove(kim), "delete referenced kim");
   const userKept = await countOf(db, "auth_users");
   const factorKept = await countOf(db, "auth_factors");
-  const unknownOwner = await factors.enrol({ userId: uuidv7(), kind: "passkey" }, AT);
+  const unknownOwner = await factors.enrol({ userId: generateUuidv7(), kind: "passkey" }, AT);
   const unknownOwnerCode = unknownOwner.ok ? "accepted" : unknownOwner.error.code;
 
   await db.prepare("DELETE FROM probe_owned").run();
@@ -647,14 +647,14 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   const ownedBy = async (table: string, userId: string, where = "1"): Promise<number> => {
     const row = await db
       .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ? AND ${where}`)
-      .bind(uuidToBytes(userId))
+      .bind(convertUuidToBytes(userId))
       .first<{ n: number }>();
     return row?.n ?? 0;
   };
   const kindsHeld = async (userId: string): Promise<string[]> => {
     const rows = await db
       .prepare("SELECT kind FROM auth_factors WHERE user_id = ? AND confirmed_at IS NOT NULL AND kind IN ('totp-app', 'passkey') ORDER BY kind")
-      .bind(uuidToBytes(userId))
+      .bind(convertUuidToBytes(userId))
       .all<{ kind: string }>();
     return rows.results.map((row) => row.kind);
   };

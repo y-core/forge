@@ -3,9 +3,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { escapeHtml } from "../../html/escape";
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { Steps } from "./steps";
 
 const MARKER = 'data-slot="steps-marker"';
@@ -21,18 +21,18 @@ describe("Steps", () => {
   });
 
   it("lays the trail out along the inline axis and says so in the state attribute", async () => {
-    expect(attrsOf(await render(<Steps />))).toEqual({ "data-slot": "steps", "data-orientation": "horizontal" });
+    expect(readAttributes(await render(<Steps />))).toEqual({ "data-slot": "steps", "data-orientation": "horizontal" });
   });
 
   it("stacks a vertical trail along the other axis rather than laying a second one across it", async () => {
     const vertical = await render(<Steps orientation='vertical' />);
 
-    expect(attrOf(vertical, "data-orientation")).toBe("vertical");
-    expect(variantClasses(vertical, await render(<Steps />))).toEqual({ added: ["flex-col"], dropped: [] });
+    expect(readAttribute(vertical, "data-orientation")).toBe("vertical");
+    expect(diffClasses(vertical, await render(<Steps />))).toEqual({ added: ["flex-col"], dropped: [] });
   });
 
   it("swaps the whole tone palette every step inherits rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await render(<Steps tone='success' />), await render(<Steps />));
+    const { added, dropped } = diffClasses(await render(<Steps tone='success' />), await render(<Steps />));
 
     expect(added[0]).toBe("[--tone:var(--color-success)]");
     expect([...added, ...dropped].every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -42,8 +42,8 @@ describe("Steps", () => {
   it("appends a caller class after its own and keeps its slot token ahead of an inherited one", async () => {
     const html = await render(<Steps class='p-2' data-slot='wizard' />);
 
-    expect(classesOf(html).at(-1)).toBe("p-2");
-    expect(attrOf(html, "data-slot")).toBe("steps wizard");
+    expect(readClasses(html).at(-1)).toBe("p-2");
+    expect(readAttribute(html, "data-slot")).toBe("steps wizard");
   });
 });
 
@@ -51,7 +51,7 @@ describe("Steps.Step", () => {
   it("treats a step with no state as upcoming and claims no ARIA current", async () => {
     const html = await render(<Steps.Step>One</Steps.Step>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "steps-step", "data-state": "upcoming" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "steps-step", "data-state": "upcoming" });
     expect(labelOf(html)).toBe("One");
   });
 
@@ -60,12 +60,12 @@ describe("Steps.Step", () => {
     const current = await render(<Steps.Step state='current' />);
     const upcoming = await render(<Steps.Step />);
 
-    expect([variantClasses(complete, upcoming, MARKER), variantClasses(current, upcoming, MARKER)]).toEqual([
+    expect([diffClasses(complete, upcoming, MARKER), diffClasses(current, upcoming, MARKER)]).toEqual([
       { added: [], dropped: [] },
       { added: [], dropped: [] },
     ]);
     // A variant binds the marker to its own item by child combinators, so the attribute carries them escaped.
-    expect(classesOf(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
+    expect(readClasses(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
       [
         "[:is([data-state=complete],[data-state=complete]>*)>&]:border-transparent",
         "[:is([data-state=complete],[data-state=complete]>*)>&]:bg-(--tone)",
@@ -77,7 +77,7 @@ describe("Steps.Step", () => {
   });
 
   it("announces the current step in ARIA, since that is where the reader is", async () => {
-    expect(attrsOf(await render(<Steps.Step state='current' />))).toEqual({
+    expect(readAttributes(await render(<Steps.Step state='current' />))).toEqual({
       "data-slot": "steps-step",
       "data-state": "current",
       "aria-current": "step",
@@ -88,11 +88,11 @@ describe("Steps.Step", () => {
     const html = await render(<Steps.Step state='complete' marker='1' />);
 
     expect(/data-slot="steps-marker"[^>]*>([^<]*)</.exec(html)?.[1]).toBe("1");
-    expect(attrOf(html, "aria-hidden", MARKER)).toBe("true");
+    expect(readAttribute(html, "aria-hidden", MARKER)).toBe("true");
   });
 
   it("escapes a forwarded value on the step", async () => {
-    expect(attrsOf(await render(<Steps.Step data-note={`R&D's "n" <x>`}>One</Steps.Step>))).toEqual({
+    expect(readAttributes(await render(<Steps.Step data-note={`R&D's "n" <x>`}>One</Steps.Step>))).toEqual({
       "data-slot": "steps-step",
       "data-state": "upcoming",
       "data-note": "R&amp;D&#39;s &quot;n&quot; &lt;x&gt;",
@@ -101,9 +101,9 @@ describe("Steps.Step", () => {
 
   it("emits every step state through the state-attribute builder", async () => {
     const states = ["complete", "current", "upcoming"] as const;
-    const emitted = await Promise.all(states.map(async (state) => attrOf(await render(<Steps.Step state={state} />), "data-state")));
+    const emitted = await Promise.all(states.map(async (state) => readAttribute(await render(<Steps.Step state={state} />), "data-state")));
 
-    expect(emitted).toEqual(states.map((state) => stateAttrs({ state })["data-state"]));
+    expect(emitted).toEqual(states.map((state) => createStateAttrs({ state })["data-state"]));
   });
 });
 

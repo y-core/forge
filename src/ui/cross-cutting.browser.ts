@@ -193,10 +193,10 @@ test.describe("a composite widget inside a form", () => {
     await mount(page, `<form id="form">${inner}</form>`, EXPOSE);
     await page.evaluate(() => {
       window.submitted = [];
-      const signals = window.forgeSignals.signalRecord({ choice: "mm" });
+      const signals = window.forgeSignals.createSignalRecord({ choice: "mm" });
       window.forgeResume.registerScope("demo", { eager: true, setup: ({ root }) => window.forgeBind.bindControls(root, signals) });
       window.forgeResume.resume();
-      window.forgeSignal.effect(() => {
+      window.forgeSignal.createEffect(() => {
         window.lastChoice = signals.choice.value;
       });
       document.querySelector("#form")?.addEventListener("submit", (event) => {
@@ -276,10 +276,10 @@ test.describe("widgets inside a shadow root", () => {
     });
 
     await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: "mm" });
+      const signals = window.forgeSignals.createSignalRecord({ choice: "mm" });
       window.forgeResume.registerScope("demo", { eager: true, setup: ({ root }) => window.forgeBind.bindControls(root, signals) });
       window.forgeResume.resume();
-      window.forgeSignal.effect(() => {
+      window.forgeSignal.createEffect(() => {
         window.lastChoice = signals.choice.value;
       });
     });

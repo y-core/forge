@@ -1,4 +1,4 @@
-import { codeBlockText, inlinePlainText } from "./mod";
+import { readCodeBlockText, inlinePlainText } from "./mod";
 import type { MarkdownBlock, MarkdownDocument, MarkdownInline, MarkdownListInfo } from "./mod";
 
 /** A node as the dialect specs assert it: mdast's field names, without positions. */
@@ -58,7 +58,7 @@ function shapeBlock(node: MarkdownBlock, document: MarkdownDocument, base: numbe
     case "blockquote":
       return { type: "blockquote", children: blocks(node.children) };
     case "code":
-      return { type: "code", lang: node.lang, meta: node.meta, value: codeBlockText(document.source, base, node.segments) };
+      return { type: "code", lang: node.lang, meta: node.meta, value: readCodeBlockText(document.source, base, node.segments) };
     case "list":
       return { type: "list", ordered: node.ordered, start: node.firstNumber, spread: node.spread, children: blocks(node.children) };
     case "listItem":

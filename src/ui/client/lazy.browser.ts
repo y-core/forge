@@ -41,7 +41,7 @@ test.describe("lazy across realms", () => {
 
       let loaded = false;
       let initialisedInFrame: boolean | null = null;
-      window.forgeLazy.lazy({
+      window.forgeLazy.registerLazyImport({
         ref: "widget",
         within: frameDoc,
         load: () => {
@@ -71,7 +71,7 @@ test.describe("lazy across realms", () => {
       Reflect.deleteProperty(frame.contentWindow, "IntersectionObserver");
 
       let loaded = false;
-      const dispose = window.forgeLazy.lazy({
+      const dispose = window.forgeLazy.registerLazyImport({
         ref: "widget",
         within: frameDoc,
         load: () => {

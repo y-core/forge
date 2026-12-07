@@ -6,12 +6,12 @@ import type { HandlerContext } from "./types";
 import type { FailureRowOptions, RowIdentity } from "./types";
 
 /** The note a row carries when the config named an id that the account does not have. */
-export function staleIdDetail(localId: string | undefined): string | undefined {
+export function describeStaleId(localId: string | undefined): string | undefined {
   return localId ? `local id ${localId} not found on this account` : undefined;
 }
 
 /** The rows for a lookup that failed before any per-binding work could happen. */
-export function failureRows(
+export function createFailureRows(
   resourceType: ResourceType,
   identities: RowIdentity[],
   error: CfApiClientError,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Progress } from "./progress";
 
@@ -14,29 +14,29 @@ describe("Progress", () => {
 
   it("is a native progress element that names its orientation, and stays nameless when nobody named it", async () => {
     expect(await render(<Progress />)).toStartWith("<progress ");
-    expect(attrsOf(await render(<Progress />))).toEqual({ "data-slot": "progress", "data-orientation": "horizontal" });
+    expect(readAttributes(await render(<Progress />))).toEqual({ "data-slot": "progress", "data-orientation": "horizontal" });
   });
 
   it("names the bar from the label convenience prop, so a caller need not know the ARIA attribute", async () => {
-    expect(attrOf(await render(<Progress label='Upload progress' />), "aria-label")).toBe("Upload progress");
+    expect(readAttribute(await render(<Progress label='Upload progress' />), "aria-label")).toBe("Upload progress");
   });
 
   it("lets an explicit aria-label win over the convenience prop, which is the more specific instruction", async () => {
-    expect(attrOf(await render(<Progress aria-label='Explicit' label='Ignored' />), "aria-label")).toBe("Explicit");
+    expect(readAttribute(await render(<Progress aria-label='Explicit' label='Ignored' />), "aria-label")).toBe("Explicit");
   });
 
   it("says it runs vertically on the attribute a stylesheet and a reader both key on", async () => {
-    expect(attrsOf(await render(<Progress orientation='vertical' />))).toEqual({ "data-slot": "progress", "data-orientation": "vertical" });
+    expect(readAttributes(await render(<Progress orientation='vertical' />))).toEqual({ "data-slot": "progress", "data-orientation": "vertical" });
   });
 
   it("turns the bar on its side and fills it from the bottom, which nothing but the classes says", async () => {
-    expect(variantClasses(await render(<Progress orientation='vertical' />), await render(<Progress />))).toEqual({
+    expect(diffClasses(await render(<Progress orientation='vertical' />), await render(<Progress />))).toEqual({
       added: ["h-full", "w-2", "[direction:rtl]", "[writing-mode:vertical-lr]"],
       dropped: ["h-2", "w-full"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Progress class='my-progress' />)).at(-1)).toBe("my-progress");
+    expect(readClasses(await render(<Progress class='my-progress' />)).at(-1)).toBe("my-progress");
   });
 });

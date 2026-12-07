@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import process from "node:process";
 
-import { derivedConfig, harnessInput, harnessSecrets, queueStart, relocatedConfig, withDevConditions, withSiteOrigin } from "./harness";
+import {
+  deriveHarnessConfig,
+  createHarnessInput,
+  resolveHarnessSecrets,
+  enqueueStart,
+  resolveConfigPaths,
+  withDevConditions,
+  withSiteOrigin,
+} from "./harness";
 
 const RAW = {
   name: "app",
@@ -12,33 +20,33 @@ const RAW = {
   env: { staging: { vars: { MODE: "staging" } } },
 };
 
-describe("derivedConfig", () => {
+describe("deriveHarnessConfig", () => {
   it("keeps the config whole, main included, when no entry replaces it", () => {
-    expect(derivedConfig(RAW)).toEqual(RAW);
+    expect(deriveHarnessConfig(RAW)).toEqual(RAW);
   });
 
   it("replaces main with the absolute entry and keeps the declared secrets, which a path input's secrets satisfy", () => {
-    expect(derivedConfig(RAW, { entry: "/app/tests/entry.ts" })).toEqual({ ...RAW, main: "/app/tests/entry.ts" });
+    expect(deriveHarnessConfig(RAW, { entry: "/app/tests/entry.ts" })).toEqual({ ...RAW, main: "/app/tests/entry.ts" });
   });
 
   it("drops local_protocol and keeps every other dev key", () => {
-    expect(derivedConfig({ ...RAW, dev: { local_protocol: "https", port: 8787 } }).dev).toEqual({ port: 8787 });
+    expect(deriveHarnessConfig({ ...RAW, dev: { local_protocol: "https", port: 8787 } }).dev).toEqual({ port: 8787 });
   });
 
   it("drops a dev block that held only local_protocol", () => {
-    expect("dev" in derivedConfig({ ...RAW, dev: { local_protocol: "https" } })).toBe(false);
+    expect("dev" in deriveHarnessConfig({ ...RAW, dev: { local_protocol: "https" } })).toBe(false);
   });
 
   it("defines __FORGE_DEV__ as true for an armed Worker, as `forge cf dev` does", () => {
-    expect(derivedConfig(RAW, { dev: true })).toEqual({ ...RAW, define: { __FORGE_DEV__: "true" } });
+    expect(deriveHarnessConfig(RAW, { dev: true })).toEqual({ ...RAW, define: { __FORGE_DEV__: "true" } });
   });
 
   it("adds no define for a strict Worker", () => {
-    expect("define" in derivedConfig(RAW, { entry: "/app/tests/entry.ts" })).toBe(false);
+    expect("define" in deriveHarnessConfig(RAW, { entry: "/app/tests/entry.ts" })).toBe(false);
   });
 
   it("keeps the config's own defines beside __FORGE_DEV__, and overrides a __FORGE_DEV__ it states", () => {
-    expect(derivedConfig({ ...RAW, define: { VERSION: '"1"', __FORGE_DEV__: "false" } }, { dev: true }).define).toEqual({
+    expect(deriveHarnessConfig({ ...RAW, define: { VERSION: '"1"', __FORGE_DEV__: "false" } }, { dev: true }).define).toEqual({
       VERSION: '"1"',
       __FORGE_DEV__: "true",
     });
@@ -46,21 +54,21 @@ describe("derivedConfig", () => {
 
   it("replaces the config's compatibility_flags with the ones given, as a wrangler env block does", () => {
     expect(
-      derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: ["webcrypto_modern_algorithms"] })
+      deriveHarnessConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: ["webcrypto_modern_algorithms"] })
         .compatibility_flags,
     ).toEqual(["webcrypto_modern_algorithms"]);
   });
 
   it("keeps the config's compatibility_flags when none are given", () => {
-    expect(derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, {}).compatibility_flags).toEqual(["nodejs_compat"]);
+    expect(deriveHarnessConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, {}).compatibility_flags).toEqual(["nodejs_compat"]);
   });
 
   it("runs the Worker under no compatibility flags when given an empty list", () => {
-    expect(derivedConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: [] }).compatibility_flags).toEqual([]);
+    expect(deriveHarnessConfig({ ...RAW, compatibility_flags: ["nodejs_compat"] }, { compatibilityFlags: [] }).compatibility_flags).toEqual([]);
   });
 
   it("adds no compatibility_flags to a config that states none", () => {
-    expect("compatibility_flags" in derivedConfig(RAW)).toBe(false);
+    expect("compatibility_flags" in deriveHarnessConfig(RAW)).toBe(false);
   });
 });
 
@@ -105,16 +113,16 @@ describe("withDevConditions", () => {
   });
 });
 
-describe("queueStart", () => {
+describe("enqueueStart", () => {
   it("runs a start only once the one queued before it has settled", async () => {
     const order: string[] = [];
     let release = (): void => {};
-    const first = queueStart(async () => {
+    const first = enqueueStart(async () => {
       order.push("first begins");
       await new Promise<void>((resolve) => (release = resolve));
       order.push("first ends");
     });
-    const second = queueStart(async () => {
+    const second = enqueueStart(async () => {
       order.push("second begins");
     });
     await Promise.resolve();
@@ -130,9 +138,9 @@ describe("queueStart", () => {
     try {
       let release = (): void => {};
       const slow = (): Promise<string | undefined> => new Promise((resolve) => (release = () => resolve(process.env.WRANGLER_BUILD_CONDITIONS)));
-      const first = queueStart(() => withDevConditions(slow));
-      const second = queueStart(() => withDevConditions(async () => process.env.WRANGLER_BUILD_CONDITIONS));
-      const plain = queueStart(async () => process.env.WRANGLER_BUILD_CONDITIONS);
+      const first = enqueueStart(() => withDevConditions(slow));
+      const second = enqueueStart(() => withDevConditions(async () => process.env.WRANGLER_BUILD_CONDITIONS));
+      const plain = enqueueStart(async () => process.env.WRANGLER_BUILD_CONDITIONS);
       await Promise.resolve();
       release();
 
@@ -148,23 +156,28 @@ describe("queueStart", () => {
   });
 
   it("runs the next start after one that failed, and hands each caller its own outcome", async () => {
-    const failed = queueStart(() => Promise.reject(new Error("no start")));
-    const next = queueStart(async () => "started");
+    const failed = enqueueStart(() => Promise.reject(new Error("no start")));
+    const next = enqueueStart(async () => "started");
 
     await expect(failed).rejects.toThrow("no start");
     expect(await next).toBe("started");
   });
 });
 
-describe("harnessInput", () => {
+describe("createHarnessInput", () => {
   it("serves the derived config by path alone when the caller binds nothing", () => {
-    expect(harnessInput({ config: "/app/wrangler.jsonc" }, "/app/.derived.json")).toEqual({ workers: [{ configPath: "/app/.derived.json" }] });
+    expect(createHarnessInput({ config: "/app/wrangler.jsonc" }, "/app/.derived.json")).toEqual({
+      workers: [{ configPath: "/app/.derived.json" }],
+    });
   });
 
   it("binds vars and secrets on the path input, where they override .dev.vars, entry or not", () => {
     const options = { config: "/app/wrangler.jsonc", vars: { MODE: "test" }, secrets: { KEY: "k" } };
 
-    expect([harnessInput(options, "/app/.derived.json"), harnessInput({ ...options, entry: "/app/entry.ts" }, "/app/.derived.json")]).toEqual([
+    expect([
+      createHarnessInput(options, "/app/.derived.json"),
+      createHarnessInput({ ...options, entry: "/app/entry.ts" }, "/app/.derived.json"),
+    ]).toEqual([
       { workers: [{ configPath: "/app/.derived.json", vars: { MODE: "test" }, secrets: { KEY: "k" } }] },
       { workers: [{ configPath: "/app/.derived.json", vars: { MODE: "test" }, secrets: { KEY: "k" } }] },
     ]);
@@ -173,7 +186,10 @@ describe("harnessInput", () => {
 
 describe("withSiteOrigin", () => {
   it("sets SITE_ORIGIN over a caller's var of the same name", () => {
-    const input = harnessInput({ config: "/app/wrangler.jsonc", vars: { SITE_ORIGIN: "https://stale.test", MODE: "test" } }, "/app/.derived.json");
+    const input = createHarnessInput(
+      { config: "/app/wrangler.jsonc", vars: { SITE_ORIGIN: "https://stale.test", MODE: "test" } },
+      "/app/.derived.json",
+    );
 
     expect(withSiteOrigin(input, "http://127.0.0.1:8787")).toEqual({
       workers: [{ configPath: "/app/.derived.json", vars: { SITE_ORIGIN: "http://127.0.0.1:8787", MODE: "test" } }],
@@ -188,7 +204,7 @@ describe("withSiteOrigin", () => {
   });
 });
 
-describe("relocatedConfig", () => {
+describe("resolveConfigPaths", () => {
   const FROM = "/apps/site";
 
   const cases: { name: string; raw: Record<string, unknown>; expected: Record<string, unknown> }[] = [
@@ -245,22 +261,22 @@ describe("relocatedConfig", () => {
 
   for (const { name, raw, expected } of cases) {
     it(`resolves ${name} against the config's directory`, () => {
-      expect(relocatedConfig(raw, FROM)).toEqual(expected);
+      expect(resolveConfigPaths(raw, FROM)).toEqual(expected);
     });
   }
 
   it("leaves every key that names no path as it was, and adds none", () => {
-    expect(relocatedConfig(RAW, FROM)).toEqual({ ...RAW, main: "/apps/site/src/worker.ts" });
+    expect(resolveConfigPaths(RAW, FROM)).toEqual({ ...RAW, main: "/apps/site/src/worker.ts" });
   });
 
   it("returns a new config and leaves the one it was given alone", () => {
     const raw = { main: "src/worker.ts", assets: { directory: "public" } };
-    relocatedConfig(raw, FROM);
+    resolveConfigPaths(raw, FROM);
     expect(raw).toEqual({ main: "src/worker.ts", assets: { directory: "public" } });
   });
 });
 
-describe("harnessSecrets", () => {
+describe("resolveHarnessSecrets", () => {
   const SLOT_A = "0123456789abcdef".repeat(4);
   const SLOT_B = "fedcba9876543210".repeat(4);
   const GIVEN = "given-value-for-key";
@@ -273,11 +289,11 @@ describe("harnessSecrets", () => {
     } catch (error) {
       return (error as Error).message;
     }
-    throw new Error("expected harnessSecrets to throw, and it returned");
+    throw new Error("expected resolveHarnessSecrets to throw, and it returned");
   }
 
   it("binds every fixture", () => {
-    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE })).toEqual({
+    expect(resolveHarnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE })).toEqual({
       APP_KEY_A: SLOT_A,
       APP_KEY_B: SLOT_B,
       KEY: FIXTURE,
@@ -285,7 +301,7 @@ describe("harnessSecrets", () => {
   });
 
   it("binds a given value over the fixture of the same name, key by key", () => {
-    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE }, { KEY: GIVEN })).toEqual({
+    expect(resolveHarnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B, KEY: FIXTURE }, { KEY: GIVEN })).toEqual({
       APP_KEY_A: SLOT_A,
       APP_KEY_B: SLOT_B,
       KEY: GIVEN,
@@ -293,7 +309,7 @@ describe("harnessSecrets", () => {
   });
 
   it("takes a required name the given secrets supply where no fixture does", () => {
-    expect(harnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B }, { KEY: GIVEN })).toEqual({
+    expect(resolveHarnessSecrets(REQUIRED, { APP_KEY_A: SLOT_A, APP_KEY_B: SLOT_B }, { KEY: GIVEN })).toEqual({
       APP_KEY_A: SLOT_A,
       APP_KEY_B: SLOT_B,
       KEY: GIVEN,
@@ -301,11 +317,11 @@ describe("harnessSecrets", () => {
   });
 
   it("binds only the given secrets for an app with no fixtures module", () => {
-    expect(harnessSecrets({ name: "app" }, undefined, { TRICKY: GIVEN })).toEqual({ TRICKY: GIVEN });
+    expect(resolveHarnessSecrets({ name: "app" }, undefined, { TRICKY: GIVEN })).toEqual({ TRICKY: GIVEN });
   });
 
   it("binds nothing for an app requiring nothing and given nothing", () => {
-    expect(harnessSecrets({ name: "app" }, undefined)).toEqual({});
+    expect(resolveHarnessSecrets({ name: "app" }, undefined)).toEqual({});
   });
 
   const unset: { name: string; fixtures: Record<string, string> | undefined; given?: Record<string, string>; key: string }[] = [
@@ -316,7 +332,7 @@ describe("harnessSecrets", () => {
 
   for (const { name, fixtures, given, key } of unset) {
     it(`throws naming ${name}, and no value`, () => {
-      const message = thrownBy(() => harnessSecrets(REQUIRED, fixtures, given));
+      const message = thrownBy(() => resolveHarnessSecrets(REQUIRED, fixtures, given));
       expect([message, [SLOT_A, SLOT_B, GIVEN, FIXTURE].filter((value) => message.includes(value))]).toEqual([
         `serveWorker: \`${key}\` is in \`secrets.required\`, and neither \`secrets.fixtures.ts\` nor the \`secrets\` option supplies it`,
         [],

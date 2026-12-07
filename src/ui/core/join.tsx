@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -16,7 +16,7 @@ export const Join: FC<JoinProps> = ({ orientation = "horizontal", class: cls, ch
   <div
     data-slot={slotToken("join", inherited)}
     class={cn("inline-flex items-stretch", orientation === "vertical" && "flex-col", cls)}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     {...rest}>
     {children}
   </div>

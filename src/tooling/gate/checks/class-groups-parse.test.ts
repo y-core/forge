@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { deriveClassGroups, reach, renderClassGroups, SHORTHAND_CLOSURE, signature } from "./class-groups-parse";
+import { deriveClassGroups, expandGroupProperties, renderClassGroups, SHORTHAND_CLOSURE, deriveUtilitySignature } from "./class-groups-parse";
 import type { ClassGroupTable } from "./types";
 import type { CssNode, DesignSystem } from "./types";
 
@@ -13,55 +13,55 @@ const scoped = (selector: string, ...nodes: CssNode[]): CssNode[] => [{ kind: "r
 
 describe("signature", () => {
   it("names the CSS properties a utility writes", () => {
-    expect(signature(rule(declaration("padding")))).toBe("padding");
+    expect(deriveUtilitySignature(rule(declaration("padding")))).toBe("padding");
   });
 
   it("sorts the properties, so the id is a function of the set and not of emission order", () => {
-    expect(signature(rule(declaration("width"), declaration("height")))).toBe("height,width");
+    expect(deriveUtilitySignature(rule(declaration("width"), declaration("height")))).toBe("height,width");
   });
 
   it("unions the `--tw-*` variables with the CSS properties, so `ring-2` and `shadow-md` stay apart", () => {
-    expect(signature(rule(declaration("--tw-ring-shadow"), declaration("box-shadow")))).toBe("--tw-ring-shadow,box-shadow");
-    expect(signature(rule(declaration("--tw-shadow"), declaration("box-shadow")))).toBe("--tw-shadow,box-shadow");
+    expect(deriveUtilitySignature(rule(declaration("--tw-ring-shadow"), declaration("box-shadow")))).toBe("--tw-ring-shadow,box-shadow");
+    expect(deriveUtilitySignature(rule(declaration("--tw-shadow"), declaration("box-shadow")))).toBe("--tw-shadow,box-shadow");
   });
 
   it("keeps the CSS property beside a variable, so `border-dashed` and `divide-solid` are told apart by scope", () => {
-    expect(signature(scoped(".border-dashed", declaration("--tw-border-style"), declaration("border-style")))).toBe(
+    expect(deriveUtilitySignature(scoped(".border-dashed", declaration("--tw-border-style"), declaration("border-style")))).toBe(
       "--tw-border-style,border-style",
     );
   });
 
   it("tags a property set under a selector other than the utility's own class with that selector", () => {
     const nodes = scoped(":where(.space-x-4 > :not(:last-child))", declaration("margin-inline-start"));
-    expect(signature(nodes)).toBe("margin-inline-start@:where(& > :not(:last-child))");
+    expect(deriveUtilitySignature(nodes)).toBe("margin-inline-start@:where(& > :not(:last-child))");
   });
 
   it("leaves a property set under the utility's own escaped class untagged", () => {
-    expect(signature(scoped(".bg-\\[linear-gradient\\(red\\,blue\\)\\]", declaration("background-image")))).toBe("background-image");
+    expect(deriveUtilitySignature(scoped(".bg-\\[linear-gradient\\(red\\,blue\\)\\]", declaration("background-image")))).toBe("background-image");
   });
 
   it("tags a property set inside a wrapping at-rule with its prelude, outermost first and before the selector", () => {
     const media: CssNode = { kind: "at-rule", name: "@media", params: "(forced-colors: active)", nodes: [declaration("outline-offset")] };
     const supports: CssNode = { kind: "at-rule", name: "@supports", params: "(a: b), (c: d)", nodes: scoped("&:hover", declaration("color")) };
-    expect(signature(scoped(".outline-hidden", declaration("outline-style"), media))).toBe(
+    expect(deriveUtilitySignature(scoped(".outline-hidden", declaration("outline-style"), media))).toBe(
       "outline-offset@@media (forced-colors: active),outline-style",
     );
-    expect(signature([{ kind: "at-rule", name: "@media", params: "print", nodes: [supports] }])).toBe(
+    expect(deriveUtilitySignature([{ kind: "at-rule", name: "@media", params: "print", nodes: [supports] }])).toBe(
       "color@@media print;@supports (a: b)|(c: d);&:hover",
     );
   });
 
   it("joins a selector list with `|`, so the context never splits on the signature's own comma", () => {
-    expect(signature(scoped(".x:focus, .x:hover", declaration("color")))).toBe("color@&:focus|.x:hover");
+    expect(deriveUtilitySignature(scoped(".x:focus, .x:hover", declaration("color")))).toBe("color@&:focus|.x:hover");
   });
 
   it("ignores an `@property` block, which describes a variable rather than setting one", () => {
     const nodes = [...rule(declaration("color")), { kind: "at-rule", name: "@property", nodes: [declaration("syntax")] }];
-    expect(signature(nodes)).toBe("color");
+    expect(deriveUtilitySignature(nodes)).toBe("color");
   });
 
   it("drops a non-`--tw-` custom property, which names no concern any other utility can claim", () => {
-    expect(signature(rule(declaration("--forge-x"), declaration("color")))).toBe("color");
+    expect(deriveUtilitySignature(rule(declaration("--forge-x"), declaration("color")))).toBe("color");
   });
 });
 
@@ -89,23 +89,23 @@ describe("SHORTHAND_CLOSURE", () => {
 
 describe("reach", () => {
   it("expands a shorthand transitively", () => {
-    const reached = reach("padding");
+    const reached = expandGroupProperties("padding");
     expect(reached.has("padding-inline")).toBe(true);
     expect(reached.has("padding-left")).toBe(true);
   });
 
   it("returns a property that is nobody's shorthand unchanged", () => {
-    expect([...reach("display")]).toEqual(["display"]);
+    expect([...expandGroupProperties("display")]).toEqual(["display"]);
   });
 
   it("expands the property part of a scoped token and keeps its selector context", () => {
-    const reached = reach("margin-inline@:where(&)");
+    const reached = expandGroupProperties("margin-inline@:where(&)");
     expect(reached.has("margin-inline-start@:where(&)")).toBe(true);
     expect(reached.has("margin-inline-start")).toBe(false);
   });
 
   it("splits a multi-property signature and expands each part", () => {
-    const reached = reach("height,width");
+    const reached = expandGroupProperties("height,width");
     expect(reached.has("height")).toBe(true);
     expect(reached.has("width")).toBe(true);
   });

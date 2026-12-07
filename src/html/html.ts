@@ -1,7 +1,7 @@
 import { escapeHtml } from "./escape";
 import type { HtmlTemplateTag, HtmlValue } from "./types";
 
-/** HTML that is safe to emit without further escaping; built by `html`, `rawHtml`, `scriptJson` or `styleText`, and returned by renderers such as `renderToString`. @public */
+/** HTML that is safe to emit without further escaping; built by `html`, `markSafeHtml`, `serializeScriptJson` or `styleText`, and returned by renderers such as `renderToString`. @public */
 export class SafeHtml {
   readonly #html: string;
 
@@ -44,16 +44,16 @@ export const html: HtmlTemplateTag = (strings, ...values) => {
 };
 
 /** Marks a trusted string as safe HTML, opting it out of escaping. @public */
-export function rawHtml(s: string): SafeHtml {
+export function markSafeHtml(s: string): SafeHtml {
   return new SafeHtml(s);
 }
 
 /** Serializes a value as JSON that cannot break out of the `<script>` element holding it. @public */
-export function scriptJson(value: unknown): SafeHtml {
+export function serializeScriptJson(value: unknown): SafeHtml {
   const json = JSON.stringify(value);
   // `undefined`, a function and a symbol all stringify to `undefined` rather than to JSON, and
   // `PageMeta.jsonLd` is typed `unknown`, so the unrepresentable value reaches here type-checked.
-  if (json === undefined) throw new TypeError("scriptJson: value has no JSON representation");
+  if (json === undefined) throw new TypeError("serializeScriptJson: value has no JSON representation");
   // U+2028 and U+2029 are legal inside a JSON string but are JavaScript line terminators, so a
   // script parser reading the same bytes would break the statement in two.
   return new SafeHtml(

@@ -21,8 +21,8 @@ audience: consumer
 
 - §1 Validation namespace (valibot facade): the facade and the action pipeline
 - §1a `v` namespace — complete valibot re-export: the facade rule, and what the namespace exports beside `v`
-- §1b `v.safeParse` with `abortEarly`: the form-validation default, which formatter a caller may read, and `safeCheck` — the one env message an
-  author may vouch for
+- §1b `v.safeParse` with `abortEarly`: the form-validation default, which formatter a caller may read, and `createVouchedCheck` — the one env
+  message an author may vouch for
 - §1d `defineAction` — the schema contract: the only way to reach a handler, what its guards consume, and the failure modes
 - §2 Form namespace — body parsing: FormData in, with a byte cap
 - §2c `parseFormData` — body read with size limit: the two-way byte cap and 413
@@ -30,7 +30,7 @@ audience: consumer
 - §3a The CSRF policy — guard mutating routes: the chain's one policy, what it refuses and with which status, the token's lifetime, and the
   required `subject`
 - §3b The CSRF key ring — import and rotation: the `APP_KEY` root, its `ttl` guard, and the `csrf` subkey every token is signed under
-- §3c `mintCsrf` — token minting for form injection: path scoping
+- §3c `issueCsrfToken` — token minting for form injection: path scoping
 - §3d `createCsrfToken` and `verifyCsrfToken` — lower-level API: for a route the policy cannot cover
 - §4 Bot protection — Turnstile
 - §4a `verifyTurnstile` — Cloudflare Turnstile CAPTCHA: options, `expectedHostname`, and failing closed
@@ -68,11 +68,11 @@ each a disclosure: `issue.message` embeds the rejected value, `issue.expected` c
 ([`BOUNDARIES.md`][b-4a] §4a), and the env validator's throw reaches the logger, the KV log channel and the debug `500` body. Env
 validation renders `field: reason` from `issue.type`, a closed vocabulary that carries neither caller text nor schema text.
 
-**`safeCheck` is the one message that survives, and only because its author vouched for it.** Every `v.check` in a schema shares the single issue
-type `check`, so the type alone tells an operator nothing: a rule whose sentence was written for a deployer reads as `site.url: check`.
-`safeCheck(requirement, message)` registers `message` against the requirement function, and `describeEnvIssue` surfaces a registered one verbatim; a
-plain `v.check` still renders as `check`. Only the author can tell whether a message interpolates its input, and forgetting to vouch costs detail,
-not disclosure.
+**`createVouchedCheck` is the one message that survives, and only because its author vouched for it.** Every `v.check` in a schema shares the single
+issue type `check`, so the type alone tells an operator nothing: a rule whose sentence was written for a deployer reads as `site.url: check`.
+`createVouchedCheck(requirement, message)` registers `message` against the requirement function, and `describeEnvIssue` surfaces a registered one
+verbatim; a plain `v.check` still renders as `check`. Only the author can tell whether a message interpolates its input, and forgetting to vouch
+costs detail, not disclosure.
 
 <!-- rule:forge-vouched-message-env-key --> The schema validates a value, and which key supplies it is the consuming app's choice, so `SITE_ORIGIN
 must use https` sends an operator whose repo supplies it under another key looking for a variable that does not exist. The `<field>:` prefix already
@@ -109,13 +109,13 @@ reader hands the schema exactly what was submitted: `" "` stays representable fo
 normalization the schema cannot see is written down nowhere, and the reader never sees which control produced a value, so it cannot tell a
 `<textarea>` from an `<input>`.
 
-**`formMultilineText()` folds CRLF, so a length check means one thing:** under `v.pipe(formMultilineText(), v.maxLength(500))`
+**`createFormMultilineText()` folds CRLF, so a length check means one thing:** under `v.pipe(createFormMultilineText(), v.maxLength(500))`
 each line break counts once, so the limit means the same whether the newline arrived as LF or CRLF rather than silently halving the budget.
-**`formDigits()` removes every non-digit, for the same reason and with a sharper edge:** under `v.pipe(formDigits(), v.length(16))` a card number
-means one string however the user grouped it, so the length counts digits rather than the separators a rendering happened to carry. It only
-_removes_ — it never throws, never coerces, and never refuses, because a throwing pipe action is a route defect answered `500` rather than the `422`
-a bad value has earned, so refusing stays the job of a `v.length` or `v.minLength` composed after it. Only ASCII digits survive, so a length check
-never passes on characters a payment processor refuses.
+**`createFormDigits()` removes every non-digit, for the same reason and with a sharper edge:** under `v.pipe(createFormDigits(), v.length(16))` a
+card number means one string however the user grouped it, so the length counts digits rather than the separators a rendering happened to carry. It
+only _removes_ — it never throws, never coerces, and never refuses, because a throwing pipe action is a route defect answered `500` rather than the
+`422` a bad value has earned, so refusing stays the job of a `v.length` or `v.minLength` composed after it. Only ASCII digits survive, so a length
+check never passes on characters a payment processor refuses.
 
 **`defineAction` calls `parseFormData(c)` internally**, so it enforces the body cap and surfaces `413` on oversized bodies (§2c). A refused body
 answers **`422`** — a well-formed request the server understood and declined — carrying one `<li>` that names the failing field and nothing else
@@ -124,9 +124,9 @@ unless `onError` is supplied. Valibot does not catch what a pipe action throws, 
 reaches that same path instead of escaping the handler.
 
 **A page's query string meets the same contract under its own status.** `definePage`'s `query` schema reads `c.url.searchParams` through
-`formToObject`, so the entry rules above hold for it unchanged, and parses with `abortEarly` before the action and the loader on every method. The
-loader receives the output; a refused query answers **`400`** with the same one-`<li>` refusal, or what `onQueryError` renders from the issues
-([`ROUTING_AND_MIDDLEWARE.md`][ram-2d] §2d). Declare it with `v.strictObject` for the same reason as a body.
+`convertFormToObject`, so the entry rules above hold for it unchanged, and parses with `abortEarly` before the action and the loader on every
+method. The loader receives the output; a refused query answers **`400`** with the same one-`<li>` refusal, or what `onQueryError` renders from the
+issues ([`ROUTING_AND_MIDDLEWARE.md`][ram-2d] §2d). Declare it with `v.strictObject` for the same reason as a body.
 
 **A tripped bot guard answers with the refusal the schema itself would have produced** — the same status, one `<li>` naming a field the schema
 declares, never the token field the guard consumed (§4b). `onBotDetected` replaces that default for an app that would rather ban, log, or stall.
@@ -182,7 +182,7 @@ already gone and no cap can serve it — so `parseFormData` throws a distinct wi
 
 **An app's CSRF protection is its one policy, the chain's `csrf`**, and [`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f owns why there is one and no
 inline verifier. The policy takes `CsrfPolicyOptions`, plus `paths`, `exclude` and `unboundPaths`. Its mint stage publishes a minter
-(`csrfMinterCtx`, reached through `mintCsrf`) on every request the policy covers, mints a path-bound token only when asked, and on a mutation
+(`csrfMinterCtx`, reached through `issueCsrfToken`) on every request the policy covers, mints a path-bound token only when asked, and on a mutation
 arms a check of the submitted token against the key ring resolved from the configured secret. Where that check runs, on which requests,
 and through which hook it refuses are the guard policy table's ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e), in the order
 [`BOUNDARIES.md`][b-2c] §2c sets.
@@ -248,17 +248,17 @@ has elapsed since the last one**, so the root's `ttl` guard lists that lifetime 
 **Every token is signed under the ring's `csrf` subkey, never a root secret.** A ring shared with R2 signed URLs or at-rest sealing therefore
 shares no key with them.
 
-### 3c. `mintCsrf` — token minting for form injection
+### 3c. `issueCsrfToken` — token minting for form injection
 
-**`mintCsrf(c, path)` scopes a token to one action URL** — `c.url.pathname` when the form posts back to where it was rendered — and throws on a
-route the policy installed no minter for (§3a). **Each form render mints its own token:** the token carries the minting request's timestamp and
+**`issueCsrfToken(c, path)` scopes a token to one action URL** — `c.url.pathname` when the form posts back to where it was rendered — and throws on
+a route the policy installed no minter for (§3a). **Each form render mints its own token:** the token carries the minting request's timestamp and
 subject, so a token cached across requests ages from the first render and fails `subject-mismatch` under another session.
 
 ### 3d. `createCsrfToken` and `verifyCsrfToken` — lower-level API
 
 **Use this API only when the chain's policy cannot cover the route** — a custom JSON API with non-standard token transport. It is path-scoped like
-`mintCsrf`, its freshness default is the policy's (§3a), and its `CsrfResult` reason code is never sent to a client ([`FORGE_ERRORS.md`][fe-1c]
-§1c).
+`issueCsrfToken`, its freshness default is the policy's (§3a), and its `CsrfResult` reason code is never sent to a client
+([`FORGE_ERRORS.md`][fe-1c] §1c).
 
 ---
 
@@ -354,7 +354,7 @@ slot, rather than inside `importKeyRing` as a `500` on the first request that mi
 ### 5b. `TurnstileConfigSchema` — Turnstile credentials validation
 
 It is the shape an `AuthTurnstileOptions.keys` override returns. **The default reads each key per request through
-`requiredGroup`, and only where it is used**, so a missing or blank key throws `Invalid environment: <KEY>: missing` and the guarded page or
+`createRequiredGroup`, and only where it is used**, so a missing or blank key throws `Invalid environment: <KEY>: missing` and the guarded page or
 submission answers 500 — never an unguarded form.
 
 [am-8]: ./AUTH_MOUNTING.md#8-turnstile-on-the-auth-forms
@@ -373,7 +373,7 @@ submission answers 500 — never an unguarded form.
 [ram-3e]: ./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [ram-3h]: ./ROUTING_AND_MIDDLEWARE.md#3h-the-session-is-a-typed-chain-slot
-[ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-contextvar-typed-accessor
+[ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-createcontextvar-typed-accessor
 [sh]: ./SECURITY_HARDENING.md
 [sh-3f]: ./SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

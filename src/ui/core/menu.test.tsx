@@ -2,15 +2,15 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { menuItemAttrs } from "../contracts/menu-contract";
+import { createMenuItemAttrs } from "../contracts/menu-contract";
 import { POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
 import { Menu } from "./menu";
 
 describe("Menu.Trigger — data-slot", () => {
   it("emits its own token alone when none was inherited", async () => {
-    expect(attrsOf(await render(<Menu.Trigger for='m' />))).toEqual({
+    expect(readAttributes(await render(<Menu.Trigger for='m' />))).toEqual({
       type: "button",
       "data-slot": "menu-trigger",
       command: "toggle-popover",
@@ -23,23 +23,23 @@ describe("Menu.Trigger — data-slot", () => {
   });
 
   it("keeps its own token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Menu.Trigger for='m' data-slot='rail-tool' />), "data-slot")).toBe("menu-trigger rail-tool");
+    expect(readAttribute(await render(<Menu.Trigger for='m' data-slot='rail-tool' />), "data-slot")).toBe("menu-trigger rail-tool");
   });
 
   it("treats an empty inherited token as none rather than emitting a trailing space", async () => {
-    expect(attrOf(await render(<Menu.Trigger for='m' data-slot='' />), "data-slot")).toBe("menu-trigger");
+    expect(readAttribute(await render(<Menu.Trigger for='m' data-slot='' />), "data-slot")).toBe("menu-trigger");
   });
 });
 
 describe("Menu.Trigger — the sm button box", () => {
   it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    const classes = classesOf(await render(<Menu.Trigger for='m' />));
+    const classes = readClasses(await render(<Menu.Trigger for='m' />));
 
     for (const token of ["h-control-sm", "focus-ring", "border-transparent", "cursor-pointer"]) expect(classes).toContain(token);
   });
 
   it("lets a caller's padding evict the box's own while the height stays", async () => {
-    const classes = classesOf(await render(<Menu.Trigger for='m' class='px-6' />));
+    const classes = readClasses(await render(<Menu.Trigger for='m' class='px-6' />));
 
     for (const token of ["px-6", "h-control-sm"]) expect(classes).toContain(token);
     expect(classes).not.toContain("px-3");
@@ -47,7 +47,7 @@ describe("Menu.Trigger — the sm button box", () => {
 
   it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
     for (const shape of ["default", "icon", "circle"] as const) {
-      expect(classesOf(await render(<Menu.Trigger for='m' shape={shape} />))).toContain("h-control-sm");
+      expect(readClasses(await render(<Menu.Trigger for='m' shape={shape} />))).toContain("h-control-sm");
     }
     // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
     void (<Menu.Trigger for='m' shape='square' />);
@@ -59,17 +59,17 @@ describe("Menu.Trigger — the sm button box", () => {
         <svg class='size-4' />
       </Menu.Trigger>,
     );
-    const classes = classesOf(html);
+    const classes = readClasses(html);
 
     for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
     expect(classes).not.toContain("px-3");
-    expect(attrsOf(html)).not.toHaveProperty("shape");
+    expect(readAttributes(html)).not.toHaveProperty("shape");
   });
 });
 
 describe("Menu.SubmenuTrigger — data-slot", () => {
   it("emits its own token alone when none was inherited, and calls itself a menu item", async () => {
-    expect(attrsOf(await render(<Menu.SubmenuTrigger for='s' />))).toEqual({
+    expect(readAttributes(await render(<Menu.SubmenuTrigger for='s' />))).toEqual({
       type: "button",
       role: "menuitem",
       "data-slot": "menu-submenu-trigger",
@@ -83,11 +83,11 @@ describe("Menu.SubmenuTrigger — data-slot", () => {
   });
 
   it("keeps its own token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Menu.SubmenuTrigger for='s' data-slot='rail-tool' />), "data-slot")).toBe("menu-submenu-trigger rail-tool");
+    expect(readAttribute(await render(<Menu.SubmenuTrigger for='s' data-slot='rail-tool' />), "data-slot")).toBe("menu-submenu-trigger rail-tool");
   });
 
   it("wears the row chrome rather than the trigger chrome, so it lines up with its siblings", async () => {
-    expect(classesOf(await render(<Menu.SubmenuTrigger for='s' />))).toEqual(classesOf(await render(<Menu.Item for='s' />)));
+    expect(readClasses(await render(<Menu.SubmenuTrigger for='s' />))).toEqual(readClasses(await render(<Menu.Item for='s' />)));
   });
 });
 
@@ -102,16 +102,18 @@ describe("Menu.Popup — the name it takes from its trigger", () => {
       </Menu>,
     );
 
-    expect(attrOf(html, "aria-labelledby", 'role="menu"')).toBe("m-trigger");
-    expect(attrOf(html, "id", 'data-slot="menu-trigger"')).toBe("m-trigger");
+    expect(readAttribute(html, "aria-labelledby", 'role="menu"')).toBe("m-trigger");
+    expect(readAttribute(html, "id", 'data-slot="menu-trigger"')).toBe("m-trigger");
   });
 
   it("lists a caller's aria-labelledby ahead of the trigger reference rather than replacing it", async () => {
-    expect(attrOf(await render(<Menu.Popup triggered id='m' aria-labelledby='extra' />), "aria-labelledby", 'role="menu"')).toBe("extra m-trigger");
+    expect(readAttribute(await render(<Menu.Popup triggered id='m' aria-labelledby='extra' />), "aria-labelledby", 'role="menu"')).toBe(
+      "extra m-trigger",
+    );
   });
 
   it("keeps the derived id when a caller supplies their own, which would break the pairing", async () => {
-    expect(attrOf(await render(<Menu.Trigger for='m' id='mine' />), "id")).toBe("m-trigger");
+    expect(readAttribute(await render(<Menu.Trigger for='m' id='mine' />), "id")).toBe("m-trigger");
   });
 
   // Forge's invoker contract invites a caller to open a popup from any `commandfor` element, and no
@@ -121,7 +123,7 @@ describe("Menu.Popup — the name it takes from its trigger", () => {
     const unnamed = <Menu.Popup id='m' />;
     void unnamed;
 
-    const attrs = attrsOf(await render(<Menu.Popup id='m' label='Actions' />));
+    const attrs = readAttributes(await render(<Menu.Popup id='m' label='Actions' />));
 
     expect(attrs["aria-label"]).toBe("Actions");
     expect(attrs).not.toHaveProperty("aria-labelledby");
@@ -130,7 +132,7 @@ describe("Menu.Popup — the name it takes from its trigger", () => {
 
 describe("Menu.Popup — placement attributes", () => {
   it("defaults to the bottom-start placement a top-level menu wants", async () => {
-    expect(attrsOf(await render(<Menu.Popup triggered id='m' />))).toEqual({
+    expect(readAttributes(await render(<Menu.Popup triggered id='m' />))).toEqual({
       id: "m",
       role: "menu",
       "aria-labelledby": "m-trigger",
@@ -145,11 +147,11 @@ describe("Menu.Popup — placement attributes", () => {
   it("emits the side it was given, which is what places a submenu and its mirrored twin", async () => {
     const sides = await Promise.all((["right", "left"] as const).map((side) => render(<Menu.Popup triggered id='m' side={side} />)));
 
-    expect(sides.map((html) => attrOf(html, "data-side"))).toEqual(["right", "left"]);
+    expect(sides.map((html) => readAttribute(html, "data-side"))).toEqual(["right", "left"]);
   });
 
   it("still emits side and align alongside data-coords, as a styling hook that no longer places it", async () => {
-    expect(attrsOf(await render(<Menu.Popup triggered id='m' coords side='top' align='end' />))).toEqual({
+    expect(readAttributes(await render(<Menu.Popup triggered id='m' coords side='top' align='end' />))).toEqual({
       id: "m",
       role: "menu",
       "aria-labelledby": "m-trigger",
@@ -167,7 +169,7 @@ describe("Menu.Popup — placement attributes", () => {
 // pinned exactly — the SSR half by a whole-element assertion, because order is part of the claim.
 describe("a checkable row carries both halves of its state, in both tiers", () => {
   it("the published client-built attributes name data-checked beside aria-checked", () => {
-    expect(menuItemAttrs({ closes: "m", role: "menuitemcheckbox", checked: true })).toEqual({
+    expect(createMenuItemAttrs({ closes: "m", role: "menuitemcheckbox", checked: true })).toEqual({
       role: "menuitemcheckbox",
       "data-slot": "menu-checkbox-item",
       "aria-checked": "true",
@@ -199,7 +201,7 @@ describe("a checkable row carries both halves of its state, in both tiers", () =
   });
 
   it("an unchecked row carries neither half's positive value", () => {
-    expect(menuItemAttrs({ role: "menuitemradio" })).toEqual({
+    expect(createMenuItemAttrs({ role: "menuitemradio" })).toEqual({
       role: "menuitemradio",
       "data-slot": "menu-radio-item",
       "aria-checked": "false",
@@ -218,10 +220,10 @@ describe("a trigger's aria-haspopup names the role its target actually carries",
         </Menu.Popup>
       </Menu>,
     );
-    const target = attrOf(html, "aria-controls", 'data-slot="menu-trigger"');
+    const target = readAttribute(html, "aria-controls", 'data-slot="menu-trigger"');
 
-    expect(attrOf(html, "role", `id="${target}"`)).toBe("menu");
-    expect(attrOf(html, "aria-haspopup", 'data-slot="menu-trigger"')).toBe(attrOf(html, "role", `id="${target}"`));
+    expect(readAttribute(html, "role", `id="${target}"`)).toBe("menu");
+    expect(readAttribute(html, "aria-haspopup", 'data-slot="menu-trigger"')).toBe(readAttribute(html, "role", `id="${target}"`));
   });
 });
 
@@ -250,7 +252,7 @@ describe("Menu — content model", () => {
   });
 
   it("lays a group label out as a block, so its padding holds directly inside the popup", async () => {
-    expect(classesOf(await render(<Menu.GroupLabel>Recent</Menu.GroupLabel>))).toContain("block");
+    expect(readClasses(await render(<Menu.GroupLabel>Recent</Menu.GroupLabel>))).toContain("block");
   });
 
   it("renders a group as a div carrying its role, and a separator as an hr, whose separator role is native", async () => {
@@ -258,7 +260,7 @@ describe("Menu — content model", () => {
     const separator = await render(<Menu.Separator />);
 
     expect(group).toStartWith("<div");
-    expect(attrOf(group, "role", 'data-slot="menu-group"')).toBe("group");
+    expect(readAttribute(group, "role", 'data-slot="menu-group"')).toBe("group");
     expect(separator).toStartWith("<hr");
     expect(separator).not.toContain("role=");
   });
@@ -276,8 +278,8 @@ describe("Menu — content model", () => {
       </Menu.Group>,
     );
 
-    expect(attrOf(html, "aria-disabled", 'data-slot="menu-group"')).toBe("true");
-    const disabled = (id: string) => "disabled" in attrsOf(html, `id="${id}"`);
+    expect(readAttribute(html, "aria-disabled", 'data-slot="menu-group"')).toBe("true");
+    const disabled = (id: string) => "disabled" in readAttributes(html, `id="${id}"`);
     expect(["plain", "check", "radio", "sub-trigger", "kept"].map(disabled)).toEqual([true, true, true, true, false]);
   });
 });

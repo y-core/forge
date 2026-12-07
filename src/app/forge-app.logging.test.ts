@@ -9,7 +9,7 @@ import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, Logger, LogRecord } from "../logging/types";
 import { requestIdCtx } from "../security/request-id";
 import { collectExecutionContext } from "../testing/context";
-import { captureLogs, quietChannel } from "../testing/logs";
+import { captureLogs, createQuietChannel } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import { v } from "../validation/validation";
 import { createApp } from "./app";
@@ -78,8 +78,8 @@ describe("Forge — app records under a chain's logging channels", () => {
     expect(consoleLog).not.toHaveBeenCalled();
   });
 
-  it("prints nothing under quietChannel()", async () => {
-    const app = chainedApp(quietChannel(), {
+  it("prints nothing under createQuietChannel()", async () => {
+    const app = chainedApp(createQuietChannel(), {
       onError: () => {
         throw new Error("override exploded");
       },
@@ -95,7 +95,7 @@ describe("Forge — app records under a chain's logging channels", () => {
   it("leaves createApp's logger silent while a request logger exists", async () => {
     const fallback = captureLogs();
 
-    await chainedApp(quietChannel(), { logger: fallback.logger }).request("/boom");
+    await chainedApp(createQuietChannel(), { logger: fallback.logger }).request("/boom");
 
     expect(fallback.records).toStrictEqual([]);
   });
@@ -310,7 +310,7 @@ describe("Forge — a throw before the chain under a createApp logger built from
   it("never calls the function while a request logger takes the record", async () => {
     const capture = captureLogs();
     let calls = 0;
-    const app = envChannelApp({ logger: () => ((calls += 1), createLogger("app", { channels: [quietChannel()] })) });
+    const app = envChannelApp({ logger: () => ((calls += 1), createLogger("app", { channels: [createQuietChannel()] })) });
 
     await app.request("/boom/1", {}, { LOGS: capture.channel });
 
@@ -321,7 +321,7 @@ describe("Forge — a throw before the chain under a createApp logger built from
   it("falls back to a console logger prefixed app, recording the function's own throw before the Unhandled error", async () => {
     const res = await preChainApp(() => {
       throw new Error("logger exploded");
-    }).request("/ok", {}, { LOGS: quietChannel() });
+    }).request("/ok", {}, { LOGS: createQuietChannel() });
 
     expect(res.status).toBe(500);
     const printed = [...consoleLog.mock.calls, ...consoleError.mock.calls].map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
@@ -432,7 +432,7 @@ describe("Forge — flushing the logger that took the app record", () => {
   it("never flushes createApp's logger while a request logger takes the record", async () => {
     const fallback = countingLogger();
 
-    await envChannelApp({ logger: fallback.logger }, [throwsAfterRequestLogger]).request("/ok", {}, { LOGS: quietChannel() });
+    await envChannelApp({ logger: fallback.logger }, [throwsAfterRequestLogger]).request("/ok", {}, { LOGS: createQuietChannel() });
 
     expect(fallback.flushes()).toBe(0);
     expect(fallback.records).toStrictEqual([]);

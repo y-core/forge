@@ -3,7 +3,7 @@ import { workerSettings } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { CfWorkerBinding } from "../../api/types";
 import type { RateLimitConfig, SyncResult } from "../../types";
-import { failureRows } from "./rows";
+import { createFailureRows } from "./rows";
 import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 const describeSimple = (simple?: { limit?: number; period?: number }): string => `${simple?.limit ?? "?"}/${simple?.period ?? "?"}s`;
@@ -20,7 +20,7 @@ async function reconcileWorkerRateLimits(entries: RateLimitConfig[], ctx: Handle
 
   if (!getResult.ok) {
     const identities = entries.map((entry) => ({ binding: entry.name }));
-    return { entries, results: failureRows("ratelimits", identities, getResult.error, ctx) };
+    return { entries, results: createFailureRows("ratelimits", identities, getResult.error, ctx) };
   }
 
   const remote = new Map(getResult.data.bindings.filter((b) => b.type === "ratelimit").map((b) => [b.name, b]));

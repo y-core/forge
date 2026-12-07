@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
-import { uuidFromBytes, uuidv7Bytes } from "../../storage/db/uuid";
+import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { AccessTokenStore } from "../types";
 import { readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import type { AccessTokenRow } from "./types";
@@ -14,14 +14,14 @@ export function createAccessTokenStore(db: D1Client): AccessTokenStore {
     async create(input, at) {
       const owner = uuidKey(input.userId);
       if (!owner) return err(unknownOwner("accessTokens.create"));
-      const idBytes = uuidv7Bytes();
+      const idBytes = generateUuidv7Bytes();
       const outcome = await db.execute(
         sql`INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, expires_at, last_used_at, revoked_at, created_at)
             VALUES (${idBytes}, ${owner}, ${input.tokenHash}, ${input.label}, ${JSON.stringify(input.scopes)}, ${input.expiresAt}, ${null}, ${null}, ${at})`,
       );
       if (!outcome.ok) return err(storeError("accessTokens.create", outcome.error));
       return ok({
-        id: uuidFromBytes(idBytes),
+        id: convertBytesToUuid(idBytes),
         userId: input.userId,
         label: input.label,
         scopes: input.scopes,

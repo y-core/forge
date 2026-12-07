@@ -4,10 +4,10 @@
 function defineDbConfig(config) {
   return config;
 }
-function forgeSchema(name) {
+function deriveForgeSchemaSpecifier(name) {
   return `@y-core/forge/${name}/schema.sql`;
 }
 export {
   defineDbConfig,
-  forgeSchema
+  deriveForgeSchemaSpecifier
 };

@@ -65,7 +65,7 @@ async function loadSecretFixtures(configPath, module) {
 }
 
 // src/testing/harness.ts
-function derivedConfig(raw, options = {}) {
+function deriveHarnessConfig(raw, options = {}) {
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
   return {
@@ -104,7 +104,7 @@ function relocateD1(databases, fromDir) {
   });
 }
 var isRelative = (value) => value.startsWith("./") || value.startsWith("../");
-function relocatedConfig(raw, fromDir) {
+function resolveConfigPaths(raw, fromDir) {
   const relocated = { ...raw };
   for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== void 0) relocated[key] = relocatePath(relocated[key], fromDir);
   for (const key of ["wasm_modules", "text_blobs", "data_blobs"])
@@ -120,7 +120,7 @@ function requiredSecrets(raw) {
   const required = raw["secrets"]?.required;
   return Array.isArray(required) ? required.filter((name) => typeof name === "string") : [];
 }
-function harnessSecrets(raw, fixtures, given) {
+function resolveHarnessSecrets(raw, fixtures, given) {
   const secrets = { ...fixtures, ...given };
   const unset = requiredSecrets(raw).find((name) => !Object.hasOwn(secrets, name));
   if (unset !== void 0) {
@@ -147,12 +147,12 @@ function withoutShellBindings(start) {
   return withEnvVariable("CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV", "false", start);
 }
 var startQueue = Promise.resolve();
-function queueStart(start) {
+function enqueueStart(start) {
   const run = startQueue.then(start, start);
   startQueue = run.catch(() => void 0);
   return run;
 }
-function harnessInput(options, configPath) {
+function createHarnessInput(options, configPath) {
   const vars = options.vars ?? {};
   return { workers: [{ configPath, ...Object.keys(vars).length > 0 ? { vars } : {}, ...options.secrets ? { secrets: options.secrets } : {} }] };
 }
@@ -163,11 +163,11 @@ function withSiteOrigin(input, origin) {
 }
 async function serveWorker(options) {
   const raw = experimental_readRawConfig({ config: options.config }).rawConfig;
-  const secrets = harnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
+  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
   const dir = mkdtempSync(join2(tmpdir(), "forge-harness-"));
   const derived = join2(dir, "wrangler.json");
-  writeFileSync(derived, JSON.stringify(relocatedConfig(derivedConfig(raw, options), dirname2(resolve3(options.config)))));
-  const input = harnessInput({ ...options, secrets }, derived);
+  writeFileSync(derived, JSON.stringify(resolveConfigPaths(deriveHarnessConfig(raw, options), dirname2(resolve3(options.config)))));
+  const input = createHarnessInput({ ...options, secrets }, derived);
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);
   harness.close = async () => {
@@ -177,7 +177,7 @@ async function serveWorker(options) {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const build = (run) => queueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
+  const build = (run) => enqueueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
   const update = harness.update.bind(harness);
   harness.update = (next) => build(() => update(next));
   const start = async () => {
@@ -194,11 +194,11 @@ async function serveWorker(options) {
   }
 }
 export {
-  derivedConfig,
-  harnessInput,
-  harnessSecrets,
-  queueStart,
-  relocatedConfig,
+  createHarnessInput,
+  deriveHarnessConfig,
+  enqueueStart,
+  resolveConfigPaths,
+  resolveHarnessSecrets,
   serveWorker,
   withDevConditions,
   withSiteOrigin

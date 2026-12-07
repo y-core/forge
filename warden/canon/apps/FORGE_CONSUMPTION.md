@@ -84,10 +84,10 @@ A concern outside them is a signal to look harder at §1a.
 **An application's verification gate is assembled from the library's published step builders, not written locally.** The library owns the checks;
 the application owns which of them run and over which directories. Wiring one is an entry in a tier of the application's own
 `config/steps.config.ts`. The `@y-core/forge/tooling/gate` README teaches the wiring, and its "Gating the comment budget" section wires
-`commentBudgetStep`.
+`createCommentBudgetStep`.
 
-**`commentBudgetStep` is the step that makes the comment budget gated rather than reviewed.** It is listed in the `static` tier because it judges
-the source rather than running it ([`TESTING.md`][t-6a] §6a). Without it, [`CODE_REVIEW.md`][cr-3a] §3a has no step to route the rule to; the
+**`createCommentBudgetStep` is the step that makes the comment budget gated rather than reviewed.** It is listed in the `static` tier because it
+judges the source rather than running it ([`TESTING.md`][t-6a] §6a). Without it, [`CODE_REVIEW.md`][cr-3a] §3a has no step to route the rule to; the
 register holds the budget as `code-rules-comment-budget` ([`CODE_RULES.md`][cr-5a] §5a). Every unbudgeted comment then falls back on a
 reviewer's attention, which is how the rule loses. The library's tests cover a step builder taken from the library, and the builder moves with the
 library's rules. A check re-implemented locally is the divergence §1a warns about, applied to governance.

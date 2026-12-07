@@ -531,7 +531,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-color-semantic-accent-interactive",
     statement:
-      "Default: interactive feedback — hover, open, selected — should be expressed with `--accent` and its paired foreground, as `buttonVariants` does for `secondary` and `ghost`, unless the element's resting state is already `--accent`, in which case it moves to `--primary`.",
+      "Default: interactive feedback — hover, open, selected — should be expressed with `--accent` and its paired foreground, as `resolveButtonClasses` does for `secondary` and `ghost`, unless the element's resting state is already `--accent`, in which case it moves to `--primary`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -767,7 +767,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-form-control-props",
     statement:
-      "Default: an author should wire a control by passing it a `field` descriptor rather than by spreading attributes, unless composing a control forge does not ship, in which case call `fieldControlProps` yourself.",
+      "Default: an author should wire a control by passing it a `field` descriptor rather than by spreading attributes, unless composing a control forge does not ship, in which case call `mergeFieldControlProps` yourself.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1198,7 +1198,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-interaction-size-from-button",
     statement:
-      "Default: an author should fix an undersized target by moving up the `buttonVariants` size scale, never by adding padding to a smaller one — unless the control is not a button at all and the brief names its box.",
+      "Default: an author should fix an undersized target by moving up the `resolveButtonClasses` size scale, never by adding padding to a smaller one — unless the control is not a button at all and the brief names its box.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1314,7 +1314,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-a11y-aria-beside-data",
     statement:
-      "Default: a component should emit both the `data-` and the `aria-` half for every state you express, and emit the `data-` half through `stateAttrs` or `applyStateAttrs` rather than by writing the attribute name, unless the element is purely decorative and carries no state a reader can act on.",
+      "Default: a component should emit both the `data-` and the `aria-` half for every state you express, and emit the `data-` half through `createStateAttrs` or `applyStateToElement` rather than by writing the attribute name, unless the element is purely decorative and carries no state a reader can act on.",
     detectors: [{ kind: "lint", key: "forge/a11y-aria-beside-data" }],
   },
   {
@@ -1434,7 +1434,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-htmx-indicator-on-control",
     statement:
-      "Default: an author should put the busy state on the control the reader touched, via `hxAttrs`' `indicator` — unless the request was not initiated by a control, as with `infiniteScroll`, where the indicator belongs at the point of insertion.",
+      "Default: an author should put the busy state on the control the reader touched, via `createHxAttrs`' `indicator` — unless the request was not initiated by a control, as with `createInfiniteScrollAttrs`, where the indicator belongs at the point of insertion.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1458,7 +1458,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-htmx-append-not-replace",
     statement:
-      "Default: an author should append with `infiniteScroll` rather than re-rendering the whole collection — unless the sort or filter changed, in which case the whole list is the smallest region that changed.",
+      "Default: an author should append with `createInfiniteScrollAttrs` rather than re-rendering the whole collection — unless the sort or filter changed, in which case the whole list is the smallest region that changed.",
     detectors: [{ kind: "guidance" }],
   },
   {

@@ -3,7 +3,7 @@ import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
 import { SHARED_DB_FLAGS, withDbRun } from "../context";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
-import { checkSchema, formatSchemaCheck } from "./check";
+import { checkSchemaDrift, formatSchemaCheck } from "./check";
 import { formatRowTypes, generateRowTypes } from "./row-types-file";
 
 const CACHE_FLAG = { "no-cache": { type: "boolean" as const, description: "Replay into the scratch database even when a cached model matches" } };
@@ -26,7 +26,7 @@ const TYPES_FLAGS = {
 /** What `db schema check` does, which the bare `db schema` runs too. */
 async function runCheck(flags: ResolvedFlags<typeof CHECK_FLAGS>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
-    const report = await checkSchema(run, { replay: Boolean(flags.replay), cache: !flags["no-cache"] });
+    const report = await checkSchemaDrift(run, { replay: Boolean(flags.replay), cache: !flags["no-cache"] });
     if (run.json) run.print(JSON.stringify(report));
     else for (const line of formatSchemaCheck(report)) run.print(line);
     if (report.problems !== null && report.problems.length > 0)

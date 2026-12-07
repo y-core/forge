@@ -7,11 +7,11 @@ const HASHES: Record<string, HotpHash> = { SHA1: "SHA-1", SHA256: "SHA-256", SHA
 
 // Both codes from one reading, so a step boundary cannot fall between them.
 /** What an authenticator app enrolled from `uri` shows at `at` (epoch milliseconds) and one step earlier, by the URI's own algorithm, digits and period. @public */
-export async function totpCodes(uri: string, at: number): Promise<TotpCodes> {
+export async function deriveTotpCodes(uri: string, at: number): Promise<TotpCodes> {
   const params = new URL(uri).searchParams;
   const algorithm = params.get("algorithm") ?? "SHA1";
   const hash = HASHES[algorithm];
-  if (hash === undefined) throw new Error(`totpCodes: unsupported algorithm ${algorithm}`);
+  if (hash === undefined) throw new Error(`deriveTotpCodes: unsupported algorithm ${algorithm}`);
   const secret = base32Decode(params.get("secret") ?? "");
   const options = { hash, period: Number(params.get("period") ?? "30"), digits: Number(params.get("digits") ?? "6") };
   const seconds = at / 1000;

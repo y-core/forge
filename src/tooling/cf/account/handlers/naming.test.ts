@@ -1,28 +1,28 @@
 import { describe, expect, it } from "bun:test";
 
-import { dnsName, prefixedName, previewName, sanitizeName } from "./naming";
+import { deriveDnsName, derivePrefixedName, previewName, sanitizeName } from "./naming";
 
-describe("prefixedName()", () => {
+describe("derivePrefixedName()", () => {
   it("joins the project prefix to the binding", () => {
-    expect(prefixedName("NAMING", "MAIN_LIMITER")).toBe("NAMING_MAIN_LIMITER");
+    expect(derivePrefixedName("NAMING", "MAIN_LIMITER")).toBe("NAMING_MAIN_LIMITER");
   });
 
   it("returns the binding alone when there is no prefix", () => {
-    expect(prefixedName("", "MAIN_KV")).toBe("MAIN_KV");
+    expect(derivePrefixedName("", "MAIN_KV")).toBe("MAIN_KV");
   });
 });
 
-describe("dnsName()", () => {
+describe("deriveDnsName()", () => {
   it("lowercases the prefix as well as the binding", () => {
-    expect(dnsName("MY_WORKER", "MY_BUCKET")).toBe("my-worker-my-bucket");
+    expect(deriveDnsName("MY_WORKER", "MY_BUCKET")).toBe("my-worker-my-bucket");
   });
 
-  it("is the same name as prefixedName, only normalised", () => {
-    expect(dnsName("PROJ", "ASSETS")).toBe(prefixedName("PROJ", "ASSETS").toLowerCase().replace(/_/g, "-"));
+  it("is the same name as derivePrefixedName, only normalised", () => {
+    expect(deriveDnsName("PROJ", "ASSETS")).toBe(derivePrefixedName("PROJ", "ASSETS").toLowerCase().replace(/_/g, "-"));
   });
 
   it("normalises a bare binding when there is no prefix", () => {
-    expect(dnsName("", "MY_BUCKET")).toBe("my-bucket");
+    expect(deriveDnsName("", "MY_BUCKET")).toBe("my-bucket");
   });
 });
 
@@ -54,14 +54,14 @@ describe("sanitizeName()", () => {
 
 describe("naming a project whose name is not an identifier", () => {
   it("keeps the prefixed form free of stray punctuation", () => {
-    expect(prefixedName("MY.APP", "CACHE")).toBe("MY_APP_CACHE");
+    expect(derivePrefixedName("MY.APP", "CACHE")).toBe("MY_APP_CACHE");
   });
 
   it("produces a legal DNS-shaped name from it", () => {
-    expect(dnsName("MY.APP", "ASSETS")).toBe("my-app-assets");
+    expect(deriveDnsName("MY.APP", "ASSETS")).toBe("my-app-assets");
   });
 
   it("collapses runs and trims the ends", () => {
-    expect(dnsName("__PROJ__", "__BUCKET__")).toBe("proj-bucket");
+    expect(deriveDnsName("__PROJ__", "__BUCKET__")).toBe("proj-bucket");
   });
 });

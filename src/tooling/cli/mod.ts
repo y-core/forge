@@ -1,4 +1,4 @@
-export { findAppRoot, installedAppRoot, resolveAppRoot } from "./app-root";
+export { findAppRoot, findInstalledAppRoot, resolveAppRoot } from "./app-root";
 export { addCommand, createCommand, defineCommands } from "./command";
 export type { ConfirmOptions } from "./types";
 export { confirm } from "./confirm";
@@ -14,8 +14,8 @@ export type { HelpOptions } from "./types";
 export { formatHelp, formatUsage } from "./help";
 export { scopeLogger } from "./log";
 export { collectFlags, parseArgs } from "./parse";
-export { capture, captureStreams, hasTool, insertPath, probeOk, requireTools, run, runUnchecked } from "./proc";
-export { suggest } from "./suggest";
+export { capture, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked } from "./proc";
+export { findClosestCandidate } from "./suggest";
 export type { ArgToken, TokenKind } from "./types";
 export { tokenize } from "./tokenize";
 export type {

@@ -1,5 +1,5 @@
-import { ACCENT_RAMP, contrastRatio, GRAY_RAMP, oklchCss, oklchToHex, schemeOklch, toSrgbGamut } from "./color";
-import { ACCENT_CONTRAST, CRITERION, scalePairs, sideStep } from "./contrast-pairs";
+import { ACCENT_RAMP, computeContrastRatio, GRAY_RAMP, formatOklchCss, convertOklchToHex, schemeOklch, convertToSrgbGamut } from "./color";
+import { ACCENT_CONTRAST, CRITERION, listScalePairs, resolveSideStep } from "./contrast-pairs";
 import type { Mode, Ramp, Scale, ScaleFamily } from "./types";
 
 export type { ScaleFamily } from "./types";
@@ -69,7 +69,7 @@ export const DIALS: readonly Dial[] = [
 ];
 
 /** Groups `DIALS` into rows: consecutive dials sharing a `group` ride one row. @public */
-export function leverRows(dials: readonly Dial[] = DIALS): readonly (readonly Dial[])[] {
+export function listLeverRows(dials: readonly Dial[] = DIALS): readonly (readonly Dial[])[] {
   const rows: Dial[][] = [];
   for (const dial of dials) {
     const last = rows[rows.length - 1];
@@ -80,7 +80,7 @@ export function leverRows(dials: readonly Dial[] = DIALS): readonly (readonly Di
 }
 
 /** The dials as a query string. @public */
-export function dialQuery(dials: DialValues): string {
+export function formatDialQuery(dials: DialValues): string {
   // `??` passes a NaN straight through, and `?ah=NaN` is a URL that reproduces nothing.
   return DIALS.map((dial) => {
     const value = dials[dial.field];
@@ -133,7 +133,7 @@ function fromRadius(px: number, radius: number): string {
 // One spelling of the ±8px step, so the painter and the emitted file cannot disagree about what
 // `sm` and `lg` are either side of the dialled `md`.
 /** Each of {@link SHAPE_PROPERTIES} as a `[property, value]` pair at these dials, in theme-base's units. @public */
-export function shapeVars(dials: DialValues): readonly (readonly [string, string])[] {
+export function listShapeVars(dials: DialValues): readonly (readonly [string, string])[] {
   const control = dials.controlH ?? 40;
   const radius = dials.radius ?? 10;
   const [field, box, small, medium, large] = SHAPE_PROPERTIES;
@@ -149,19 +149,19 @@ export function shapeVars(dials: DialValues): readonly (readonly [string, string
 // `--radius` rides along because the radii are written relative to it: without it, a field radius
 // would follow the consuming app's `--radius` rather than the one the customiser previewed.
 function shapeBlock(dials: DialValues): readonly (readonly [string, string])[] {
-  const declare = (values: DialValues) => [[RADIUS_PROPERTY, rem(values.radius ?? 10)] as const, ...shapeVars(values)];
+  const declare = (values: DialValues) => [[RADIUS_PROPERTY, rem(values.radius ?? 10)] as const, ...listShapeVars(values)];
   const shape = declare(dials);
   const shipped = declare({});
   return shape.some(([, value], i) => value !== shipped[i]?.[1]) ? shape : [];
 }
 
 /** The custom property a 0-indexed step is declared under — `--gray-11`. @public */
-export function stepProperty(family: ScaleFamily, step: number): string {
+export function deriveStepProperty(family: ScaleFamily, step: number): string {
   return `--${family}-${step + 1}`;
 }
 
 /** One value covering both modes, collapsed to a bare value where light and dark agree. @public */
-export function lightDark(light: string, dark: string): string {
+export function formatLightDark(light: string, dark: string): string {
   return light === dark ? light : `light-dark(${light}, ${dark})`;
 }
 
@@ -184,10 +184,10 @@ export function splitLightDark(value: string): readonly [string, string] | undef
 }
 
 /** One family's twelve declarations as `[property, value]` pairs, each already mode-complete. @public */
-export function scaleVars(family: ScaleFamily, scales: GeneratedTheme[ScaleFamily]): readonly (readonly [string, string])[] {
+export function listScaleVars(family: ScaleFamily, scales: GeneratedTheme[ScaleFamily]): readonly (readonly [string, string])[] {
   const pairs: (readonly [string, string])[] = [];
   for (let step = 0; step < 12; step++) {
-    pairs.push([stepProperty(family, step), lightDark(scales.light.oklch[step] ?? "", scales.dark.oklch[step] ?? "")]);
+    pairs.push([deriveStepProperty(family, step), formatLightDark(scales.light.oklch[step] ?? "", scales.dark.oklch[step] ?? "")]);
   }
   return pairs;
 }
@@ -196,12 +196,12 @@ type ScaleStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 function buildFamily(ramp: Readonly<Record<Mode, Ramp>>, hue: number, chroma: number): GeneratedTheme[ScaleFamily] {
   const build = (mode: Mode) => {
-    const point = (step: ScaleStep) => schemeOklch(toSrgbGamut(ramp[mode].lightness[step], ramp[mode].chroma[step] * chroma, hue));
+    const point = (step: ScaleStep) => schemeOklch(convertToSrgbGamut(ramp[mode].lightness[step], ramp[mode].chroma[step] * chroma, hue));
     const hex = (step: ScaleStep) => {
       const { l, c, h } = point(step);
-      return oklchToHex(l, c, h);
+      return convertOklchToHex(l, c, h);
     };
-    const css = (step: ScaleStep) => oklchCss(point(step));
+    const css = (step: ScaleStep) => formatOklchCss(point(step));
     const solid: Scale<string> = [hex(0), hex(1), hex(2), hex(3), hex(4), hex(5), hex(6), hex(7), hex(8), hex(9), hex(10), hex(11)];
     const oklch: Scale<string> = [css(0), css(1), css(2), css(3), css(4), css(5), css(6), css(7), css(8), css(9), css(10), css(11)];
     return { solid, oklch };
@@ -220,11 +220,11 @@ export function buildTheme(dials: DialValues): GeneratedTheme {
 // Derived rather than written out, so the emitted declaration is provably the same two steps the
 // live measurement reads through `ACCENT_CONTRAST`.
 function contrastVar(mode: Mode): string {
-  return `var(${stepProperty(ACCENT_CONTRAST.family, sideStep(ACCENT_CONTRAST, mode))})`;
+  return `var(${deriveStepProperty(ACCENT_CONTRAST.family, resolveSideStep(ACCENT_CONTRAST, mode))})`;
 }
 
 /** The scheme as a `theme-*.css` file, ready to paste. @public */
-export function schemeCss(theme: GeneratedTheme, dials: DialValues): string {
+export function formatSchemeCss(theme: GeneratedTheme, dials: DialValues): string {
   const declare = ([name, value]: readonly [string, string]) => `  ${name}: ${value};`;
   const shape = shapeBlock(dials);
 
@@ -234,11 +234,11 @@ export function schemeCss(theme: GeneratedTheme, dials: DialValues): string {
     "/* modern-css-allow: forge-ui-platform-layer — an unlayered rule beats every layered one, so layering forge's sheets while the consuming app's own rules stay unlayered would invert the order forge relies on; the layer belongs to the app that owns the whole cascade. */",
     "",
     ":root {",
-    ...scaleVars("gray", theme.gray).map(declare),
+    ...listScaleVars("gray", theme.gray).map(declare),
     "",
-    ...scaleVars("accent", theme.accent).map(declare),
+    ...listScaleVars("accent", theme.accent).map(declare),
     "",
-    `  --accent-contrast: ${lightDark(contrastVar("light"), contrastVar("dark"))};`,
+    `  --accent-contrast: ${formatLightDark(contrastVar("light"), contrastVar("dark"))};`,
     "}",
     "",
     ...(shape.length === 0
@@ -273,20 +273,20 @@ export const STEP_SEGMENTS: readonly { readonly label: string; readonly span: nu
 // The background is part of the key: `--input` is audited against two backgrounds, and a
 // token-only key collapses those two rows onto one another in the lookup map.
 /** The `data-ratio` value one cell carries. @public */
-export function ratioKey(token: string, background: string, mode: Mode): string {
+export function deriveRatioKey(token: string, background: string, mode: Mode): string {
   return `${token}|${background}:${mode}`;
 }
 
 /** Every audited pair a generated scheme can actually be measured on, in both modes. @public */
-export function liveRatios(theme: GeneratedTheme): readonly LiveRatio[] {
+export function listLiveRatios(theme: GeneratedTheme): readonly LiveRatio[] {
   const out: LiveRatio[] = [];
-  for (const pair of scalePairs()) {
+  for (const pair of listScalePairs()) {
     const { floor } = CRITERION[pair.criterion];
     for (const mode of ["light", "dark"] as const) {
-      const read = (side: typeof pair.foreground) => theme[side.family][mode].solid[sideStep(side, mode)] ?? "";
-      const value = contrastRatio(read(pair.foreground), read(pair.background));
+      const read = (side: typeof pair.foreground) => theme[side.family][mode].solid[resolveSideStep(side, mode)] ?? "";
+      const value = computeContrastRatio(read(pair.foreground), read(pair.background));
       out.push({
-        key: ratioKey(pair.token, pair.background.token, mode),
+        key: deriveRatioKey(pair.token, pair.background.token, mode),
         token: pair.token,
         mode,
         value,

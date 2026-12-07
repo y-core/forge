@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Badge } from "../../../ui/core/badge";
@@ -117,7 +117,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         )}
         <AuthFactorsTrigger loadPath={paths.users.factors({ id: user.id })} label='Show factors' />
         <Separator />
-        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...hxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
+        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
           <input type='hidden' name='role' value={user.isAdmin ? "member" : "admin"} />
           <input type='hidden' name='status' value={active ? "active" : "deactivated"} />
           {demoteGuarded ? (
@@ -135,7 +135,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
           </Button>
         </Form>
         <Separator />
-        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...hxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
+        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
           <input type='hidden' name='role' value={user.isAdmin ? "admin" : "member"} />
           <input type='hidden' name='status' value={active ? "deactivated" : "active"} />
           {deactivateGuarded ? (
@@ -158,7 +158,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         <Form
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
-          {...hxAttrs({ delete: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
+          {...createHxAttrs({ delete: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
           class='flex flex-col gap-2'>
           {deleteGuarded ? (
             <p id={DELETE_REASON_ID} data-ref='admin-delete-reason' class='text-sm text-muted-foreground'>

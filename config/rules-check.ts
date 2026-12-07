@@ -13,7 +13,7 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
     "Warden is build-time tooling run by Bun, so a `node:` module is its runtime and no Worker entry point reaches it.",
   "forge-ui-recipe-respelled": "Warden ships no UI component.",
   "forge-session-anonymous-on-worker": "Warden mounts no session middleware.",
-  "forge-rawhtml-escaped": "Warden renders no HTML through `rawHtml`.",
+  "forge-rawhtml-escaped": "Warden renders no HTML through `markSafeHtml`.",
   "forge-htmx-trusted-selectors": "Warden emits no htmx attribute.",
   "forge-htmx-evaluated-literal": "Warden renders no JSX and writes no htmx markup.",
   "forge-jsx-no-hx-on-type": "The pattern reads forge's JSX attribute types, which warden does not declare.",

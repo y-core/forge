@@ -5,7 +5,7 @@ import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { fakeFactorCaller } from "../factors/factors.fixture";
 import { createFactorRegistry } from "../factors/registry";
@@ -25,7 +25,7 @@ import { createSigninFlow, redactSigninReason } from "./signin";
 import type { AuthIssueOutcome } from "./types";
 import type { AuthSigninNotice, AuthSigninOptions, AuthSigninReason } from "./types";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const EMAIL = "Person@Example.COM";
 const EMAIL_KEY = "person@example.com";
 const AT = 1_700_000_000_000;
@@ -237,7 +237,7 @@ function scene(users: readonly AuthUser[] = [userRow()]): Scene {
 
 function factorRow(kind: AuthFactor["kind"], confirmedAt: number | null): AuthFactor {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     userId: USER_ID,
     kind,
     secret: null,

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { checkClassTokens, danglingVariants, unknownTokens } from "./class-tokens";
+import { checkClassTokens, findDanglingVariants, findUnknownTokens } from "./class-tokens";
 import { hasTailwind, loadDesignSystem } from "./design-system";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -35,13 +35,13 @@ function fake(known: readonly string[], declared: readonly string[]): { known: (
   return { known: (token) => known.includes(token), declared: new Set(declared) };
 }
 
-describe("unknownTokens", () => {
+describe("findUnknownTokens", () => {
   const oracle = fake(["rounded-sm", "text-(--tone-text)", "flex"], ["focus-ring-outset", "rounded", "text", "flex"]);
 
   it("reports a character appended to a forge `@utility`, which no dash prefix could reach", () => {
     const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
     const source = 'const BASE = "flex rounded-sm state-invalidd";';
-    expect(unknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([
+    expect(findUnknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([
       {
         level: "fail",
         message: "class token matches no utility the design system produces CSS for",
@@ -55,7 +55,7 @@ describe("unknownTokens", () => {
   it("reports a forge `@utility` with its last character dropped", () => {
     const forge = fake(["flex", "rounded-sm"], ["focus-ring", "flex", "rounded"]);
     const source = 'const BASE = "flex rounded-sm focus-rin";';
-    expect(unknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared).map((finding) => finding.detail?.[1])).toEqual([
+    expect(findUnknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared).map((finding) => finding.detail?.[1])).toEqual([
       "`focus-ring` is a utility this design system declares — `focus-rin` is not, so it renders nothing",
     ]);
   });
@@ -63,12 +63,12 @@ describe("unknownTokens", () => {
   it("says nothing about a word that merely shares a short opening with a utility", () => {
     const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
     const source = 'const BASE = "flex rounded-sm sta-x";';
-    expect(unknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([]);
+    expect(findUnknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([]);
   });
 
   it("reports a doubled `@utility` suffix in a module-level const", () => {
     const source = 'const LINK_BASE = "rounded-sm text-(--tone-text) focus-ring-outset-outset";';
-    expect(unknownTokens("src/ui/core/link.tsx", source, oracle.known, oracle.declared)).toEqual([
+    expect(findUnknownTokens("src/ui/core/link.tsx", source, oracle.known, oracle.declared)).toEqual([
       {
         level: "fail",
         message: "class token matches no utility the design system produces CSS for",
@@ -84,40 +84,40 @@ describe("unknownTokens", () => {
 
   it("reports the same token once per line, however many literals repeat it", () => {
     const source = 'cn("flex focus-ring-outset-outset", "flex focus-ring-outset-outset");';
-    expect(unknownTokens("a.tsx", source, oracle.known, oracle.declared)).toHaveLength(1);
+    expect(findUnknownTokens("a.tsx", source, oracle.known, oracle.declared)).toHaveLength(1);
   });
 
   it("reports a token on the line its literal opens on", () => {
     const source = '<div class="flex" />\n<div class="flex focus-ring-outset-outset" />';
-    expect(unknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.line)).toEqual([2]);
+    expect(findUnknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.line)).toEqual([2]);
   });
 
   it("says nothing about a literal every token of which resolves", () => {
-    expect(unknownTokens("a.tsx", 'cn("rounded-sm flex")', oracle.known, oracle.declared)).toEqual([]);
+    expect(findUnknownTokens("a.tsx", 'cn("rounded-sm flex")', oracle.known, oracle.declared)).toEqual([]);
   });
 
   it("says nothing about a literal with no resolving token at all, which is not a class string", () => {
-    expect(unknownTokens("a.tsx", 'turnstile("always")', oracle.known, oracle.declared)).toEqual([]);
-    expect(unknownTokens("a.tsx", 'placement("top-start")', oracle.known, fake([], ["top"]).declared)).toEqual([]);
+    expect(findUnknownTokens("a.tsx", 'turnstile("always")', oracle.known, oracle.declared)).toEqual([]);
+    expect(findUnknownTokens("a.tsx", 'placement("top-start")', oracle.known, fake([], ["top"]).declared)).toEqual([]);
   });
 
   it("says nothing about prose that happens to carry a utility word", () => {
     const source = 'expect(x, "the closed disclosure has no from-value to transition out of").toBe("0px");';
-    expect(unknownTokens("a.tsx", source, fake(["transition"], ["from", "transition"]).known, new Set(["from", "transition"]))).toEqual([]);
+    expect(findUnknownTokens("a.tsx", source, fake(["transition"], ["from", "transition"]).known, new Set(["from", "transition"]))).toEqual([]);
   });
 
   it("says nothing about a dead token whose utility part carries no dash to probe", () => {
-    expect(unknownTokens("a.tsx", 'cn("flex sr-onlyy")', fake(["flex"], ["sr", "flex"]).known, new Set(["flex"]))).toEqual([]);
+    expect(findUnknownTokens("a.tsx", 'cn("flex sr-onlyy")', fake(["flex"], ["sr", "flex"]).known, new Set(["flex"]))).toEqual([]);
   });
 
   it("says nothing about a literal holding a bare English word, which is prose rather than a class string", () => {
-    expect(unknownTokens("a.tsx", 'label("flex layouts focus-ring-outset-outset")', oracle.known, oracle.declared)).toEqual([]);
+    expect(findUnknownTokens("a.tsx", 'label("flex layouts focus-ring-outset-outset")', oracle.known, oracle.declared)).toEqual([]);
   });
 
   it("reads a class string after a regex holding a backtick, rather than swallowing it into a template", () => {
     const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
     const source = 'const re = /`/;\nconst BASE = "flex rounded-sm state-invalidd";\nconst a = `px-2`;';
-    expect(unknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([
+    expect(findUnknownTokens("src/ui/core/input.tsx", source, forge.known, forge.declared)).toEqual([
       {
         level: "fail",
         message: "class token matches no utility the design system produces CSS for",
@@ -134,7 +134,7 @@ describe("unknownTokens", () => {
   ]) {
     it(`reads a class string after a regex holding its own quote: ${source}`, () => {
       const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
-      expect(unknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
+      expect(findUnknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
         [1, "`state-invalidd`"],
       ]);
     });
@@ -143,7 +143,7 @@ describe("unknownTokens", () => {
   it("judges a class string inside a conditional interpolation", () => {
     const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
     const source = 'const a = `flex ${on ? "flex rounded-sm" : "rounded-sm state-invalidd"}`;';
-    expect(unknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
+    expect(findUnknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
       [1, "`state-invalidd`"],
     ]);
   });
@@ -151,24 +151,24 @@ describe("unknownTokens", () => {
   it("judges a class string after an interpolation whose regex holds a backtick", () => {
     const forge = fake(["flex", "rounded-sm"], ["state-invalid", "flex", "rounded"]);
     const source = 'const a = `${s.replace(/`/g, "")} flex`;\nconst BASE = "flex rounded-sm state-invalidd";';
-    expect(unknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
+    expect(findUnknownTokens("a.tsx", source, forge.known, forge.declared).map((finding) => [finding.line, finding.detail?.[0]])).toEqual([
       [2, "`state-invalidd`"],
     ]);
   });
 
   it("still judges a class string that carries a marker class no utility compiles", () => {
     const source = 'cn("group/filter flex focus-ring-outset-outset")';
-    expect(unknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.detail?.[0])).toEqual([
+    expect(findUnknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.detail?.[0])).toEqual([
       "`focus-ring-outset-outset`",
     ]);
   });
 });
 
-describe("danglingVariants", () => {
+describe("findDanglingVariants", () => {
   const variant = (token: string): boolean => token === "hover:" || token === CHECKED;
 
   it("reports a variant const that a template completes, as the switch thumb once did", () => {
-    expect(danglingVariants("src/ui/core/switch.tsx", SWITCH_SOURCE, variant)).toEqual([
+    expect(findDanglingVariants("src/ui/core/switch.tsx", SWITCH_SOURCE, variant)).toEqual([
       {
         level: "fail",
         message: "class fragment ends in a variant — Tailwind scans source text and never sees the composed class",
@@ -181,34 +181,34 @@ describe("danglingVariants", () => {
 
   it("reports a variant written inline ahead of an interpolation", () => {
     const source = "const a = `hover:${x}`;";
-    expect(danglingVariants("a.tsx", source, variant).map((finding) => finding.detail)).toEqual([["`hover:`"]]);
+    expect(findDanglingVariants("a.tsx", source, variant).map((finding) => finding.detail)).toEqual([["`hover:`"]]);
   });
 
   it("says nothing about a colon-ending word the predicate does not take for a variant", () => {
-    expect(danglingVariants("a.tsx", 'label("Expected:")', variant)).toEqual([]);
+    expect(findDanglingVariants("a.tsx", 'label("Expected:")', variant)).toEqual([]);
   });
 
   it("says nothing about a whole class string, however permissive the predicate", () => {
-    expect(danglingVariants("a.tsx", 'cn("hover:bg-accent size-4")', () => true)).toEqual([]);
+    expect(findDanglingVariants("a.tsx", 'cn("hover:bg-accent size-4")', () => true)).toEqual([]);
   });
 
   it("reports a variant fragment after a regex holding a backtick", () => {
     const source = 'const re = /`/;\nconst V = "hover:";\nconst a = `x`;';
-    expect(danglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[2, ["`hover:`"]]]);
+    expect(findDanglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[2, ["`hover:`"]]]);
   });
 
   it("reports a variant fragment inside a nested template", () => {
     const source = 'const a = `flex ${on ? `hover:${x}` : ""} p-2`;';
-    expect(danglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[1, ["`hover:`"]]]);
+    expect(findDanglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[1, ["`hover:`"]]]);
   });
 
   it("reports the same fragment once per line, however many literals repeat it", () => {
     const source = "cn(`hover:${a}`, `hover:${b}`);";
-    expect(danglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[1, ["`hover:`"]]]);
+    expect(findDanglingVariants("a.tsx", source, variant).map((finding) => [finding.line, finding.detail])).toEqual([[1, ["`hover:`"]]]);
   });
 });
 
-describe("unknownTokens — the constructs it must not flag", () => {
+describe("findUnknownTokens — the constructs it must not flag", () => {
   it.skipIf(!hasTailwind())("leaves every real-corpus form the design system does compile alone", async () => {
     const ds = await loadDesignSystem(resolve(ROOT, STYLESHEET));
     const declared = new Set([...ds.utilities.keys("static"), ...ds.utilities.keys("functional")]);
@@ -233,7 +233,7 @@ describe("unknownTokens — the constructs it must not flag", () => {
 
     const known = new Set(literals.filter((_, i) => (parsed[i]?.length ?? 0) > 0));
     const source = `cn("${literals.join(" ")}");`;
-    expect(unknownTokens("a.tsx", source, (token) => known.has(token), declared)).toEqual([]);
+    expect(findUnknownTokens("a.tsx", source, (token) => known.has(token), declared)).toEqual([]);
   });
 });
 

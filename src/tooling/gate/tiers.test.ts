@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { checkResult } from "./finding";
-import { declaredSteps, defineSteps, isStepsConfig, mergeTiers, resolveTiers, tier } from "./tiers";
+import { flattenStepTiers, defineStepsConfig, isStepsConfig, mergeTiers, resolveTiers, createTierRef } from "./tiers";
 import type { ResolvedTiers, Step, StepTiers } from "./types";
 
 const row = (label: string): Step => ({ label, run: () => checkResult([], label) });
@@ -33,20 +33,20 @@ const duplicate = (labels: string, key: string): string =>
 
 const LADDER: StepTiers = {
   static: [row("lint"), row("format")],
-  unit: [tier("static"), row("test")],
-  runtime: [tier("unit"), command("db:lint")],
-  scheduled: [tier("runtime"), command("test:browser")],
+  unit: [createTierRef("static"), row("test")],
+  runtime: [createTierRef("unit"), command("db:lint")],
+  scheduled: [createTierRef("runtime"), command("test:browser")],
 };
 
 const LADDER_WITHOUT_SCHEDULED: StepTiers = {
   static: [row("lint")],
-  unit: [tier("static"), row("test")],
-  runtime: [tier("unit"), command("db:lint")],
+  unit: [createTierRef("static"), row("test")],
+  runtime: [createTierRef("unit"), command("db:lint")],
 };
 
-describe("tier()", () => {
+describe("createTierRef()", () => {
   it("builds a reference naming the tier", () => {
-    expect([tier("static"), tier("unit"), tier("runtime"), tier("scheduled")]).toEqual([
+    expect([createTierRef("static"), createTierRef("unit"), createTierRef("runtime"), createTierRef("scheduled")]).toEqual([
       { tier: "static" },
       { tier: "unit" },
       { tier: "runtime" },
@@ -55,17 +55,17 @@ describe("tier()", () => {
   });
 });
 
-describe("defineSteps()", () => {
+describe("defineStepsConfig()", () => {
   it("returns the very table it was handed", () => {
     const config = { inputs: ["config/**"], tiers: { static: [row("lint")] } };
 
-    expect(defineSteps(config)).toBe(config);
+    expect(defineStepsConfig(config)).toBe(config);
   });
 });
 
 describe("resolveTiers() — expansion", () => {
   it("expands a reference in place, between the rows declared around it", () => {
-    expect(labelsIn(resolved({ static: [row("lint")], unit: [row("a"), tier("static"), row("b")] })).unit).toEqual(["a", "lint", "b"]);
+    expect(labelsIn(resolved({ static: [row("lint")], unit: [row("a"), createTierRef("static"), row("b")] })).unit).toEqual(["a", "lint", "b"]);
   });
 
   it("expands a ladder of references transitively, each tier a prefix of the one above it in declared order", () => {
@@ -84,7 +84,7 @@ describe("resolveTiers() — expansion", () => {
   it("includes the very step objects the lower tier declares", () => {
     const lint = row("lint");
 
-    expect(resolved({ static: [lint], unit: [tier("static")] }).unit?.steps[0]).toBe(lint);
+    expect(resolved({ static: [lint], unit: [createTierRef("static")] }).unit?.steps[0]).toBe(lint);
   });
 
   it("records, for every row a tier reaches, the tier that declares it directly", () => {
@@ -106,7 +106,7 @@ describe("resolveTiers() — expansion", () => {
   });
 
   it("runs a tier the table does not declare as the nearest declared tier below it, and names that tier", () => {
-    const table = resolved({ static: [row("lint")], runtime: [tier("static"), row("db")] });
+    const table = resolved({ static: [row("lint")], runtime: [createTierRef("static"), row("db")] });
 
     expect(labelsIn(table)).toEqual({ static: ["lint"], unit: ["lint"], runtime: ["lint", "db"], scheduled: ["lint", "db"] });
     expect([table.unit?.from, table.runtime?.from, table.scheduled?.from]).toEqual(["static", undefined, "runtime"]);
@@ -125,11 +125,11 @@ describe("resolveTiers() — expansion", () => {
   });
 
   it("lets a reference name an undeclared tier that falls back to a declared one", () => {
-    expect(labelsIn(resolved({ static: [row("lint")], runtime: [tier("unit"), row("db")] })).runtime).toEqual(["lint", "db"]);
+    expect(labelsIn(resolved({ static: [row("lint")], runtime: [createTierRef("unit"), row("db")] })).runtime).toEqual(["lint", "db"]);
   });
 
   it("resolves a declared but empty tier to no rows", () => {
-    const table = resolved({ static: [], unit: [tier("static")] });
+    const table = resolved({ static: [], unit: [createTierRef("static")] });
 
     expect([table.static, table.unit]).toEqual([
       { steps: [], home: {} },
@@ -144,7 +144,7 @@ describe("resolveTiers() — expansion", () => {
   });
 
   it("reads its input without mutating it", () => {
-    const input = frozen({ static: [row("lint")], unit: [tier("static"), row("test")] });
+    const input = frozen({ static: [row("lint")], unit: [createTierRef("static"), row("test")] });
 
     expect(labelsIn(resolved(input)).unit).toEqual(["lint", "test"]);
     expect(input.unit?.map((entry) => ("label" in entry ? entry.label : entry))).toEqual([{ tier: "static" }, "test"]);
@@ -153,35 +153,35 @@ describe("resolveTiers() — expansion", () => {
 
 describe("resolveTiers() — references it refuses", () => {
   it("refuses a reference to a tier neither the table nor any tier below it declares, naming both tiers and the key to add", () => {
-    expect(refusal({ unit: [tier("static"), row("test")] })).toBe(
-      'The unit tier includes tier("static"), which neither the table nor any tier below it declares — add a `static` key, or drop the reference.',
+    expect(refusal({ unit: [createTierRef("static"), row("test")] })).toBe(
+      'The unit tier includes createTierRef("static"), which neither the table nor any tier below it declares — add a `static` key, or drop the reference.',
     );
   });
 
   it("refuses a reference to the same or a higher tier, which the types forbid and a cast or plain JS does not", () => {
-    const self = { static: [row("lint")], unit: [tier("unit") as never] };
-    const higher = { static: [row("lint")], unit: [tier("runtime") as never], runtime: [row("db")] };
+    const self = { static: [row("lint")], unit: [createTierRef("unit") as never] };
+    const higher = { static: [row("lint")], unit: [createTierRef("runtime") as never], runtime: [row("db")] };
 
     expect([refusal(self), refusal(higher)]).toEqual([
-      'The unit tier includes tier("unit"), which is not below it — a tier may include only a lower one.',
-      'The unit tier includes tier("runtime"), which is not below it — a tier may include only a lower one.',
+      'The unit tier includes createTierRef("unit"), which is not below it — a tier may include only a lower one.',
+      'The unit tier includes createTierRef("runtime"), which is not below it — a tier may include only a lower one.',
     ]);
   });
 
   it("refuses, at compile time and at run time alike, a tier including itself or one above it", () => {
     const tables: StepTiers[] = [
       // @ts-expect-error -- a tier may include only a lower one
-      { static: [tier("static")] },
+      { static: [createTierRef("static")] },
       // @ts-expect-error -- a tier may include only a lower one
-      { unit: [tier("unit")] },
+      { unit: [createTierRef("unit")] },
       // @ts-expect-error -- a tier may include only a lower one
-      { runtime: [tier("scheduled")], scheduled: [] },
+      { runtime: [createTierRef("scheduled")], scheduled: [] },
     ];
 
     expect(tables.map(refusal)).toEqual([
-      'The static tier includes tier("static"), which is not below it — a tier may include only a lower one.',
-      'The unit tier includes tier("unit"), which is not below it — a tier may include only a lower one.',
-      'The runtime tier includes tier("scheduled"), which is not below it — a tier may include only a lower one.',
+      'The static tier includes createTierRef("static"), which is not below it — a tier may include only a lower one.',
+      'The unit tier includes createTierRef("unit"), which is not below it — a tier may include only a lower one.',
+      'The runtime tier includes createTierRef("scheduled"), which is not below it — a tier may include only a lower one.',
     ]);
   });
 });
@@ -195,7 +195,7 @@ describe("resolveTiers() — duplicate labels", () => {
   });
 
   it("refuses a label a tier declares directly and also reaches through a reference, naming the including tier", () => {
-    expect(refusal({ static: [row("lint")], unit: [tier("static"), row("lint")] })).toBe(duplicate("lint", "unit"));
+    expect(refusal({ static: [row("lint")], unit: [createTierRef("static"), row("lint")] })).toBe(duplicate("lint", "unit"));
   });
 
   it("names every duplicated label once, however many times each repeats", () => {
@@ -209,7 +209,7 @@ describe("resolveTiers() — duplicate labels", () => {
   });
 
   it("refuses a duplicate brought in by including a tier twice", () => {
-    expect(refusal({ static: [row("lint")], unit: [tier("static"), tier("static")] })).toBe(duplicate("lint", "unit"));
+    expect(refusal({ static: [row("lint")], unit: [createTierRef("static"), createTierRef("static")] })).toBe(duplicate("lint", "unit"));
   });
 });
 
@@ -217,7 +217,10 @@ describe("mergeTiers()", () => {
   it("concatenates each tier the first table's rows first, references kept where they stood", () => {
     const [a, b, c] = [row("a"), row("b"), row("c")];
 
-    expect(mergeTiers({ static: [a], unit: [tier("static"), b] }, { unit: [c] })).toEqual({ static: [a], unit: [tier("static"), b, c] });
+    expect(mergeTiers({ static: [a], unit: [createTierRef("static"), b] }, { unit: [c] })).toEqual({
+      static: [a],
+      unit: [createTierRef("static"), b, c],
+    });
   });
 
   it("declares a tier either table declares, even an empty one, and no tier neither declares", () => {
@@ -236,33 +239,33 @@ describe("mergeTiers()", () => {
   });
 
   it("merges two complete tables into one that resolves to the duplicate-label refusal, since each expands its lower tier", () => {
-    const complete = (): StepTiers => ({ static: [row("lint")], unit: [tier("static")] });
+    const complete = (): StepTiers => ({ static: [row("lint")], unit: [createTierRef("static")] });
 
     expect(refusal(mergeTiers(complete(), complete()))).toBe(duplicate("lint", "static"));
   });
 });
 
-describe("declaredSteps()", () => {
+describe("flattenStepTiers()", () => {
   it("lists every step a table declares directly, skipping references", () => {
     const [a, b] = [row("a"), row("b")];
 
-    expect(declaredSteps({ static: [a], unit: [tier("static"), b] })).toEqual([a, b]);
+    expect(flattenStepTiers({ static: [a], unit: [createTierRef("static"), b] })).toEqual([a, b]);
   });
 
   it("walks the tiers in ascending order whatever order the table's keys were written in", () => {
     const [lint, test, db, browser] = [row("lint"), row("test"), row("db"), row("browser")];
 
-    expect(declaredSteps({ scheduled: [browser], runtime: [db], unit: [test], static: [lint] })).toEqual([lint, test, db, browser]);
+    expect(flattenStepTiers({ scheduled: [browser], runtime: [db], unit: [test], static: [lint] })).toEqual([lint, test, db, browser]);
   });
 
   it("keeps a tier's declared order", () => {
     const [b, a] = [row("b"), row("a")];
 
-    expect(declaredSteps({ static: [b, a] })).toEqual([b, a]);
+    expect(flattenStepTiers({ static: [b, a] })).toEqual([b, a]);
   });
 
   it("lists nothing for an empty table", () => {
-    expect(declaredSteps({})).toEqual([]);
+    expect(flattenStepTiers({})).toEqual([]);
   });
 });
 

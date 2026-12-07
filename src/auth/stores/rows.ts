@@ -2,7 +2,7 @@ import { err, ok } from "../../result/result";
 import { classifyD1Error } from "../../storage/db/failure";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, D1ConstraintRule, SqlFragment } from "../../storage/db/types";
-import { uuidFromBytes, uuidToBytes } from "../../storage/db/uuid";
+import { convertBytesToUuid, convertUuidToBytes } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import type {
   AdminUserOutcome,
@@ -51,14 +51,14 @@ export function blobBytes(value: unknown): Uint8Array<ArrayBuffer> {
   throw new TypeError("user store: expected a BLOB column to read back as bytes");
 }
 
-// `uuidToBytes` throws, and every call site binds it as an argument to the query — in the caller's
+// `convertUuidToBytes` throws, and every call site binds it as an argument to the query — in the caller's
 // frame, before the `Result` boundary inside the client exists to catch anything.
 /** Converts an id to its key bytes, answering `null` for anything not a canonical UUID. @internal */
 export function uuidKey(id: string): Uint8Array<ArrayBuffer> | null {
   try {
-    return uuidToBytes(id);
+    return convertUuidToBytes(id);
   } catch {
-    // Deliberately not carried forward: `uuidToBytes` puts the rejected id in its message.
+    // Deliberately not carried forward: `convertUuidToBytes` puts the rejected id in its message.
     return null;
   }
 }
@@ -85,7 +85,7 @@ export function readMaybe<R, T>(operation: string, row: R | null | undefined, re
 }
 
 function toUuid(value: unknown): string {
-  return uuidFromBytes(blobBytes(value));
+  return convertBytesToUuid(blobBytes(value));
 }
 
 const APP_KEY_REFUSAL_RULES: ReadonlySet<D1ConstraintRule> = new Set(["foreign-key", "not-null", "check"]);

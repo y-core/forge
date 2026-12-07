@@ -9,11 +9,11 @@ import type { Session } from "@remix-run/session";
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { importKeyRing } from "../../crypto/keyring/ring";
-import { createCsrfMintStage, mintCsrf, verifyCsrfToken } from "../../form/csrf";
+import { createCsrfMintStage, issueCsrfToken, verifyCsrfToken } from "../../form/csrf";
 import type { JSXNode } from "../../render/jsx/types";
 import { brandSessionMiddleware, sessionCtx } from "../../session/session";
 import { createTestContext } from "../../testing/context";
-import { attrsOf as attrsBesideClass, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes as attrsBesideClass, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { mapHandler } from "../../testing/route";
 import { Navbar } from "../../ui/chrome/navbar";
@@ -23,7 +23,7 @@ import { createIcon } from "../../ui/core/icon";
 import type { ForgeIcon } from "../../ui/core/types";
 import { authCtx } from "./identity";
 import type * as authWeb from "./mod";
-import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, authNav } from "./nav";
+import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import type { AuthIdentity, AuthNavContext, AuthNavOptions } from "./types";
 import { attrOf, attrsOf, tagOf, textOf } from "./web.fixture";
 
@@ -62,14 +62,14 @@ function signoutControl(state: NavState, inMenu: boolean): JSXNode {
 }
 
 function signoutNav(options: Partial<Omit<AuthNavOptions, "signoutPath">> = {}) {
-  return authNav({ signoutPath: SIGNOUT_PATH, ...options });
+  return renderAuthNav({ signoutPath: SIGNOUT_PATH, ...options });
 }
 
 async function signoutToken(state: NavState): Promise<string> {
   return attrOf(await render(signoutControl(state, false)), 'name="_csrf"', "value");
 }
 
-describe("authNav filters", () => {
+describe("renderAuthNav filters", () => {
   it("gives an anonymous visitor the anonymous token alone", async () => {
     expect((await signoutNav()(await navContext())).activeFilters).toEqual([AUTH_NAV_FILTERS.anonymous]);
   });
@@ -87,7 +87,7 @@ describe("authNav filters", () => {
   });
 });
 
-describe("authNav slots", () => {
+describe("renderAuthNav slots", () => {
   it("fills no slot for an anonymous visitor, who has nothing to sign out of", async () => {
     expect(Object.keys((await signoutNav()(await navContext())).slots)).toEqual([]);
   });
@@ -153,7 +153,7 @@ describe("authNav slots", () => {
   });
 });
 
-describe("authNav token", () => {
+describe("renderAuthNav token", () => {
   it("binds the token to this session under a session-subject policy, so another session's cannot end it", async () => {
     const ring = await importKeyRing([HEX_SECRET]);
     const token = await signoutToken(await signoutNav()(await navContext({ identity: fakeIdentity(), sessionId: "sess-1" })));
@@ -170,7 +170,7 @@ describe("authNav token", () => {
   });
 });
 
-describe("authNav on a request no CSRF policy covers", () => {
+describe("renderAuthNav on a request no CSRF policy covers", () => {
   async function uncoveredControl(options: Partial<Omit<AuthNavOptions, "signoutPath">> = {}, inMenu = false): Promise<string> {
     return render(signoutControl(await signoutNav(options)(await navContext({ identity: fakeIdentity(), policy: null })), inMenu));
   }
@@ -220,12 +220,12 @@ describe("authNav on a request no CSRF policy covers", () => {
     const link = await uncoveredControl(options);
     const button = await render(signoutControl(await signoutNav(options)(await navContext({ identity: fakeIdentity() })), false));
 
-    expect(classesOf(link, 'data-ref="signout"')).toEqual(classesOf(button, 'data-ref="signout"'));
+    expect(readClasses(link, 'data-ref="signout"')).toEqual(readClasses(button, 'data-ref="signout"'));
   });
 
   it("styles the link differently once the host changes its appearance, so the parity above is not two empty lists", async () => {
     expect(
-      variantClasses(await uncoveredControl({ signout: { appearance: "solid" } }), await uncoveredControl(), 'data-ref="signout"').added,
+      diffClasses(await uncoveredControl({ signout: { appearance: "solid" } }), await uncoveredControl(), 'data-ref="signout"').added,
     ).not.toEqual([]);
   });
 
@@ -259,7 +259,7 @@ describe("authNav on a request no CSRF policy covers", () => {
   });
 });
 
-describe("authNav under the app's one CSRF policy", () => {
+describe("renderAuthNav under the app's one CSRF policy", () => {
   /** An app whose policy binds tokens to the desk user a header names, beside a session that names someone else. */
   function deskApp(): Forge {
     const app = new Forge();
@@ -279,7 +279,7 @@ describe("authNav under the app's one CSRF policy", () => {
     });
     mapHandler(app, "GET", "/desk", async (c) => {
       authCtx.set(c, fakeIdentity());
-      return Response.json({ signout: await signoutToken(await nav(c)), contact: await mintCsrf(c, CONTACT_PATH) });
+      return Response.json({ signout: await signoutToken(await nav(c)), contact: await issueCsrfToken(c, CONTACT_PATH) });
     });
     for (const path of [SIGNOUT_PATH, CONTACT_PATH]) mapHandler(app, "POST", path, () => new Response(`posted ${path}`));
     return app;
@@ -329,7 +329,7 @@ describe("authNav under the app's one CSRF policy", () => {
   });
 });
 
-describe("authNav under a policy whose exclude skips the page", () => {
+describe("renderAuthNav under a policy whose exclude skips the page", () => {
   const EXCLUDED_PAGE = "/public/missing";
   const COVERED_PAGE = "/desk";
 
@@ -387,7 +387,7 @@ describe("authNav under a policy whose exclude skips the page", () => {
   });
 });
 
-describe("authNav merged with an app's contribution", () => {
+describe("renderAuthNav merged with an app's contribution", () => {
   async function mergedBar(identity?: AuthIdentity) {
     const authSlice: NavContribution<"admin" | "signin", AuthNavContext, NavState> = {
       items: [
@@ -439,9 +439,9 @@ describe("authNav merged with an app's contribution", () => {
   });
 });
 
-describe("authNav's state type", () => {
+describe("renderAuthNav's state type", () => {
   it("is ui/chrome's NavState, with no AuthNav left on the auth/web barrel", () => {
-    // @ts-expect-error -- AuthNav is removed; authNav returns ui/chrome's NavState
+    // @ts-expect-error -- AuthNav is removed; renderAuthNav returns ui/chrome's NavState
     const removed: authWeb.AuthNav | null = null;
     expect(removed).toBeNull();
   });

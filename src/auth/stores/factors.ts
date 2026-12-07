@@ -3,7 +3,7 @@ import { base64urlDecode } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
-import { uuidFromBytes, uuidv7Bytes } from "../../storage/db/uuid";
+import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import { AUTH_SECOND_FACTORS } from "../config";
 import type { AuthSecondFactorKind } from "../factors/types";
 import { assertAuthKeyId } from "../keys/token";
@@ -149,7 +149,7 @@ export function createFactorStore(db: D1Client): FactorStore {
     async enrol(input, at) {
       const owner = uuidKey(input.userId);
       if (!owner) return err(unknownOwner("factors.enrol"));
-      const idBytes = uuidv7Bytes();
+      const idBytes = generateUuidv7Bytes();
       const secret = input.secret ?? null;
       const outcome = await db.execute(
         sql`INSERT INTO auth_factors (id, user_id, kind, secret, confirmed_at, created_at, updated_at)
@@ -157,7 +157,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       );
       if (!outcome.ok) return err(storeError("factors.enrol", outcome.error));
       return ok({
-        id: uuidFromBytes(idBytes),
+        id: convertBytesToUuid(idBytes),
         userId: input.userId,
         kind: input.kind,
         secret,

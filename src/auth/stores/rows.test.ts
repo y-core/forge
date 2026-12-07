@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import { createAccessTokenStore } from "./access-tokens";
@@ -23,16 +23,16 @@ import { blobBytes, isAppKeyDeleteRefusal, MAX_PAGE_LIMIT, storeError } from "./
 import { createAuthSessionStore } from "./sessions";
 import { createUserStore } from "./users";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 const ORIGIN = { keep: new Uint8Array(32) };
 /** A sealed secret as a factor row holds it — the frame a verification opened, or the one a replacement writes. */
 const FRAME = new Uint8Array([9, 8, 7]);
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -333,10 +333,10 @@ describe("schema drift", () => {
   }
 
   const STALE_SESSION_ROW = {
-    id: uuidToBytes(USER_ID),
+    id: convertUuidToBytes(USER_ID),
     email: "a@b.test",
     is_admin: 0,
-    session_id: uuidToBytes(OTHER_ID),
+    session_id: convertUuidToBytes(OTHER_ID),
     signed_in_at: 1,
     expires_at: 2,
     step_up_at: null,
@@ -542,8 +542,8 @@ describe("schema drift", () => {
       /^INSERT INTO auth_security_events \(id, user_id, type, factor_kind, session_id, admin_id, at\) SELECT \?, (\?|\(SELECT user_id FROM auth_sessions WHERE token_hash = \?\)), \?, (\?|\(SELECT kind FROM auth_factors WHERE id = \? AND user_id = \?\)), (NULL|\(SELECT id FROM auth_sessions WHERE token_hash = \?\)), \?, \? WHERE .+$/;
     const bytesOf = (value: unknown) => (value instanceof Uint8Array ? [...value].join(",") : String(value));
     const ids = new Map([
-      [bytesOf(uuidToBytes(USER_ID)), "the account"],
-      [bytesOf(uuidToBytes(OTHER_ID)), "another account"],
+      [bytesOf(convertUuidToBytes(USER_ID)), "the account"],
+      [bytesOf(convertUuidToBytes(OTHER_ID)), "another account"],
     ]);
     const { batches } = await everyWrite();
     const events = batches.flatMap((carried) =>

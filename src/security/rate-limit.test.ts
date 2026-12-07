@@ -7,11 +7,11 @@ import { refuseHookCtx } from "../context/refusal";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { Refusal, RefuseHook } from "../context/types";
 import { requestLog } from "../logging/request-logger";
-import { createTestContext, mockExecutionContext } from "../testing/context";
+import { createTestContext, createMockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import * as securityBarrel from "./mod";
-import { limitRequests, createRateLimiter, rateLimitCheck, rateLimitsCtx, routeKeySuffix } from "./rate-limit";
+import { limitRequests, createRateLimiter, rateLimitCheck, rateLimitsCtx, deriveRouteKeySuffix } from "./rate-limit";
 import { cfHeadersTrustedCtx } from "./request-id";
 import type { RateLimit, RateLimitTable } from "./types";
 
@@ -779,7 +779,7 @@ describe("createRateLimiter — the methods it counts", () => {
       },
     };
     const request = new AsWrittenMethodRequest("http://localhost/test", "patch");
-    const res = await methodApp(["PATCH"]).fetch(request, { LIMITER: exhausted }, mockExecutionContext());
+    const res = await methodApp(["PATCH"]).fetch(request, { LIMITER: exhausted }, createMockExecutionContext());
     expect({ method: request.method, status: res.status, body: await res.text(), spent }).toEqual({
       method: "patch",
       status: 429,
@@ -1024,7 +1024,7 @@ describe("rateLimitCheck", () => {
   });
 });
 
-describe("routeKeySuffix", () => {
+describe("deriveRouteKeySuffix", () => {
   const cases: { name: string; pattern: string | undefined; expected: string }[] = [
     { name: "the matched pattern source for a param route", pattern: "/admin/users/:id", expected: "/admin/users/:id" },
     { name: "the catch-all pattern for an `ANY *` route", pattern: "*", expected: "*" },
@@ -1035,14 +1035,14 @@ describe("routeKeySuffix", () => {
     it(`answers ${name}`, () => {
       const c = createTestContext(new Request("http://test/admin/users/42"));
       if (pattern !== undefined) matchedRoutePattern.set(c, pattern);
-      expect(routeKeySuffix(c)).toBe(expected);
+      expect(deriveRouteKeySuffix(c)).toBe(expected);
     });
   }
 
   it("keys a live request by the route it resolved to, not its concrete URL", async () => {
     const keys: string[] = [];
     const app = new Forge<Env>();
-    app.use("*", trustingCf, createRateLimiter<Env>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
+    app.use("*", trustingCf, createRateLimiter<Env>({ binding: "LIMITER", keySuffix: deriveRouteKeySuffix }));
     mapHandler(app, "POST", "/items/:id", () => new Response("ok"));
     const LIMITER: RateLimit = {
       limit: async ({ key }) => {
@@ -1059,6 +1059,6 @@ describe("routeKeySuffix", () => {
   });
 
   it("is the export the security barrel publishes", () => {
-    expect(securityBarrel.routeKeySuffix).toBe(routeKeySuffix);
+    expect(securityBarrel.deriveRouteKeySuffix).toBe(deriveRouteKeySuffix);
   });
 });

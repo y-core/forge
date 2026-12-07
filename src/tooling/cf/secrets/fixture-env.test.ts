@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-import { fixtureEnv } from "./fixture-env";
+import { loadFixtureEnv } from "./fixture-env";
 
 const AUTH_WEB = join(import.meta.dir, "../../../../tests/fixtures/auth-web/wrangler.jsonc");
 
-describe("fixtureEnv", () => {
+describe("loadFixtureEnv", () => {
   it("returns every fixture with each root's selector, and an empty --env-file", async () => {
-    const { env, args } = await fixtureEnv(AUTH_WEB);
+    const { env, args } = await loadFixtureEnv(AUTH_WEB);
     expect([Object.keys(env), args[0]]).toEqual([
       ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B", "APP_KEY_ACTIVE", "AUTH_KEY_ACTIVE"],
       "--env-file",
@@ -74,18 +74,18 @@ async function refusal(run: Promise<unknown>): Promise<string> {
   } catch (error) {
     return (error as Error).message;
   }
-  throw new Error("expected fixtureEnv to refuse, and it resolved");
+  throw new Error("expected loadFixtureEnv to refuse, and it resolved");
 }
 
-describe("fixtureEnv — what it returns", () => {
+describe("loadFixtureEnv — what it returns", () => {
   it("returns every fixture, both slots and the provided value, with the root's selector from the config's vars", async () => {
     const root = app();
-    expect((await fixtureEnv(join(root, "wrangler.jsonc"))).env).toEqual({ ...FIXTURES, APP_KEY_ACTIVE: "B" });
+    expect((await loadFixtureEnv(join(root, "wrangler.jsonc"))).env).toEqual({ ...FIXTURES, APP_KEY_ACTIVE: "B" });
   });
 
   it("returns `--env-file` naming an absolute, empty, owner-only file beside the config", async () => {
     const root = app();
-    const { args } = await fixtureEnv(join(root, "wrangler.jsonc"));
+    const { args } = await loadFixtureEnv(join(root, "wrangler.jsonc"));
     const [, file] = args;
     expect([args, readFileSync(file, "utf-8"), statSync(file).mode & 0o777]).toEqual([["--env-file", join(root, ".forge/empty.env")], "", 0o600]);
   });
@@ -94,22 +94,22 @@ describe("fixtureEnv — what it returns", () => {
     const root = app();
     mkdirSync(join(root, ".forge"), { recursive: true });
     writeFileSync(join(root, ".forge/empty.env"), `TURNSTILE_SECRET_KEY=${DEV_VARS_TURNSTILE}\n`);
-    const [, file] = (await fixtureEnv(join(root, "wrangler.jsonc"))).args;
+    const [, file] = (await loadFixtureEnv(join(root, "wrangler.jsonc"))).args;
     expect(readFileSync(file, "utf-8")).toBe("");
   });
 
   it("takes the fixtures beside the module `module` names", async () => {
     const root = app({ module: "lib/declared.ts" });
-    expect((await fixtureEnv(join(root, "wrangler.jsonc"), { module: "lib/declared.ts" })).env).toEqual({ ...FIXTURES, APP_KEY_ACTIVE: "B" });
+    expect((await loadFixtureEnv(join(root, "wrangler.jsonc"), { module: "lib/declared.ts" })).env).toEqual({ ...FIXTURES, APP_KEY_ACTIVE: "B" });
   });
 
   it("returns no env, and still the empty --env-file, for an app that declares no secret", async () => {
     const root = app({ declared: false, fixtures: null });
-    expect(await fixtureEnv(join(root, "wrangler.jsonc"))).toEqual({ env: {}, args: ["--env-file", join(root, ".forge/empty.env")] });
+    expect(await loadFixtureEnv(join(root, "wrangler.jsonc"))).toEqual({ env: {}, args: ["--env-file", join(root, ".forge/empty.env")] });
   });
 });
 
-describe("fixtureEnv — nothing but the fixtures reaches it", () => {
+describe("loadFixtureEnv — nothing but the fixtures reaches it", () => {
   it("takes nothing from a .dev.vars, .forge/secrets or the shell, whichever names they set", async () => {
     const root = app();
     writeFileSync(join(root, ".dev.vars"), `APP_KEY_A=${LOCAL_A}\nTURNSTILE_SECRET_KEY=${DEV_VARS_TURNSTILE}\nAPP_KEY_ACTIVE=A\nEXTRA=1\n`);
@@ -124,7 +124,7 @@ describe("fixtureEnv — nothing but the fixtures reaches it", () => {
     });
     process.env.APP_KEY_B = LOCAL_B;
     try {
-      const { env } = await fixtureEnv(join(root, "wrangler.jsonc"));
+      const { env } = await loadFixtureEnv(join(root, "wrangler.jsonc"));
       const printed = JSON.stringify(env);
       expect([env, NOT_FIXTURES.filter((value) => printed.includes(value))]).toEqual([{ ...FIXTURES, APP_KEY_ACTIVE: "B" }, []]);
     } finally {
@@ -134,42 +134,42 @@ describe("fixtureEnv — nothing but the fixtures reaches it", () => {
 
   it("neither reads nor writes .forge/secrets", async () => {
     const root = app();
-    await fixtureEnv(join(root, "wrangler.jsonc"));
+    await loadFixtureEnv(join(root, "wrangler.jsonc"));
     expect(existsSync(join(root, ".forge/secrets"))).toBe(false);
   });
 });
 
-describe("fixtureEnv — refusals name the key, never a value", () => {
+describe("loadFixtureEnv — refusals name the key, never a value", () => {
   it("refuses a missing slot fixture, naming it", async () => {
     const root = app({ fixtures: { APP_KEY_A: FIXTURE_A, TURNSTILE_SECRET_KEY: FIXTURE_TURNSTILE } });
-    const message = await refusal(fixtureEnv(join(root, "wrangler.jsonc")));
+    const message = await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")));
     expect([message, [FIXTURE_A, FIXTURE_TURNSTILE].filter((value) => message.includes(value))]).toEqual([
-      "fixtureEnv: the secrets fixtures are incomplete — APP_KEY_B: missing",
+      "loadFixtureEnv: the secrets fixtures are incomplete — APP_KEY_B: missing",
       [],
     ]);
   });
 
   it("refuses a missing provided fixture, naming it", async () => {
     const root = app({ fixtures: { APP_KEY_A: FIXTURE_A, APP_KEY_B: FIXTURE_B } });
-    expect(await refusal(fixtureEnv(join(root, "wrangler.jsonc")))).toBe(
-      "fixtureEnv: the secrets fixtures are incomplete — TURNSTILE_SECRET_KEY: missing",
+    expect(await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")))).toBe(
+      "loadFixtureEnv: the secrets fixtures are incomplete — TURNSTILE_SECRET_KEY: missing",
     );
   });
 
   it("refuses a slot fixture that is no hex key, naming the slot and not the value", async () => {
     const bad = "not-a-hex-key-fixture";
     const root = app({ fixtures: { ...FIXTURES, APP_KEY_A: bad } });
-    const message = await refusal(fixtureEnv(join(root, "wrangler.jsonc")));
+    const message = await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")));
     expect([message, message.includes(bad)]).toEqual([
-      "fixtureEnv: the secrets fixtures are incomplete — APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
+      "loadFixtureEnv: the secrets fixtures are incomplete — APP_KEY_A: must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values",
       false,
     ]);
   });
 
   it("refuses an app with no secrets.fixtures.ts beside its declaration", async () => {
     const root = app({ fixtures: null });
-    expect(await refusal(fixtureEnv(join(root, "wrangler.jsonc")))).toBe(
-      "fixtureEnv: no `secrets.fixtures.ts` beside `src/app/secrets.ts`, so no declared secret has a fixture.",
+    expect(await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")))).toBe(
+      "loadFixtureEnv: no `secrets.fixtures.ts` beside `src/app/secrets.ts`, so no declared secret has a fixture.",
     );
   });
 
@@ -182,9 +182,9 @@ describe("fixtureEnv — refusals name the key, never a value", () => {
   for (const { name, vars } of selectors) {
     it(`refuses a selector ${name}, naming it and the fix`, async () => {
       const root = app({ vars });
-      const message = await refusal(fixtureEnv(join(root, "wrangler.jsonc")));
+      const message = await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")));
       expect([message, [FIXTURE_A, FIXTURE_B, FIXTURE_TURNSTILE].filter((value) => message.includes(value))]).toEqual([
-        'fixtureEnv: the config\'s top-level `vars` sets no "A" or "B" for APP_KEY_ACTIVE — run `forge cf sync --commit`.',
+        'loadFixtureEnv: the config\'s top-level `vars` sets no "A" or "B" for APP_KEY_ACTIVE — run `forge cf sync --commit`.',
         [],
       ]);
     });

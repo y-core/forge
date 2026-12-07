@@ -34,7 +34,7 @@ const GAMUT_EPSILON = 1e-4;
 const CHROMA_PLACES = 4;
 
 /** The sRGB transfer function, linear-light to encoded. @public */
-export function srgbGamma(c: number): number {
+export function applySrgbGamma(c: number): number {
   return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
 }
 
@@ -49,7 +49,7 @@ function clip01(c: number): number {
 }
 
 /** OKLab to linear-light sRGB, before any gamut handling. @public */
-export function oklabToLinearSrgb(l: number, a: number, b: number): [number, number, number] {
+export function convertOklabToLinearSrgb(l: number, a: number, b: number): [number, number, number] {
   const lc = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const mc = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const sc = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -71,12 +71,12 @@ function byte(c: number): string {
 }
 
 /** The nearest OKLCh coordinate sRGB can represent, reached by reducing chroma alone. @public */
-export function toSrgbGamut(l: number, c: number, h: number): Oklch {
+export function convertToSrgbGamut(l: number, c: number, h: number): Oklch {
   const hRad = (h * Math.PI) / 180;
   const cos = Math.cos(hRad);
   const sin = Math.sin(hRad);
 
-  if (inGamut(oklabToLinearSrgb(l, c * cos, c * sin))) return { l, c, h };
+  if (inGamut(convertOklabToLinearSrgb(l, c * cos, c * sin))) return { l, c, h };
   if (l >= 1) return { l: 1, c: 0, h };
   if (l <= 0) return { l: 0, c: 0, h };
 
@@ -84,31 +84,31 @@ export function toSrgbGamut(l: number, c: number, h: number): Oklch {
   let hi = c;
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
-    if (inGamut(oklabToLinearSrgb(l, mid * cos, mid * sin))) lo = mid;
+    if (inGamut(convertOklabToLinearSrgb(l, mid * cos, mid * sin))) lo = mid;
     else hi = mid;
   }
   return { l, c: lo, h };
 }
 
 /** An OKLCh coordinate as the `oklch()` a scheme file carries. @public */
-export function oklchCss(color: Oklch): string {
+export function formatOklchCss(color: Oklch): string {
   const lightness = `${(color.l * 100).toFixed(2)}%`;
   const chroma = color.c.toFixed(CHROMA_PLACES);
   return Number(chroma) === 0 ? `oklch(${lightness} 0 0)` : `oklch(${lightness} ${chroma} ${color.h.toFixed(1)})`;
 }
 
-/** `color` with its chroma cut toward zero to the places {@link oklchCss} prints. @internal */
+/** `color` with its chroma cut toward zero to the places {@link formatOklchCss} prints. @internal */
 export function schemeOklch(color: Oklch): Oklch {
   const scale = 10 ** CHROMA_PLACES;
   return { l: color.l, c: Math.floor(color.c * scale) / scale, h: color.h };
 }
 
 /** OKLCh → `#rrggbb`. @public */
-export function oklchToHex(l: number, c: number, h: number): string {
-  const mapped = toSrgbGamut(l, c, h);
+export function convertOklchToHex(l: number, c: number, h: number): string {
+  const mapped = convertToSrgbGamut(l, c, h);
   const hRad = (mapped.h * Math.PI) / 180;
-  const [r, g, b] = oklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
-  return `#${byte(srgbGamma(r))}${byte(srgbGamma(g))}${byte(srgbGamma(b))}`;
+  const [r, g, b] = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
+  return `#${byte(applySrgbGamma(r))}${byte(applySrgbGamma(g))}${byte(applySrgbGamma(b))}`;
 }
 
 /** The sRGB channels of a `#rrggbb` literal, as 0–1. Throws on any other shape. */
@@ -119,8 +119,8 @@ function channels(hex: string): [number, number, number] {
   return [((int >> 16) & 0xff) / 255, ((int >> 8) & 0xff) / 255, (int & 0xff) / 255];
 }
 
-/** `#rrggbb` → OKLCh, the inverse of {@link oklchToHex}; hue is noise as chroma nears zero. @public */
-export function hexToOklch(hex: string): Oklch {
+/** `#rrggbb` → OKLCh, the inverse of {@link convertOklchToHex}; hue is noise as chroma nears zero. @public */
+export function convertHexToOklch(hex: string): Oklch {
   const [r, g, b] = channels(hex).map(srgbLinear) as [number, number, number];
   const lp = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const mp = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
@@ -134,17 +134,17 @@ export function hexToOklch(hex: string): Oklch {
   return { l, c: Math.hypot(a, b2), h: hue < 0 ? hue + 360 : hue };
 }
 
-// The 0.03928 threshold is WCAG SC 1.4.3's own, not sRGB's 0.04045 that `hexToOklch` uses: the
+// The 0.03928 threshold is WCAG SC 1.4.3's own, not sRGB's 0.04045 that `convertHexToOklch` uses: the
 // pinned ratios are conformance numbers, so this reproduces WCAG's procedure, not an equivalent.
 /** WCAG relative luminance of a `#rrggbb` color. @public */
-export function relativeLuminance(hex: string): number {
+export function computeRelativeLuminance(hex: string): number {
   const [r, g, b] = channels(hex).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /** The order-independent WCAG contrast ratio between two opaque `#rrggbb` colors, 1–21. @public */
-export function contrastRatio(a: string, b: string): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
+export function computeContrastRatio(a: string, b: string): number {
+  const la = computeRelativeLuminance(a);
+  const lb = computeRelativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }

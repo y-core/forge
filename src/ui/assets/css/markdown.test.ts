@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { renderGfmCorpus } from "../../../render/markdown/gfm-corpus.fixture";
 import { MARKDOWN_ELEMENTS } from "../../../render/markdown/mod";
 import { findCssBlocks } from "../../../tooling/gate/checks/modern-css-parse";
-import { blankComments } from "../../../tooling/gate/checks/source-scan";
+import { maskComments } from "../../../tooling/gate/checks/source-scan";
 
-const SHEET = blankComments(readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8"));
+const SHEET = maskComments(readFileSync(fileURLToPath(new URL("./markdown.css", import.meta.url)), "utf-8"));
 const BLOCKS = findCssBlocks(SHEET);
 const RULES = BLOCKS.filter((block) => !block.prelude.startsWith("@"));
 const CORPUS = renderGfmCorpus({ elements: MARKDOWN_ELEMENTS, url: ({ value }) => value });

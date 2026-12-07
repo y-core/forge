@@ -1,9 +1,9 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { nameAttrs } from "../contracts/naming";
-import { invokerAttrs, POPOVER_SCOPE } from "../contracts/overlay-contract";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createNameAttrs } from "../contracts/naming";
+import { createInvokerAttrs, POPOVER_SCOPE } from "../contracts/overlay-contract";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { InvokerShape, PhysicalSide } from "../contracts/types";
 import { buttonBox } from "./button";
 import { slotToken } from "./utils/as-child";
@@ -46,7 +46,7 @@ const PopoverTrigger: FC<PopoverTriggerProps> = ({ for: target, shape, class: cl
     data-slot={slotToken("popover-trigger", inherited)}
     command='toggle-popover'
     commandfor={target}
-    {...invokerAttrs(target, "dialog")}
+    {...createInvokerAttrs(target, "dialog")}
     class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-pointer list-none", cls)}
     {...props}>
     {children}
@@ -67,11 +67,11 @@ const PopoverContent: FC<PopoverContentProps> = ({
   <div
     id={id}
     role='dialog'
-    {...nameAttrs({ label, labelledby })}
+    {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("popover-content", inherited)}
     data-scope={POPOVER_SCOPE}
     popover='auto'
-    {...stateAttrs({ side, align })}
+    {...createStateAttrs({ side, align })}
     class={cn("z-50 min-w-32 rounded-box border-field border-border bg-popover p-1 text-popover-foreground shadow-md", cls)}
     {...rest}>
     {children}

@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Fragment } from "../../../render/jsx/element";
 import type { FC, JSXNode } from "../../../render/jsx/types";
-import { attrOf } from "../../../testing/markup";
+import { readAttribute } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import { aliasPart, fillPartProps } from "./part-props";
 
@@ -67,6 +67,6 @@ describe("aliasPart", () => {
   it("fills a wrapper with the props of the part it stands in for", async () => {
     aliasPart(Wrapper, Part);
 
-    expect(attrOf(await render(fillPartProps(<Wrapper />, FILLS)), "data-tone")).toBe("filled");
+    expect(readAttribute(await render(fillPartProps(<Wrapper />, FILLS)), "data-tone")).toBe("filled");
   });
 });

@@ -1,26 +1,26 @@
 import { describe, expect, it } from "bun:test";
 
-import { dialogAlertAttrs, dialogNameAttrs } from "./dialog-contract";
+import { dialogAlertAttrs, createDialogNameAttrs } from "./dialog-contract";
 
-describe("dialogNameAttrs", () => {
+describe("createDialogNameAttrs", () => {
   it("derives the reference from the root's id on the caller's `titled` assertion", () => {
-    expect(dialogNameAttrs("confirm", { titled: true })).toEqual({ "aria-labelledby": "confirm-title" });
+    expect(createDialogNameAttrs("confirm", { titled: true })).toEqual({ "aria-labelledby": "confirm-title" });
   });
 
   it("names nothing at all where the caller asserted nothing, rather than an IDREF that resolves to nothing", () => {
-    expect(dialogNameAttrs("confirm", {})).toEqual({});
+    expect(createDialogNameAttrs("confirm", {})).toEqual({});
   });
 
   it("takes a caller's own reference instead, so the derived one never competes with it", () => {
-    expect(dialogNameAttrs("confirm", { labelledby: "filters-trigger" })).toEqual({ "aria-labelledby": "filters-trigger" });
+    expect(createDialogNameAttrs("confirm", { labelledby: "filters-trigger" })).toEqual({ "aria-labelledby": "filters-trigger" });
   });
 
   it("names a literal label on the root, which `dialog` accepts as an author-supplied name", () => {
-    expect(dialogNameAttrs("confirm", { label: "Filters" })).toEqual({ "aria-label": "Filters" });
+    expect(createDialogNameAttrs("confirm", { label: "Filters" })).toEqual({ "aria-label": "Filters" });
   });
 
   it("prefers a reference over a literal, since only the reference tracks text the page already shows", () => {
-    expect(dialogNameAttrs("confirm", { label: "Filters", labelledby: "filters-trigger" })).toEqual({ "aria-labelledby": "filters-trigger" });
+    expect(createDialogNameAttrs("confirm", { label: "Filters", labelledby: "filters-trigger" })).toEqual({ "aria-labelledby": "filters-trigger" });
   });
 });
 

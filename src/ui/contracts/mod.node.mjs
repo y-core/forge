@@ -48,7 +48,7 @@ function isBindAttrRefused(attribute) {
   const lower = attribute.toLowerCase();
   return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(hxBaseName(attribute)) || lower === "srcdoc" || lower === "style";
 }
-function safeBindAttrValue(attribute, value) {
+function sanitizeBindAttrValue(attribute, value) {
   if (!URL_BOUND_ATTRS.has(attribute.toLowerCase())) return value;
   const normalized = value.replace(BOUND_URL_NOISE, "").toLowerCase();
   if (/^[/\\]{2}/.test(normalized)) return "#";
@@ -75,11 +75,11 @@ function parseBindAttr(value) {
 var ACTIVE_COMPOSITE_ITEM = "data-composite-item-active";
 
 // src/ui/contracts/naming.ts
-var titleId = (rootId) => `${rootId}-title`;
-var descriptionId = (rootId) => `${rootId}-description`;
-var tabId = (panelId) => `${panelId}-tab`;
-var triggerId = (popupId) => `${popupId}-trigger`;
-function nameAttrs(naming) {
+var deriveTitleId = (rootId) => `${rootId}-title`;
+var deriveDescriptionId = (rootId) => `${rootId}-description`;
+var deriveTabId = (panelId) => `${panelId}-tab`;
+var deriveTriggerId = (popupId) => `${popupId}-trigger`;
+function createNameAttrs(naming) {
   if (naming.labelledby !== void 0) return { "aria-labelledby": naming.labelledby };
   if (naming.label !== void 0) return { "aria-label": naming.label };
   return {};
@@ -88,10 +88,10 @@ function nameAttrs(naming) {
 // src/ui/contracts/dialog-contract.ts
 var DIALOG_SCOPE = "dialog";
 var DIALOG_OPEN_MODAL_ATTR = "data-open-modal";
-function dialogNameAttrs(id, naming) {
-  const named = nameAttrs(naming);
+function createDialogNameAttrs(id, naming) {
+  const named = createNameAttrs(naming);
   if (Object.keys(named).length > 0) return named;
-  return naming.titled === true ? { "aria-labelledby": titleId(id) } : {};
+  return naming.titled === true ? { "aria-labelledby": deriveTitleId(id) } : {};
 }
 
 // src/ui/contracts/htmx-contract.ts
@@ -156,7 +156,7 @@ var STATE_ATTRS = {
   /** Present from a dismissal until the element is removed — what the exit fade keys on. */
   dismissing: "data-dismissing"
 };
-function stateAttrs(state) {
+function createStateAttrs(state) {
   const attrs = {};
   if (state.pressed) attrs["data-pressed"] = "";
   if (state.checked) attrs["data-checked"] = "";
@@ -170,11 +170,11 @@ function stateAttrs(state) {
   if (state.state) attrs["data-state"] = state.state;
   return attrs;
 }
-function currentAttrs(current, kind = "page") {
-  return { ...current ? { "aria-current": kind } : {}, ...stateAttrs({ selected: current }) };
+function createCurrentAttrs(current, kind = "page") {
+  return { ...current ? { "aria-current": kind } : {}, ...createStateAttrs({ selected: current }) };
 }
-function applyStateAttrs(el, state) {
-  const next = stateAttrs(state);
+function applyStateToElement(el, state) {
+  const next = createStateAttrs(state);
   for (const key of Object.keys(state)) {
     if (state[key] === void 0) continue;
     const name = STATE_ATTRS[key];
@@ -194,9 +194,9 @@ var MENU_ITEM_CLASS = "flex w-full items-center gap-2 rounded-field px-2 py-1.5 
 function checkableAttrs(role, checked, disabled) {
   if (role !== "menuitemcheckbox" && role !== "menuitemradio") return {};
   const action = disabled ? {} : { "data-on-click": role === "menuitemcheckbox" ? "check" : "select" };
-  return { "aria-checked": checked ? "true" : "false", ...stateAttrs({ checked }), ...action };
+  return { "aria-checked": checked ? "true" : "false", ...createStateAttrs({ checked }), ...action };
 }
-function menuItemAttrs(options = {}) {
+function createMenuItemAttrs(options = {}) {
   const { closes, role = "menuitem", disabled = false, checked = false } = options;
   return {
     role,
@@ -267,7 +267,7 @@ var POPOVER_COORDS_ATTR = "data-coords";
 var ANCHOR_X_PROPERTY = "--anchor-x";
 var ANCHOR_Y_PROPERTY = "--anchor-y";
 var POPOVER_SCOPE = "popover";
-function invokerAttrs(popupId, kind) {
+function createInvokerAttrs(popupId, kind) {
   return { "aria-controls": popupId, "aria-expanded": "false", "aria-haspopup": kind };
 }
 
@@ -275,7 +275,7 @@ function invokerAttrs(popupId, kind) {
 var SCOPE_EVENTS = ["click", "input", "change", "submit"];
 
 // src/ui/contracts/scope-attrs.ts
-function scopeAttrs(p) {
+function createScopeAttrs(p) {
   const out = {};
   for (const event of SCOPE_EVENTS) {
     const key = `on${event.charAt(0).toUpperCase()}${event.slice(1)}`;
@@ -307,7 +307,7 @@ var PRESENTATION_ATTRS = {
   /** The control height, one of {@link Size}. */
   size: "data-size"
 };
-function presentationAttrs(presentation) {
+function createPresentationAttrs(presentation) {
   return {
     ...presentation.tone === void 0 ? {} : { "data-tone": presentation.tone },
     ...presentation.appearance === void 0 ? {} : { "data-appearance": presentation.appearance },
@@ -430,23 +430,23 @@ export {
   TURNSTILE_TRUSTED_TYPES_POLICY,
   URL_BOUND_ATTRS,
   applyFormat,
-  applyStateAttrs,
+  applyStateToElement,
   bindAttrAttr,
   bindTextAttr,
-  currentAttrs,
-  descriptionId,
-  dialogNameAttrs,
-  invokerAttrs,
+  createCurrentAttrs,
+  createDialogNameAttrs,
+  createInvokerAttrs,
+  createMenuItemAttrs,
+  createNameAttrs,
+  createPresentationAttrs,
+  createScopeAttrs,
+  createStateAttrs,
+  deriveDescriptionId,
+  deriveTabId,
+  deriveTitleId,
+  deriveTriggerId,
   isBindAttrRefused,
-  menuItemAttrs,
-  nameAttrs,
   parseBindAttr,
-  presentationAttrs,
-  safeBindAttrValue,
-  scopeAttrs,
-  stateAttrs,
-  stripFormat,
-  tabId,
-  titleId,
-  triggerId
+  sanitizeBindAttrValue,
+  stripFormat
 };

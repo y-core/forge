@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Textarea } from "./textarea";
 
@@ -15,11 +15,11 @@ describe("Textarea", () => {
   });
 
   it("carries nothing but its slot and its size until it is given something", async () => {
-    expect(attrsOf(await area())).toEqual({ "data-slot": "textarea", "data-size": "md" });
+    expect(readAttributes(await area())).toEqual({ "data-slot": "textarea", "data-size": "md" });
   });
 
   it("sizes to its content between a floor and a ceiling, and stays resizable by hand", async () => {
-    expect(classesOf(await area()).filter((token) => token.startsWith("field-sizing") || token.includes("h-") || token === "resize-y")).toEqual([
+    expect(readClasses(await area()).filter((token) => token.startsWith("field-sizing") || token.includes("h-") || token === "resize-y")).toEqual([
       "field-sizing-content",
       "h-auto",
       "max-h-64",
@@ -29,7 +29,7 @@ describe("Textarea", () => {
   });
 
   it("passes native authoring attributes straight through: id, name, rows and placeholder", async () => {
-    expect(attrsOf(await area({ id: "msg", name: "message", rows: 5, placeholder: "Your message" }))).toEqual({
+    expect(readAttributes(await area({ id: "msg", name: "message", rows: 5, placeholder: "Your message" }))).toEqual({
       "data-slot": "textarea",
       "data-size": "md",
       id: "msg",
@@ -40,7 +40,7 @@ describe("Textarea", () => {
   });
 
   it("passes required and disabled through as the bare attributes a browser enforces", async () => {
-    expect(attrsOf(await area({ required: true, disabled: true }))).toEqual({
+    expect(readAttributes(await area({ required: true, disabled: true }))).toEqual({
       "data-slot": "textarea",
       "data-size": "md",
       required: "",
@@ -49,7 +49,7 @@ describe("Textarea", () => {
   });
 
   it("passes a caller's own ARIA through, so a field can point the control at its error text", async () => {
-    expect(attrsOf(await area({ "aria-describedby": "desc", "aria-invalid": "true" }))).toEqual({
+    expect(readAttributes(await area({ "aria-describedby": "desc", "aria-invalid": "true" }))).toEqual({
       "data-slot": "textarea",
       "data-size": "md",
       "aria-describedby": "desc",
@@ -58,14 +58,14 @@ describe("Textarea", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await area({ class: "extra" })).at(-1)).toBe("extra");
+    expect(readClasses(await area({ class: "extra" })).at(-1)).toBe("extra");
   });
 
   it("renders a value as its text content, because a browser ignores a value attribute on a textarea", async () => {
     const html = await area({ value: "hello" });
 
     expect(html.endsWith(">hello</textarea>")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "textarea", "data-size": "md" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "textarea", "data-size": "md" });
   });
 
   it("escapes a value exactly as it escapes the same text given as children", async () => {
@@ -75,8 +75,8 @@ describe("Textarea", () => {
   it("keeps a field's name and still renders the value as content when wired to a field", async () => {
     const html = await area({ field: { name: "bio" }, value: "hi" });
 
-    expect(attrOf(html, "name")).toBe("bio");
-    expect(Object.hasOwn(attrsOf(html), "value")).toBe(false);
+    expect(readAttribute(html, "name")).toBe("bio");
+    expect(Object.hasOwn(readAttributes(html), "value")).toBe(false);
     expect(html.endsWith(">hi</textarea>")).toBe(true);
   });
 
@@ -92,16 +92,16 @@ describe("Textarea — size, invalid and busy", () => {
   it("stamps the size it was given, so a stylesheet and a reader both read it off the control", async () => {
     const sizes = await Promise.all((["sm", "md", "lg"] as const).map((size) => area({ size })));
 
-    expect(sizes.map((html) => attrOf(html, "data-size"))).toEqual(["sm", "md", "lg"]);
+    expect(sizes.map((html) => readAttribute(html, "data-size"))).toEqual(["sm", "md", "lg"]);
   });
 
   it("steps only the type size, because a textarea's height is its content's rather than its Size", async () => {
-    expect(variantClasses(await area({ size: "sm" }), await area())).toEqual({ added: [], dropped: [] });
-    expect(variantClasses(await area({ size: "lg" }), await area())).toEqual({ added: ["text-base"], dropped: ["text-sm"] });
+    expect(diffClasses(await area({ size: "sm" }), await area())).toEqual({ added: [], dropped: [] });
+    expect(diffClasses(await area({ size: "lg" }), await area())).toEqual({ added: ["text-base"], dropped: ["text-sm"] });
   });
 
   it("invalid stamps data-invalid beside aria-invalid", async () => {
-    expect(attrsOf(await area({ invalid: true }))).toEqual({
+    expect(readAttributes(await area({ invalid: true }))).toEqual({
       "data-slot": "textarea",
       "data-size": "md",
       "data-invalid": "",
@@ -110,10 +110,15 @@ describe("Textarea — size, invalid and busy", () => {
   });
 
   it("busy stamps data-busy beside aria-busy", async () => {
-    expect(attrsOf(await area({ busy: true }))).toEqual({ "data-slot": "textarea", "data-size": "md", "data-busy": "", "aria-busy": "true" });
+    expect(readAttributes(await area({ busy: true }))).toEqual({
+      "data-slot": "textarea",
+      "data-size": "md",
+      "data-busy": "",
+      "aria-busy": "true",
+    });
   });
 
   it("keeps state-invalid when the caller supplies a ring of their own, which once silently deleted it", async () => {
-    expect(variantClasses(await area({ class: "ring-primary" }), await area())).toEqual({ added: ["ring-primary"], dropped: [] });
+    expect(diffClasses(await area({ class: "ring-primary" }), await area())).toEqual({ added: ["ring-primary"], dropped: [] });
   });
 });

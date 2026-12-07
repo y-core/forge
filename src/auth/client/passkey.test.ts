@@ -17,7 +17,15 @@ import {
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../passkey-contract";
 import type { PasskeyOutcomeDetail } from "../types";
-import { ceremonyReason, encodeCredential, mountPasskey, onPasskeyPrf, passkeyPrfOutput, readPasskeyContract, runPasskeyCeremony } from "./passkey";
+import {
+  ceremonyReason,
+  encodeCredential,
+  mountPasskey,
+  registerPasskeyPrfHandler,
+  passkeyPrfOutput,
+  readPasskeyContract,
+  runPasskeyCeremony,
+} from "./passkey";
 import type { PasskeyContract, PasskeyPrfHandler, PasskeyPrfResult, PasskeyRealm } from "./types";
 
 const OPTIONS_PATH = "/auth/passkey/options";
@@ -634,7 +642,7 @@ const REGISTRATION: PasskeyContract = { ...CEREMONY, mode: "registration", redir
 const prfDisposers: Array<() => void> = [];
 
 function handlePrf(handler: PasskeyPrfHandler): () => void {
-  const dispose = onPasskeyPrf(handler);
+  const dispose = registerPasskeyPrfHandler(handler);
   prfDisposers.push(dispose);
   return dispose;
 }
@@ -691,7 +699,7 @@ describe("runPasskeyCeremony — PRF salts reach the authenticator as bytes", ()
   });
 });
 
-describe("onPasskeyPrf — the page receives the output before it navigates", () => {
+describe("registerPasskeyPrfHandler — the page receives the output before it navigates", () => {
   it("hands the handler the mode, the credential id and the 32-byte output after verification and before navigation", async () => {
     const { realm, requests, navigations } = answering(
       PRF_REQUEST_OPTIONS,

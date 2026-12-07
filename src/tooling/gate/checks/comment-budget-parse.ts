@@ -1,4 +1,4 @@
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { LEDGER_ID, ledgerIdMessage } from "./ledger-ids";
 import { findComments, findStylesheetComments } from "./source-scan";
@@ -15,7 +15,7 @@ const UNACTIONABLE = /\b(TODO|FIXME|XXX)\b/;
 /** A tooling suppression or a compiler pragma — input that happens to use comment syntax. */
 const TOOLING = /^(?:oxlint-|eslint-|biome-ignore|prettier-ignore|@ts-|@jsx[A-Za-z]+\b|global\b|globals\b)/;
 
-/** The `/* <marker>: <rule> — <reason> *​/` form `suppressedBy` reads. */
+/** The `/* <marker>: <rule> — <reason> *​/` form `createSuppressionReader` reads. */
 const SUPPRESSION = /^\/\*\s*[a-z][a-z0-9-]*:\s*\S+\s+—\s+\S/;
 
 /** A TypeScript triple-slash directive — compiler input in comment syntax. */
@@ -109,18 +109,18 @@ function judgeBlock(file: string, span: CommentSpan, stylesheet: boolean): Findi
   const tsdoc = !stylesheet && span.text.startsWith("/**");
   const findings: Finding[] = [];
   if (BANNER.test(span.text.trim())) {
-    findings.push(fail("section banner — file structure is what files and exports are for", { file, line: span.line }));
+    findings.push(createFailure("section banner — file structure is what files and exports are for", { file, line: span.line }));
   }
   if (lines > (tsdoc ? 1 : 2)) {
     findings.push(
       tsdoc
-        ? fail(`TSDoc spans ${lines} lines — the comment budget permits one`, {
+        ? createFailure(`TSDoc spans ${lines} lines — the comment budget permits one`, {
             rule: "code-rules-comment-budget",
             file,
             line: span.line,
             detail: ["cut it to one sentence on one line, or delete it — a claim about behaviour belongs in a test"],
           })
-        : fail(`inline why spans ${lines} lines — the comment budget caps one at two`, {
+        : createFailure(`inline why spans ${lines} lines — the comment budget caps one at two`, {
             rule: "code-rules-comment-budget",
             file,
             line: span.line,
@@ -130,7 +130,7 @@ function judgeBlock(file: string, span: CommentSpan, stylesheet: boolean): Findi
   }
   for (const tag of stylesheet ? [] : rejectedTags(span)) {
     findings.push(
-      fail(`\`@${tag}\` — the comment budget permits only ${PERMITTED_FORMS}`, {
+      createFailure(`\`@${tag}\` — the comment budget permits only ${PERMITTED_FORMS}`, {
         rule: "code-rules-comment-budget",
         file,
         line: span.line,
@@ -143,10 +143,10 @@ function judgeBlock(file: string, span: CommentSpan, stylesheet: boolean): Findi
 
 function judgeLine(file: string, span: CommentSpan): Finding[] {
   if (BANNER.test(span.text.trim())) {
-    return [fail("section banner — file structure is what files and exports are for", { file, line: span.line })];
+    return [createFailure("section banner — file structure is what files and exports are for", { file, line: span.line })];
   }
   if (COMMENTED_OUT.some((pattern) => pattern.test(span.text.trim()))) {
-    return [fail("commented-out code — git holds it", { file, line: span.line })];
+    return [createFailure("commented-out code — git holds it", { file, line: span.line })];
   }
   return [];
 }
@@ -219,7 +219,7 @@ function judgeGloss(file: string, source: string, span: CommentSpan): Finding[] 
   if (!spellsTheNameBack || adds.length > 1) return [];
 
   return [
-    fail(`\`${field}\` — the gloss spells the field name back, which the comment budget has no room for`, {
+    createFailure(`\`${field}\` — the gloss spells the field name back, which the comment budget has no room for`, {
       rule: "code-rules-field-gloss",
       file,
       line: span.line,
@@ -233,7 +233,7 @@ function judgeLedgerId(file: string, span: CommentSpan): Finding[] {
   if (match === null) return [];
   const line = span.line + (span.text.slice(0, match.index).match(/\n/g)?.length ?? 0);
   return [
-    fail(ledgerIdMessage(match[0], "a comment"), {
+    createFailure(ledgerIdMessage(match[0], "a comment"), {
       rule: "code-rules-comment-forbidden",
       file,
       line,
@@ -250,7 +250,7 @@ function judgeTally(file: string, span: CommentSpan): Finding[] {
   if (ENUMERATION.test(text.slice(match.index + match[0].length))) return [];
 
   return [
-    fail(`inventory count \`${match[0]}\` — a comment records that a thing exists, not how many`, {
+    createFailure(`inventory count \`${match[0]}\` — a comment records that a thing exists, not how many`, {
       file,
       line: span.line,
       detail: ["drop the count, or name the items so a reader catches the drift on the line"],
@@ -273,7 +273,7 @@ function judgeRuns(file: string, source: string, spans: readonly CommentSpan[], 
     const head = run[0];
     if (run.length >= 3 && head !== undefined && !(licensed && head === owned[0])) {
       findings.push(
-        fail(`${run.length} consecutive \`//\` lines — the comment budget caps an inline why at two`, {
+        createFailure(`${run.length} consecutive \`//\` lines — the comment budget caps an inline why at two`, {
           rule: "code-rules-comment-budget",
           file,
           line: head.line,
@@ -302,7 +302,7 @@ export function validateCommentBudget(file: string, source: string, licensed = f
     ...(span.kind === "block"
       ? [...judgeBlock(file, span, stylesheet), ...(stylesheet ? [] : judgeGloss(file, source, span))]
       : judgeLine(file, span)),
-    ...(UNACTIONABLE.test(span.text) ? [fail("`TODO`/`FIXME`/`XXX` in a comment — open a ledger task", { file, line: span.line })] : []),
+    ...(UNACTIONABLE.test(span.text) ? [createFailure("`TODO`/`FIXME`/`XXX` in a comment — open a ledger task", { file, line: span.line })] : []),
     ...judgeTally(file, span),
   ]);
   // A tooling directive is exempt from the budget, not from this: its reason is a comment like any other.

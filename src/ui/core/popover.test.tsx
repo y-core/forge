@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, tagOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Popover } from "./popover";
 
@@ -11,21 +11,21 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
 
 describe("Popover", () => {
   it("is the containing block its content is positioned against", async () => {
-    expect(classesOf(await render(<Popover />))).toEqual(["relative", "inline-block"]);
+    expect(readClasses(await render(<Popover />))).toEqual(["relative", "inline-block"]);
   });
 
   it("names itself on the slot attribute and carries nothing else of its own", async () => {
-    expect(attrsOf(await render(<Popover />))).toEqual({ "data-slot": "popover" });
+    expect(readAttributes(await render(<Popover />))).toEqual({ "data-slot": "popover" });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Popover class='my-popover' />)).at(-1)).toBe("my-popover");
+    expect(readClasses(await render(<Popover class='my-popover' />)).at(-1)).toBe("my-popover");
   });
 });
 
 describe("Popover.Trigger", () => {
   it("toggles the content through the native invoker command, and never takes the content's id as its own", async () => {
-    expect(attrsOf(await render(<Popover.Trigger for='menu-1'>Open</Popover.Trigger>))).toEqual({
+    expect(readAttributes(await render(<Popover.Trigger for='menu-1'>Open</Popover.Trigger>))).toEqual({
       type: "button",
       "data-slot": "popover-trigger",
       command: "toggle-popover",
@@ -37,13 +37,13 @@ describe("Popover.Trigger", () => {
   });
 
   it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    const classes = classesOf(await render(<Popover.Trigger for='p' />));
+    const classes = readClasses(await render(<Popover.Trigger for='p' />));
 
     for (const token of ["h-control-sm", "focus-ring", "border-transparent", "cursor-pointer", "list-none"]) expect(classes).toContain(token);
   });
 
   it("lets a caller's padding evict the box's own while the height stays", async () => {
-    const classes = classesOf(await render(<Popover.Trigger for='p' class='px-6' />));
+    const classes = readClasses(await render(<Popover.Trigger for='p' class='px-6' />));
 
     for (const token of ["px-6", "h-control-sm"]) expect(classes).toContain(token);
     expect(classes).not.toContain("px-3");
@@ -51,7 +51,7 @@ describe("Popover.Trigger", () => {
 
   it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
     for (const shape of ["default", "icon", "circle"] as const) {
-      expect(classesOf(await render(<Popover.Trigger for='p' shape={shape} />))).toContain("h-control-sm");
+      expect(readClasses(await render(<Popover.Trigger for='p' shape={shape} />))).toContain("h-control-sm");
     }
     // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
     void (<Popover.Trigger for='p' shape='square' />);
@@ -63,24 +63,24 @@ describe("Popover.Trigger", () => {
         <svg class='size-4' />
       </Popover.Trigger>,
     );
-    const classes = classesOf(html);
+    const classes = readClasses(html);
 
     for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
     expect(classes).not.toContain("px-3");
-    expect(attrsOf(html)).not.toHaveProperty("shape");
+    expect(readAttributes(html)).not.toHaveProperty("shape");
   });
 
   it("keeps its own slot token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Popover.Trigger for='p' data-slot='rail-tool' />), "data-slot")).toBe("popover-trigger rail-tool");
+    expect(readAttribute(await render(<Popover.Trigger for='p' data-slot='rail-tool' />), "data-slot")).toBe("popover-trigger rail-tool");
   });
 
   it("treats an empty inherited token as none rather than emitting a trailing space", async () => {
-    expect(attrOf(await render(<Popover.Trigger for='p' data-slot='' />), "data-slot")).toBe("popover-trigger");
+    expect(readAttribute(await render(<Popover.Trigger for='p' data-slot='' />), "data-slot")).toBe("popover-trigger");
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
     expect(
-      classesOf(
+      readClasses(
         await render(
           <Popover.Trigger for='menu-1' class='my-trigger'>
             Click
@@ -109,7 +109,7 @@ describe("Popover.Content", () => {
 
   it("is a native popover carrying the scope its controller resumes from, placed bottom-start unless told otherwise", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Popover.Content id='menu-1' label='Tools'>
             Items
@@ -130,19 +130,19 @@ describe("Popover.Content", () => {
 
   it("states the align it was given, which is all that distinguishes one placement from another", async () => {
     for (const align of ALIGNS) {
-      expect(attrOf(await render(<Popover.Content id='menu-1' label='Tools' align={align} />), "data-align")).toBe(align);
+      expect(readAttribute(await render(<Popover.Content id='menu-1' label='Tools' align={align} />), "data-align")).toBe(align);
     }
   });
 
   it("states the side it was given on every physical axis", async () => {
     for (const side of SIDES) {
-      expect(attrOf(await render(<Popover.Content id='menu-1' label='Tools' side={side} />), "data-side")).toBe(side);
+      expect(readAttribute(await render(<Popover.Content id='menu-1' label='Tools' side={side} />), "data-side")).toBe(side);
     }
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
     expect(
-      classesOf(
+      readClasses(
         await render(
           <Popover.Content id='menu-1' label='Tools' class='w-64'>
             Items
@@ -165,7 +165,7 @@ describe("Popover composition", () => {
     );
 
     expect([...html.matchAll(/data-slot="([^"]*)"/g)].map((match) => match[1])).toEqual(["popover", "popover-trigger", "popover-content"]);
-    expect(attrOf(html, "commandfor", 'data-slot="popover-trigger"')).toBe(attrOf(html, "id", 'data-slot="popover-content"'));
+    expect(readAttribute(html, "commandfor", 'data-slot="popover-trigger"')).toBe(readAttribute(html, "id", 'data-slot="popover-content"'));
   });
 
   it("gives the trigger an aria-haspopup naming the role its aria-controls target actually carries", async () => {
@@ -177,16 +177,16 @@ describe("Popover composition", () => {
         </Popover.Content>
       </Popover>,
     );
-    const target = attrOf(html, "aria-controls", 'data-slot="popover-trigger"');
+    const target = readAttribute(html, "aria-controls", 'data-slot="popover-trigger"');
 
-    expect(attrOf(html, "role", `id="${target}"`)).toBe("dialog");
-    expect(attrOf(html, "aria-haspopup", 'data-slot="popover-trigger"')).toBe(attrOf(html, "role", `id="${target}"`));
+    expect(readAttribute(html, "role", `id="${target}"`)).toBe("dialog");
+    expect(readAttribute(html, "aria-haspopup", 'data-slot="popover-trigger"')).toBe(readAttribute(html, "role", `id="${target}"`));
   });
 });
 
 describe("Popover.Content — the name a reader entering the panel gets", () => {
   it("resolves a literal label into the name, which role=dialog takes only from the author", async () => {
-    expect(attrOf(await render(<Popover.Content id='p' label='Share link' />), "aria-label")).toBe("Share link");
+    expect(readAttribute(await render(<Popover.Content id='p' label='Share link' />), "aria-label")).toBe("Share link");
   });
 
   it("points at an element the same output carries, when the name is a reference", async () => {
@@ -200,14 +200,14 @@ describe("Popover.Content — the name a reader entering the panel gets", () => 
         </Popover.Content>
       </Popover>,
     );
-    const named = attrOf(html, "aria-labelledby", 'data-slot="popover-content"');
+    const named = readAttribute(html, "aria-labelledby", 'data-slot="popover-content"');
 
     expect(named).toBe("p-trigger");
-    expect(tagOf(html, `id="${named}"`)).not.toBe("");
+    expect(findTag(html, `id="${named}"`)).not.toBe("");
   });
 
   it("keeps role off its props, so the trigger's aria-haspopup cannot be made to lie", async () => {
-    expect(attrOf(await render(<Popover.Content id='p' label='Tools' />), "role")).toBe("dialog");
+    expect(readAttribute(await render(<Popover.Content id='p' label='Tools' />), "role")).toBe("dialog");
     // @ts-expect-error -- `role` is not a `Popover.Content` prop
     expect(<Popover.Content id='p' label='Tools' role='menu' />).toBeDefined();
   });

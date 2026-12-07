@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
@@ -54,7 +54,7 @@ export const SignupView: FC<SignupViewProps> = ({
           action={submitPath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
-          {...hxAttrs({ post: submitPath, target: `#${AUTH_SIGNUP_ID}`, swap: "outerHTML" })}
+          {...createHxAttrs({ post: submitPath, target: `#${AUTH_SIGNUP_ID}`, swap: "outerHTML" })}
           class='flex flex-col gap-6'>
           {error === undefined ? null : (
             <Alert tone='destructive'>

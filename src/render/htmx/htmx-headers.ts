@@ -10,11 +10,15 @@ function readHxRequestType(c: RequestContext<any, any>): HxRequest["requestType"
   return value === "full" || value === "partial" ? value : "";
 }
 
-/** Reads every `HX-*` header of a request into one object. @public */
+/** Reads every `HX-*` header of a request into one object, queuing `Vary` on each header it reads. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant for header reading
 export function readHxRequest(c: RequestContext<any, any>): HxRequest {
+  const enabled = isHxRequest(c);
+  for (const name of ["HX-Boosted", "HX-Source", "HX-Target", "HX-Request-Type", "HX-Current-URL"]) {
+    setPendingHeader(c, "vary", name, { append: true });
+  }
   return {
-    enabled: isHxRequest(c),
+    enabled,
     boosted: c.request.headers.get("HX-Boosted") === "true",
     source: c.request.headers.get("HX-Source") ?? "",
     target: c.request.headers.get("HX-Target") ?? "",
@@ -31,26 +35,30 @@ export function isPartial(c: RequestContext<any, any>): boolean {
   return hx && c.request.headers.get("HX-Request-Type") === "partial";
 }
 
-/** True when the request came from an `hx-boost`ed element. @public */
+/** True when the request came from an `hx-boost`ed element; queues `Vary: HX-Boosted`. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
 export function isBoosted(c: RequestContext<any, any>): boolean {
+  setPendingHeader(c, "vary", "HX-Boosted", { append: true });
   return c.request.headers.get("HX-Boosted") === "true";
 }
 
-/** The `tag#id` identifier of the element that issued the request, or `""`. @public */
+/** The `tag#id` identifier of the element that issued the request, or `""`; queues `Vary: HX-Source`. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
-export function hxSource(c: RequestContext<any, any>): string {
+export function readHxSource(c: RequestContext<any, any>): string {
+  setPendingHeader(c, "vary", "HX-Source", { append: true });
   return c.request.headers.get("HX-Source") ?? "";
 }
 
-/** The `tag#id` identifier of the element the response is swapped into, or `""`. @public */
+/** The `tag#id` identifier of the element the response is swapped into, or `""`; queues `Vary: HX-Target`. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
-export function hxTarget(c: RequestContext<any, any>): string {
+export function readHxTarget(c: RequestContext<any, any>): string {
+  setPendingHeader(c, "vary", "HX-Target", { append: true });
   return c.request.headers.get("HX-Target") ?? "";
 }
 
-/** The browser URL the request was made from, or `""`. @public */
+/** The browser URL the request was made from, or `""`; queues `Vary: HX-Current-URL`. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
-export function hxCurrentUrl(c: RequestContext<any, any>): string {
+export function readHxCurrentUrl(c: RequestContext<any, any>): string {
+  setPendingHeader(c, "vary", "HX-Current-URL", { append: true });
   return c.request.headers.get("HX-Current-URL") ?? "";
 }

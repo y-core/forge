@@ -4,55 +4,55 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
-import { createMethodFilter, routePaths } from "./filter";
+import { createMethodFilter, listRoutePaths } from "./filter";
 import { get, post, Route, route } from "./mod";
 
-describe("routePaths", () => {
+describe("listRoutePaths", () => {
   const routes = route({ home: get("/"), save: post("/api/save"), importDoc: post("/api/import"), any: new Route("ANY", "/api/any") });
 
   it("returns POST source paths in declaration order, including ANY routes", () => {
-    expect(routePaths(routes, { method: "POST" })).toEqual(["/api/save", "/api/import", "/api/any"]);
+    expect(listRoutePaths(routes, { method: "POST" })).toEqual(["/api/save", "/api/import", "/api/any"]);
   });
 
   it("returns GET source paths, including ANY routes", () => {
-    expect(routePaths(routes, { method: "GET" })).toEqual(["/", "/api/any"]);
+    expect(listRoutePaths(routes, { method: "GET" })).toEqual(["/", "/api/any"]);
   });
 
   it("returns only declared-ANY source paths for the ANY filter", () => {
-    expect(routePaths(routes, { method: "ANY" })).toEqual(["/api/any"]);
+    expect(listRoutePaths(routes, { method: "ANY" })).toEqual(["/api/any"]);
   });
 
   it("excludes a route declared for another concrete method", () => {
     const getOnly = route({ home: get("/"), save: post("/api/save") });
-    expect(routePaths(getOnly, { method: "POST" })).toEqual(["/api/save"]);
+    expect(listRoutePaths(getOnly, { method: "POST" })).toEqual(["/api/save"]);
   });
 
   it("returns every path when no filter is given", () => {
-    expect(routePaths(routes)).toEqual(["/", "/api/save", "/api/import", "/api/any"]);
+    expect(listRoutePaths(routes)).toEqual(["/", "/api/save", "/api/import", "/api/any"]);
   });
 
   it("recurses into nested route maps", () => {
     const nested = route({ top: get("/top"), api: route({ save: post("/api/save"), importDoc: post("/api/import") }) });
-    expect(routePaths(nested, { method: "POST" })).toEqual(["/api/save", "/api/import"]);
-    expect(routePaths(nested)).toEqual(["/top", "/api/save", "/api/import"]);
+    expect(listRoutePaths(nested, { method: "POST" })).toEqual(["/api/save", "/api/import"]);
+    expect(listRoutePaths(nested)).toEqual(["/top", "/api/save", "/api/import"]);
   });
 
   it("does not throw when a nested branch contributes nothing but the top level still matches", () => {
     const nested = route({ save: post("/api/save"), reads: route({ load: get("/api/load") }) });
-    expect(routePaths(nested, { method: "POST" })).toEqual(["/api/save"]);
+    expect(listRoutePaths(nested, { method: "POST" })).toEqual(["/api/save"]);
   });
 
   it("throws when a method filter matches no route in a non-empty map", () => {
     const readOnly = route({ home: get("/"), load: get("/api/load") });
-    expect(() => routePaths(readOnly, { method: "POST" })).toThrow('no route serves method "POST"');
+    expect(() => listRoutePaths(readOnly, { method: "POST" })).toThrow('no route serves method "POST"');
   });
 
   it("returns an empty array for an empty route map", () => {
-    expect(routePaths(route({}))).toEqual([]);
+    expect(listRoutePaths(route({}))).toEqual([]);
   });
 
   it("does not throw for a filtered empty route map", () => {
-    expect(routePaths(route({}), { method: "POST" })).toEqual([]);
+    expect(listRoutePaths(route({}), { method: "POST" })).toEqual([]);
   });
 });
 
@@ -112,14 +112,14 @@ describe("createMethodFilter", () => {
     expect(ran).toBe(1);
   });
 
-  it("keeps a routePaths(POST) loop off the GET half of an ANY route", async () => {
+  it("keeps a listRoutePaths(POST) loop off the GET half of an ANY route", async () => {
     const routes = route({ health: new Route("ANY", "/health"), save: post("/api/save") });
-    expect(routePaths(routes, { method: "POST" })).toEqual(["/health", "/api/save"]);
+    expect(listRoutePaths(routes, { method: "POST" })).toEqual(["/health", "/api/save"]);
 
     const app = new Forge();
     mapHandler(app, "ANY", "/health", () => new Response("ok"));
     mapHandler(app, "POST", "/api/save", () => new Response("saved"));
-    for (const path of routePaths(routes, { method: "POST" })) {
+    for (const path of listRoutePaths(routes, { method: "POST" })) {
       app.use(path, createMethodFilter("POST", deny));
     }
 

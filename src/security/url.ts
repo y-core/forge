@@ -1,4 +1,4 @@
-import { safeCheck, v } from "../validation/mod";
+import { createVouchedCheck, v } from "../validation/mod";
 import type { BaseUrlConfig, DeriveAllowedOriginsOptions, ParsedUrl } from "./types";
 
 /** The loopback exception every https requirement here states. @internal */
@@ -10,7 +10,7 @@ export const BaseUrlConfigSchema = v.pipe(
   v.url(),
   // The message names the requirement, never the env key that supplies the value: which key that is
   // belongs to the consumer, and the refusal's own `<field>:` prefix already locates it.
-  safeCheck((urlStr: string) => {
+  createVouchedCheck((urlStr: string) => {
     try {
       return isHttpsOrLoopback(new URL(urlStr));
     } catch {

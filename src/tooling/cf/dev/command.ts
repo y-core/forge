@@ -2,7 +2,7 @@ import { lstatSync, rmSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import process, { exit } from "node:process";
 
-import { secretBindingNames } from "../../../config/secrets";
+import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
@@ -11,13 +11,13 @@ import type { CliContext, CommandBase, SpawnSync } from "../../cli/types";
 import { PLAIN } from "../../term/color";
 import { readDeployment } from "../config/environment";
 import type { WranglerDeployment } from "../config/types";
-import { describeSecretsProblem, judgeSecretsConfig } from "../secrets/config";
+import { describeSecretsProblem, assessSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { emptyEnvFile } from "../secrets/env-file";
-import { fixtureEnv } from "../secrets/fixture-env";
+import { loadFixtureEnv } from "../secrets/fixture-env";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { localSecretPaths, readProvided, syncGenerated } from "../secrets/local";
-import { localSecretStatus, renderSecretStatus } from "../secrets/status";
+import { assessLocalSecrets, renderSecretStatus } from "../secrets/status";
 import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
 import { locateWorkerConfig } from "./deploy";
@@ -94,7 +94,7 @@ function clearState(configDir: string, persistTo: string): void {
 }
 
 function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinitions, prefix: string): void {
-  const problems = judgeSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
+  const problems = assessSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
   if (problems.length === 0) return;
   throw new CliError(
     "invalid-args",
@@ -103,7 +103,7 @@ function refuseConfigDrift(config: WranglerConfig, definitions: SecretDefinition
 }
 
 function refuseNotReady(io: DevIO, configPath: string, definitions: SecretDefinitions, config: WranglerConfig): never {
-  const report = localSecretStatus({ configPath, definitions, config });
+  const report = assessLocalSecrets({ configPath, definitions, config });
   io.stderr(renderSecretStatus(report, { style: io.ctx?.err ?? PLAIN, ...(io.ctx === undefined ? {} : { width: io.ctx.width }) }));
   return io.quit(1);
 }
@@ -116,7 +116,7 @@ function localValues(io: DevIO, configPath: string, definitions: SecretDefinitio
   const file = relative(dirname(configPath), localSecretPaths(configPath).generated);
   if (generated.length > 0) io.stdout(`generated ${generated.join(", ")} into ${file}`);
   if (pruned.length > 0) io.stdout(`pruned ${pruned.join(", ")} from ${file}: no key root declares it`);
-  if (localSecretStatus({ configPath, definitions, config }).remaining > 0) refuseNotReady(io, configPath, definitions, config);
+  if (assessLocalSecrets({ configPath, definitions, config }).remaining > 0) refuseNotReady(io, configPath, definitions, config);
   const provided = readProvided(configPath, definitions);
   if (!provided.ok) refuseNotReady(io, configPath, definitions, config);
   return { ...values, ...provided.data };
@@ -130,9 +130,9 @@ async function secretValues(
   flags: { secrets: string | undefined; fixtures: boolean },
 ): Promise<Record<string, string>> {
   if (!flags.fixtures) return localValues(io, configPath, definitions, config);
-  const selectors = new Set(secretBindingNames(definitions).selectors);
+  const selectors = new Set(listSecretBindingNames(definitions).selectors);
   try {
-    const { env } = await fixtureEnv(configPath, flags.secrets === undefined ? {} : { module: flags.secrets });
+    const { env } = await loadFixtureEnv(configPath, flags.secrets === undefined ? {} : { module: flags.secrets });
     return Object.fromEntries(Object.entries(env).filter(([name]) => !selectors.has(name)));
   } catch (error) {
     if (!(error instanceof Error)) throw error;
@@ -174,7 +174,7 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string): CommandBase {
         );
       }
       const definitions = await declaration(configPath, flags.secrets);
-      const names = definitions === undefined ? { required: [], selectors: [] } : secretBindingNames(definitions);
+      const names = definitions === undefined ? { required: [], selectors: [] } : listSecretBindingNames(definitions);
       refuseOwnedVars(profile, new Set([...names.required, ...names.selectors, ...(served.data.effective.secrets?.required ?? []), SITE_ORIGIN]));
       let values: Record<string, string> = {};
       if (definitions !== undefined) {

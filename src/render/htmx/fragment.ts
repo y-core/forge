@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
-import { rawHtml } from "../../html/html";
+import { markSafeHtml } from "../../html/html";
 import { ANNOUNCE_FAILURE_ATTR } from "../../ui/contracts/announcer-contract";
 import type { FragmentOptions } from "./types";
 
@@ -18,13 +18,13 @@ export function renderSuccess(message: string, options?: FragmentOptions): SafeH
   if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(attr)) {
     throw new Error(`Invalid successAttr: ${attr}`);
   }
-  return rawHtml(`<div class="${cls}" ${attr}><p>${escapeHtml(message)}</p></div>`);
+  return markSafeHtml(`<div class="${cls}" ${attr}><p>${escapeHtml(message)}</p></div>`);
 }
 
 const VALIDATION_LEAD = "Please correct the following fields.";
 
 function failureBanner(cls: string, announced: string, body: string): SafeHtml {
-  return rawHtml(`<div class="${cls}" ${ANNOUNCE_FAILURE_ATTR}="${escapeHtml(announced)}">${body}</div>`);
+  return markSafeHtml(`<div class="${cls}" ${ANNOUNCE_FAILURE_ATTR}="${escapeHtml(announced)}">${body}</div>`);
 }
 
 /** Renders an HTML error banner with an escaped message and optional custom class, marked so the announcer speaks the message. @public */

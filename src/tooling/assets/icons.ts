@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { IconLink } from "../../assets/types";
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import { rasterizer } from "./peers";
 import type { IconOutput, IconsConfig } from "./types";
 
@@ -12,16 +12,16 @@ function normalisePrefix(prefix: string | undefined): string {
 }
 
 /** Where an icon output is written and the URL path it is served from, given the config's prefix. @public */
-export function iconTarget(config: IconsConfig, output: IconOutput): { dir: string; path: string } {
+export function resolveIconTarget(config: IconsConfig, output: IconOutput): { dir: string; path: string } {
   const prefix = output.root ? "" : normalisePrefix(config.publicPrefix);
-  return { dir: safeJoin(config.outDir, prefix.slice(1)), path: `${prefix}/${output.file}` };
+  return { dir: joinWithinBase(config.outDir, prefix.slice(1)), path: `${prefix}/${output.file}` };
 }
 
 /** The head links a configured icon set needs, so the markup and the files derive from one list. @public */
-export function iconLinks(config: IconsConfig): IconLink[] {
+export function listIconLinks(config: IconsConfig): IconLink[] {
   const links: IconLink[] = [];
   for (const output of config.outputs) {
-    const { path: href } = iconTarget(config, output);
+    const { path: href } = resolveIconTarget(config, output);
     switch (output.kind) {
       case "svg":
         links.push({ rel: "icon", href, type: "image/svg+xml" });
@@ -44,7 +44,7 @@ export function iconLinks(config: IconsConfig): IconLink[] {
 /** Writes every configured icon output, loading the optional `sharp` dependency only when a `png` or `ico` output is configured. @public */
 export async function buildIcons(config: IconsConfig): Promise<void> {
   const src = readFileSync(config.src, "utf-8");
-  for (const dir of new Set(config.outputs.map((output) => iconTarget(config, output).dir))) {
+  for (const dir of new Set(config.outputs.map((output) => resolveIconTarget(config, output).dir))) {
     mkdirSync(dir, { recursive: true });
   }
 
@@ -72,7 +72,7 @@ export async function buildIcons(config: IconsConfig): Promise<void> {
   const manifestPngs = config.outputs.filter((o): o is Extract<IconOutput, { kind: "png" }> => o.kind === "png" && !!o.manifest);
 
   for (const o of config.outputs) {
-    const dest = safeJoin(iconTarget(config, o).dir, o.file);
+    const dest = joinWithinBase(resolveIconTarget(config, o).dir, o.file);
     switch (o.kind) {
       case "svg":
         writeFileSync(dest, faviconSvg);
@@ -104,7 +104,7 @@ function renderManifest(config: IconsConfig, pngs: Array<Extract<IconOutput, { k
       // otherwise launch an installed app into that prefix rather than the site root.
       start_url: "/",
       scope: "/",
-      icons: pngs.map((png) => ({ src: iconTarget(config, png).path, sizes: `${png.size}x${png.size}`, type: "image/png" })),
+      icons: pngs.map((png) => ({ src: resolveIconTarget(config, png).path, sizes: `${png.size}x${png.size}`, type: "image/png" })),
       ...(target ? { share_target: { action: target.action, method: target.method, enctype: target.enctype, params: target.params } } : {}),
     },
     null,

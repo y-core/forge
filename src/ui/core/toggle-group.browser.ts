@@ -36,7 +36,7 @@ async function install(page: Page, css: string): Promise<void> {
     style.textContent = rule;
     document.head.append(style);
 
-    const signals = window.forgeSignals.signalRecord({ choice: "alpha" });
+    const signals = window.forgeSignals.createSignalRecord({ choice: "alpha" });
     window.forgeResume.registerScope("demo", { eager: true, setup: ({ root }) => window.forgeBind.bindControls(root, signals) });
     window.forgeResume.resume();
   }, css);

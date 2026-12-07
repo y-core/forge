@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { oklchToSrgb, parseColor, toHex } from "./color";
+import { oklchToSrgb, parseColor, convertRgbToHex } from "./color";
 
 describe("oklchToSrgb()", () => {
   it("converts emerald-600 to a green-ish sRGB hex", () => {
-    const hex = toHex(oklchToSrgb(0.596, 0.145, 163.225));
+    const hex = convertRgbToHex(oklchToSrgb(0.596, 0.145, 163.225));
     expect(hex).toHaveLength(7);
     expect(hex.startsWith("#")).toBe(true);
     const r = Number.parseInt(hex.slice(1, 3), 16);
@@ -16,15 +16,15 @@ describe("oklchToSrgb()", () => {
   });
 
   it("converts pure black", () => {
-    expect(toHex(oklchToSrgb(0, 0, 0))).toBe("#000000");
+    expect(convertRgbToHex(oklchToSrgb(0, 0, 0))).toBe("#000000");
   });
 
   it("converts pure white", () => {
-    expect(toHex(oklchToSrgb(1, 0, 0))).toBe("#ffffff");
+    expect(convertRgbToHex(oklchToSrgb(1, 0, 0))).toBe("#ffffff");
   });
 
   it("clips an out-of-gamut high-chroma color without throwing", () => {
-    const hex = toHex(oklchToSrgb(0.5, 0.4, 30));
+    const hex = convertRgbToHex(oklchToSrgb(0.5, 0.4, 30));
     expect(hex).toHaveLength(7);
     expect(hex.startsWith("#")).toBe(true);
     expect(/^#[0-9a-f]{6}$/.test(hex)).toBe(true);
@@ -119,7 +119,7 @@ describe("parseColor()", () => {
   it("color-mix(in oklch, white 50%, black) produces a mid-gray", () => {
     const rgb = parseColor("color-mix(in oklch, oklch(1 0 0) 50%, oklch(0 0 0))");
     expect(rgb).not.toBeNull();
-    const hex = toHex(rgb!);
+    const hex = convertRgbToHex(rgb!);
     const r = Number.parseInt(hex.slice(1, 3), 16);
     const g = Number.parseInt(hex.slice(3, 5), 16);
     const b = Number.parseInt(hex.slice(5, 7), 16);
@@ -130,19 +130,19 @@ describe("parseColor()", () => {
   });
 });
 
-describe("toHex()", () => {
+describe("convertRgbToHex()", () => {
   it("formats [0, 1, 0.5] as #00ff80", () => {
-    expect(toHex([0, 1, 0.5])).toBe("#00ff80");
+    expect(convertRgbToHex([0, 1, 0.5])).toBe("#00ff80");
   });
 
   it("appends the alpha byte only when alpha is below 1", () => {
-    expect(toHex([0, 0, 0, 0.28])).toBe("#00000047");
-    expect(toHex([0, 1, 0.5, 1])).toBe("#00ff80");
-    expect(toHex([0, 0, 0, 0])).toBe("#00000000");
+    expect(convertRgbToHex([0, 0, 0, 0.28])).toBe("#00000047");
+    expect(convertRgbToHex([0, 1, 0.5, 1])).toBe("#00ff80");
+    expect(convertRgbToHex([0, 0, 0, 0])).toBe("#00000000");
   });
 
   it("round-trips a parsed alpha literal to 8-digit hex", () => {
-    expect(toHex(parseColor("rgb(0 0 0 / 0.28)")!)).toBe("#00000047");
-    expect(toHex(parseColor("#00000047")!)).toBe("#00000047");
+    expect(convertRgbToHex(parseColor("rgb(0 0 0 / 0.28)")!)).toBe("#00000047");
+    expect(convertRgbToHex(parseColor("#00000047")!)).toBe("#00000047");
   });
 });

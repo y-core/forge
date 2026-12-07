@@ -10,7 +10,7 @@ import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { Panel } from "./graphics";
 import { Link } from "./link";
 import { paginate } from "./paginate";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfDocument, PdfElement, PdfNode, PdfTextNode } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -19,7 +19,7 @@ function nodesOf(content: PdfContent): PdfNode[] {
   const cursor = createCursor(undefined);
   cursor.newPage();
   const from = cursor.pages.at(-1)?.nodes.length ?? 0;
-  for (const element of toPdfElements(content)) place(cursor, element, MEASURE);
+  for (const element of convertToPdfElements(content)) place(cursor, element, MEASURE);
   return (cursor.pages.at(-1)?.nodes ?? []).slice(from);
 }
 

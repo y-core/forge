@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "bun:test";
 
-import { classesOf, variantClasses } from "../../../testing/markup";
+import { readClasses, diffClasses } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import type { AuthFactorKind, AuthSecurityEvent, AuthSecurityEventType } from "../../types";
 import { attrOf, elementsOf, textOf, valuesOf } from "../web.fixture";
@@ -173,8 +173,8 @@ describe("SecurityEventListView", () => {
   it("composes the host's class onto the root after its own, so the host's width wins", async () => {
     const baseline = await render(<SecurityEventListView rows={[event()]} />);
     const html = await render(<SecurityEventListView rows={[event()]} class='max-w-none' />);
-    const ownWidths = classesOf(baseline, ROOT).filter((token) => token.startsWith("max-w-"));
-    expect({ ownWidths: ownWidths.length, change: variantClasses(html, baseline, ROOT), last: classesOf(html, ROOT).at(-1) }).toEqual({
+    const ownWidths = readClasses(baseline, ROOT).filter((token) => token.startsWith("max-w-"));
+    expect({ ownWidths: ownWidths.length, change: diffClasses(html, baseline, ROOT), last: readClasses(html, ROOT).at(-1) }).toEqual({
       ownWidths: 1,
       change: { added: ["max-w-none"], dropped: ownWidths },
       last: "max-w-none",

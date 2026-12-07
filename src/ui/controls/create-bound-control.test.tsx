@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf } from "../../testing/markup";
+import { readAttributes } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { CheckboxGroup as CoreCheckboxGroup } from "../core/checkbox-group";
 import { RadioGroup as CoreRadioGroup } from "../core/radio-group";
@@ -72,7 +72,7 @@ describe("createBoundItem", () => {
   const Item = createBoundItem((props: { name: string; value: string; id?: string }) => <input {...props} />);
 
   it("names the item after bind and stamps data-field and data-value", async () => {
-    expect(attrsOf(await render(<Item bind='plan' value='free' id='x' />))).toEqual({
+    expect(readAttributes(await render(<Item bind='plan' value='free' id='x' />))).toEqual({
       id: "x",
       name: "plan",
       value: "free",
@@ -82,7 +82,7 @@ describe("createBoundItem", () => {
   });
 
   it("lets a caller's name win over bind while data-field still follows bind", async () => {
-    expect(attrsOf(await render(<Item bind='plan' name='tier' value='free' />))).toEqual({
+    expect(readAttributes(await render(<Item bind='plan' name='tier' value='free' />))).toEqual({
       name: "tier",
       value: "free",
       "data-field": "plan",

@@ -67,9 +67,9 @@ of the same token. Verify the pair you shipped, not the token's light value.
 
 <!-- rule:forge-ui-not-color-alone --> Pair the token with an `Icon` and with text. On a field, carry it with both `data-invalid` and
 `aria-invalid`. **Each comes from its own mechanism**: `FormField`'s `invalid` prop puts `data-invalid` on the `<fieldset>` (through
-`stateAttrs`), while `aria-invalid` reaches the control only through its own `field` descriptor (`field={{ name, error }}`), which
-`fieldControlProps` merges when the message is not blank. Setting the root's `invalid` alone styles the field and announces nothing. A red `Alert`
-with no icon and no `Alert.Title` naming the failure is a color-only status.
+`createStateAttrs`), while `aria-invalid` reaches the control only through its own `field` descriptor (`field={{ name, error }}`), which
+`mergeFieldControlProps` merges when the message is not blank. Setting the root's `invalid` alone styles the field and announces nothing. A red
+`Alert` with no icon and no `Alert.Title` naming the failure is a color-only status.
 
 ### 1d. Focus stays visible
 
@@ -148,9 +148,9 @@ compound's default.
 submission is announced for you.
 
 <!-- rule:forge-ui-form-invalid-triple --> The first two come from **two different places**, and conflating them is the common bug: `FormField`'s
-`invalid` prop puts `data-invalid` on the `<fieldset>` via `stateAttrs`, while `aria-invalid` reaches the control only via `fieldControlProps`. A
-field marked `invalid` with a control that never went through `fieldControlProps` styles as invalid and announces nothing. The icon is yours to
-place, and it is what satisfies `forge-ui-not-color-alone`.
+`invalid` prop puts `data-invalid` on the `<fieldset>` via `createStateAttrs`, while `aria-invalid` reaches the control only via
+`mergeFieldControlProps`. A field marked `invalid` with a control that never went through `mergeFieldControlProps` styles as invalid and announces
+nothing. The icon is yours to place, and it is what satisfies `forge-ui-not-color-alone`.
 
 ### 1k. Current location and a drawer's way out
 
@@ -270,8 +270,8 @@ Render the real value, or render the empty state that `forge-ui-empty-state` req
 <!-- rule:forge-ui-catalog-wrong-unbound-input --> The `ui/core` base has no `bind` prop, so the signal has nothing to attach to.
 
 <!-- rule:forge-ui-form-otp-one-field --> `OtpInput` paints the cells; paste, autofill and the mobile keyboard work because there is one field, and
-the server validates it with `v.pipe(formDigits(), v.length(6))`. A per-cell array assembles its value client-side, which is exactly the value a
-no-script render loses.
+the server validates it with `v.pipe(createFormDigits(), v.length(6))`. A per-cell array assembles its value client-side, which is exactly the value
+a no-script render loses.
 
 ### 2j. A control chosen for what it claims
 

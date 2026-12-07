@@ -1,4 +1,4 @@
-import { asElement, eventTarget, ownerWindow } from "../../../../../ui/client/dom";
+import { convertToElement, readEventTarget, readOwnerWindow } from "../../../../../ui/client/dom";
 import { continueList, createMarkdownDraft, MARKDOWN_WRAP_KEYS, reviseMarkdownDraft, wrapSelection } from "../../../editing";
 import type { MarkdownTextareaOptions } from "./types";
 
@@ -18,7 +18,7 @@ function applyEdit(textarea: HTMLTextAreaElement, edit: TextareaEdit): void {
   const applied = edit.insert === "" ? doc.execCommand("delete") : doc.execCommand("insertText", false, edit.insert);
   if (!applied) {
     textarea.setRangeText(edit.insert, edit.from, edit.to, "end");
-    const { Event } = ownerWindow(textarea) as Window & typeof globalThis;
+    const { Event } = readOwnerWindow(textarea) as Window & typeof globalThis;
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   }
   if (edit.selection !== null) textarea.setSelectionRange(edit.selection.from, edit.selection.to);
@@ -49,10 +49,10 @@ export function mountMarkdownTextarea(root: HTMLElement, options: MarkdownTextar
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    const el = asElement(eventTarget(event));
+    const el = convertToElement(readEventTarget(event));
     if (!el?.matches(MARKDOWN_TEXTAREA)) return;
     const textarea = el as HTMLTextAreaElement;
-    const apple = APPLE_PLATFORM.test(ownerWindow(textarea).navigator.platform);
+    const apple = APPLE_PLATFORM.test(readOwnerWindow(textarea).navigator.platform);
     if (event.altKey || event.shiftKey || (apple ? event.ctrlKey : event.metaKey) || textarea.readOnly) return;
     const mod = apple ? event.metaKey : event.ctrlKey;
     const { onSubmit } = options;

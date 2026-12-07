@@ -4,7 +4,7 @@ import { DEFAULT_PDF_MAX_PAGES } from "./limits";
 import { embeddedWidth, linesOf, preferredWidth, widestOf, wordsOf } from "./measure";
 import { wrapBy } from "./text";
 import { resolveTracks, trackOffsets } from "./tracks";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type {
   BoxProps,
   DividerProps,
@@ -124,12 +124,12 @@ export function Text(props: TextProps): PdfElement {
 
 /** Stacks its children one under the next, with `gap` between them. @public */
 export function Stack(props: StackProps): PdfElement {
-  return stack(toPdfElements(props.children), props.gap ?? 0);
+  return stack(convertToPdfElements(props.children), props.gap ?? 0);
 }
 
 /** Sets its children side by side across its tracks, each in the room its track resolves to. @public */
 export function Row(props: RowProps): PdfElement {
-  const children = toPdfElements(props.children);
+  const children = convertToPdfElements(props.children);
   const gap = props.gap ?? 0;
   const tracks = props.tracks ?? children.map(() => 1);
   const boxesIn = (box: PdfBox): PdfBox[] => {
@@ -176,7 +176,7 @@ export function Row(props: RowProps): PdfElement {
 
 /** Insets its children from the box it was given, and stacks them. @public */
 export function Box(props: BoxProps): PdfElement {
-  const children = toPdfElements(props.children);
+  const children = convertToPdfElements(props.children);
   const padding = props.padding ?? 0;
   const inner = stack(children, props.gap ?? 0);
   return {
@@ -265,7 +265,7 @@ export function PageBreak(): PdfElement {
 
 /** Moves its children to the next page together rather than letting a break fall inside them. @public */
 export function KeepTogether(props: KeepTogetherProps): PdfElement {
-  const children = toPdfElements(props.children);
+  const children = convertToPdfElements(props.children);
   const inner = stack(children, props.gap ?? 0);
   return {
     ...pdfContainer(children),

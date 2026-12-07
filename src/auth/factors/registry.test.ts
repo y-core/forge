@@ -3,9 +3,9 @@ import { describe, expect, it } from "bun:test";
 import { err, ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Database } from "../../storage/db/types";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { AuthStoreError } from "../errors";
 import { createFactorStore } from "../stores/factors";
 import type { AuthFactor, AuthFactorKind, FactorStore } from "../types";
@@ -22,7 +22,7 @@ import type {
   EnrollableFactorService,
 } from "./types";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 
 function service(kind: AuthFactorKind, capabilities: { stepUp: boolean }, enrolment: "explicit" | "implicit"): AuthFactorService {
   const base = {
@@ -52,7 +52,7 @@ const TOTP_APP = service("totp-app", { stepUp: true }, "explicit") as AuthSecond
 
 function factor(kind: AuthFactorKind, confirmedAt: number | null): AuthFactor {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     userId: USER_ID,
     kind,
     secret: null,
@@ -396,7 +396,7 @@ describe("createFactorRegistry — resolving a second factor", () => {
 
 describe("createFactorRegistry — the query count", () => {
   it("issues exactly one factor-table statement for two offered second factors", async () => {
-    const db = fakeD1(() => []);
+    const db = createFakeD1(() => []);
     const store = createFactorStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
     await registry(offering([PASSKEY, TOTP_APP], ["totp-app"]), store).resolve(USER_ID);
     expect(db.calls).toHaveLength(1);
@@ -405,7 +405,7 @@ describe("createFactorRegistry — the query count", () => {
   });
 
   it("reads the confirmed kinds alone, so no sealed secret reaches the resolution", async () => {
-    const db = fakeD1(() => [{ kind: "totp-app", secret: new Uint8Array([1, 2, 3]), confirmed_at: 1 }]);
+    const db = createFakeD1(() => [{ kind: "totp-app", secret: new Uint8Array([1, 2, 3]), confirmed_at: 1 }]);
     const store = createFactorStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
     const resolved = await registry(offering([TOTP_APP]), store).resolve(USER_ID);
     expect({ selects: db.calls[0]?.sql.trimStart().startsWith("SELECT kind FROM auth_factors"), resolved }).toEqual({

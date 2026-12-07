@@ -1,5 +1,5 @@
 export { D1BackupError } from "./errors";
-export { latestD1Backup, listD1Backups } from "./list";
+export { findLatestD1Backup, listD1Backups } from "./list";
 export { readD1Backup } from "./sidecar";
 export type {
   BackupBucket,

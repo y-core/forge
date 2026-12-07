@@ -5,7 +5,7 @@ import * as v from "valibot";
 
 // src/validation/form-digits.ts
 var NON_DIGITS = /\D/g;
-function formDigits() {
+function createFormDigits() {
   return v.pipe(
     v.string(),
     v.transform((value) => value.replace(NON_DIGITS, ""))
@@ -14,10 +14,10 @@ function formDigits() {
 
 // src/validation/form-text.ts
 var CRLF = /\r\n/g;
-function formText() {
+function createFormText() {
   return v.pipe(v.string(), v.trim());
 }
-function formMultilineText() {
+function createFormMultilineText() {
   return v.pipe(
     v.string(),
     v.transform((value) => value.replace(CRLF, "\n")),
@@ -27,7 +27,7 @@ function formMultilineText() {
 
 // src/validation/safe-check.ts
 var VOUCHED = /* @__PURE__ */ new WeakMap();
-function safeCheck(requirement, message) {
+function createVouchedCheck(requirement, message) {
   VOUCHED.set(requirement, message);
   return v.check(requirement, message);
 }
@@ -47,10 +47,10 @@ function describeValidationIssue(issue) {
   return describeValidationField(issuePathSegments(issue));
 }
 export {
+  createFormDigits,
+  createFormMultilineText,
+  createFormText,
+  createVouchedCheck,
   describeValidationIssue,
-  formDigits,
-  formMultilineText,
-  formText,
-  safeCheck,
   v
 };

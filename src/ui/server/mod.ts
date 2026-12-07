@@ -1,5 +1,5 @@
-export { commandAttrs } from "./command-attrs";
-export { fieldAttr } from "./field-attr";
+export { createCommandAttrs } from "./command-attrs";
+export { createFieldAttr } from "./field-attr";
 export type { FlashMessage, FlashType } from "./types";
 export { Flash, FlashContainer, FlashOob } from "./flash";
 export type { FlashCookieOptions, Flasher } from "./types";

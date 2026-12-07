@@ -1,11 +1,11 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode, PropsWithChildren } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { blankMessage, FIELD_ITEM_SIZE, FieldDescription, FieldError, fieldDescribedBy, fieldItemId, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { blankMessage, FIELD_ITEM_SIZE, FieldDescription, FieldError, deriveFieldDescribedBy, fieldItemId, fieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
@@ -62,15 +62,15 @@ export function createCheckableGroup(
     ...rest
   }) => {
     const invalid = !blankMessage(error);
-    const describedBy = fieldDescribedBy(name, { ...(scope !== undefined ? { scope } : {}), description, invalid, existing });
+    const describedBy = deriveFieldDescribedBy(name, { ...(scope !== undefined ? { scope } : {}), description, invalid, existing });
     return (
       <fieldset
         data-slot={slotToken(`${input}-group`, inherited)}
         {...(input === "radio" ? { role: "radiogroup" } : {})}
         disabled={disabled}
         aria-describedby={describedBy}
-        {...presentationAttrs({ size })}
-        {...stateAttrs({ disabled, orientation, invalid, busy })}
+        {...createPresentationAttrs({ size })}
+        {...createStateAttrs({ disabled, orientation, invalid, busy })}
         {...(invalid && input === "radio" ? { "aria-invalid": "true" } : {})}
         {...(busy ? { "aria-busy": "true" } : {})}
         class={cn("state-busy m-0 flex gap-x-2 border-0 state-invalid p-0", orientation === "vertical" ? "flex-col" : "flex-row flex-wrap", cls)}

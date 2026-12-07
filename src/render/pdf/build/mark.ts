@@ -12,7 +12,7 @@ function attribute(attributes: string, name: string): string | undefined {
 function finite(text: string): number {
   const value = Number(text);
   if (Number.isFinite(value)) return value;
-  throw new Error(`svgToMark: ${text} is not a finite number — write the mark's coordinates as plain numbers in range`);
+  throw new Error(`convertSvgToMark: ${text} is not a finite number — write the mark's coordinates as plain numbers in range`);
 }
 
 function numbers(text: string): number[] {
@@ -23,14 +23,14 @@ function strokeWeight(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const weight = value.trim() === "" ? Number.NaN : Number(value);
   if (Number.isFinite(weight) && weight >= 0) return weight;
-  throw new Error(`svgToMark: stroke-width ${value} is not a plain number — write it without a unit, in the viewBox's own coordinates`);
+  throw new Error(`convertSvgToMark: stroke-width ${value} is not a plain number — write it without a unit, in the viewBox's own coordinates`);
 }
 
 function ink(value: string | undefined, fallback: [number, number, number] | undefined): [number, number, number] | undefined {
   if (value === undefined) return fallback;
   if (value.toLowerCase() === "none") return undefined;
   const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(value.trim());
-  if (hex === null) throw new Error(`svgToMark: ${value} is not a color this step reads — write it as #rgb or #rrggbb`);
+  if (hex === null) throw new Error(`convertSvgToMark: ${value} is not a color this step reads — write it as #rgb or #rrggbb`);
   const digits = hex[1] ?? "";
   const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join("") : digits;
   return [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16) / 255) as [number, number, number];
@@ -97,7 +97,7 @@ function step(pen: Pen, letter: string, args: number[], at: number): number {
       quadratic(pen, 2 * pen.x - pen.controlX, 2 * pen.y - pen.controlY, value(0, dx), value(1, dy));
       return 2;
     case "A":
-      throw new Error("svgToMark: an elliptical arc is not converted — export the mark with its arcs flattened to curves");
+      throw new Error("convertSvgToMark: an elliptical arc is not converted — export the mark with its arcs flattened to curves");
     default:
       pen.commands.push({ op: "close" });
       [pen.x, pen.y] = [pen.startX, pen.startY];
@@ -106,7 +106,7 @@ function step(pen: Pen, letter: string, args: number[], at: number): number {
 }
 
 /** One SVG `d` attribute as the commands a renderer draws, with every curve already cubic. @public */
-export function svgPathCommands(d: string): MarkCommandData[] {
+export function parseSvgPathCommands(d: string): MarkCommandData[] {
   const pen: Pen = { commands: [], x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0 };
   for (const [, letter = "", body = ""] of d.matchAll(SEGMENTS)) {
     const args = numbers(body);
@@ -140,7 +140,7 @@ function polygon(points: number[]): MarkCommandData[] {
 }
 
 function commandsFor(element: string, attributes: string): MarkCommandData[] {
-  if (element === "path") return svgPathCommands(attribute(attributes, "d") ?? "");
+  if (element === "path") return parseSvgPathCommands(attribute(attributes, "d") ?? "");
   const at = (name: string): number => finite(attribute(attributes, name) ?? "0");
   if (element === "circle") return ellipse(at("cx"), at("cy"), at("r"), at("r"));
   if (element === "ellipse") return ellipse(at("cx"), at("cy"), at("rx"), at("ry"));
@@ -163,24 +163,24 @@ function viewBox(svg: string): { width: number; height: number } {
   if (box.length === 4) {
     const spanned = { width: box[2] ?? 0, height: box[3] ?? 0 };
     if (spanned.width > 0 && spanned.height > 0) return spanned;
-    throw new Error("svgToMark: the viewBox has no area — give it a width and a height above 0");
+    throw new Error("convertSvgToMark: the viewBox has no area — give it a width and a height above 0");
   }
   const [width, height] = [attribute(root, "width"), attribute(root, "height")];
   if (width === undefined || height === undefined) {
-    throw new Error("svgToMark: the SVG declares neither a viewBox nor a width and height, so it has no coordinate space");
+    throw new Error("convertSvgToMark: the SVG declares neither a viewBox nor a width and height, so it has no coordinate space");
   }
   const sized = { width: Number(width), height: Number(height) };
   if (Number.isFinite(sized.width) && Number.isFinite(sized.height) && sized.width > 0 && sized.height > 0) return sized;
-  throw new Error("svgToMark: the SVG's width and height must be plain numbers above 0 — or give it a viewBox");
+  throw new Error("convertSvgToMark: the SVG's width and height must be plain numbers above 0 — or give it a viewBox");
 }
 
 /** An SVG as the paths a renderer draws, so no Worker ever parses XML to put a mark on a page. @public */
-export function svgToMark(svg: string): MarkData {
+export function convertSvgToMark(svg: string): MarkData {
   const paths: MarkPathData[] = [];
   // A transform is geometry this parser does not read, and a mark carrying one would build clean and
   // draw at the wrong place and scale — so it is refused rather than composited.
   if (/\btransform\s*=/i.test(svg)) {
-    throw new Error("svgToMark: a transform is not composited — export the mark with its transforms baked into the coordinates");
+    throw new Error("convertSvgToMark: a transform is not composited — export the mark with its transforms baked into the coordinates");
   }
   for (const [, element = "", attributes = ""] of svg.matchAll(ELEMENTS)) {
     const fill = ink(attribute(attributes, "fill"), [0, 0, 0]);
@@ -196,6 +196,6 @@ export function svgToMark(svg: string): MarkData {
       ...(weight === undefined ? {} : { weight }),
     });
   }
-  if (paths.length === 0) throw new Error("svgToMark: the SVG carries no shape this step converts");
+  if (paths.length === 0) throw new Error("convertSvgToMark: the SVG carries no shape this step converts");
   return { ...viewBox(svg), paths };
 }

@@ -32,8 +32,10 @@ const CORE = "@y-core/forge/ui/core";
 const run = (nodes: AstNode[], filename?: string) => runRule(catalogWrongUnboundInput, other("Program", ...nodes), filename);
 
 describe("catalog-wrong-unbound-input", () => {
-  it("reports a `ui/core` control handed `fieldAttr` by spread", () => {
-    expect(run([importFrom(CORE, [named("Input")]), element("Input", callSpread("fieldAttr", "email"))])).toEqual([message("Input", "Input")]);
+  it("reports a `ui/core` control handed `createFieldAttr` by spread", () => {
+    expect(run([importFrom(CORE, [named("Input")]), element("Input", callSpread("createFieldAttr", "email"))])).toEqual([
+      message("Input", "Input"),
+    ]);
   });
 
   it("reports a `ui/core` control handed `data-field` as an attribute", () => {
@@ -43,9 +45,9 @@ describe("catalog-wrong-unbound-input", () => {
   });
 
   it("names a renamed import both as written and as `ui/controls` exports it", () => {
-    expect(run([importFrom("../../ui/core/mod", [named("Input", "CoreInput")]), element("CoreInput", callSpread("fieldAttr", "email"))])).toEqual([
-      message("CoreInput", "Input"),
-    ]);
+    expect(
+      run([importFrom("../../ui/core/mod", [named("Input", "CoreInput")]), element("CoreInput", callSpread("createFieldAttr", "email"))]),
+    ).toEqual([message("CoreInput", "Input")]);
   });
 
   it("reports a part of a bound compound by the compound it belongs to", () => {
@@ -55,16 +57,16 @@ describe("catalog-wrong-unbound-input", () => {
   });
 
   it("reports a control reached through a namespace import", () => {
-    expect(run([importFrom(CORE, [namespaceImport("core")]), memberElement("core", "Switch", callSpread("fieldAttr", "on"))])).toEqual([
+    expect(run([importFrom(CORE, [namespaceImport("core")]), memberElement("core", "Switch", callSpread("createFieldAttr", "on"))])).toEqual([
       message("core.Switch", "Switch"),
     ]);
   });
 
-  it("follows `fieldAttr` renamed on import", () => {
+  it("follows `createFieldAttr` renamed on import", () => {
     expect(
       run([
         importFrom(CORE, [named("Input")]),
-        importFrom("@y-core/forge/ui/server", [named("fieldAttr", "field")]),
+        importFrom("@y-core/forge/ui/server", [named("createFieldAttr", "field")]),
         element("Input", callSpread("field", "email")),
       ]),
     ).toEqual([message("Input", "Input")]);
@@ -72,10 +74,10 @@ describe("catalog-wrong-unbound-input", () => {
 
   it("reports a relative `../core/` import outside `ui/controls`, and a published one inside it", () => {
     const relative = run(
-      [importFrom("../core/input", [named("Input")]), element("Input", callSpread("fieldAttr", "q"))],
+      [importFrom("../core/input", [named("Input")]), element("Input", callSpread("createFieldAttr", "q"))],
       "/repo/src/ui/chrome/search.tsx",
     );
-    const published = run([importFrom(CORE, [named("Input")]), element("Input", callSpread("fieldAttr", "q"))], "/app/src/ui/controls/x.tsx");
+    const published = run([importFrom(CORE, [named("Input")]), element("Input", callSpread("createFieldAttr", "q"))], "/app/src/ui/controls/x.tsx");
 
     expect([relative, published]).toEqual([[message("Input", "Input")], [message("Input", "Input")]]);
   });
@@ -86,7 +88,7 @@ describe("catalog-wrong-unbound-input", () => {
         importFrom(CORE, [named("Button")]),
         importFrom("@y-core/forge/ui/controls", [named("Input")]),
         element("Button", attribute("data-field", literal("x"))),
-        element("Input", callSpread("fieldAttr", "email")),
+        element("Input", callSpread("createFieldAttr", "email")),
       ]),
     ).toEqual([]);
   });
@@ -96,7 +98,7 @@ describe("catalog-wrong-unbound-input", () => {
       run([
         importFrom(CORE, [namespaceImport("core")]),
         memberElement("core", "Button", attribute("data-field", literal("x"))),
-        element("Input", callSpread("fieldAttr", "email")),
+        element("Input", callSpread("createFieldAttr", "email")),
       ]),
     ).toEqual([]);
   });
@@ -114,7 +116,7 @@ describe("catalog-wrong-unbound-input", () => {
     "exempts the `ui/controls` source wrapping its `ui/core` control (%s)",
     (filename) => {
       expect(
-        run([importFrom("../core/input", [named("Input", "CoreInput")]), element("CoreInput", callSpread("fieldAttr", "email"))], filename),
+        run([importFrom("../core/input", [named("Input", "CoreInput")]), element("CoreInput", callSpread("createFieldAttr", "email"))], filename),
       ).toEqual([]);
     },
   );

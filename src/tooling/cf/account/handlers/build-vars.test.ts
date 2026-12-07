@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { SyncResult } from "../../types";
-import { failsRun } from "../commands";
+import { isRunFailing } from "../commands";
 import { syncBindings } from "../engine";
 import { createBuildVarsHandler } from "./build-vars";
 import type { HandlerContext, ResourceHandler } from "./types";
@@ -179,7 +179,7 @@ describe("createBuildVarsHandler — a pin that is not one exact version", () =>
         row("refused", { detail: `packageManager "${packageManager}" is not an exact bun@X.Y.Z — Workers Builds needs one version to install` }),
       ]);
       expect(sent).toEqual([]);
-      expect(failsRun(results)).toBe(true);
+      expect(isRunFailing(results)).toBe(true);
     });
   }
 
@@ -412,7 +412,7 @@ describe("createBuildVarsHandler — failures", () => {
   it("names the Workers CI permission and the user-scoped token when the settings read is refused with code 10000", async () => {
     const { results } = await reconcile(pinned("bun@1.3.1"), { failSettings: { status: 400, codes: [10000] } });
     expect(results).toEqual([row("error", { detail: `${WORKERS_CI_AUTH_FAILURE} · code 10000` })]);
-    expect(failsRun(results)).toBe(true);
+    expect(isRunFailing(results)).toBe(true);
   });
 
   it("names the Workers CI permission and the user-scoped token on a codeless 403", async () => {

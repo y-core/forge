@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { curateTree, listWorkingTree } from "../../src/tooling/curate/commands";
+import { copyCuratedTree, listWorkingTree } from "../../src/tooling/curate/commands";
 import type { CurateRunner, FeatureManifest } from "../../src/tooling/curate/types";
 import { forgeDb } from "./cli";
 
@@ -74,7 +74,7 @@ test("a copy dropping the feature that owns a table regenerates row types withou
   expect(readFileSync(join(root, "config", "db", "tables.ts"), "utf-8")).toContain("export interface NotesRow {");
 
   const target = join(home, "copy");
-  curateTree({ root, target, config: MANIFEST, selection: { drop: ["notes"] } }, listWorkingTree, runner);
+  copyCuratedTree({ root, target, config: MANIFEST, selection: { drop: ["notes"] } }, listWorkingTree, runner);
 
   const tables = readFileSync(join(target, "config", "db", "tables.ts"), "utf-8");
   expect(tables).not.toContain("NotesRow");

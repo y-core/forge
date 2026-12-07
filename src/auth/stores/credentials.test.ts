@@ -2,16 +2,16 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { createCredentialStore } from "./credentials";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
 import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 const KEEP = new Uint8Array(32).fill(7);
 const ORIGIN = { keep: KEEP };
 const HELD = "EXISTS (SELECT 1 FROM auth_credentials WHERE id = ? AND user_id = ?)";
@@ -21,10 +21,10 @@ const REMAINS = `NOT EXISTS (SELECT 1 FROM auth_factors WHERE ${COUNTED} AND (${
 const HOLDS_RECOVERABLE =
   "EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND kind IN (SELECT value FROM json_each(?)) AND confirmed_at IS NOT NULL)";
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -58,8 +58,8 @@ describe("createCredentialStore", () => {
 
     const [reader] = clientOf(() => [
       {
-        id: uuidToBytes(OTHER_ID),
-        user_id: uuidToBytes(USER_ID),
+        id: convertUuidToBytes(OTHER_ID),
+        user_id: convertUuidToBytes(USER_ID),
         credential_id: "Y3JlZA",
         public_key: [4, 5],
         algorithm: -7,
@@ -100,7 +100,7 @@ describe("createCredentialStore", () => {
   it("records a use with the new sign count, the backup flag and the timestamp", async () => {
     const [client, db] = writerOf(() => 1);
     expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000)).toEqual({ ok: true, data: true });
-    expect(db.calls[0]?.params).toEqual([12, 1, 8_000, 8_000, uuidToBytes(OTHER_ID), 12, 12]);
+    expect(db.calls[0]?.params).toEqual([12, 1, 8_000, 8_000, convertUuidToBytes(OTHER_ID), 12, 12]);
   });
 
   it("reports a use recorded against a missing credential, rather than returning success", async () => {
@@ -120,7 +120,7 @@ describe("createCredentialStore", () => {
 describe("createCredentialStore — ownership-scoped writes", () => {
   /** Answers a write the way the database would: the last bound parameter is the owner the statement demands. */
   function ownedBy(userId: string): [D1Client, FakeDb] {
-    const owner = uuidToBytes(userId);
+    const owner = convertUuidToBytes(userId);
     return writerOf((_sql, params) => (sameBytes(params.at(-1), owner) ? 1 : 0));
   }
 
@@ -133,7 +133,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   }
 
   it("deletes the owner's credential and reports `not-found` for another user's", async () => {
-    const owner = uuidToBytes(USER_ID);
+    const owner = convertUuidToBytes(USER_ID);
     const [client] = clientOf(
       (sql, params) => (squashSql(sql).startsWith(PROBE) ? [{ present: Number(sameBytes(params[1], owner)), removable: 1 }] : []),
       { rowsWritten: (sql, params) => (sql.startsWith("DELETE FROM auth_credentials") && sameBytes(params[1], owner) ? 1 : 0) },
@@ -146,8 +146,8 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   it("probes, then revokes the owner's other sessions and records the removal only where the floor still holds, deletes the credential under the same guard, then drops the passkey factor and the recovery codes once nothing is left to hold them", async () => {
     const [client, db] = probed(1, 1, (sql) => Number(sql.startsWith("DELETE FROM auth_credentials")));
     expect(await createCredentialStore(client).removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, FLOOR)).toEqual({ ok: true, data: "changed" });
-    const owner = uuidToBytes(USER_ID);
-    const credential = uuidToBytes(OTHER_ID);
+    const owner = convertUuidToBytes(USER_ID);
+    const credential = convertUuidToBytes(OTHER_ID);
     const floor = '["totp-app","passkey"]';
     const remains = [owner, floor, "passkey", owner, credential];
     const held = [credential, owner, ...remains];
@@ -207,8 +207,8 @@ describe("createCredentialStore — ownership-scoped writes", () => {
     }).toEqual({
       ok: true,
       batches: [3],
-      event: [securityEventText({ session: true }), [uuidToBytes(USER_ID), "factor-added", "passkey", KEEP, null, 7_000]],
-      revocation: ["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", [uuidToBytes(USER_ID), KEEP]],
+      event: [securityEventText({ session: true }), [convertUuidToBytes(USER_ID), "factor-added", "passkey", KEEP, null, 7_000]],
+      revocation: ["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", [convertUuidToBytes(USER_ID), KEEP]],
     });
   });
 
@@ -259,7 +259,7 @@ describe("createCredentialStore — ownership-scoped writes", () => {
     const credentials = createCredentialStore(client);
     expect(await credentials.relabel(OTHER_ID, USER_ID, "Work laptop", 8_000)).toEqual({ ok: true, data: true });
     expect(await credentials.relabel(OTHER_ID, OTHER_ID, "Work laptop", 8_000)).toEqual({ ok: true, data: false });
-    expect(db.calls[0]?.params).toEqual(["Work laptop", 8_000, uuidToBytes(OTHER_ID), uuidToBytes(USER_ID)]);
+    expect(db.calls[0]?.params).toEqual(["Work laptop", 8_000, convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID)]);
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain("WHERE id = ? AND user_id = ?");
   });
 

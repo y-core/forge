@@ -16,7 +16,7 @@ import type {
 const REQUIREMENTS: readonly AuthSecondFactorRequirement[] = ["mandatory", "optional"];
 
 /** Whether `kind` identifies the visitor, and so may start a sign-in. @public */
-export function authIdentifies(kind: AuthFactorKind): kind is AuthIdentifyingFactorKind {
+export function isAuthIdentifyingFactor(kind: AuthFactorKind): kind is AuthIdentifyingFactorKind {
   return (AUTH_IDENTIFYING_FACTORS as readonly AuthFactorKind[]).includes(kind);
 }
 
@@ -33,7 +33,7 @@ function isSecondFactorKind(kind: AuthFactorKind): kind is AuthSecondFactorKind 
 // The types already forbid each of these; the checks are what a consumer casting past them meets.
 function pickPrimary(options: AuthFactorsOptions): AuthIdentifyingFactorService {
   const { primary } = options;
-  if (!authIdentifies(primary.kind)) throw new Error(authPrimaryRefusal(primary.kind));
+  if (!isAuthIdentifyingFactor(primary.kind)) throw new Error(authPrimaryRefusal(primary.kind));
   return primary;
 }
 

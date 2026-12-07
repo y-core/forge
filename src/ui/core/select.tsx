@@ -2,8 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import type { ForgeIcon } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -38,7 +38,7 @@ const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
   // A multi-row listbox has no popup to point at, so it drops the chevron and the padding clearing
   // it. Rows are a floor, not a height: it fills the wrapper, the one box the caller's class dresses.
   const listbox = rows !== undefined;
@@ -47,7 +47,7 @@ const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
     <div data-slot='select-wrapper' class={cn(SELECT_WRAPPER, cls)}>
       <select
         data-slot={slotToken("select", inherited)}
-        {...presentationAttrs({ size })}
+        {...createPresentationAttrs({ size })}
         {...(listbox ? { size: rows } : {})}
         class={cn(SELECT_CHROME, listbox ? "h-full" : "pe-10", "focus-ring", listbox ? FIELD_TEXT_SIZE[size] : FIELD_SIZE[size])}
         {...resolved}

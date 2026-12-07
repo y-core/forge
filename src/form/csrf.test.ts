@@ -4,7 +4,7 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { Forge } from "../app/forge-app";
 import { applyMiddlewareChain } from "../app/middleware-chain";
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { refuseHookCtx } from "../context/refusal";
 import type { Refusal, RefuseHook } from "../context/types";
 import { createKeyRingResolver } from "../crypto/keyring/resolver";
@@ -17,7 +17,7 @@ import { createRequestIdMiddleware } from "../security/request-id";
 import { createTestContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
-import { createCsrfToken, csrfMinterCtx, createCsrfMintStage, csrfVerifyStage, mintCsrf, verifyCsrfToken } from "./csrf";
+import { createCsrfToken, csrfMinterCtx, createCsrfMintStage, csrfVerifyStage, issueCsrfToken, verifyCsrfToken } from "./csrf";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
 import { parseFormData } from "./parse-form-data";
 import type { CsrfFailure, CsrfPolicyOptions } from "./types";
@@ -49,7 +49,7 @@ function csrfPayloadOf(token: string): string {
   return utf8Decode(base64urlDecode(token.slice(0, token.indexOf("."))));
 }
 
-describe("mintCsrf()", () => {
+describe("issueCsrfToken()", () => {
   let ring: KeyRing;
   beforeAll(async () => {
     ring = await importKeyRing([HEX_SECRET]);
@@ -61,7 +61,7 @@ describe("mintCsrf()", () => {
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "GET", "/test", async (c) => {
       try {
-        await mintCsrf(c);
+        await issueCsrfToken(c);
         return new Response("no-throw");
       } catch (e) {
         caughtMessage = (e as Error).message;
@@ -76,7 +76,7 @@ describe("mintCsrf()", () => {
   it("mints a token for a path that verifies when POSTed to that path", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/mint", async (c) => new Response(await mintCsrf(c, "/action")));
+    mapHandler(app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/action")));
     mapHandler(app, "POST", "/action", () => new Response("ok"));
 
     const mintRes = await app.request("/mint");
@@ -91,14 +91,14 @@ describe("mintCsrf()", () => {
     const context = createTestContext(new Request("http://localhost/"));
     await createCsrfMintStage({ ring: () => ring, subject: false })(context, () => Promise.resolve(new Response()));
 
-    await expect(mintCsrf(context, "")).rejects.toThrow("non-empty action path is required");
+    await expect(issueCsrfToken(context, "")).rejects.toThrow("non-empty action path is required");
   });
 
   it("scopes the token to the path it was minted for, so the policy refuses it on another", async () => {
     const app = new Forge();
     publishRefuseHook(app, (_c, refusal) => Response.json(refusal, { status: refusal.status }));
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/mint", async (c) => new Response(await mintCsrf(c, "/auth/signout")));
+    mapHandler(app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/auth/signout")));
     mapHandler(app, "POST", "/auth/signin", () => new Response("signed in"));
 
     const token = await (await app.request("/mint")).text();
@@ -112,7 +112,7 @@ describe("mintCsrf()", () => {
     let caughtMessage: string | undefined;
     mapHandler(app, "GET", "/test", async (c) => {
       try {
-        await mintCsrf(c, "/test");
+        await issueCsrfToken(c, "/test");
         return new Response("no-throw");
       } catch (e) {
         caughtMessage = (e as Error).message;
@@ -127,7 +127,7 @@ describe("mintCsrf()", () => {
   it("returns a dot-bearing token when minter is mounted", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, "/api/submit")));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, "/api/submit")));
     const res = await app.request("/test");
     const token = await res.text();
     expect(token).not.toBe("");
@@ -145,7 +145,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   function makeApp() {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
     return app;
   }
@@ -256,7 +256,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("respects custom headerName option", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, headerName: "X-My-Token", subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test");
@@ -281,7 +281,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("publishes the header name on a mutation too", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, headerName: "X-My-Token", subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", (c) => new Response(csrfHeaderCtx.get(c)));
 
     const token = await (await app.request("/test")).text();
@@ -292,7 +292,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("publishes the token field name it consumed on a mutation", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, tokenField: "my_csrf", subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", (c) => new Response(csrfFieldCtx.get(c)));
 
     const token = await (await app.request("/test")).text();
@@ -338,7 +338,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     let captured: string | null = null;
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", async (c) => {
       const fd = await parseFormData(c);
       captured = fd.get("name") as string;
@@ -363,7 +363,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
     mapHandler(app, "GET", "/test", async (c) => {
-      capturedToken = await mintCsrf(c, "/test");
+      capturedToken = await issueCsrfToken(c, "/test");
       return new Response("body");
     });
     const res = await app.request("/test", { method: "HEAD" });
@@ -376,7 +376,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("subject binding — wrong session returns 403, matching session returns 200", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: (c) => c.request.headers.get("x-session") ?? undefined }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test", { headers: { "x-session": "session-a" } });
@@ -392,7 +392,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("subject resolver returning undefined — a mutation is refused rather than verified unbound", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: (c) => c.request.headers.get("x-session") ?? undefined }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const token = await (await app.request("/test")).text();
@@ -456,7 +456,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
         },
       }),
     );
-    mapHandler(app, "GET", "/test", async (c) => Response.json([await mintCsrf(c, "/test"), await mintCsrf(c, "/other")]));
+    mapHandler(app, "GET", "/test", async (c) => Response.json([await issueCsrfToken(c, "/test"), await issueCsrfToken(c, "/other")]));
 
     const [first, second] = (await (await app.request("/test")).json()) as [string, string];
     expect(calls).toBe(1);
@@ -465,14 +465,14 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   });
 
   it("a GET binds the token to the subject a later middleware publishes before the mint", async () => {
-    const lateSubject = contextVar<string>("csrf-test-late-subject");
+    const lateSubject = createContextVar<string>("csrf-test-late-subject");
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: (c) => lateSubject.getOptional(c) }));
     app.use("*", async (c, next) => {
       lateSubject.set(c, "published-late");
       return next();
     });
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, "/test")));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, "/test")));
 
     const token = await (await app.request("/test")).text();
     expect(await verifyCsrfToken(ring, token, "/test", { subject: "published-late" })).toEqual({ ok: true });
@@ -494,7 +494,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     );
     mapHandler(app, "POST", "/test", async (c) => {
       callsWhenHandlerRan = calls;
-      return new Response(await mintCsrf(c, "/test"));
+      return new Response(await issueCsrfToken(c, "/test"));
     });
 
     const token = await createCsrfToken(ring, "/test", { subject: "session-a" });
@@ -513,7 +513,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     try {
       const app = new Forge();
       app.use("*", createCsrfMintStage({ ring: () => ring, subject: () => undefined }));
-      mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, "/test")));
+      mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, "/test")));
 
       await app.request("/test");
       await app.request("/test");
@@ -527,7 +527,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
   it("subject: false — path-only token verifies regardless of session (no subject binding)", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test", { headers: { "x-session": "session-a" } });
@@ -544,7 +544,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
 
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => rotated, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test");
@@ -575,7 +575,7 @@ describe("createCsrfMintStage, verified in the router's final stage, with typed 
         subject: false,
       }),
     );
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
 
     const res = await app.request("/test", undefined, { MY_SECRET: "test-value" });
     expect(res.status).toBe(200);
@@ -600,7 +600,7 @@ describe("createCsrfMintStage, verified in the router's final stage, with resolv
         subject: false,
       }),
     );
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test", undefined, sharedEnv);
@@ -633,7 +633,7 @@ describe("createCsrfMintStage, verified in the router's final stage, with resolv
         subject: false,
       }),
     );
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
 
     const getRes = await app.request("/test", undefined, envA);
@@ -890,7 +890,7 @@ describe("createCsrfMintStage — body cap conflicts", () => {
     const ring = await importKeyRing([HEX_SECRET]);
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false, maxBytes: 5000 }));
-    mapHandler(app, "GET", "/mint", async (c) => new Response(await mintCsrf(c, "/upload")));
+    mapHandler(app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/upload")));
     mapHandler(app, "POST", "/upload", async (c) => {
       const fd = await parseFormData(c, { maxBytes: 50_000 });
       return new Response(fd.get("name") as string);
@@ -921,7 +921,7 @@ describe("createCsrfMintStage — the refusal hook in force", () => {
     const app = new Forge();
     publishRefuseHook(app, hook);
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: (c) => c.request.headers.get("x-session") ?? undefined, maxBytes: 64 }));
-    mapHandler(app, "GET", "/test", async (c) => new Response(await mintCsrf(c, c.url.pathname)));
+    mapHandler(app, "GET", "/test", async (c) => new Response(await issueCsrfToken(c, c.url.pathname)));
     mapHandler(app, "POST", "/test", () => new Response("ok"));
     return app;
   }
@@ -1209,7 +1209,7 @@ describe("createCsrfMintStage", () => {
     const world = stagedWorld(() => ring);
     world.app.use("*", createCsrfMintStage({ ...world.options, tokenField: "_token", headerName: "x-token" }));
     mapHandler(world.app, "GET", "/plain", (c) => Response.json({ field: csrfFieldCtx.getOptional(c), header: csrfHeaderCtx.getOptional(c) }));
-    mapHandler(world.app, "GET", "/form", async (c) => new Response(await mintCsrf(c, "/save")));
+    mapHandler(world.app, "GET", "/form", async (c) => new Response(await issueCsrfToken(c, "/save")));
 
     const plain = await (await world.app.request("/plain")).json();
     const eventsBeforeMint = [...world.events];
@@ -1258,7 +1258,7 @@ describe("createCsrfMintStage", () => {
   it("fails a GET that mints while its ring cannot be resolved", async () => {
     const world = stagedWorld(failingRing);
     world.app.use("*", createCsrfMintStage(world.options));
-    mapHandler(world.app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/save")));
+    mapHandler(world.app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
 
     const res = await world.app.request("/page");
 
@@ -1312,7 +1312,7 @@ describe("createCsrfMintStage — an isUnbound predicate", () => {
       return target.pathname === "/open";
     };
     world.app.use("*", createCsrfMintStage(options, isUnbound));
-    mapHandler(world.app, "GET", "/open", async (c) => new Response(await mintCsrf(c, c.url.searchParams.get("for") ?? "")));
+    mapHandler(world.app, "GET", "/open", async (c) => new Response(await issueCsrfToken(c, c.url.searchParams.get("for") ?? "")));
     for (const path of ["/open", "/save"]) {
       mapHandler(world.app, "POST", path, () => {
         world.events.push("handler");
@@ -1404,7 +1404,7 @@ describe("createCsrfMintStage — an isUnbound predicate", () => {
   it("binds every target when no predicate is given", async () => {
     const world = stagedWorld(() => ring);
     world.app.use("*", createCsrfMintStage({ ...world.options, subject: (c) => c.request.headers.get("x-session") ?? undefined }));
-    mapHandler(world.app, "GET", "/open", async (c) => new Response(await mintCsrf(c, "/open")));
+    mapHandler(world.app, "GET", "/open", async (c) => new Response(await issueCsrfToken(c, "/open")));
 
     const token = await (await world.app.request("/open", { headers: { "x-session": "session-a" } })).text();
 
@@ -1628,7 +1628,7 @@ describe("createCsrfMintStage — a ring cast past its type to read the request 
       const app = new Forge<{ CSRF_SECRET: string }>();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       app.use("*", createCsrfMintStage({ ring: ring as KeyRingResolver, subject: false }));
-      mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/save")));
+      mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
       const res = await app.request("/page", {}, { CSRF_SECRET: HEX_SECRET });
       expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: HANDED_ENV });
     });

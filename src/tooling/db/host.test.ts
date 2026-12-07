@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { forgeSchema } from "./declared";
+import { deriveForgeSchemaSpecifier } from "./declared";
 
 const BUNDLE_URL = pathToFileURL(resolve(import.meta.dir, "host.node.mjs")).href;
 
@@ -14,10 +14,10 @@ function runUnderNode(script: string): unknown {
 }
 
 describe("the committed tooling/db/host bundle under node", () => {
-  it("exports defineDbConfig and forgeSchema and nothing else", () => {
+  it("exports defineDbConfig and deriveForgeSchemaSpecifier and nothing else", () => {
     const names = runUnderNode(`console.log(JSON.stringify(Object.keys(await import(${JSON.stringify(BUNDLE_URL)}))));`);
 
-    expect(names).toEqual(["defineDbConfig", "forgeSchema"]);
+    expect(names).toEqual(["defineDbConfig", "deriveForgeSchemaSpecifier"]);
   });
 
   it("returns a db config through defineDbConfig unchanged", () => {
@@ -30,9 +30,9 @@ describe("the committed tooling/db/host bundle under node", () => {
 
   it("names a forge schema exactly as the source does", () => {
     const named = runUnderNode(
-      `const { forgeSchema } = await import(${JSON.stringify(BUNDLE_URL)}); console.log(JSON.stringify(forgeSchema("auth")));`,
+      `const { deriveForgeSchemaSpecifier } = await import(${JSON.stringify(BUNDLE_URL)}); console.log(JSON.stringify(deriveForgeSchemaSpecifier("auth")));`,
     );
 
-    expect(named).toBe(forgeSchema("auth"));
+    expect(named).toBe(deriveForgeSchemaSpecifier("auth"));
   });
 });

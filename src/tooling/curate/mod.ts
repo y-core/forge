@@ -1,4 +1,4 @@
-export { createCurateCommand, curateTree } from "./commands";
+export { createCurateCommand, copyCuratedTree } from "./commands";
 export { DEFAULT_FEATURE_MANIFEST, defineFeatures, loadFeatures } from "./config";
 export type {
   CurateReport,

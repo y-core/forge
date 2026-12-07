@@ -1,7 +1,7 @@
 // harfbuzzjs exposes no name table, so `name` is walked directly: ID 6 is the PostScript
 // name, which is what a font descriptor and a `/BaseFont` are written as.
 /** The face's own PostScript name, read from `name` ID 6 rather than spelled a second time. @public */
-export function postScriptName(sfnt: Uint8Array): string {
+export function readPostScriptName(sfnt: Uint8Array): string {
   const view = new DataView(sfnt.buffer as ArrayBuffer, sfnt.byteOffset, sfnt.byteLength);
   const tables = view.getUint16(4);
   for (let at = 0; at < tables; at += 1) {
@@ -20,5 +20,5 @@ export function postScriptName(sfnt: Uint8Array): string {
       if (text !== "") return text;
     }
   }
-  throw new Error("postScriptName: name ID 6 absent — this face names itself nothing");
+  throw new Error("readPostScriptName: name ID 6 absent — this face names itself nothing");
 }

@@ -21,7 +21,7 @@ function movedSchemas(inputs: SchemaInputs, snapshot: SchemaSnapshot): string[] 
 }
 
 /** Holds every declared schema against the snapshot by digest, and under `replay` the migrations against the declarations. @public */
-export async function checkSchema(run: DbRunContext, options: { replay: boolean; cache: boolean }): Promise<SchemaCheckReport> {
+export async function checkSchemaDrift(run: DbRunContext, options: { replay: boolean; cache: boolean }): Promise<SchemaCheckReport> {
   const inputs = readSchemaInputs(run);
   const report = { snapshotPath: inputs.snapshotPath, schemas: inputs.schemas.map((source) => source.declared) };
 

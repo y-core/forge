@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { changelogSectionDigest, parseChangelog, promoteUnreleased } from "../../../src/tooling/gate/changelog";
+import { deriveChangelogSectionDigest, parseChangelog, promoteUnreleased } from "../../../src/tooling/gate/changelog";
 import type { ChangelogDocument, VersionHeading } from "../../../src/tooling/gate/types";
 import { checkChangelog, validateChangelog } from "./changelog";
 
@@ -202,7 +202,7 @@ describe("a released section is not a place to write", () => {
 
   /** The manifest a release of `source` would have written. */
   const recorded = (doc: ChangelogDocument): Record<string, string> =>
-    Object.fromEntries(doc.versions.map((heading) => [heading.version, changelogSectionDigest(heading.body)]));
+    Object.fromEntries(doc.versions.map((heading) => [heading.version, deriveChangelogSectionDigest(heading.body)]));
 
   function findingsFor(source: string, packageVersion = "1.2.0", released = source): string[] {
     return checkChangelog({ root: rootWith(source, recorded, released), packageVersion }).findings.map((finding) => finding.message);
@@ -324,7 +324,7 @@ describe("checkChangelog() — against the repository's release tags", () => {
   const recordedFor = (source: string): Record<string, string> => {
     const parsed = parseChangelog(source);
     if (!parsed.ok) throw new Error(parsed.error.join("\n"));
-    return Object.fromEntries(parsed.data.versions.map((heading) => [heading.version, changelogSectionDigest(heading.body)]));
+    return Object.fromEntries(parsed.data.versions.map((heading) => [heading.version, deriveChangelogSectionDigest(heading.body)]));
   };
 
   it("refuses a released section deleted together with its digest", () => {

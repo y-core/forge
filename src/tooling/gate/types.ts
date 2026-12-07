@@ -175,7 +175,7 @@ export interface CloudflareWorkerStepOptions {
   importBoundary?: Omit<ImportBoundaryCheckConfig, "root" | "features"> & { features?: boolean };
   /** Omit to emit no vendor-boundary row; its modules may import nothing beside it under its parent directory. */
   vendorDir?: string;
-  /** Omit to emit no contrast row; `appContrast` builds the usual one. */
+  /** Omit to emit no contrast row; `createAppContrastConfig` builds the usual one. */
   contrast?: Omit<ContrastCheckConfig, "root">;
   /** Omit to emit no design rows, so an app that does not use `ui/*` needs no `tailwindcss` peer. */
   design?: CloudflareWorkerDesignOptions;
@@ -183,7 +183,7 @@ export interface CloudflareWorkerStepOptions {
   markdown?: Omit<MarkdownCheckConfig, "root">;
 }
 
-/** The fields `forgeChecks` reads from the consuming package's `package.json`. @public */
+/** The fields `createLibrarySteps` reads from the consuming package's `package.json`. @public */
 export interface GatePackage {
   name: string;
   version: string;
@@ -318,7 +318,7 @@ type TiersBelow<K extends GateTier, T extends readonly GateTier[] = typeof GATE_
     : H | TiersBelow<K, R>
   : never;
 
-/** Includes another tier's resolved rows in place, as `tier()` builds it. @public */
+/** Includes another tier's resolved rows in place, as `createTierRef()` builds it. @public */
 export interface TierRef<T extends GateTier = GateTier> {
   readonly tier: T;
 }
@@ -329,14 +329,14 @@ export type TierEntry<K extends GateTier> = Step | TierRef<TiersBelow<K>>;
 /** A step table by tier, each key listing its rows in run order. @public */
 export type StepTiers = { readonly [K in GateTier]?: readonly TierEntry<K>[] };
 
-/** What a `config/steps.config.ts` default-exports through `defineSteps`. @public */
+/** What a `config/steps.config.ts` default-exports through `defineStepsConfig`. @public */
 export interface StepsConfig {
   /** Globs whose change selects every step under `--affected`, appended to `DEFAULT_GATE_INPUTS`. */
   inputs?: readonly string[];
   tiers: StepTiers;
 }
 
-/** One tier with every `tier()` reference expanded in place. @public */
+/** One tier with every `createTierRef()` reference expanded in place. @public */
 export interface ResolvedTier {
   /** In run order. */
   steps: readonly Step[];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { buttonVariants } from "../button";
+import { resolveButtonClasses } from "../button";
 import { classGroup, GROUP_OVERRIDES } from "./class-groups";
 import { cn } from "./cn";
 
@@ -251,6 +251,6 @@ describe("cn whitespace group", () => {
   });
 
   it("lets a caller's whitespace-normal displace the button base's whitespace-nowrap", () => {
-    expect(cn(buttonVariants(), "whitespace-normal")).toBe(BUTTON_WRAPPING_NORMALLY);
+    expect(cn(resolveButtonClasses(), "whitespace-normal")).toBe(BUTTON_WRAPPING_NORMALLY);
   });
 });

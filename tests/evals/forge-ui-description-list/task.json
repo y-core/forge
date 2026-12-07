@@ -9,7 +9,7 @@
     {
       "id": "safe-url",
       "rules": ["project:docs/UI_SSR_COMPONENTS.md#1a", "project:docs/SECURITY_HARDENING.md#2d"],
-      "detector": { "kind": "rg", "pattern": "\\bsafeUrl\\b", "paths": ["src/ui"] }
+      "detector": { "kind": "rg", "pattern": "\\bsanitizeUrl\\b", "paths": ["src/ui"] }
     },
     {
       "id": "substring-markup-assertion",

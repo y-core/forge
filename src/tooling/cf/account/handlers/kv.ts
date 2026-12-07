@@ -1,6 +1,6 @@
 import { CF_OPERATIONS } from "../../api/operations";
 import type { KvNamespaceConfig } from "../../types";
-import { prefixedName } from "./naming";
+import { derivePrefixedName } from "./naming";
 import { createProvisionedHandler } from "./provisioned";
 
 const path = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}/storage/kv/namespaces`;
@@ -17,7 +17,7 @@ export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
     const res = await client.post(path(accountId), { title: name }, CF_OPERATIONS.createKvNamespace);
     return res.ok ? { ok: true, data: { id: res.data.id, name: res.data.title } } : res;
   },
-  naming: prefixedName,
+  naming: derivePrefixedName,
   localId: (entry) => entry.id,
   writeback: (entry, remote) => ({ ...entry, id: remote.id as string }),
 });

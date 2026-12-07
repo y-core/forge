@@ -203,7 +203,7 @@ var requestScope = {
 };
 
 // src/context/accessor.ts
-function contextVar(name) {
+function createContextVar(name) {
   const key = createContextKey();
   return {
     key,
@@ -287,7 +287,7 @@ function signWithKeyRing(operation, ring, purpose, data) {
 // src/form/csrf.ts
 var CSRF_PURPOSE = "csrf";
 var CSRF_MINTER_KEY = "csrf";
-var csrfMinterCtx = contextVar(CSRF_MINTER_KEY);
+var csrfMinterCtx = createContextVar(CSRF_MINTER_KEY);
 async function createCsrfToken(ring, path, options = {}) {
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";
@@ -301,10 +301,10 @@ async function createCsrfToken(ring, path, options = {}) {
   const sigEncoded = base64urlEncode(mac);
   return `${payloadEncoded}.${sigEncoded}`;
 }
-var csrfArmedCtx = contextVar("csrfArmed");
+var csrfArmedCtx = createContextVar("csrfArmed");
 
 // src/testing/csrf.ts
-async function mintTestCsrfToken(hexSecret, path, options) {
+async function issueTestCsrfToken(hexSecret, path, options) {
   return createCsrfToken(await importKeyRing([hexSecret]), path, options ?? {});
 }
 export {
@@ -312,5 +312,5 @@ export {
   CSRF_HEADER_DEFAULT,
   FORM_MAX_BYTES_DEFAULT,
   TURNSTILE_TEST_KEYS,
-  mintTestCsrfToken
+  issueTestCsrfToken
 };

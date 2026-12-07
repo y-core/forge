@@ -4,18 +4,18 @@ import { basename, join, resolve } from "node:path";
 import { stripJsonc } from "../../../src/tooling/cli/jsonc";
 import { isValidRuleId } from "../../../src/tooling/gate/checks/design-parse";
 import {
-  balancedSpan,
+  findClosingBracket,
   blankSourceLiterals,
   collectFiles,
   isTestSource,
-  lineAt,
-  stringLiterals,
+  findLineAtIndex,
+  extractStringLiterals,
 } from "../../../src/tooling/gate/checks/source-scan";
-import { checkResult, fail, scannedNothing } from "../../../src/tooling/gate/finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { CANON_ROOT } from "../paths";
 import { compileDetector, detectorReaches, searchableFiles } from "../rules/check";
-import { registerTrees, ruleDocuments } from "../rules/load";
+import { registerTrees, listRuleDocuments } from "../rules/load";
 import { collectMarkers } from "../rules/markers";
 import { buildRegister } from "../rules/resolve";
 import type {
@@ -97,20 +97,20 @@ function problemFinding(problem: RegisterProblem): Finding {
   const at = { file, ...(problem.line === undefined ? {} : { line: problem.line }) };
   switch (problem.kind) {
     case "no-marker":
-      return fail(`rule \`${id}\` has no marker — open the paragraph that argues it with \`<!-- rule:${id} -->\``, at);
+      return createFailure(`rule \`${id}\` has no marker — open the paragraph that argues it with \`<!-- rule:${id} -->\``, at);
     case "no-entry":
-      return fail(`rule marker \`${id}\` has no register entry — declare it in a rule file`, at);
+      return createFailure(`rule marker \`${id}\` has no register entry — declare it in a rule file`, at);
     case "duplicate-entry":
-      return fail(`rule \`${id}\` is declared twice — first in ${problem.other ?? "another rule file"}`, at);
+      return createFailure(`rule \`${id}\` is declared twice — first in ${problem.other ?? "another rule file"}`, at);
     case "duplicate-marker":
-      return fail(`duplicate rule marker \`${id}\` — already at ${problem.other ?? "another marker"}`, at);
+      return createFailure(`duplicate rule marker \`${id}\` — already at ${problem.other ?? "another marker"}`, at);
     case "origin-mismatch":
-      return fail(
+      return createFailure(
         `rule marker \`${id}\` sits outside what ${problem.other ?? "its rule file"} governs — a canon file's rules are marked in the document it mirrors, a repository's in its own`,
         at,
       );
     case "no-section":
-      return fail(`rule marker \`${id}\` sits under no numbered section, so the rule has no rationale to cite`, at);
+      return createFailure(`rule marker \`${id}\` sits under no numbered section, so the rule has no rationale to cite`, at);
   }
 }
 
@@ -181,14 +181,14 @@ function literalRuleIdsOfFindingCalls(source: string): { id: string; line: numbe
   const found: { id: string; line: number }[] = [];
   for (const call of blanked.matchAll(FINDING_CALL)) {
     const open = call.index + call[0].length - 1;
-    const close = balancedSpan(blanked, open);
+    const close = findClosingBracket(blanked, open);
     const span = close === -1 ? undefined : secondArgument(blanked, open, close);
     if (span === undefined) continue;
     for (const property of blanked.slice(span[0], span[1]).matchAll(RULE_PROPERTY)) {
       const start = span[0] + property.index + property[0].length;
       const end = blanked.indexOf(property[1] ?? "", start);
       const id = end === -1 ? "" : source.slice(start, end);
-      if (end !== -1 && !id.includes("${")) found.push({ id, line: lineAt(source, start) });
+      if (end !== -1 && !id.includes("${")) found.push({ id, line: findLineAtIndex(source, start) });
     }
   }
   return found;
@@ -200,16 +200,16 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
   const { id } = entry;
 
   const prefix = idPrefix(source, config.repoSlug, config.canonRoot ?? CANON_ROOT);
-  if (!id.startsWith(prefix)) findings.push(fail(`rule \`${id}\` does not start with \`${prefix}\`, the prefix where it is declared`, at));
+  if (!id.startsWith(prefix)) findings.push(createFailure(`rule \`${id}\` does not start with \`${prefix}\`, the prefix where it is declared`, at));
 
   const fault = statementFault(entry.statement);
   if (fault !== undefined)
-    findings.push(fail(`rule \`${id}\`'s statement ${fault} — a statement is one sentence on one line, ending in \`.\``, at));
+    findings.push(createFailure(`rule \`${id}\`'s statement ${fault} — a statement is one sentence on one line, ending in \`.\``, at));
   const vocabulary = fault === undefined ? vocabularyFault(entry.statement) : undefined;
-  if (vocabulary !== undefined) findings.push(fail(`rule \`${id}\`'s statement ${vocabulary}`, at));
+  if (vocabulary !== undefined) findings.push(createFailure(`rule \`${id}\`'s statement ${vocabulary}`, at));
   if (entry.statement.startsWith("Default:") && !OVERRIDE_CONDITION.test(entry.statement))
     findings.push(
-      fail(
+      createFailure(
         `rule \`${id}\`'s statement opens \`Default:\` with no override condition — end it with an \`unless …\` clause, or drop \`Default:\` and refile it as Floor`,
         at,
       ),
@@ -218,46 +218,56 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
   if (entry.detectors.some((detector) => detector.kind === "guidance")) {
     if (!entry.statement.startsWith("Default:"))
       findings.push(
-        fail(`rule \`${id}\` is guidance, but its statement does not open \`Default:\` — a Floor rule is enforced or reviewed, never guidance`, at),
+        createFailure(
+          `rule \`${id}\` is guidance, but its statement does not open \`Default:\` — a Floor rule is enforced or reviewed, never guidance`,
+          at,
+        ),
       );
     if (entry.detectors.length > 1)
       findings.push(
-        fail(`rule \`${id}\` lists guidance beside another detector — guidance is a rule's only detector, so drop it or the others`, at),
+        createFailure(`rule \`${id}\` lists guidance beside another detector — guidance is a rule's only detector, so drop it or the others`, at),
       );
   }
 
   const seen = new Set<string>();
   for (const detector of entry.detectors) {
     const name = detectorName(detector);
-    if (seen.has(name)) findings.push(fail(`rule \`${id}\` lists the detector ${name} twice`, at));
+    if (seen.has(name)) findings.push(createFailure(`rule \`${id}\` lists the detector ${name} twice`, at));
     seen.add(name);
 
     if (detector.kind === "lint") {
-      if (!enabled.has(detector.key)) findings.push(fail(`rule \`${id}\` names lint key \`${detector.key}\`, which no oxlint config enables`, at));
+      if (!enabled.has(detector.key))
+        findings.push(createFailure(`rule \`${id}\` names lint key \`${detector.key}\`, which no oxlint config enables`, at));
       const plugin = config.plugin;
       if (plugin !== undefined && detector.key.startsWith(plugin.prefix) && !(detector.key.slice(plugin.prefix.length) in plugin.rules)) {
-        findings.push(fail(`rule \`${id}\` names lint key \`${detector.key}\`, which the plugin does not register`, at));
+        findings.push(createFailure(`rule \`${id}\` names lint key \`${detector.key}\`, which the plugin does not register`, at));
       }
     } else if (detector.kind === "db-lint") {
       findings.push(...dbLintFindings(id, detector.rule, config.dbLintRules, at));
     } else if (detector.kind === "step") {
       if (!config.stepLabels.includes(detector.label))
-        findings.push(fail(`rule \`${id}\` names step \`${detector.label}\`, which the gate does not declare`, at));
+        findings.push(createFailure(`rule \`${id}\` names step \`${detector.label}\`, which the gate does not declare`, at));
     } else if (detector.kind === "test") {
-      if (!isTestSource(detector.path)) findings.push(fail(`rule \`${id}\` names test \`${detector.path}\`, which is not a test source`, at));
+      if (!isTestSource(detector.path))
+        findings.push(createFailure(`rule \`${id}\` names test \`${detector.path}\`, which is not a test source`, at));
       else if (!existsSync(resolve(config.root, detector.path)))
-        findings.push(fail(`rule \`${id}\` names test \`${detector.path}\`, which does not exist`, at));
+        findings.push(createFailure(`rule \`${id}\` names test \`${detector.path}\`, which does not exist`, at));
     } else if (detector.kind === "rg") {
       const compiled = compileDetector(detector);
-      if (!compiled.ok) findings.push(fail(`rule \`${id}\`'s rg pattern ${compiled.error}`, at));
+      if (!compiled.ok) findings.push(createFailure(`rule \`${id}\`'s rg pattern ${compiled.error}`, at));
       else findings.push(...exampleFindings(id, detector, compiled.data, at));
-      if (detector.paths.length === 0) findings.push(fail(`rule \`${id}\`'s rg detector searches no path — name at least \`.\``, at));
+      if (detector.paths.length === 0) findings.push(createFailure(`rule \`${id}\`'s rg detector searches no path — name at least \`.\``, at));
       const triaged = detector.triage !== undefined && detector.triage.trim() !== "";
       if (detector.level === "warn" && !triaged)
-        findings.push(fail(`rule \`${id}\`'s warn-level rg detector carries no triage — state the false-positive class a hit is read against`, at));
+        findings.push(
+          createFailure(`rule \`${id}\`'s warn-level rg detector carries no triage — state the false-positive class a hit is read against`, at),
+        );
       if (detector.level === "fail" && detector.triage !== undefined)
         findings.push(
-          fail(`rule \`${id}\`'s fail-level rg detector carries a triage — a hit that needs triage is a warn, and a fail has none to read`, at),
+          createFailure(
+            `rule \`${id}\`'s fail-level rg detector carries a triage — a hit that needs triage is a warn, and a fail has none to read`,
+            at,
+          ),
         );
     }
   }
@@ -267,9 +277,9 @@ function entryFindings(entry: RuleEntry, source: RuleSource, config: RulesCheckC
 function dbLintFindings(id: string, rule: string, rules: RulesCheckConfig["dbLintRules"], at: { file: string }): Finding[] {
   if (rules === undefined) return [];
   const printed = rules[rule];
-  if (printed === undefined) return [fail(`rule \`${id}\` names db-lint rule \`${rule}\`, which the migration lint does not declare`, at)];
+  if (printed === undefined) return [createFailure(`rule \`${id}\` names db-lint rule \`${rule}\`, which the migration lint does not declare`, at)];
   if (printed !== id)
-    return [fail(`rule \`${id}\` names db-lint rule \`${rule}\`, whose findings print \`[${printed}]\` — register it under that id`, at)];
+    return [createFailure(`rule \`${id}\` names db-lint rule \`${rule}\`, whose findings print \`[${printed}]\` — register it under that id`, at)];
   return [];
 }
 
@@ -280,8 +290,10 @@ function exampleFindings(id: string, detector: RgDetector, pattern: RegExp, at: 
   return [
     ...hits
       .filter((example) => !reports(example))
-      .map(([file, line]) => fail(`rule \`${id}\`'s rg detector does not report its hit example \`${line}\` at \`${file}\``, at)),
-    ...passes.filter(reports).map(([file, line]) => fail(`rule \`${id}\`'s rg detector reports its pass example \`${line}\` at \`${file}\``, at)),
+      .map(([file, line]) => createFailure(`rule \`${id}\`'s rg detector does not report its hit example \`${line}\` at \`${file}\``, at)),
+    ...passes
+      .filter(reports)
+      .map(([file, line]) => createFailure(`rule \`${id}\`'s rg detector reports its pass example \`${line}\` at \`${file}\``, at)),
   ];
 }
 
@@ -294,20 +306,20 @@ function markerFindings(
   const findings: Finding[] = [];
   for (const { id, file, line } of split) {
     findings.push(
-      fail(`rule marker \`${id}\` is split across lines — keep \`<!-- rule:… -->\` on one line, or its id is never read`, { file, line }),
+      createFailure(`rule marker \`${id}\` is split across lines — keep \`<!-- rule:… -->\` on one line, or its id is never read`, { file, line }),
     );
   }
   const wellFormed: RuleMarkerSite[] = [];
   for (const site of sites) {
     const at = { file: site.file, line: site.line };
     if (!isValidRuleId(site.id)) {
-      findings.push(fail(`rule id \`${site.id}\` is malformed — ids are lower-case kebab-case of two or more segments`, at));
+      findings.push(createFailure(`rule id \`${site.id}\` is malformed — ids are lower-case kebab-case of two or more segments`, at));
       continue;
     }
     wellFormed.push(site);
     if (!site.opensBlock) {
       findings.push(
-        fail(
+        createFailure(
           `rule marker \`${site.id}\` does not open its paragraph, list item or table cell — the prose restates a rule the register holds, so delete the sentence before the marker`,
           at,
         ),
@@ -349,7 +361,7 @@ function restatementFindings(sites: readonly RuleMarkerSite[], declared: Declare
     const run = longestSharedRun(words(site.block), words(statement));
     if (run.length >= RESTATED_RUN)
       findings.push(
-        fail(
+        createFailure(
           `rule marker \`${site.id}\` opens prose that restates its statement — "${run.join(" ")}"; the register holds that sentence, so delete it`,
           { file: site.file, line: site.line },
         ),
@@ -369,13 +381,15 @@ function pluginFindings(plugin: RulesPlugin, declared: Declared): Finding[] {
         entry.detectors.some((detector) => detector.kind === "lint" && detector.key === key),
       );
       const hint = detecting === undefined ? "" : ` — \`${detecting.entry.id}\` names it as a lint detector`;
-      findings.push(fail(`plugin rule \`${name}\` reports with no rule id${hint}`, at));
+      findings.push(createFailure(`plugin rule \`${name}\` reports with no rule id${hint}`, at));
       continue;
     }
     const owner = declared.get(id);
-    if (owner === undefined) findings.push(fail(`plugin rule \`${name}\` reports under \`${id}\`, which no rule file declares`, at));
+    if (owner === undefined) findings.push(createFailure(`plugin rule \`${name}\` reports under \`${id}\`, which no rule file declares`, at));
     else if (!owner.entry.detectors.some((detector) => detector.kind === "lint" && detector.key === key)) {
-      findings.push(fail(`rule \`${id}\` has no lint detector naming \`${key}\`, the plugin rule reporting under it`, { file: owner.source.file }));
+      findings.push(
+        createFailure(`rule \`${id}\` has no lint detector naming \`${key}\`, the plugin rule reporting under it`, { file: owner.source.file }),
+      );
     }
   }
   return findings;
@@ -386,11 +400,11 @@ function findingSourceFindings(root: string, dirs: readonly string[], declared: 
   const files = dirs.flatMap((dir) => collectFiles(root, dir, (name) => /\.tsx?$/.test(name) && !isTestSource(name)));
   for (const file of files) {
     const source = readFileSync(resolve(root, file), "utf-8");
-    for (const { line, text } of stringLiterals(source)) {
-      if (SECTION_CITATION.test(text)) findings.push(fail("names its rule by section, not by id", { file, line }));
+    for (const { line, text } of extractStringLiterals(source)) {
+      if (SECTION_CITATION.test(text)) findings.push(createFailure("names its rule by section, not by id", { file, line }));
     }
     for (const { id, line } of literalRuleIdsOfFindingCalls(source)) {
-      if (!declared.has(id)) findings.push(fail(`reports under rule \`${id}\`, which no rule file declares`, { file, line }));
+      if (!declared.has(id)) findings.push(createFailure(`reports under rule \`${id}\`, which no rule file declares`, { file, line }));
     }
   }
   return findings;
@@ -414,7 +428,7 @@ function sourceReachFindings(
     missing.add(rule.id);
     if (reach.exempt[rule.id] === undefined)
       findings.push(
-        fail(
+        createFailure(
           `rule \`${rule.id}\`'s rg detectors reach no file under \`${dir}\` — widen its paths, or exempt it with the reason it binds nothing there`,
           { file: rule.declaredIn },
         ),
@@ -422,9 +436,11 @@ function sourceReachFindings(
   }
   for (const [id, reason] of Object.entries(reach.exempt)) {
     if (!missing.has(id))
-      findings.push(fail(`rule \`${id}\` is exempt from reaching \`${dir}\` but is not an in-scope rg rule that misses it — delete the entry`));
+      findings.push(
+        createFailure(`rule \`${id}\` is exempt from reaching \`${dir}\` but is not an in-scope rg rule that misses it — delete the entry`),
+      );
     else if (reason.trim() === "")
-      findings.push(fail(`rule \`${id}\` is exempt from reaching \`${dir}\` with no reason — say why it binds nothing there`));
+      findings.push(createFailure(`rule \`${id}\` is exempt from reaching \`${dir}\` with no reason — say why it binds nothing there`));
   }
   return findings;
 }
@@ -481,11 +497,11 @@ function restrictedMessageFindings(root: string, configs: readonly string[], dec
     }
     for (const { key, label, message } of restrictions) {
       const offset = message === undefined ? -1 : text.indexOf(JSON.stringify(message).slice(1, -1));
-      const at = { file, ...(offset === -1 ? {} : { line: lineAt(text, offset) }) };
+      const at = { file, ...(offset === -1 ? {} : { line: findLineAtIndex(text, offset) }) };
       const id = message === undefined ? undefined : TAGGED_MESSAGE.exec(message)?.[1];
       if (id === undefined) {
         findings.push(
-          fail(
+          createFailure(
             `\`${key}\` refuses \`${label}\` with a message that opens with no \`[id]\` — prefix it with the register id of the rule it enforces`,
             at,
           ),
@@ -493,10 +509,10 @@ function restrictedMessageFindings(root: string, configs: readonly string[], dec
         continue;
       }
       const owner = declared.get(id);
-      if (owner === undefined) findings.push(fail(`\`${key}\` refuses \`${label}\` under \`${id}\`, which no rule file declares`, at));
+      if (owner === undefined) findings.push(createFailure(`\`${key}\` refuses \`${label}\` under \`${id}\`, which no rule file declares`, at));
       else if (!owner.entry.detectors.some((detector) => detector.kind === "lint" && detector.key === key))
         findings.push(
-          fail(`rule \`${id}\` has no lint detector naming \`${key}\`, whose message for \`${label}\` is tagged with it`, {
+          createFailure(`rule \`${id}\` has no lint detector naming \`${key}\`, whose message for \`${label}\` is tagged with it`, {
             file: owner.source.file,
           }),
         );
@@ -510,7 +526,7 @@ function enabledLintKeys(root: string, configs: readonly string[]): { enabled: S
   const findings: Finding[] = [];
   for (const file of configs) {
     const rules = readEnabledRules(resolve(root, file));
-    if (rules === undefined) findings.push(fail("could not be read as an oxlint config", { file }));
+    if (rules === undefined) findings.push(createFailure("could not be read as an oxlint config", { file }));
     for (const rule of rules ?? []) enabled.add(rule);
   }
   return { enabled, findings };
@@ -520,8 +536,8 @@ function enabledLintKeys(root: string, configs: readonly string[]): { enabled: S
 export function checkRules(config: RulesCheckConfig): CheckResult {
   const { root, kind } = config;
   const canonRoot = config.canonRoot ?? CANON_ROOT;
-  const docs = ruleDocuments(root, kind, config.trees ?? registerTrees(root, kind, canonRoot), canonRoot);
-  if (docs.length === 0) return scannedNothing("no canon or repository document was found to hold a rule marker", "rules");
+  const docs = listRuleDocuments(root, kind, config.trees ?? registerTrees(root, kind, canonRoot), canonRoot);
+  if (docs.length === 0) return createEmptyScanResult("no canon or repository document was found to hold a rule marker", "rules");
 
   const { sites, split } = collectMarkers(root, docs);
   const markers = markerFindings(sites, split);
@@ -541,10 +557,10 @@ export function checkRules(config: RulesCheckConfig): CheckResult {
   findings.push(...restrictedMessageFindings(root, config.oxlintConfigs, declared));
   findings.push(...findingSourceFindings(root, config.findingSources ?? [], declared));
   for (const id of config.reportedIds ?? []) {
-    if (!declared.has(id)) findings.push(fail(`\`${id}\` is reported under, but no rule file declares it`));
+    if (!declared.has(id)) findings.push(createFailure(`\`${id}\` is reported under, but no rule file declares it`));
   }
   for (const [rule, id] of Object.entries(config.dbLintRules ?? {})) {
-    if (!declared.has(id)) findings.push(fail(`db-lint rule \`${rule}\` prints \`[${id}]\`, but no rule file declares it`));
+    if (!declared.has(id)) findings.push(createFailure(`db-lint rule \`${rule}\` prints \`[${id}]\`, but no rule file declares it`));
   }
 
   if (config.sourceReach !== undefined) findings.push(...sourceReachFindings(root, kind, register.rules, config.sourceReach));

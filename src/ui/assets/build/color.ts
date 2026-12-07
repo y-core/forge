@@ -1,4 +1,4 @@
-import { oklabToLinearSrgb, srgbGamma, toSrgbGamut } from "../../contracts/theme/color";
+import { convertOklabToLinearSrgb, applySrgbGamma, convertToSrgbGamut } from "../../contracts/theme/color";
 
 function clip01(c: number): number {
   if (c < 0) return 0;
@@ -8,14 +8,14 @@ function clip01(c: number): number {
 
 /** Converts OKLCh to sRGB [r,g,b] in [0,1], gamut-mapping by chroma reduction. @internal */
 export function oklchToSrgb(l: number, c: number, h: number): [number, number, number] {
-  const mapped = toSrgbGamut(l, c, h);
+  const mapped = convertToSrgbGamut(l, c, h);
   const hRad = (mapped.h * Math.PI) / 180;
-  const linear = oklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
-  return [srgbGamma(clip01(linear[0])), srgbGamma(clip01(linear[1])), srgbGamma(clip01(linear[2]))];
+  const linear = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
+  return [applySrgbGamma(clip01(linear[0])), applySrgbGamma(clip01(linear[1])), applySrgbGamma(clip01(linear[2]))];
 }
 
 /** Converts [r,g,b] or [r,g,b,a] in [0,1] to the shortest canonical hex string. @public */
-export function toHex(rgb: [number, number, number] | [number, number, number, number]): string {
+export function convertRgbToHex(rgb: [number, number, number] | [number, number, number, number]): string {
   const byte = (c: number) =>
     Math.round(clip01(c) * 255)
       .toString(16)

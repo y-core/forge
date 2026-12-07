@@ -3,9 +3,9 @@ import { classifyCfError } from "../../cf/api/errors";
 import { CfApiClientError } from "../../cf/api/types";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
-import { timeTravelInfo } from "../bookmark";
+import { captureTimeTravelBookmark } from "../bookmark";
 import { wranglerHistoryTable } from "../config";
-import { confirmPrinter } from "../context";
+import { resolveConfirmPrinter } from "../context";
 import { executeSql, queryRows, queryRowsIfTable } from "../d1";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
 import { sqlIdentifierEquals } from "../schema/normalize";
@@ -49,7 +49,7 @@ async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: bool
       .join(", "),
     consequence: `Migrations are forward-only; the undo is ${undo}.`,
     yes: run.yes,
-    print: confirmPrinter(run),
+    print: resolveConfirmPrinter(run),
     cancelMessage: "Migration cancelled; the database is unchanged.",
   });
 }
@@ -239,7 +239,7 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
 /** The undo a deployed apply is given before its first migration, a refusal of which is a failed read with nothing applied. */
 async function captureBookmark(run: DbRunContext): Promise<Bookmark> {
   try {
-    return await timeTravelInfo(run.io, run.home, undefined, run.config);
+    return await captureTimeTravelBookmark(run.io, run.home, undefined, run.config);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     throw new CliError(error.kind, `${error.message}\nNothing was applied.`, { cause: error });

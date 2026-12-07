@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { fakeFactorCaller } from "../factors/factors.fixture";
 import { createFactorRegistry } from "../factors/registry";
@@ -32,7 +32,7 @@ const NO_FACTOR_ROWS: FactorStore = {
 
 function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     email: "new.person@example.com",
     emailKey: EMAIL_KEY,
     emailVerifiedAt: null,
@@ -56,7 +56,7 @@ function fakeUsers(seed: readonly AuthUser[], options: { conflict?: boolean } = 
     create: (input, at) => {
       created.push(input);
       if (options.conflict) return Promise.resolve(err(new AuthStoreError("conflict", "users.create", { constraint: "auth_users.email_key" })));
-      const row = userRow({ id: uuidv7(), email: input.email, emailKey: input.emailKey, createdAt: at, updatedAt: at });
+      const row = userRow({ id: generateUuidv7(), email: input.email, emailKey: input.emailKey, createdAt: at, updatedAt: at });
       rows.push(row);
       return Promise.resolve(ok(row));
     },

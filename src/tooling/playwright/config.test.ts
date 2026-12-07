@@ -5,8 +5,15 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { buildDevProfile, readDevSettings } from "../cf/dev/settings";
-import { browserStep, crossEngineStep, workerdStep } from "../gate/builders";
-import { chromiumProject, crossEngineProjects, playwrightServers, readTestServer, runsOnlyWorkerd, workerdProject } from "./config";
+import { createBrowserStep, createCrossEngineStep, createWorkerdStep } from "../gate/builders";
+import {
+  createChromiumProject,
+  createCrossEngineProjects,
+  readPlaywrightServers,
+  readTestServer,
+  isWorkerdOnlyRun,
+  createWorkerdProject,
+} from "./config";
 
 const roots: string[] = [];
 
@@ -28,10 +35,10 @@ const ENDPOINT = "ws://playwright.test:3000/";
 const COMPAT = "ws://compat.test:3000/";
 const PRIMARY = { PW_TEST_CONNECT_WS_ENDPOINT: ENDPOINT, PLAYWRIGHT_SERVER_MAX_CLIENTS: "6" };
 
-describe("playwrightServers", () => {
+describe("readPlaywrightServers", () => {
   for (const endpoint of [undefined, ""]) {
     it(`throws with PW_TEST_CONNECT_WS_ENDPOINT ${endpoint === undefined ? "unset" : "empty"}`, () => {
-      expect(() => playwrightServers({ ...PRIMARY, PW_TEST_CONNECT_WS_ENDPOINT: endpoint })).toThrow(
+      expect(() => readPlaywrightServers({ ...PRIMARY, PW_TEST_CONNECT_WS_ENDPOINT: endpoint })).toThrow(
         "PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL",
       );
     });
@@ -39,30 +46,30 @@ describe("playwrightServers", () => {
 
   for (const maxClients of [undefined, "", "six", "2.5", "0", "-1"]) {
     it(`throws with PLAYWRIGHT_SERVER_MAX_CLIENTS ${JSON.stringify(maxClients ?? null)}`, () => {
-      expect(() => playwrightServers({ ...PRIMARY, PLAYWRIGHT_SERVER_MAX_CLIENTS: maxClients })).toThrow(
+      expect(() => readPlaywrightServers({ ...PRIMARY, PLAYWRIGHT_SERVER_MAX_CLIENTS: maxClients })).toThrow(
         "PLAYWRIGHT_SERVER_MAX_CLIENTS must be the Playwright container's --max-clients, a positive integer",
       );
     });
   }
 
   it("reads the client limit as a number", () => {
-    expect(playwrightServers(PRIMARY).maxClients).toBe(6);
+    expect(readPlaywrightServers(PRIMARY).maxClients).toBe(6);
   });
 
   for (const compat of [undefined, ""]) {
     it(`names no compat server with PLAYWRIGHT_COMPAT_WS_ENDPOINT ${compat === undefined ? "unset" : "empty"}`, () => {
-      expect(playwrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: compat, PW_TEST_CONNECT_EXPOSE_NETWORK: "<loopback>" }).compat).toBe(
-        undefined,
-      );
+      expect(
+        readPlaywrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: compat, PW_TEST_CONNECT_EXPOSE_NETWORK: "<loopback>" }).compat,
+      ).toBe(undefined);
     });
   }
 
   it("connects to the compat endpoint alone when no network or headers are stated", () => {
-    expect(playwrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT }).compat).toEqual({ wsEndpoint: COMPAT });
+    expect(readPlaywrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT }).compat).toEqual({ wsEndpoint: COMPAT });
   });
 
   it("restates the exposed network and the headers on the compat connection", () => {
-    const compat = playwrightServers({
+    const compat = readPlaywrightServers({
       ...PRIMARY,
       PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT,
       PW_TEST_CONNECT_EXPOSE_NETWORK: "<loopback>",
@@ -73,16 +80,16 @@ describe("playwrightServers", () => {
 
   it("carries the network without headers, and headers without the network", () => {
     const env = { ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT };
-    expect(playwrightServers({ ...env, PW_TEST_CONNECT_EXPOSE_NETWORK: "<loopback>" }).compat).toEqual({
+    expect(readPlaywrightServers({ ...env, PW_TEST_CONNECT_EXPOSE_NETWORK: "<loopback>" }).compat).toEqual({
       wsEndpoint: COMPAT,
       exposeNetwork: "<loopback>",
     });
-    expect(playwrightServers({ ...env, PW_TEST_CONNECT_HEADERS: '{"a":"b"}' }).compat).toEqual({ wsEndpoint: COMPAT, headers: { a: "b" } });
+    expect(readPlaywrightServers({ ...env, PW_TEST_CONNECT_HEADERS: '{"a":"b"}' }).compat).toEqual({ wsEndpoint: COMPAT, headers: { a: "b" } });
   });
 
   for (const headers of ['["a"]', '{"a":1}', "null"]) {
     it(`throws on PW_TEST_CONNECT_HEADERS ${headers}, which is no map of header names to strings`, () => {
-      expect(() => playwrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT, PW_TEST_CONNECT_HEADERS: headers })).toThrow(
+      expect(() => readPlaywrightServers({ ...PRIMARY, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT, PW_TEST_CONNECT_HEADERS: headers })).toThrow(
         "PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values",
       );
     });
@@ -93,7 +100,7 @@ describe("the projects", () => {
   const compat = { wsEndpoint: COMPAT };
 
   it("runs Chromium on the full browser rather than the headless shell, with the caller's use and fields on top", () => {
-    const project = chromiumProject({ baseURL: "https://127.0.0.1:8788" }, { testDir: "tests/browser" });
+    const project = createChromiumProject({ baseURL: "https://127.0.0.1:8788" }, { testDir: "tests/browser" });
     expect([project.name, project.testDir, project.use?.channel, project.use?.baseURL]).toEqual([
       "chromium",
       "tests/browser",
@@ -104,7 +111,7 @@ describe("the projects", () => {
   });
 
   it("declares Firefox and WebKit on the compat connection, which the caller's use cannot displace", () => {
-    const projects = crossEngineProjects(
+    const projects = createCrossEngineProjects(
       compat,
       { connectOptions: { wsEndpoint: ENDPOINT }, baseURL: "https://x.test" },
       { grep: /@cross-engine/ },
@@ -117,24 +124,24 @@ describe("the projects", () => {
   });
 
   it("declares no cross-engine project when no compat server is named", () => {
-    expect(crossEngineProjects(undefined, { baseURL: "https://x.test" })).toEqual([]);
+    expect(createCrossEngineProjects(undefined, { baseURL: "https://x.test" })).toEqual([]);
   });
 
   it("runs the workerd set one spec at a time from tests/workerd, unless the caller moves it", () => {
-    expect(workerdProject()).toEqual({ name: "workerd", testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false });
-    expect(workerdProject({ timeout: 60_000 }).timeout).toBe(60_000);
+    expect(createWorkerdProject()).toEqual({ name: "workerd", testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false });
+    expect(createWorkerdProject({ timeout: 60_000 }).timeout).toBe(60_000);
   });
 
   it("names each project as the gate's Playwright rows select it", () => {
-    const selected = [browserStep(), crossEngineStep(), workerdStep()].flatMap((step) =>
+    const selected = [createBrowserStep(), createCrossEngineStep(), createWorkerdStep()].flatMap((step) =>
       (step.cmd ?? []).filter((arg) => arg.startsWith("--project=")).map((arg) => arg.slice("--project=".length)),
     );
-    const declared = [chromiumProject(), ...crossEngineProjects(compat), workerdProject()].map((project) => project.name);
+    const declared = [createChromiumProject(), ...createCrossEngineProjects(compat), createWorkerdProject()].map((project) => project.name);
     expect(declared).toEqual(selected);
   });
 });
 
-describe("runsOnlyWorkerd", () => {
+describe("isWorkerdOnlyRun", () => {
   const cases: readonly [readonly string[], boolean][] = [
     [["node", "playwright", "test", "--project=workerd"], true],
     [["node", "playwright", "test", "--project", "workerd"], true],
@@ -150,7 +157,7 @@ describe("runsOnlyWorkerd", () => {
 
   for (const [argv, expected] of cases) {
     it(`${expected ? "holds" : "does not hold"} for ${argv.slice(3).join(" ") || "a bare run"}`, () => {
-      expect(runsOnlyWorkerd(argv)).toBe(expected);
+      expect(isWorkerdOnlyRun(argv)).toBe(expected);
     });
   }
 });

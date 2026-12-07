@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { buttonBox } from "./button";
 import { NumberField } from "./number-field";
@@ -17,12 +17,12 @@ describe("NumberField", () => {
   });
 
   it("carries the scope the controller resumes on, under its own slot token", async () => {
-    expect(attrsOf(await render(<NumberField />))).toEqual({ "data-slot": "number-field", "data-scope": "number-field" });
+    expect(readAttributes(await render(<NumberField />))).toEqual({ "data-slot": "number-field", "data-scope": "number-field" });
   });
 
   it("appends a caller class after its own and keeps its slot token ahead of an inherited one", async () => {
-    expect(classesOf(await render(<NumberField class='w-full' />)).at(-1)).toBe("w-full");
-    expect(attrOf(await render(<NumberField data-slot='quantity' />), "data-slot")).toBe("number-field quantity");
+    expect(readClasses(await render(<NumberField class='w-full' />)).at(-1)).toBe("w-full");
+    expect(readAttribute(await render(<NumberField data-slot='quantity' />), "data-slot")).toBe("number-field quantity");
   });
 
   it("orders the steppers around the input they drive, in one tree", async () => {
@@ -48,7 +48,7 @@ describe("NumberField", () => {
       </NumberField>,
     );
 
-    expect(attrsOf(html, 'data-slot="number-field-input"')).toEqual({
+    expect(readAttributes(html, 'data-slot="number-field-input"')).toEqual({
       type: "number",
       "data-slot": "number-field-input",
       "data-size": "md",
@@ -56,7 +56,7 @@ describe("NumberField", () => {
       value: "1",
       readonly: "",
     });
-    expect([attrsOf(html, 'data-slot="number-field-decrement"'), attrsOf(html, 'data-slot="number-field-increment"')]).toEqual([
+    expect([readAttributes(html, 'data-slot="number-field-decrement"'), readAttributes(html, 'data-slot="number-field-increment"')]).toEqual([
       { type: "button", "data-slot": "number-field-decrement", "aria-label": "Decrement", tabindex: "-1" },
       { type: "button", "data-slot": "number-field-increment", "aria-label": "Increment", tabindex: "-1" },
     ]);
@@ -77,17 +77,17 @@ describe("NumberField — the steppers are out of the tab order", () => {
 
     const stops = [...html.matchAll(/<button[^>]*tabindex="(-?\d+)"/g)].map(([, value]) => value);
     expect(stops).toEqual(["-1", "-1"]);
-    expect(attrsOf(html, 'data-slot="number-field-input"')).not.toHaveProperty("tabindex");
+    expect(readAttributes(html, 'data-slot="number-field-input"')).not.toHaveProperty("tabindex");
   });
 });
 
 describe("NumberField.Input", () => {
   it("is a native number input at the md size, and claims nothing it was not given", async () => {
-    expect(attrsOf(await render(<NumberField.Input />))).toEqual({ type: "number", "data-slot": "number-field-input", "data-size": "md" });
+    expect(readAttributes(await render(<NumberField.Input />))).toEqual({ type: "number", "data-slot": "number-field-input", "data-size": "md" });
   });
 
   it("passes the platform's own range attributes straight through", async () => {
-    expect(attrsOf(await render(<NumberField.Input name='count' value='3' min='0' max='10' step='2' required />))).toEqual({
+    expect(readAttributes(await render(<NumberField.Input name='count' value='3' min='0' max='10' step='2' required />))).toEqual({
       type: "number",
       "data-slot": "number-field-input",
       "data-size": "md",
@@ -103,8 +103,8 @@ describe("NumberField.Input", () => {
   it("lets a caller's width evict its own rather than sit beside it, and appends an inherited slot token", async () => {
     const html = await render(<NumberField.Input class='w-32' data-slot='quantity-input' />);
 
-    expect(variantClasses(html, await render(<NumberField.Input />))).toEqual({ added: ["w-32"], dropped: ["w-20"] });
-    expect(attrOf(html, "data-slot")).toBe("number-field-input quantity-input");
+    expect(diffClasses(html, await render(<NumberField.Input />))).toEqual({ added: ["w-32"], dropped: ["w-20"] });
+    expect(readAttribute(html, "data-slot")).toBe("number-field-input quantity-input");
   });
 
   it("stamps the size it was given and swaps the control height it comes with", async () => {
@@ -112,15 +112,15 @@ describe("NumberField.Input", () => {
     const md = await render(<NumberField.Input />);
     const rendered = await Promise.all(sizes.map((size) => render(<NumberField.Input size={size} />)));
 
-    expect(rendered.map((html) => attrOf(html, "data-size"))).toEqual([...sizes]);
-    expect(rendered.map((html) => variantClasses(html, md))).toEqual([
+    expect(rendered.map((html) => readAttribute(html, "data-size"))).toEqual([...sizes]);
+    expect(rendered.map((html) => diffClasses(html, md))).toEqual([
       { added: ["h-control-sm"], dropped: ["h-control-md"] },
       { added: ["h-control-lg", "text-base"], dropped: ["h-control-md", "text-sm"] },
     ]);
   });
 
   it("stamps data-invalid beside aria-invalid, so CSS and a screen reader read the same state", async () => {
-    expect(attrsOf(await render(<NumberField.Input invalid />))).toEqual({
+    expect(readAttributes(await render(<NumberField.Input invalid />))).toEqual({
       type: "number",
       "data-slot": "number-field-input",
       "data-size": "md",
@@ -130,7 +130,7 @@ describe("NumberField.Input", () => {
   });
 
   it("stamps data-busy beside aria-busy, so CSS and a screen reader read the same state", async () => {
-    expect(attrsOf(await render(<NumberField.Input busy />))).toEqual({
+    expect(readAttributes(await render(<NumberField.Input busy />))).toEqual({
       type: "number",
       "data-slot": "number-field-input",
       "data-size": "md",
@@ -140,7 +140,7 @@ describe("NumberField.Input", () => {
   });
 
   it("keeps state-invalid when the caller supplies a ring, which once shared its conflict group", async () => {
-    expect(variantClasses(await render(<NumberField.Input class='ring-primary' />), await render(<NumberField.Input />))).toEqual({
+    expect(diffClasses(await render(<NumberField.Input class='ring-primary' />), await render(<NumberField.Input />))).toEqual({
       added: ["ring-primary"],
       dropped: [],
     });
@@ -151,7 +151,7 @@ describe("NumberField.Decrement", () => {
   it("defaults to a minus-sign glyph behind an explicit label, since the glyph names nothing", async () => {
     const html = await render(<NumberField.Decrement />);
 
-    expect(attrsOf(html)).toEqual({ type: "button", "data-slot": "number-field-decrement", "aria-label": "Decrement", tabindex: "-1" });
+    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "number-field-decrement", "aria-label": "Decrement", tabindex: "-1" });
     expect(textOf(html)).toBe("−");
   });
 
@@ -159,7 +159,7 @@ describe("NumberField.Decrement", () => {
     const html = await render(<NumberField.Decrement disabled>Less</NumberField.Decrement>);
 
     expect(textOf(html)).toBe("Less");
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       type: "button",
       "data-slot": "number-field-decrement",
       "aria-label": "Decrement",
@@ -171,9 +171,9 @@ describe("NumberField.Decrement", () => {
   it("lets a caller replace the label in place and override the size utility it conflicts with", async () => {
     const html = await render(<NumberField.Decrement aria-label={`Fewer R&D's`} class='size-6' data-slot='quantity-down' />);
 
-    expect(attrOf(html, "aria-label")).toBe("Fewer R&amp;D&#39;s");
-    expect(attrOf(html, "data-slot")).toBe("number-field-decrement quantity-down");
-    expect(variantClasses(html, await render(<NumberField.Decrement />))).toEqual({ added: ["size-6"], dropped: ["h-control-md", "w-control-md"] });
+    expect(readAttribute(html, "aria-label")).toBe("Fewer R&amp;D&#39;s");
+    expect(readAttribute(html, "data-slot")).toBe("number-field-decrement quantity-down");
+    expect(diffClasses(html, await render(<NumberField.Decrement />))).toEqual({ added: ["size-6"], dropped: ["h-control-md", "w-control-md"] });
   });
 });
 
@@ -185,8 +185,8 @@ describe("NumberField — a stepper is Button's icon box at its size", () => {
       sizes.map(async (size) => [await render(<NumberField.Decrement size={size} />), await render(<NumberField.Increment size={size} />)]),
     );
 
-    expect(steppers.map((pair, i) => pair.map((html) => classesOf(html).slice(0, boxes[i]?.length)))).toEqual(boxes.map((box) => [box, box]));
-    expect(steppers.flat().filter((html) => "size" in attrsOf(html))).toEqual([]);
+    expect(steppers.map((pair, i) => pair.map((html) => readClasses(html).slice(0, boxes[i]?.length)))).toEqual(boxes.map((box) => [box, box]));
+    expect(steppers.flat().filter((html) => "size" in readAttributes(html))).toEqual([]);
   });
 });
 
@@ -194,7 +194,7 @@ describe("NumberField.Increment", () => {
   it("defaults to a plus glyph behind an explicit label, since the glyph names nothing", async () => {
     const html = await render(<NumberField.Increment />);
 
-    expect(attrsOf(html)).toEqual({ type: "button", "data-slot": "number-field-increment", "aria-label": "Increment", tabindex: "-1" });
+    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "number-field-increment", "aria-label": "Increment", tabindex: "-1" });
     expect(textOf(html)).toBe("+");
   });
 

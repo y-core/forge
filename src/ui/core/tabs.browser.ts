@@ -5,7 +5,7 @@ import { createElement } from "../../render/jsx/element";
 import { render } from "../../testing/render";
 import { compiledCss, mount, paintedHex, renderedClasses, withCompiledCss } from "../client/browser.fixture";
 import { ACTIVE_COMPOSITE_ITEM } from "../contracts/composite-contract";
-import { contrastRatio } from "../contracts/theme/color";
+import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
 import type { Orientation } from "../contracts/types";
 import { Tabs } from "./tabs";
@@ -561,7 +561,7 @@ test.describe("Tabs — the selected tab's cue is not color alone", { tag: "@cro
         ["surface", read.surface],
       ] as const) {
         const behind = await paintedHex(page, value);
-        const ratio = Number(contrastRatio(bar, behind).toFixed(2));
+        const ratio = Number(computeContrastRatio(bar, behind).toFixed(2));
         if (ratio < CRITERION["1.4.11"].floor) failing.push(`bar ${bar} on ${against} ${behind} = ${ratio}`);
       }
       expect(failing).toEqual([]);

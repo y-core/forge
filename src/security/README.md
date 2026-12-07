@@ -76,12 +76,12 @@ A response built **outside** the middleware chain — an error page raised befor
 Mint the nonce yourself, render with it, then harden the response with that same value:
 
 ```ts
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 import { applySecurityHeaders } from "@y-core/forge/security";
 
 function errorPage(): Response {
   const nonce = crypto.randomUUID().replaceAll("-", "");
-  return applySecurityHeaders(htmlResponse(renderErrorPage(nonce)), { nonce });
+  return applySecurityHeaders(createHtmlResponse(renderErrorPage(nonce)), { nonce });
 }
 ```
 
@@ -146,7 +146,7 @@ The choice you are making is how much you hand back:
 | --- | --- |
 | `WASM_UNSAFE_EVAL` | WebAssembly compilation, and no JavaScript `eval` — the narrowest, and what a Wasm consumer needs |
 | `UNSAFE_HASHES` | Hashed inline event handlers (`onclick="…"`), without admitting an inline `<script>` block |
-| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's compilation of a `js:` value and of an `hx-on` handler in `rawHtml` markup ([`HTMX.md`][h-7b] §7b) |
+| `UNSAFE_EVAL` | `eval` and `new Function` — which re-opens htmx's compilation of a `js:` value and of an `hx-on` handler in `markSafeHtml` markup ([`HTMX.md`][h-7b] §7b) |
 | `UNSAFE_INLINE` | Every inline `<script>` and `<style>` — the whole nonce contract |
 
 The table runs from narrowest to widest. Take the first row that covers your need, never a wider one.
@@ -334,14 +334,14 @@ already stored for a hostname, clear it in the browser's HSTS settings. Why the 
 
 ## Securing files the Worker never serves
 
-A file served straight from the asset binding never meets the middleware. `assetSecurityHeaders(options)` returns the headers that still matter on
-such a file, under the same options, and the asset pipeline writes them into `_headers` for you
+A file served straight from the asset binding never meets the middleware. `listAssetSecurityHeaders(options)` returns the headers that still matter
+on such a file, under the same options, and the asset pipeline writes them into `_headers` for you
 ([Serving assets without the Worker][assets-serving]):
 
 ```ts
-import { assetSecurityHeaders } from "@y-core/forge/security";
+import { listAssetSecurityHeaders } from "@y-core/forge/security";
 
-assetSecurityHeaders({ hsts: false });
+listAssetSecurityHeaders({ hsts: false });
 // [["x-content-type-options", "nosniff"], ["cross-origin-resource-policy", "same-origin"],
 //  ["content-security-policy", "default-src 'none'; frame-ancestors 'none'; sandbox"]]
 ```
@@ -402,14 +402,14 @@ Pass `onRefuse(c, refusal)` to answer a refusal your own way; which hook answers
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
   guards: [
     {
       paths: ["/form/*"],
-      origin: { allowedOrigins: config.allowedOrigins, onRefuse: (_c, refusal) => htmlResponse(refusedPage(), refusal.status) },
+      origin: { allowedOrigins: config.allowedOrigins, onRefuse: (_c, refusal) => createHtmlResponse(refusedPage(), refusal.status) },
     },
   ],
 });
@@ -555,7 +555,7 @@ The key decides _what_ is throttled. Pick it for the abuse you are defending aga
 | Per-IP — the default, under the chain's `trustCfHeaders: true` | `CF-Connecting-IP` | Anonymous endpoints behind Cloudflare. Coarse: NAT users share an IP, and botnets rotate them |
 | Per-session | `(c) => sessionCtx.get(c).id` | Session-bearing apps — throttles the actor rather than the network |
 | Route-scoped composite | `keySuffix: (c) => new URL(c.request.url).pathname`, keyed `<ip>:<pathname>` | One binding shared across several routes, each with an independent budget per client |
-| Per-route pattern | `keySuffix: routeKeySuffix`, keyed `<ip>:<pattern>` | A route with ids in its URL, where a per-pathname key would mint a budget per id |
+| Per-route pattern | `keySuffix: deriveRouteKeySuffix`, keyed `<ip>:<pattern>` | A route with ids in its URL, where a per-pathname key would mint a budget per id |
 
 ```ts
 import { createRateLimiter } from "@y-core/forge/security";
@@ -583,9 +583,9 @@ const perRoute = createRateLimiter<AppEnv>({
 
 `createRateLimiter` throws at construction when `keySuffix` comes with a `key`.
 
-`routeKeySuffix` keys on the matched route's pattern instead — `/admin/users/:id`, never `/admin/users/1` — so a client cannot mint a fresh budget
-by varying an id, and every request no route matches shares the one suffix `"<unmatched>"`. Forge resolves the pattern before the first `app.use`
-middleware runs, so the guard sees it.
+`deriveRouteKeySuffix` keys on the matched route's pattern instead — `/admin/users/:id`, never `/admin/users/1` — so a client cannot mint a fresh
+budget by varying an id, and every request no route matches shares the one suffix `"<unmatched>"`. Forge resolves the pattern before the first
+`app.use` middleware runs, so the guard sees it.
 
 **Every keying failure is closed, with `503`** — a throwing `key`, such as `sessionCtx.get` before the session middleware ran, included. Which
 failures those are is [`SECURITY_HARDENING.md`][sh-4d] §4d's; why the flag exists, and how `applyMiddlewareChain` publishes its one value to every
@@ -773,7 +773,7 @@ the resolver builds a fresh signer with the new list.
 
 | Layer | Mechanism | Where |
 | --- | --- | --- |
-| Token-based CSRF | Per-session token mint and verify | `@y-core/forge/form` — `createCsrfMintStage`, `mintCsrf` |
+| Token-based CSRF | Per-session token mint and verify | `@y-core/forge/form` — `createCsrfMintStage`, `issueCsrfToken` |
 | Origin-based CSRF | Fetch Metadata and the origin allowlist | Here — `createOriginProtection`, `createCrossOriginProtection`, `createOriginGuard` |
 | Content-type defense | Refuse a non-form body on a form route | Here — `requireFormContentType` |
 
@@ -809,7 +809,7 @@ when the app sends one. Why the two headers behave differently is [`SECURITY_HAR
 
 - [`src/form/README.md`][form-readme] — CSRF tokens, and form parsing with byte caps
 - [`src/session/README.md`][session-readme] — session cookies and the middleware that persists them
-- [`src/html/README.md`][html-readme] — `safeUrl` sanitization and the other escaping primitives
+- [`src/html/README.md`][html-readme] — `sanitizeUrl` sanitization and the other escaping primitives
 - [`src/http/README.md`][http-readme] — response builders and typed headers
 - [`docs/SECURITY_HARDENING.md`][sh] — the header set and nonce contract (§2), route policies and a handler's own CSP (§2f), origin-guard
   tiering (§3e), `allowedOrigins` in dev (§3f), rate-limit key selection (§4d), and the Cloudflare header trust boundary (§5c)

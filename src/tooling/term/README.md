@@ -11,7 +11,7 @@ and an emoji built from four code points is one cell. This namespace measures an
 up, fit a window, or carry color, as in your app's own `config/commands.config.ts`.
 
 ```ts
-import { createColorize, definitionList, renderGrid, resolveColorLevel, stringWidth } from "@y-core/forge/tooling/term";
+import { createColorize, renderDefinitionList, renderGrid, resolveColorLevel, measureStringWidth } from "@y-core/forge/tooling/term";
 ```
 
 ---
@@ -21,14 +21,14 @@ import { createColorize, definitionList, renderGrid, resolveColorLevel, stringWi
 `renderGrid` takes rows as plain records and returns lines. Columns are derived from the first row's key order unless you declare them.
 
 ```ts
-import { BORDERS, renderGrid, terminalWidth } from "@y-core/forge/tooling/term";
+import { BORDERS, renderGrid, readTerminalWidth } from "@y-core/forge/tooling/term";
 
 const lines = renderGrid(
   [
     { step: "typecheck", result: "pass", detail: "1.4s" },
     { step: "lint", result: "fail", detail: "3 findings in src/ui" },
   ],
-  { border: BORDERS.single, maxWidth: terminalWidth(), columns: [{ key: "step" }, { key: "result" }, { key: "detail", wrap: true }] },
+  { border: BORDERS.single, maxWidth: readTerminalWidth(), columns: [{ key: "step" }, { key: "result" }, { key: "detail", wrap: true }] },
 );
 
 for (const line of lines) process.stderr.write(`${line}\n`);
@@ -42,8 +42,8 @@ Everything here returns strings, so you decide where the output goes ([`BUILD_TO
 
 These options decide what happens when the content is wider than the window, in the order they take effect:
 
-- **`maxWidth`** — omit it and the grid is as wide as its content, which is right for a file and wrong for a terminal. Pass `terminalWidth()` for a
-  grid a person will read.
+- **`maxWidth`** — omit it and the grid is as wide as its content, which is right for a file and wrong for a terminal. Pass `readTerminalWidth()`
+  for a grid a person will read.
 - **`wrap` on a column** — marks the column that gives up width first and wraps rather than truncating. This is usually the one free-text
   column. If no column wraps, every column truncates.
 - **`border`** — `none`, `ascii`, `single` or `markdown`. `none` is not "spaces instead of lines": it is a border whose every slot is zero width,
@@ -56,17 +56,17 @@ wrapping column is about one word, and the floor of a truncating column is `abc�
 
 ## Laying out a two-column list
 
-`definitionList` is the borderless shape `--help` needs — terms on the left, wrapping descriptions on the right.
+`renderDefinitionList` is the borderless shape `--help` needs — terms on the left, wrapping descriptions on the right.
 
 ```ts
-import { definitionList, terminalWidth } from "@y-core/forge/tooling/term";
+import { renderDefinitionList, readTerminalWidth } from "@y-core/forge/tooling/term";
 
-const lines = definitionList(
+const lines = renderDefinitionList(
   [
     { term: "--only <step>", description: "Run one step. Any step label works." },
     { term: "--list", description: "Print the steps of the selected tier and run none." },
   ],
-  { width: terminalWidth(), indent: 2 },
+  { width: readTerminalWidth(), indent: 2 },
 );
 ```
 
@@ -74,21 +74,21 @@ const lines = definitionList(
 
 ## Measuring a string yourself
 
-`stringWidth` counts terminal columns: ANSI escapes and combining marks are zero, East-Asian wide characters two, a tab eight, and an emoji
+`measureStringWidth` counts terminal columns: ANSI escapes and combining marks are zero, East-Asian wide characters two, a tab eight, and an emoji
 sequence is one cell two columns wide. Box-drawing characters and the horizontal ellipsis stay at one, which is what lets a grid measure its own
 borders.
 
 ```ts
-import { stringWidth } from "@y-core/forge/tooling/term";
+import { measureStringWidth } from "@y-core/forge/tooling/term";
 
-stringWidth("日本語"); // 6
-stringWidth("[31mred[39m"); // 3
+measureStringWidth("日本語"); // 6
+measureStringWidth("[31mred[39m"); // 3
 ```
 
 `truncate` returns the width alongside the text, so a caller laying out a column never measures the same string twice.
 
-To lay out a cell yourself, `padAlign` pads a string to a width as `stringWidth` measures it, so a styled cell lines up with a plain one. Before
-you write styled text to a file, `stripAnsi` removes the escapes; `hasAnsi` tells you whether there are any.
+To lay out a cell yourself, `padAlign` pads a string to a width as `measureStringWidth` measures it, so a styled cell lines up with a plain one.
+Before you write styled text to a file, `stripAnsi` removes the escapes; `hasAnsi` tells you whether there are any.
 
 ```ts
 import { hasAnsi, padAlign, stripAnsi } from "@y-core/forge/tooling/term";

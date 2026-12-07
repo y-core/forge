@@ -86,8 +86,8 @@ neither declares.
 verify:scheduled`, as the `test:browser:cross-engine` row of `config/steps.config.ts`.** `playwright.config.ts` owns the discovery pattern, the
 project list and the parallelism — cite it, never restate it here.
 
-**The set runs the installed binary under node — `playwright test` with one `--project` per engine, in the script and in `browserStep`'s argv alike
-— because under bun a dev server playwright spawns itself is unreachable from the browser in a sandbox.** [`NAMESPACES.md`][n-3c] §3c is
+**The set runs the installed binary under node — `playwright test` with one `--project` per engine, in the script and in `createBrowserStep`'s argv
+alike — because under bun a dev server playwright spawns itself is unreachable from the browser in a sandbox.** [`NAMESPACES.md`][n-3c] §3c is
 that ruling's single home. The bare name resolves off the runner's `binDir`, as every command step's does, so a gate never reaches a registry.
 
 **Chromium's row, like §1g's, runs at `scheduled`, whole, because a step that starts a browser is heavy** ([`TESTING.md`][t-6c] §6c). A
@@ -96,8 +96,8 @@ journey spec that starts a Worker needs workerd (§1f) as well — `src/auth/jou
 <!-- rule:forge-spec-no-local-browser --> **Every browser runs in a devctl Playwright container, and nothing falls back to a local one.** forge, the
 workspace and the containers are one environment, so a missing piece fails loudly. Chromium runs on `playwright`, and Firefox and WebKit on
 `playwright-compat`, which devctl starts only on request. `playwright.config.ts` reads each server and the worker limit through
-`@y-core/forge/tooling/playwright`'s `playwrightServers`, and refuses to load without Chromium's. Every app's config builds its projects through the
-same subpath, so their names are the ones the gate's rows select (`src/tooling/playwright/README.md`).
+`@y-core/forge/tooling/playwright`'s `readPlaywrightServers`, and refuses to load without Chromium's. Every app's config builds its projects through
+the same subpath, so their names are the ones the gate's rows select (`src/tooling/playwright/README.md`).
 
 **A consequence accepted with it:** `validate-co-location` (`src/tooling/gate/checks/co-location.ts`) counts a `.browser.ts` as satisfying
 co-location, so `bun run verify:unit`, which runs no browser, can certify as tested a module whose only test it did not run. Demanding a second
@@ -153,7 +153,7 @@ is the one worth paying a runtime for.
 **Every runtime suite starts its Worker with wrangler's `createTestHarness`, under Playwright on node — the `workerd` project beside `chromium`.**
 Under bun the harness starts and never answers a request. Bun replaces the `undici` that miniflare ships with, and the replacement drops the `cf`
 blob a request carries. The harness's proxy then never receives the message that tells it to forward, and every request queues forever. Under node
-it answers, bundles a TypeScript `main`, starts harnesses one at a time within a process through `queueStart`, because the build conditions are
+it answers, bundles a TypeScript `main`, starts harnesses one at a time within a process through `enqueueStart`, because the build conditions are
 process-wide, and captures the Worker's console through `getLogs()`.
 Playwright is already forge's node runner (§1c), so the set gains no runner. **This paragraph is the single home of that rationale.** The project's
 discovery pattern in `playwright.config.ts` is one `bun test` never collects, and the auth journey (`src/auth/journey.browser.ts`) reaches the same
@@ -180,8 +180,8 @@ over, each run starting its own workerd, so running every case at once exhausts 
 most of the wall-clock win.
 
 **The set runs at the `scheduled` tier, whole, because a Playwright run is heavy** ([`TESTING.md`][t-6c] §6c). It needs workerd installed:
-`hasWorkerd` probes `wrangler`, which resolves the platform-specific runtime package, and `workerdStep`'s hint names `bun install`. **`test` does
-not reach `tests/workerd/`**, because a spec here needs a runtime start and `unit` is the run for a machine with no runtime installed.
+`hasWorkerd` probes `wrangler`, which resolves the platform-specific runtime package, and `createWorkerdStep`'s hint names `bun install`. **`test`
+does not reach `tests/workerd/`**, because a spec here needs a runtime start and `unit` is the run for a machine with no runtime installed.
 
 **The set and its fixtures are typechecked at `static`, by `typecheck:tests` over `tests/tsconfig.json`**, so a change to forge's API that breaks a
 spec fails on every run, not only on the scheduled one. The program takes the root config's flags and stubs, and resolves `@y-core/forge/*` to
@@ -252,8 +252,8 @@ The JSX renderer escapes **every** string child, static and interpolated alike. 
 | `"` in attributes | `&#34;` or `&quot;` |
 
 See [`TESTING.md`][t-3a] §3a for the rule and its two bypasses; the table above is the map it defers to. In forge the trusted value is a
-`SafeHtml` from `rawHtml`, and every attribute in `URL_ATTRS` (`src/render/jsx/render-to-string.ts`) passes through `safeUrl`, so a `javascript:`
-URL renders as `"#"`.
+`SafeHtml` from `markSafeHtml`, and every attribute in `URL_ATTRS` (`src/render/jsx/render-to-string.ts`) passes through `sanitizeUrl`, so a
+`javascript:` URL renders as `"#"`.
 
 ### 3c. Render once, assert once
 
@@ -419,16 +419,16 @@ behavior a fake shall keep.
 `src/testing/fakes.test.ts` pins each refusal. **Do not "fix" a fake back to permissiveness** when a test fails against one — the test is telling
 you what production would do.
 
-<!-- rule:forge-testing-clock-not-sleep --> **An expiry is enforced against the clock the caller injects** (`fakeKV(seed, { now })`), so a TTL test
-costs no wall-clock time.
+<!-- rule:forge-testing-clock-not-sleep --> **An expiry is enforced against the clock the caller injects** (`createFakeKV(seed, { now })`), so a
+TTL test costs no wall-clock time.
 
-**`fakeD1.batch` evaluates a `requireRowsWritten()` guard** rather than succeeding for every statement. A guard behind a write that reported no row
-rolls the batch back with the error a real D1 raises, so the client's own rewording is what a test sees ([`STORAGE_BINDINGS.md`][sb-1g] §1g). The
-`rowsWritten` default is zero, so a guarded batch meant to commit shall say so. A guard behind a _non-write_ stays inert, mirroring a real
+**`createFakeD1.batch` evaluates a `requireRowsWritten()` guard** rather than succeeding for every statement. A guard behind a write that reported
+no row rolls the batch back with the error a real D1 raises, so the client's own rewording is what a test sees ([`STORAGE_BINDINGS.md`][sb-1g] §1g).
+The `rowsWritten` default is zero, so a guarded batch meant to commit shall say so. A guard behind a _non-write_ stays inert, mirroring a real
 `changes()`, which reads through to the last write; [`STORAGE_BINDINGS.md`][sb-1g] §1g calls that shape a bug, and the fake does not diagnose it.
 
-**`fakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`fakeAssetsFetcher` looks up
-the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`, where `inferContentType` would downgrade it.
+**`createFakeR2`'s etag is a content hash**, because a random one would make a conditional-request assertion unwritable. **`createFakeAssetsFetcher`
+looks up the extension table `storage/r2` keeps raw**, so `/sw.js` comes back as `text/javascript`, where `inferContentType` would downgrade it.
 
 ### 7f. Subpaths that are not on the barrel
 
@@ -479,8 +479,8 @@ so a middleware or client built from it against a request the source chain set u
 every read or write of a request's context: an entry point that reads no request key works as the source's does, and one that does throws.
 A spec that serves a request imports the source, which the `bun` and `workerd` conditions of `storage/db`'s export resolve.
 
-**One split remains, and it fails closed: `validation`'s `safeCheck` registry.** A schema built with the bundle's `safeCheck` and refused
-through the source loses its stated message, and the refusal reports the generic one. No unvouched message is ever shown.
+**One split remains, and it fails closed: `validation`'s `createVouchedCheck` registry.** A schema built with the bundle's `createVouchedCheck` and
+refused through the source loses its stated message, and the refusal reports the generic one. No unvouched message is ever shown.
 
 **`@y-core/forge/testing/d1/bun` is the same `TestD1` for `bun test`**, opened by `openBunD1` over an in-memory `bun:sqlite` database with no
 workerd process. It is off the barrel and is not a node subpath, because `bun:sqlite` exists only under Bun. The engine is SQLite rather than D1, so
@@ -493,9 +493,9 @@ install that has no `wrangler`.
 
 **What makes any of these files legal is that no deployed code can reach it, not an exemption from "Web APIs only".** No gate step checks for a
 non-Web API — the rule is prose in `CLAUDE.md`, enforced only by a runtime source file typechecking under the Workers lib set, where `node:fs`
-does not resolve. `src/testing` stays out of a Worker by reachability: it is one of `devBoundaryStep`'s `devOnlyDirs`, so no deployed file may
-import it, and `importBoundaryStep`'s `guarded` leaves it out on purpose. A new file that wants Node earns it the same way or not at all — "it is
-only used in tests" is not an answer unless a boundary step says so.
+does not resolve. `src/testing` stays out of a Worker by reachability: it is one of `createDevBoundaryStep`'s `devOnlyDirs`, so no deployed file may
+import it, and `createImportBoundaryStep`'s `guarded` leaves it out on purpose. A new file that wants Node earns it the same way or not at all — "it
+is only used in tests" is not an answer unless a boundary step says so.
 
 ### 7i. The expected coverage set — `@y-core/forge/testing/coverage`
 

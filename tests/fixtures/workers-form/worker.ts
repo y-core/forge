@@ -6,7 +6,7 @@ import { createRoutes, Route } from "@remix-run/fetch-router/routes";
 import { Forge } from "../../../src/app/forge-app";
 import { createHandlerFactory } from "../../../src/app/handler-factory";
 import { importKeyRing } from "../../../src/crypto/keyring/ring";
-import { createCsrfMintStage, mintCsrf } from "../../../src/form/csrf";
+import { createCsrfMintStage, issueCsrfToken } from "../../../src/form/csrf";
 import { v } from "../../../src/validation/validation";
 
 interface Env {
@@ -38,13 +38,13 @@ app.map(
   routes,
   createController(routes, {
     actions: {
-      token: (context) => mintCsrf(context, "/api/contact").then((token) => new Response(token)),
+      token: (context) => issueCsrfToken(context, "/api/contact").then((token) => new Response(token)),
       contact: defineAction(routes.contact, {
         schema: ContactSchema,
         maxBytes: MAX_BYTES,
         handle: (data) => new Response(`<p>Thanks, ${data.name}.</p>`, { headers: { "content-type": "text/html" } }),
       }),
-      guardedToken: (context) => mintCsrf(context, "/api/guarded").then((token) => new Response(token)),
+      guardedToken: (context) => issueCsrfToken(context, "/api/guarded").then((token) => new Response(token)),
       guarded: defineAction(routes.guarded, {
         schema: ContactSchema,
         maxBytes: MAX_BYTES,

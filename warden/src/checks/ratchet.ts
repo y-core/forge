@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import { checkResult, fail } from "../../../src/tooling/gate/finding";
+import { checkResult, createFailure } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
-import { ruleStats } from "../rules/stats";
+import { computeRuleStats } from "../rules/stats";
 import type { RegisteredRule } from "../rules/types";
 
 /** What the ratchet holds a repository to: its rule counts. @public */
@@ -47,7 +47,7 @@ export function readRatchetBaseline(root: string, path = DEFAULT_BASELINE): Resu
 }
 
 function reviewOnlyCounts(rules: readonly RegisteredRule[]): RatchetBaseline["rules"] {
-  const stats = ruleStats(rules);
+  const stats = computeRuleStats(rules);
   return { total: stats.total - stats.byClass.guidance, reviewOnly: stats.byClass["review-only"] };
 }
 
@@ -68,20 +68,21 @@ export function checkRatchet(config: RatchetCheckConfig): CheckResult {
   if (!read.ok)
     return checkResult(
       [
-        fail(`could not be read as a ratchet baseline — repair it by hand, since the \`warden:ratchet\` fixer never overwrites one`, {
+        createFailure(`could not be read as a ratchet baseline — repair it by hand, since the \`warden:ratchet\` fixer never overwrites one`, {
           file: path,
         }),
       ],
       "",
     );
   const baseline = read.data;
-  if (baseline === undefined) return checkResult([fail(`no ratchet baseline — run the \`warden:ratchet\` fixer to write one`, { file: path })], "");
+  if (baseline === undefined)
+    return checkResult([createFailure(`no ratchet baseline — run the \`warden:ratchet\` fixer to write one`, { file: path })], "");
 
   const findings: Finding[] = [];
   const counts = reviewOnlyCounts(config.rules);
   if (shareRose(baseline.rules, counts)) {
     findings.push(
-      fail(`the review-only share rose to ${percent(counts)}, above the baseline's ${percent(baseline.rules)} — give a rule a detector`, {
+      createFailure(`the review-only share rose to ${percent(counts)}, above the baseline's ${percent(baseline.rules)} — give a rule a detector`, {
         file: path,
       }),
     );
@@ -91,7 +92,7 @@ export function checkRatchet(config: RatchetCheckConfig): CheckResult {
 }
 
 /** The baseline at the current rule counts; err where the review-only share rose. @public */
-export function tightenRatchet(baseline: RatchetBaseline | undefined, rules: readonly RegisteredRule[]): Result<RatchetBaseline, string> {
+export function computeRatchetBaseline(baseline: RatchetBaseline | undefined, rules: readonly RegisteredRule[]): Result<RatchetBaseline, string> {
   const counts = reviewOnlyCounts(rules);
   if (baseline !== undefined && shareRose(baseline.rules, counts)) {
     return err(`the review-only share rose to ${percent(counts)}, above the baseline's ${percent(baseline.rules)}; the ratchet only tightens`);

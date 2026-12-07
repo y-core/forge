@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { createConsoleChannel, withLevels, withMinLevel, withRedaction } from "./channels";
 import type { LogChannel, LogRecord } from "./types";
-import { LOG_LEVELS, levelAtLeast, parseLogLevel, parseLogLevels } from "./types";
+import { LOG_LEVELS, isLevelAtLeast, parseLogLevel, parseLogLevels } from "./types";
 
 let captured: string[] = [];
 let originalLog: typeof console.log;
@@ -319,13 +319,13 @@ describe("withRedaction", () => {
   });
 });
 
-describe("levelAtLeast", () => {
+describe("isLevelAtLeast", () => {
   it("orders debug < info < warn < error", () => {
-    expect(levelAtLeast("debug", "info")).toBe(false);
-    expect(levelAtLeast("info", "info")).toBe(true);
-    expect(levelAtLeast("warn", "info")).toBe(true);
-    expect(levelAtLeast("error", "warn")).toBe(true);
-    expect(levelAtLeast("warn", "error")).toBe(false);
+    expect(isLevelAtLeast("debug", "info")).toBe(false);
+    expect(isLevelAtLeast("info", "info")).toBe(true);
+    expect(isLevelAtLeast("warn", "info")).toBe(true);
+    expect(isLevelAtLeast("error", "warn")).toBe(true);
+    expect(isLevelAtLeast("warn", "error")).toBe(false);
   });
 });
 

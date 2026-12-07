@@ -1,10 +1,10 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -46,16 +46,16 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
   const state = fieldStateProps(invalid, busy);
   const bare = children === undefined || children === null;
 
   return (
     <label
       data-slot='switch'
-      {...stateAttrs({ orientation: "horizontal" })}
+      {...createStateAttrs({ orientation: "horizontal" })}
       data-label-position={labelPlacement}
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       class={cn(
         "group/switch state-busy inline-flex min-h-control-sm w-fit items-center gap-2 state-invalid",
         bare && "min-w-control-sm justify-center",

@@ -1,8 +1,8 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { JSXElement, JSXNode } from "../../render/jsx/types";
-import { scopeAttrs } from "../contracts/scope-attrs";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import type { PhysicalSide } from "../contracts/types";
 import { Button } from "../core/button";
@@ -11,7 +11,7 @@ import { Toolbar as CoreToolbar } from "../core/toolbar";
 import type { ForgeIcon } from "../core/types";
 import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
-import { commandAttrs } from "../server/command-attrs";
+import { createCommandAttrs } from "../server/command-attrs";
 import type { ToolbarAction, ToolbarGroup, ToolbarItem, ToolbarPlacement, ToolbarProps } from "./types";
 
 /** Threaded through the item renderers. */
@@ -46,11 +46,11 @@ function separator(placement: ToolbarPlacement): JSXNode {
 
 /** Activation attributes for an action item: native Invoker command or delegated scope event. */
 function actionAttrs<A extends string, G extends string>(item: ToolbarAction<A, G>, commandTarget: string | undefined): Record<string, string> {
-  if (item.dispatch !== "command") return scopeAttrs<A>({ onClick: item.action });
+  if (item.dispatch !== "command") return createScopeAttrs<A>({ onClick: item.action });
   // An invoker with no target is not an invoker. `commandfor=""` referenced no element either, but
   // it claimed a relationship in the markup that a reader and a validator both have to chase.
   if (commandTarget === undefined) return {};
-  return commandAttrs<A>(item.action, commandTarget);
+  return createCommandAttrs<A>(item.action, commandTarget);
 }
 
 function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>, ctx: RenderCtx<G>): JSXNode {
@@ -109,7 +109,7 @@ function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>,
               size='sm'
               title={titleAction.label}
               aria-label={titleAction.label}
-              {...scopeAttrs<A>({ onClick: titleAction.action })}>
+              {...createScopeAttrs<A>({ onClick: titleAction.action })}>
               <Icon name={titleAction.icon} viewBox='0 0 24 24' class='h-4 w-4' />
             </Button>
           )}
@@ -158,7 +158,7 @@ export const Toolbar = <A extends string = string, G extends string = string>({
       aria-label={config.label}
       data-slot={slotToken("toolbar", inherited)}
       data-scope={TOOLBAR_SCOPE}
-      {...stateAttrs({ orientation })}
+      {...createStateAttrs({ orientation })}
       aria-orientation={orientation}
       class={cn(railClass(placement), cls)}
       {...rest}>

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { installedAppRoot } from "../../src/tooling/cli/app-root";
+import { findInstalledAppRoot } from "../../src/tooling/cli/app-root";
 
 /** The installed `warden/` directory, derived from this module's own path and never from cwd. @public */
 export const WARDEN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,7 +28,7 @@ export function walkUpToRepo(from: string): string | undefined {
 }
 
 /** The name a repository publishes under, or `undefined` when it declares none. @public */
-export function packageNameOf(root: string): string | undefined {
+export function readPackageName(root: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(resolve(root, "package.json"), "utf-8"));
     const name = (parsed as { name?: unknown }).name;
@@ -39,8 +39,8 @@ export function packageNameOf(root: string): string | undefined {
 }
 
 /** The one segment an installed library's documents are spelled under — its unscoped package name. @public */
-export function libraryPrefix(libraryRoot: string): string {
-  return (packageNameOf(libraryRoot) ?? basename(libraryRoot)).split("/").pop() ?? basename(libraryRoot);
+export function deriveLibraryPrefix(libraryRoot: string): string {
+  return (readPackageName(libraryRoot) ?? basename(libraryRoot)).split("/").pop() ?? basename(libraryRoot);
 }
 
 /** Resolves the repository warden acts on: `--root`, then `WARDEN_REPO_ROOT`, then the app warden is installed into, then `cwd`. @public */
@@ -48,7 +48,7 @@ export function resolveRepoRoot(explicit?: string, env: Record<string, string | 
   if (explicit !== undefined && explicit !== "") return resolve(explicit);
   const stated = env.WARDEN_REPO_ROOT;
   if (stated !== undefined && stated !== "") return resolve(stated);
-  const installed = installedAppRoot();
+  const installed = findInstalledAppRoot();
   if (installed !== undefined) return installed;
   const walked = walkUpToRepo(cwd);
   if (walked !== undefined) return walked;

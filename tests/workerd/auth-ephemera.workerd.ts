@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createD1Client } from "../../src/storage/db/client";
 import type { SqlFragment } from "../../src/storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, scansTable, type TestD1, usesIndex } from "../../src/testing/d1/mod";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
+import { explainPlan, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
 const PURGE_AT = 4_000_000_000;
@@ -52,8 +52,8 @@ function run(statement: string, ...params: unknown[]): Promise<unknown> {
 function insertEvent(userId: string, at: number): Promise<unknown> {
   return run(
     "INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, 'signed-in', ?)",
-    uuidToBytes(uuidv7()),
-    uuidToBytes(userId),
+    convertUuidToBytes(generateUuidv7()),
+    convertUuidToBytes(userId),
     at,
   );
 }
@@ -71,7 +71,7 @@ test.describe("a stale unverified account an app table's plain key references", 
   async function arranged() {
     await run("CREATE TABLE app_profiles (user_id BLOB NOT NULL REFERENCES auth_users (id)) STRICT");
     const held = await signedUp(db, STALE - 1);
-    await run("INSERT INTO app_profiles (user_id) VALUES (?)", uuidToBytes(held));
+    await run("INSERT INTO app_profiles (user_id) VALUES (?)", convertUuidToBytes(held));
     const other = await signedUp(db, STALE);
     const verified = await signedUp(db, STALE, { verifiedAt: STALE });
     await insertSession(db, { tokenHash: tokenHash(), userId: verified, signedInAt: STALE - 1, expiresAt: PURGE_AT });
@@ -107,7 +107,7 @@ test.describe("a stale unverified account an app table's plain key references", 
   test("goes on the next run once the app row is cleared, and that run completes", async () => {
     const { held } = await arranged();
     await purge();
-    await run("DELETE FROM app_profiles WHERE user_id = ?", uuidToBytes(held));
+    await run("DELETE FROM app_profiles WHERE user_id = ?", convertUuidToBytes(held));
     expect(await purge()).toEqual({ ok: true, data: { deleted: { ...NOTHING, users: 2 }, complete: true, blocked: [] } });
     expect(await count("auth_users", "email_verified_at IS NULL")).toBe(0);
   });
@@ -116,10 +116,10 @@ test.describe("a stale unverified account an app table's plain key references", 
 test("names `signIns` blocked when an app table's plain key holds an expired session, and the security events and accounts after it still purge", async () => {
   await run("CREATE TABLE app_audit (session_id BLOB REFERENCES auth_sessions (id)) STRICT");
   const verified = await signedUp(db, STALE, { verifiedAt: STALE });
-  const audited = uuidv7();
+  const audited = generateUuidv7();
   await insertSession(db, { tokenHash: tokenHash(), userId: verified, signedInAt: STALE - 1, expiresAt: PURGE_AT, id: audited });
   await insertSession(db, { tokenHash: tokenHash(), userId: verified, signedInAt: STALE - 1, expiresAt: PURGE_AT });
-  await run("INSERT INTO app_audit (session_id) VALUES (?)", uuidToBytes(audited));
+  await run("INSERT INTO app_audit (session_id) VALUES (?)", convertUuidToBytes(audited));
   await signedUp(db, STALE);
   await insertEvent(verified, PURGE_AT - EVENT_TTL_MS);
   await run("INSERT INTO auth_challenges (key, value, expires_at) VALUES ('dead', 'v', ?)", PURGE_AT);
@@ -172,9 +172,9 @@ test("reaches lapsed unverified accounts through auth_users_unverified_created_a
   );
   const users = fragments.filter((fragment) => fragment.text.startsWith("DELETE FROM auth_users "));
   const plans = await Promise.all(users.map((fragment) => explainPlan(db, fragment.text, fragment.params)));
-  expect(plans.map((plan) => ({ index: usesIndex(plan, "auth_users_unverified_created_at"), scan: scansTable(plan, "auth_users") }))).toEqual([
-    { index: true, scan: false },
-  ]);
+  expect(
+    plans.map((plan) => ({ index: hasIndexLookup(plan, "auth_users_unverified_created_at"), scan: hasTableScan(plan, "auth_users") })),
+  ).toEqual([{ index: true, scan: false }]);
 });
 
 test.describe("an app key's ON DELETE SET NULL action a constraint refuses", () => {
@@ -190,9 +190,9 @@ test.describe("an app key's ON DELETE SET NULL action a constraint refuses", () 
     test(`over ${title} names signIns blocked, keeps the session, and still purges the security events and accounts after it`, async () => {
       await run(table);
       const verified = await signedUp(db, STALE, { verifiedAt: STALE });
-      const session = uuidv7();
+      const session = generateUuidv7();
       await insertSession(db, { tokenHash: tokenHash(), userId: verified, signedInAt: STALE - 1, expiresAt: PURGE_AT, id: session });
-      await run("INSERT INTO app_devices (sid) VALUES (?)", uuidToBytes(session));
+      await run("INSERT INTO app_devices (sid) VALUES (?)", convertUuidToBytes(session));
       await insertEvent(verified, PURGE_AT - EVENT_TTL_MS);
       const stale = await signedUp(db, STALE);
       expect({

@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { extractViewBoxes, svgToSymbol } from "../../ui/assets/build/svg-symbols";
+import { extractViewBoxes, convertSvgToSymbol } from "../../ui/assets/build/svg-symbols";
 import { fetchURL } from "./download";
 import { hashFile } from "./hash";
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import type { SpriteGroup, Sprites } from "./types";
 import type { SpriteBuildResult, SpriteGroupResult } from "./types";
 
@@ -29,7 +29,7 @@ async function buildSpriteGroup(
   shouldHash: boolean,
   cacheDir: string,
 ): Promise<{ mapping: Record<string, string>; spriteKey: string; meta: Record<string, string>; prefix: string }> {
-  const target = safeJoin(publicDir, group.target);
+  const target = joinWithinBase(publicDir, group.target);
   const spriteDir = dirname(target);
   mkdirSync(spriteDir, { recursive: true });
 
@@ -48,7 +48,7 @@ async function buildSpriteGroup(
           throw new Error(`[forge-assets] remote sprite source ${source.path}${entry.file} needs a sha256`);
         }
         // Named by digest, so two sources cannot collide on a filename and a changed pin is a new file.
-        const cachePath = safeJoin(cacheDir, `${entry.sha256}.svg`);
+        const cachePath = joinWithinBase(cacheDir, `${entry.sha256}.svg`);
         await fetchURL(`${source.path}${entry.file}`, cachePath, { sha256: entry.sha256 });
         content = readFileSync(cachePath, "utf-8");
       } else {
@@ -61,7 +61,7 @@ async function buildSpriteGroup(
         content = readFileSync(filePath, "utf-8");
       }
 
-      const result = svgToSymbol(content, entry.key, prefix);
+      const result = convertSvgToSymbol(content, entry.key, prefix);
       if (result) symbolMap.set(result.id, result.symbol);
     }
   }
@@ -96,7 +96,7 @@ async function buildSpriteGroup(
   const stem = group.target.slice(0, group.target.lastIndexOf("."));
   const hashedRelative = `${stem}.${hash}${ext}`;
 
-  renameSync(target, safeJoin(publicDir, hashedRelative));
+  renameSync(target, joinWithinBase(publicDir, hashedRelative));
 
   return { mapping: { [group.target]: hashedRelative }, spriteKey: group.target, meta: viewBoxMeta, prefix };
 }

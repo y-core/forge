@@ -1,10 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { oklchToSrgb, toHex } from "../../assets/build/color";
-import { CHROMA_MAX, contrastRatio, hexToOklch, oklchCss, oklchToHex, relativeLuminance, schemeOklch, toSrgbGamut } from "./color";
-import { ACCENT_CONTRAST, CONTRAST_PAIRS, scalePairs, sideStep } from "./contrast-pairs";
-import { buildTheme, DIALS, liveRatios, ratioKey, SCHEME_PRESETS } from "./theme-contract";
+import { oklchToSrgb, convertRgbToHex } from "../../assets/build/color";
+import {
+  CHROMA_MAX,
+  computeContrastRatio,
+  convertHexToOklch,
+  formatOklchCss,
+  convertOklchToHex,
+  computeRelativeLuminance,
+  schemeOklch,
+  convertToSrgbGamut,
+} from "./color";
+import { ACCENT_CONTRAST, CONTRAST_PAIRS, listScalePairs, resolveSideStep } from "./contrast-pairs";
+import { buildTheme, DIALS, listLiveRatios, deriveRatioKey, SCHEME_PRESETS } from "./theme-contract";
 import type { GeneratedTheme, LiveRatio, Mode, Scale, ScaleFamily } from "./types";
 
 function fallback(field: string): number {
@@ -20,11 +29,11 @@ function solidScale(family: ScaleFamily, mode: Mode, hue: number, chroma: number
 
 function grayRatios(theme: GeneratedTheme): readonly LiveRatio[] {
   const keys = new Set(
-    scalePairs()
+    listScalePairs()
       .filter((pair) => pair.foreground.family === "gray" && pair.background.family === "gray")
-      .flatMap((pair) => (["light", "dark"] as const).map((mode) => ratioKey(pair.token, pair.background.token, mode))),
+      .flatMap((pair) => (["light", "dark"] as const).map((mode) => deriveRatioKey(pair.token, pair.background.token, mode))),
   );
-  return liveRatios(theme).filter((row) => keys.has(row.key));
+  return listLiveRatios(theme).filter((row) => keys.has(row.key));
 }
 
 const NEUTRAL: Readonly<Record<Mode, Scale<string>>> = {
@@ -35,7 +44,7 @@ const NEUTRAL: Readonly<Record<Mode, Scale<string>>> = {
 function declaredHex(value: string): string {
   const parsed = /^oklch\(([0-9.]+)% ([0-9.]+) ([0-9.]+)\)$/.exec(value.trim());
   if (parsed === null) throw new Error(`not an oklch() literal: ${value}`);
-  return oklchToHex(Number(parsed[1]) / 100, Number(parsed[2]), Number(parsed[3]));
+  return convertOklchToHex(Number(parsed[1]) / 100, Number(parsed[2]), Number(parsed[3]));
 }
 
 function shippedScale(file: string, family: ScaleFamily = "gray"): Record<Mode, readonly string[]> {
@@ -76,7 +85,7 @@ function sample(): { l: number; c: number; h: number }[] {
 describe("agreement with src/ui/assets/build/color.ts", () => {
   it("produces the identical hex for every point of an oklch grid", () => {
     const disagreements = sample()
-      .map((p) => ({ p, mine: oklchToHex(p.l, p.c, p.h), theirs: toHex(oklchToSrgb(p.l, p.c, p.h)) }))
+      .map((p) => ({ p, mine: convertOklchToHex(p.l, p.c, p.h), theirs: convertRgbToHex(oklchToSrgb(p.l, p.c, p.h)) }))
       .filter(({ mine, theirs }) => mine !== theirs);
 
     expect(disagreements.map(({ p, mine, theirs }) => `oklch(${p.l} ${p.c} ${p.h}) — contracts ${mine}, build ${theirs}`)).toEqual([]);
@@ -84,52 +93,52 @@ describe("agreement with src/ui/assets/build/color.ts", () => {
 
   it("agrees on the out-of-gamut colors, where the two gamut mappings could diverge", () => {
     for (const h of [0, 60, 120, 180, 240, 300]) {
-      expect(oklchToHex(0.5, 0.4, h)).toBe(toHex(oklchToSrgb(0.5, 0.4, h)));
+      expect(convertOklchToHex(0.5, 0.4, h)).toBe(convertRgbToHex(oklchToSrgb(0.5, 0.4, h)));
     }
   });
 });
 
-describe("oklchToHex", () => {
+describe("convertOklchToHex", () => {
   it("converts the achromatic ends exactly", () => {
-    expect(oklchToHex(0, 0, 0)).toBe("#000000");
-    expect(oklchToHex(1, 0, 0)).toBe("#ffffff");
+    expect(convertOklchToHex(0, 0, 0)).toBe("#000000");
+    expect(convertOklchToHex(1, 0, 0)).toBe("#ffffff");
   });
 
   it("stays in `#rrggbb` shape for a color far outside sRGB", () => {
-    expect(oklchToHex(0.7, 0.4, 150)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(convertOklchToHex(0.7, 0.4, 150)).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it("holds the hue while reducing chroma, rather than clipping channels", () => {
-    const mapped = hexToOklch(oklchToHex(0.7, 0.4, 150));
+    const mapped = convertHexToOklch(convertOklchToHex(0.7, 0.4, 150));
     expect(mapped.h).toBeCloseTo(150, 0);
     expect(mapped.c).toBeLessThan(0.4);
   });
 });
 
-describe("oklchCss", () => {
+describe("formatOklchCss", () => {
   it("prints the hue when the color carries chroma", () => {
-    expect(oklchCss({ l: 0.52, c: 0.195, h: 267 })).toBe("oklch(52.00% 0.1950 267.0)");
+    expect(formatOklchCss({ l: 0.52, c: 0.195, h: 267 })).toBe("oklch(52.00% 0.1950 267.0)");
   });
 
   it("drops the hue at zero chroma, so identical greys print identically whatever hue they carry", () => {
-    const printed = [0, 90, 217, 359].map((h) => oklchCss({ l: 0.5032, c: 0.00004, h }));
+    const printed = [0, 90, 217, 359].map((h) => formatOklchCss({ l: 0.5032, c: 0.00004, h }));
     expect(new Set(printed)).toEqual(new Set(["oklch(50.32% 0 0)"]));
   });
 });
 
 describe("schemeOklch", () => {
   it("cuts chroma toward zero to the printed places, where rounding would print it higher", () => {
-    const mapped = toSrgbGamut(0.5075, 0.171, 37);
-    expect(oklchCss(mapped)).toBe("oklch(50.75% 0.1701 37.0)");
-    expect(oklchCss(schemeOklch(mapped))).toBe("oklch(50.75% 0.1700 37.0)");
+    const mapped = convertToSrgbGamut(0.5075, 0.171, 37);
+    expect(formatOklchCss(mapped)).toBe("oklch(50.75% 0.1701 37.0)");
+    expect(formatOklchCss(schemeOklch(mapped))).toBe("oklch(50.75% 0.1700 37.0)");
   });
 
   it("leaves the printed coordinate inside the gamut it was mapped to, where the rounded one leaves it", () => {
-    const mapped = toSrgbGamut(0.5075, 0.171, 37);
+    const mapped = convertToSrgbGamut(0.5075, 0.171, 37);
     const cut = schemeOklch(mapped);
     const rounded = { ...mapped, c: Number(mapped.c.toFixed(4)) };
-    expect(toSrgbGamut(cut.l, cut.c, cut.h)).toEqual(cut);
-    expect(toSrgbGamut(rounded.l, rounded.c, rounded.h).c).toBeLessThan(rounded.c);
+    expect(convertToSrgbGamut(cut.l, cut.c, cut.h)).toEqual(cut);
+    expect(convertToSrgbGamut(rounded.l, rounded.c, rounded.h).c).toBeLessThan(rounded.c);
   });
 
   it("keeps a chroma already at the printed places, and the lightness and hue untouched", () => {
@@ -137,49 +146,53 @@ describe("schemeOklch", () => {
   });
 
   it("cuts a chroma below the printed places to zero, which prints as a gray", () => {
-    expect(oklchCss(schemeOklch({ l: 0.5032, c: 0.00004, h: 90 }))).toBe("oklch(50.32% 0 0)");
+    expect(formatOklchCss(schemeOklch({ l: 0.5032, c: 0.00004, h: 90 }))).toBe("oklch(50.32% 0 0)");
   });
 });
 
-describe("hexToOklch", () => {
+describe("convertHexToOklch", () => {
   it("round-trips every step of the shipped neutral scheme", () => {
     for (const mode of ["light", "dark"] as const) {
       for (const hex of NEUTRAL[mode]) {
-        const { l, c, h } = hexToOklch(hex);
-        expect(oklchToHex(l, c, h)).toBe(hex);
+        const { l, c, h } = convertHexToOklch(hex);
+        expect(convertOklchToHex(l, c, h)).toBe(hex);
       }
     }
   });
 
   it("reports zero chroma for a gray", () => {
-    expect(hexToOklch("#808080").c).toBeCloseTo(0, 4);
+    expect(convertHexToOklch("#808080").c).toBeCloseTo(0, 4);
   });
 
   it("rejects anything that is not a `#rrggbb` literal", () => {
-    expect(() => hexToOklch("#fff")).toThrow("not a #rrggbb color: #fff");
-    expect(() => hexToOklch("rgb(0 0 0)")).toThrow();
-    expect(() => hexToOklch("#00000000")).toThrow();
+    expect(() => convertHexToOklch("#fff")).toThrow("not a #rrggbb color: #fff");
+    expect(() => convertHexToOklch("rgb(0 0 0)")).toThrow();
+    expect(() => convertHexToOklch("#00000000")).toThrow();
   });
 });
 
-describe("relativeLuminance / contrastRatio", () => {
+describe("computeRelativeLuminance / computeContrastRatio", () => {
   it("puts black and white at the ends of the WCAG range", () => {
-    expect(relativeLuminance("#000000")).toBe(0);
-    expect(relativeLuminance("#ffffff")).toBe(1);
-    expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(computeRelativeLuminance("#000000")).toBe(0);
+    expect(computeRelativeLuminance("#ffffff")).toBe(1);
+    expect(computeContrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
   });
 
   it("is 1 for a color against itself", () => {
-    expect(contrastRatio("#646464", "#646464")).toBeCloseTo(1, 10);
+    expect(computeContrastRatio("#646464", "#646464")).toBeCloseTo(1, 10);
+  });
+
+  it("uses WCAG's transfer function, so mid-grey has its stated luminance", () => {
+    expect(computeRelativeLuminance("#808080")).toBeCloseTo(0.21586, 4);
   });
 
   it("is order-independent", () => {
-    expect(contrastRatio("#646464", "#f0f0f0")).toBeCloseTo(contrastRatio("#f0f0f0", "#646464"), 10);
+    expect(computeContrastRatio("#646464", "#f0f0f0")).toBeCloseTo(computeContrastRatio("#f0f0f0", "#646464"), 10);
   });
 
   it("reproduces the ratios TOKEN_CONTRACT pins for --muted-foreground", () => {
-    expect(contrastRatio("#646464", "#f0f0f0")).toBeCloseTo(5.19, 2);
-    expect(contrastRatio("#b4b4b4", "#222222")).toBeCloseTo(7.67, 2);
+    expect(computeContrastRatio("#646464", "#f0f0f0")).toBeCloseTo(5.19, 2);
+    expect(computeContrastRatio("#b4b4b4", "#222222")).toBeCloseTo(7.67, 2);
   });
 });
 
@@ -201,7 +214,7 @@ describe("buildTheme's solid scale", () => {
           const bytes = channelDistance(hex, target);
           const allowed = preset.id === "neutral" ? 0 : 3;
           if (bytes > allowed) drift.push(`${preset.file} ${mode} step ${step + 1}: declared ${target}, generated ${hex} (${bytes} > ${allowed})`);
-          const dLightness = Math.abs(hexToOklch(hex).l - hexToOklch(target).l);
+          const dLightness = Math.abs(convertHexToOklch(hex).l - convertHexToOklch(target).l);
           if (dLightness > 0.005) drift.push(`${preset.file} ${mode} step ${step + 1}: lightness off by ${dLightness.toFixed(4)}`);
         });
       }
@@ -240,12 +253,12 @@ describe("buildTheme's solid scale", () => {
 
   it("keeps light steps 1 and 2 non-monotone, as forge's swap requires", () => {
     const scale = solidScale("gray", "light", 250, 45);
-    expect(relativeLuminance(scale[1])).toBeGreaterThan(relativeLuminance(scale[0]));
+    expect(computeRelativeLuminance(scale[1])).toBeGreaterThan(computeRelativeLuminance(scale[0]));
   });
 
   it("holds one hue across the steps that carry enough chroma to have one", () => {
     const scale = solidScale("gray", "light", 256, 45);
-    const drift = (step: number) => Math.abs(hexToOklch(scale[step] ?? "").h - 256);
+    const drift = (step: number) => Math.abs(convertHexToOklch(scale[step] ?? "").h - 256);
 
     for (let step = 2; step < 12; step++) expect(drift(step)).toBeLessThan(2.5);
     expect(drift(0)).toBeGreaterThan(5);
@@ -253,8 +266,8 @@ describe("buildTheme's solid scale", () => {
   });
 
   it("gives the accent a materially darker step 9 than the gray ramp", () => {
-    const gray = hexToOklch(solidScale("gray", "light", 267, 45)[8]);
-    const accent = hexToOklch(solidScale("accent", "light", 267, 195)[8]);
+    const gray = convertHexToOklch(solidScale("gray", "light", 267, 45)[8]);
+    const accent = convertHexToOklch(solidScale("accent", "light", 267, 195)[8]);
     expect(gray.l - accent.l).toBeGreaterThan(0.08);
   });
 
@@ -286,23 +299,23 @@ describe("buildTheme's solid scale", () => {
     expect(built[10]).toBe(indigo[10]);
 
     expect(delta(8)).toBeGreaterThan(5);
-    expect(relativeLuminance(built[8] ?? "")).toBeLessThan(relativeLuminance(indigo[8] ?? ""));
+    expect(computeRelativeLuminance(built[8] ?? "")).toBeLessThan(computeRelativeLuminance(indigo[8] ?? ""));
   });
 
   it("gives the accent solid a darker step 9 in dark than in light, which is what buys dark its headroom", () => {
     const light = solidScale("accent", "light", 267, 195)[8];
     const dark = solidScale("accent", "dark", 267, 195)[8];
     expect(dark).not.toBe(light);
-    expect(relativeLuminance(dark)).toBeLessThan(relativeLuminance(light));
+    expect(computeRelativeLuminance(dark)).toBeLessThan(computeRelativeLuminance(light));
   });
 
   it("keeps step 10 a visible hover on step 9, in the right direction for each mode", () => {
     const light = solidScale("accent", "light", 267, 195);
     const dark = solidScale("accent", "dark", 267, 195);
-    expect(relativeLuminance(light[9])).toBeLessThan(relativeLuminance(light[8]));
-    expect(relativeLuminance(dark[9])).toBeGreaterThan(relativeLuminance(dark[8]));
-    expect(contrastRatio(light[8], light[9])).toBeGreaterThan(1.1);
-    expect(contrastRatio(dark[8], dark[9])).toBeGreaterThan(1.1);
+    expect(computeRelativeLuminance(light[9])).toBeLessThan(computeRelativeLuminance(light[8]));
+    expect(computeRelativeLuminance(dark[9])).toBeGreaterThan(computeRelativeLuminance(dark[8]));
+    expect(computeContrastRatio(light[8], light[9])).toBeGreaterThan(1.1);
+    expect(computeContrastRatio(dark[8], dark[9])).toBeGreaterThan(1.1);
   });
 });
 
@@ -326,7 +339,7 @@ describe("the gray dials' safety claim", () => {
   });
 
   it("covers the nine pairs a generated scheme can actually be measured on", () => {
-    expect(scalePairs().map((pair) => pair.token)).toEqual([
+    expect(listScalePairs().map((pair) => pair.token)).toEqual([
       "--foreground",
       "--muted-foreground",
       "--input",
@@ -339,13 +352,13 @@ describe("the gray dials' safety claim", () => {
     ]);
   });
 
-  it("audits no scale pair at an alpha, because `liveRatios` reads a scale step opaque and would report a ratio nothing paints", () => {
-    expect(scalePairs().filter((pair) => pair.foreground.alpha !== undefined || pair.background.alpha !== undefined)).toEqual([]);
+  it("audits no scale pair at an alpha, because `listLiveRatios` reads a scale step opaque and would report a ratio nothing paints", () => {
+    expect(listScalePairs().filter((pair) => pair.foreground.alpha !== undefined || pair.background.alpha !== undefined)).toEqual([]);
   });
 
   it("leaves every other pair beyond the dials' reach", () => {
     const unreachable = CONTRAST_PAIRS.filter((pair) => pair.foreground.kind === "fixed" || pair.background.kind === "fixed");
-    expect(scalePairs().length + unreachable.length).toBe(CONTRAST_PAIRS.length);
+    expect(listScalePairs().length + unreachable.length).toBe(CONTRAST_PAIRS.length);
     expect(unreachable).toHaveLength(20);
     expect(CONTRAST_PAIRS).toHaveLength(29);
   });
@@ -353,14 +366,14 @@ describe("the gray dials' safety claim", () => {
 
 describe("a per-mode contrast side", () => {
   it("resolves to a different step in each mode, which is what --accent-contrast is", () => {
-    expect(sideStep(ACCENT_CONTRAST, "light")).toBe(0);
-    expect(sideStep(ACCENT_CONTRAST, "dark")).toBe(11);
+    expect(resolveSideStep(ACCENT_CONTRAST, "light")).toBe(0);
+    expect(resolveSideStep(ACCENT_CONTRAST, "dark")).toBe(11);
   });
 
   it("resolves a uniform side to the same step in both modes", () => {
-    const foreground = scalePairs()[0]?.foreground;
+    const foreground = listScalePairs()[0]?.foreground;
     if (foreground === undefined) throw new Error("no scale pair to read");
-    expect(sideStep(foreground, "light")).toBe(sideStep(foreground, "dark"));
+    expect(resolveSideStep(foreground, "light")).toBe(resolveSideStep(foreground, "dark"));
   });
 });
 
@@ -372,7 +385,7 @@ describe("the accent dials against the --primary-foreground floor", () => {
     for (let hue = 0; hue < 360; hue += 2) {
       for (let chroma = 0; chroma <= CHROMA_MAX.accent + 1e-9; chroma += 0.01) {
         const theme = buildTheme({ grayHue: 0, grayChroma: 0, accentHue: hue, accentChroma: chroma * 1000 });
-        const row = liveRatios(theme).find((entry) => entry.token === "--primary-foreground" && entry.mode === mode);
+        const row = listLiveRatios(theme).find((entry) => entry.token === "--primary-foreground" && entry.mode === mode);
         if (row === undefined) throw new Error("--primary-foreground is not a scale pair");
         if (row.value < low.ratio) low = { ratio: row.value, hue, chroma };
       }
@@ -396,7 +409,7 @@ describe("the accent dials against the --primary-foreground floor", () => {
 
   it("is safe at the shipped defaults, in both modes", () => {
     const theme = buildTheme({ grayHue: 0, grayChroma: 0, accentHue: fallback("accentHue"), accentChroma: fallback("accentChroma"), radius: 10 });
-    for (const entry of liveRatios(theme).filter((row) => row.token === "--primary-foreground")) {
+    for (const entry of listLiveRatios(theme).filter((row) => row.token === "--primary-foreground")) {
       expect(entry.value).toBeGreaterThan(4.5);
       expect(entry.text).toContain("✓");
     }

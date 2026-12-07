@@ -24,4 +24,4 @@ export type {
   LogRow,
   RequestLoggerOptions,
 } from "./types";
-export { LOG_LEVELS, levelAtLeast, parseLogLevel, parseLogLevels } from "./types";
+export { LOG_LEVELS, isLevelAtLeast, parseLogLevel, parseLogLevels } from "./types";

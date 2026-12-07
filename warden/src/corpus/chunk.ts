@@ -1,7 +1,7 @@
 import { stripFences } from "../checks/docs";
-import { quickReference } from "../checks/docs-parse";
+import { parseQuickReference } from "../checks/docs-parse";
 import type { Chunk, SourceDoc } from "../types";
-import { chunkId, headingSlug } from "./ident";
+import { deriveChunkId, deriveHeadingSlug } from "./ident";
 
 const HEADING = /^(#{2,3}) (.*)$/;
 const NUMBERED = /^(\d[A-Za-z0-9]*)\. (.+)$/;
@@ -14,7 +14,7 @@ const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:[ \t]+\S.*$/gm;
 const SENTENCE_PUNCTUATION = /([A-Za-z0-9`)\]])[.,;:!?]+(?=\s|$)/g;
 
 /** The `title` and `description` a document's frontmatter carries. @public */
-export function frontmatter(source: string): { title: string; description: string } {
+export function parseFrontmatter(source: string): { title: string; description: string } {
   if (!source.startsWith("---\n")) return { title: "", description: "" };
   const end = source.indexOf("\n---", 4);
   if (end === -1) return { title: "", description: "" };
@@ -43,18 +43,13 @@ export function opening(source: string): { title: string; description: string } 
   return { title, description: sentence.replace(/\*\*|`/g, "") };
 }
 
-/** The per-section summaries of a `## 0. Quick Reference` block, keyed by section number. @public */
-export function glossary(lines: readonly string[]): Map<string, string> {
-  return quickReference(lines);
-}
-
 /** The bolded lead clauses of a block — where a governing document states its rule. @public */
-export function ruleClauses(block: readonly string[]): string {
+export function extractRuleClauses(block: readonly string[]): string {
   return [...block.join("\n").matchAll(BOLD)].map((match) => (match[1] ?? "").trim().replace(SENTENCE_PUNCTUATION, "$1")).join(" ");
 }
 
 /** Prose with links flattened to their text and definition lines dropped, so a URL never outranks a sentence. @public */
-export function proseOf(block: readonly string[]): string {
+export function extractProse(block: readonly string[]): string {
   return block
     .join("\n")
     .replace(LINK_DEFINITION, "")
@@ -73,7 +68,7 @@ interface Heading {
 }
 
 /** Every `##`/`###` heading of a document, numbered or slugged. @public */
-export function headings(lines: readonly string[]): Heading[] {
+export function parseHeadings(lines: readonly string[]): Heading[] {
   const found: Heading[] = [];
   for (let i = 0; i < lines.length; i++) {
     const match = (lines[i] ?? "").match(HEADING);
@@ -83,7 +78,7 @@ export function headings(lines: readonly string[]): Heading[] {
     found.push(
       numbered
         ? { level: hashes.length, section: numbered[1] ?? "", title: numbered[2] ?? "", line: i }
-        : { level: hashes.length, section: headingSlug(rest), title: rest, line: i },
+        : { level: hashes.length, section: deriveHeadingSlug(rest), title: rest, line: i },
     );
   }
   return found;
@@ -93,10 +88,10 @@ export function headings(lines: readonly string[]): Heading[] {
 export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
   const raw = source.split("\n");
   const stripped = stripFences(source);
-  const gloss = glossary(stripped);
+  const gloss = parseQuickReference(stripped);
   // Scanned on the stripped source: `stripFences` blanks lines rather than removing them, so
   // `heading.line` still indexes into `raw`.
-  const found = headings(stripped);
+  const found = parseHeadings(stripped);
 
   const chunks: Chunk[] = [];
   const taken = new Set<string>();
@@ -129,11 +124,11 @@ export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
       heading.level === 3 && parent !== undefined
         ? `${parent.section}. ${parent.title} › ${heading.section}. ${heading.title}`
         : `${heading.section}. ${heading.title}`;
-    const searchBody = proseOf(stripped.slice(heading.line + 1, end));
+    const searchBody = extractProse(stripped.slice(heading.line + 1, end));
     const glossOf = gloss.get(heading.section) ?? "";
-    const rules = ruleClauses(block);
+    const rules = extractRuleClauses(block);
     chunks.push({
-      id: chunkId(doc.corpus, doc.path, section),
+      id: deriveChunkId(doc.corpus, doc.path, section),
       section,
       title: heading.title,
       headingPath: trail,

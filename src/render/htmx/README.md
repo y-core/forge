@@ -11,7 +11,7 @@ directives and status banners that answer a swap. This namespace is that server 
 here runs inside the Worker during SSR, and nothing in it works in the browser.
 
 ```ts
-import { hxAttrs, hxHeaders, isPartial, liveSearch, SWAP } from "@y-core/forge/render/htmx";
+import { createHxAttrs, createHxHeaders, isPartial, createLiveSearchAttrs, SWAP } from "@y-core/forge/render/htmx";
 ```
 
 ---
@@ -22,27 +22,27 @@ A typical htmx route answers the same URL two ways: a whole page for a navigatio
 wants, render, and then attach any response directives:
 
 ```ts
-import { hxHeaders, isPartial } from "@y-core/forge/render/htmx";
-import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
+import { createHxHeaders, isPartial } from "@y-core/forge/render/htmx";
+import { createFragmentResponse, createHtmlResponse } from "@y-core/forge/http";
 
 export async function search(c) {
   const results = await runSearch(c);
 
-  if (!isPartial(c)) return htmlResponse(await renderResultsPage(results));
+  if (!isPartial(c)) return createHtmlResponse(await renderResultsPage(results));
 
-  return fragmentResponse(await renderResults(results), 200, hxHeaders({ replaceUrl: c.request.url }));
+  return createFragmentResponse(await renderResults(results), 200, createHxHeaders({ replaceUrl: c.request.url }));
 }
 ```
 
-On the markup side, build the attributes with `hxAttrs` or with one of the interaction patterns, and spread them onto the element:
+On the markup side, build the attributes with `createHxAttrs` or with one of the interaction patterns, and spread them onto the element:
 
 ```tsx
-import { hxAttrs, liveSearch } from "@y-core/forge/render/htmx";
+import { createHxAttrs, createLiveSearchAttrs } from "@y-core/forge/render/htmx";
 
 function SearchBox() {
   return (
-    <form {...hxAttrs({ get: "/search", target: "#results" })}>
-      <input name='q' {...liveSearch({ get: "/search", target: "#results" })} />
+    <form {...createHxAttrs({ get: "/search", target: "#results" })}>
+      <input name='q' {...createLiveSearchAttrs({ get: "/search", target: "#results" })} />
       <div id='results' />
     </form>
   );
@@ -59,12 +59,12 @@ route that checks only `isHxRequest` answers those requests with a fragment, and
 `HX-Request-Type` is [`HTMX.md`][h-10] §10's.
 
 ```ts
-import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
+import { createFragmentResponse, createHtmlResponse } from "@y-core/forge/http";
 import { isPartial } from "@y-core/forge/render/htmx";
 
 async function respond(c) {
-  if (isPartial(c)) return fragmentResponse(await renderFragment(data));
-  return htmlResponse(await renderFullPage(data));
+  if (isPartial(c)) return createFragmentResponse(await renderFragment(data));
+  return createHtmlResponse(await renderFullPage(data));
 }
 ```
 
@@ -75,11 +75,11 @@ The other two predicates answer narrower questions:
 
 When the response depends on more than a yes or no, `readHxRequest(c)` returns every inbound header in one `HxRequest` object. The `HxRequest`
 type is the reference for its fields. htmx names the `source` and `target` elements as `tag#id`: `button#save`, or a bare `form` when the
-element has no id. Match on that shape, not on a bare id. When you need only one header, the accessors `hxSource`, `hxTarget` and `hxCurrentUrl`
-each read one.
+element has no id. Match on that shape, not on a bare id. When you need only one header, the accessors `readHxSource`, `readHxTarget` and
+`readHxCurrentUrl` each read one.
 
-**`isHxRequest` and `isPartial` mark the response `Vary` on the header they read**, so a browser or shared cache keeps the page and the fragment
-apart without your setting it. A handler that branches on another htmx header sets `Vary` for it itself ([`HTMX.md`][h-11] §11).
+**Every htmx accessor marks the response `Vary` on the headers it reads**, so a browser or shared cache keeps the page and the fragment
+apart without your setting it ([`HTMX.md`][h-11] §11).
 
 **None of these is an authorization check**, because `HX-Request` is a header that the client sets. The ruling, and what guards a mutation route
 instead, is [`HTMX.md`][h-7] §7's. The guard order is in [Guarding an htmx mutation route](#guarding-an-htmx-mutation-route).
@@ -88,14 +88,14 @@ instead, is [`HTMX.md`][h-7] §7's. The guard order is in [Guarding an htmx muta
 
 ## Driving the browser from the response
 
-`hxHeaders` turns typed directives into the `HX-*` response headers that htmx acts on after the swap. Pass the result to a response builder:
+`createHxHeaders` turns typed directives into the `HX-*` response headers that htmx acts on after the swap. Pass the result to a response builder:
 
 ```ts
-import { hxHeaders } from "@y-core/forge/render/htmx";
-import { fragmentResponse } from "@y-core/forge/http";
+import { createHxHeaders } from "@y-core/forge/render/htmx";
+import { createFragmentResponse } from "@y-core/forge/http";
 
 function done(body: string) {
-  return fragmentResponse(body, 200, hxHeaders({ pushUrl: "/results?q=hello", trigger: "resultsLoaded" }));
+  return createFragmentResponse(body, 200, createHxHeaders({ pushUrl: "/results?q=hello", trigger: "resultsLoaded" }));
 }
 ```
 
@@ -114,13 +114,13 @@ The directives fall into these decisions:
 
 ## Attaching htmx behavior to an element
 
-`hxAttrs` takes a typed, camelCased props object and returns a flat attribute map to spread. Each prop names the htmx attribute that it becomes:
-`post` becomes `hx-post`, and `selectOob` becomes `hx-select-oob`.
+`createHxAttrs` takes a typed, camelCased props object and returns a flat attribute map to spread. Each prop names the htmx attribute that it
+becomes: `post` becomes `hx-post`, and `selectOob` becomes `hx-select-oob`.
 
 ```tsx
-import { hxAttrs } from "@y-core/forge/render/htmx";
+import { createHxAttrs } from "@y-core/forge/render/htmx";
 
-<form {...hxAttrs({ post: "/api/contact", target: "#result", swap: "outerHTML" })} />
+<form {...createHxAttrs({ post: "/api/contact", target: "#result", swap: "outerHTML" })} />
 // → hx-post="/api/contact" hx-target="#result" hx-swap="outerHTML"
 ```
 
@@ -130,43 +130,44 @@ which is JSON-encoded into `hx-vals` and `hx-headers`. `boost` takes a boolean.
 **`disable` names the elements that htmx disables while the request runs.** Its value is a selector, with `this` for the element itself. It becomes
 `hx-disable`.
 
-**`boost` works on a container as well as on a link or form.** It emits `hx-boost:inherited`, so `hxAttrs({ boost: true })` spread on `<body>` or
-`<nav>` boosts every link and form inside it. htmx 4 applies a bare attribute only to the element that carries it. A hand-written `hx-boost`
-still compiles, because TypeScript does not check a hyphenated JSX attribute, so spread `hxAttrs` rather than write it ([`HTMX.md`][h-9] §9).
+**`boost` works on a container as well as on a link or form.** It emits `hx-boost:inherited`, so `createHxAttrs({ boost: true })` spread on `<body>`
+or `<nav>` boosts every link and form inside it. htmx 4 applies a bare attribute only to the element that carries it. A hand-written `hx-boost`
+still compiles, because TypeScript does not check a hyphenated JSX attribute, so spread `createHxAttrs` rather than write it ([`HTMX.md`][h-9] §9).
 
 To make another attribute reach descendants, write the `:inherited` suffix by hand, for example `hx-target:inherited`.
 
 Use `SWAP` for the swap strategy instead of a bare string, so that a typo is a compile error:
 
 ```ts
-import { hxAttrs, SWAP } from "@y-core/forge/render/htmx";
+import { createHxAttrs, SWAP } from "@y-core/forge/render/htmx";
 
-hxAttrs({ get: "/rows", target: "#list", swap: SWAP.beforeEnd });
+createHxAttrs({ get: "/rows", target: "#list", swap: SWAP.beforeEnd });
 ```
 
 ---
 
 ## Starting from a ready-made interaction
 
-Each pattern returns the same attribute map that `hxAttrs` returns, with the defaults for that interaction already set. Most defaults have a
-matching prop that overrides them; `infiniteScroll`'s `revealed` trigger has none:
+Each pattern returns the same attribute map that `createHxAttrs` returns, with the defaults for that interaction already set. Most defaults have a
+matching prop that overrides them; `createInfiniteScrollAttrs`'s `revealed` trigger has none:
 
-- `formSubmit({ post, target })` — a submitting form. It disables the form itself while the request is in flight.
-- `liveSearch({ get, target })` — an input that searches as it is typed, debounced, swapping inner HTML.
+- `createFormSubmitAttrs({ post, target })` — a submitting form. It disables the form itself while the request is in flight.
+- `createLiveSearchAttrs({ get, target })` — an input that searches as it is typed, debounced, swapping inner HTML.
 - `inlineValidation({ get, target })` — a field validated on change and blur. It aborts its own in-flight request.
-- `infiniteScroll({ get, target })` — appends the next page when the element is revealed.
-- `paginatedTableLink({ get, target, page })` — a pagination link. It adds `?page=N` to the URL and keeps any query string that the URL has.
-- `dependentSelect({ get, target })` — a `<select>` that reloads another region when its value changes.
-- `asyncDialogTrigger({ get, target, dialogId })` — a button that opens a dialog and loads its content. It emits `command="show-modal"`,
+- `createInfiniteScrollAttrs({ get, target })` — appends the next page when the element is revealed.
+- `createPaginatedTableLinkAttrs({ get, target, page })` — a pagination link. It adds `?page=N` to the URL and keeps any query string that the URL
+  has.
+- `createDependentSelectAttrs({ get, target })` — a `<select>` that reloads another region when its value changes.
+- `createAsyncDialogTriggerAttrs({ get, target, dialogId })` — a button that opens a dialog and loads its content. It emits `command="show-modal"`,
   `commandfor` and the ARIA wiring next to the htmx attributes. **Spread it on a `<button type="button">`.** On an `<a>`, or on a typeless button
   inside a form, htmx cancels the click and the dialog never opens.
 
 ```tsx
-import { formSubmit, paginatedTableLink } from "@y-core/forge/render/htmx";
+import { createFormSubmitAttrs, createPaginatedTableLinkAttrs } from "@y-core/forge/render/htmx";
 
 <>
-  <form {...formSubmit({ post: "/api/contact", target: "#contact-result" })} />
-  <a {...paginatedTableLink({ get: "/items", target: "#table", page: 3 })} />
+  <form {...createFormSubmitAttrs({ post: "/api/contact", target: "#contact-result" })} />
+  <a {...createPaginatedTableLinkAttrs({ get: "/items", target: "#table", page: 3 })} />
 </>
 ```
 
@@ -178,14 +179,15 @@ By default, `inlineValidation` aborts only the field's own request, not the form
 ## Updating a region the request did not target
 
 An out-of-band swap lets one response also update another place in the document, such as a cart count, a notification list or a flash message.
-`oobSwap` produces the attribute for the fragment that does the update. `oobAppend(selector)` is the shorthand for appending instead of replacing:
+`createOobSwapAttrs` produces the attribute for the fragment that does the update. `createOobAppendAttrs(selector)` is the shorthand for appending
+instead of replacing:
 
 ```tsx
-import { oobAppend, oobSwap } from "@y-core/forge/render/htmx";
+import { createOobAppendAttrs, createOobSwapAttrs } from "@y-core/forge/render/htmx";
 
 <>
-  <span id='cart-count' {...oobSwap({ selector: "#cart-count" })}>{count}</span>
-  <li {...oobAppend("#notifications")}>New message</li>
+  <span id='cart-count' {...createOobSwapAttrs({ selector: "#cart-count" })}>{count}</span>
+  <li {...createOobAppendAttrs("#notifications")}>New message</li>
 </>
 ```
 
@@ -197,19 +199,19 @@ value.
 ## Answering an htmx submission with a status banner
 
 `renderSuccess`, `renderError` and `renderValidationErrors` return pre-styled banner markup as `SafeHtml`, not as a `Response`. **The status goes
-on `fragmentResponse`, not on the renderer** ([`FORGE_ERRORS.md`][fe-2] §2).
+on `createFragmentResponse`, not on the renderer** ([`FORGE_ERRORS.md`][fe-2] §2).
 
 ```ts
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderSuccess, renderValidationErrors } from "@y-core/forge/render/htmx";
 
 async function updateProfile(context) {
   const errors = validate(context.body);
   if (errors.length > 0) {
-    return fragmentResponse(renderValidationErrors(errors), 422);
+    return createFragmentResponse(renderValidationErrors(errors), 422);
   }
   await saveProfile(context.body);
-  return fragmentResponse(renderSuccess("Profile updated."));
+  return createFragmentResponse(renderSuccess("Profile updated."));
 }
 ```
 
@@ -243,14 +245,14 @@ one option that is inserted verbatim instead of escaped. Write it as a literal i
 mutation route first, and check the htmx predicate only after it:
 
 ```ts
-import { fragmentResponse, htmlResponse } from "@y-core/forge/http";
+import { createFragmentResponse, createHtmlResponse } from "@y-core/forge/http";
 import { isPartial } from "@y-core/forge/render/htmx";
 import { createOriginProtection } from "@y-core/forge/security";
 
 app.use("/form/*", createOriginProtection({ allowedOrigins: config.allowedOrigins }));
 // plus the app's CSRF policy, the `csrf` slot of applyMiddlewareChain, on routes that accept a form body
 
-export const handler = (c) => (isPartial(c) ? fragmentResponse(fragment) : htmlResponse(page));
+export const handler = (c) => (isPartial(c) ? createFragmentResponse(fragment) : createHtmlResponse(page));
 ```
 
 Which origin guard to reach for is [`SECURITY_HARDENING.md`][sh-3e] §3e's; the token half is the `form` namespace's.
@@ -271,32 +273,32 @@ createSecurityHeaders({ scriptSrc: ["'self'", NONCE, TURNSTILE_CSP], connectSrc:
 
 ## Gotchas
 
-**Every value you pass to `hxAttrs` and the pattern helpers is emitted exactly as written, except that `paginatedTableLink` adds its page
-parameter to `get`.** Build selectors, trigger and `sync` expressions, the
+**Every value you pass to `createHxAttrs` and the pattern helpers is emitted exactly as written, except that `createPaginatedTableLinkAttrs` adds
+its page parameter to `get`.** Build selectors, trigger and `sync` expressions, the
 JSON in `values` and `headers`, and the verbs' URLs from route definitions and static configuration, never from request data
 ([`HTMX.md`][h-7] §7, [`HTMX.md`][h-7a] §7a).
 
-**The JSX renderer drops every `hx-on` attribute, so write an `hx-on` handler only inside `rawHtml` markup, and it and any `js:` value of `hx-vals`
-or `hx-headers` as literal source of your own**, because htmx runs them as JavaScript ([`HTMX.md`][h-7b] §7b). `hxAttrs` JSON-encodes `values` and
-`headers`, so it cannot emit a `js:` value.
+**The JSX renderer drops every `hx-on` attribute, so write an `hx-on` handler only inside `markSafeHtml` markup, and it and any `js:` value of
+`hx-vals` or `hx-headers` as literal source of your own**, because htmx runs them as JavaScript ([`HTMX.md`][h-7b] §7b). `createHxAttrs`
+JSON-encodes `values` and `headers`, so it cannot emit a `js:` value.
 
-**An empty string is the same as omitting a prop.** Both `hxAttrs` and `hxHeaders` drop `undefined` and `""`, so a value computed as empty produces
-no attribute and no header, not an empty one.
+**An empty string is the same as omitting a prop.** Both `createHxAttrs` and `createHxHeaders` drop `undefined` and `""`, so a value computed as
+empty produces no attribute and no header, not an empty one.
 
 **`refresh` emits a header only when it is `true`.** `refresh: false` does not suppress a refresh. It emits nothing.
 
 **Absent request headers read as `""`, not `undefined`.** The string fields of `HxRequest` and the individual accessors default to the empty string.
 Test them with a truthiness check or an equality check, not with `??`.
 
-**`paginatedTableLink` keeps an absolute URL absolute.** A `get` with its own scheme and host keeps them. Only a relative `get` is reduced to a
-path and a query.
+**`createPaginatedTableLinkAttrs` keeps an absolute URL absolute.** A `get` with its own scheme and host keeps them. Only a relative `get` is
+reduced to a path and a query.
 
 ---
 
 ## See also
 
 - [`src/form/README.md`][form-readme] — CSRF token minting and verification, the other half of guarding a mutation route
-- [`src/http/README.md`][http-readme] — `fragmentResponse`, `htmlResponse` and the redirect builders these headers and banners ride on
+- [`src/http/README.md`][http-readme] — `createFragmentResponse`, `createHtmlResponse` and the redirect builders these headers and banners ride on
 - [`src/render/jsx/README.md`][jsx-readme] — the SSR renderer these attributes are spread into
 - [`src/security/README.md`][security-readme] — origin protection, CSP headers and `TURNSTILE_CSP`
 - [`docs/FORGE_ERRORS.md`][fe] — the banner renderers' contract and the option-escaping split
@@ -313,7 +315,7 @@ path and a query.
 [h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [h-8]: ../../../docs/HTMX.md#8-the-form-independent-sync-default
-[h-9]: ../../../docs/HTMX.md#9-inheritance-is-explicit--hxattrs-emits-hx-boostinherited
+[h-9]: ../../../docs/HTMX.md#9-inheritance-is-explicit--createhxattrs-emits-hx-boostinherited
 [http-readme]: ../../http/README.md
 [jsx-readme]: ../jsx/README.md
 [security-readme]: ../../security/README.md

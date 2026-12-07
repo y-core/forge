@@ -3,8 +3,8 @@
 import type { FC, JSX } from "../../render/jsx/types";
 import { OTP_INPUT_SCOPE } from "../contracts/otp-input-contract";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import type { OtpLength } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -47,20 +47,20 @@ export const OtpInput: FC<OtpInputProps> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
   return (
     <div
       data-slot='otp-input-wrapper'
       data-scope={OTP_INPUT_SCOPE}
       data-otp-length={length}
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       class={cn(FRAME, FRAME_SIZE[size], LENGTH_CLASS[length], cls)}>
       <input
         data-slot={slotToken("otp-input", inherited)}
         type='text'
         inputmode='numeric'
         autocomplete='one-time-code'
-        {...presentationAttrs({ size })}
+        {...createPresentationAttrs({ size })}
         class={cn(EDITOR, EDITOR_SIZE[size])}
         {...resolved}
         {...fieldStateProps(invalid, busy)}

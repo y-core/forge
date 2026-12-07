@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import {
   checkCrossEngineTags,
   findCrossEngineUnits,
@@ -186,7 +186,7 @@ describe("validateCrossEngineTags", () => {
 
   for (const { read, body } of reads) {
     it(`fails an untagged describe whose case runs \`${body}\`, naming ${read}`, () => {
-      expect(validateCrossEngineTags(FILE, block("", body))).toEqual([fail(UNTAGGED, { file: FILE, line: 1, detail: [advice(read)] })]);
+      expect(validateCrossEngineTags(FILE, block("", body))).toEqual([createFailure(UNTAGGED, { file: FILE, line: 1, detail: [advice(read)] })]);
     });
 
     it(`passes the same describe tagged, running \`${body}\``, () => {
@@ -204,13 +204,15 @@ describe("validateCrossEngineTags", () => {
       "});",
     );
     expect(validateCrossEngineTags(FILE, source)).toEqual([
-      fail(UNTAGGED, { file: FILE, line: 3, detail: [advice("layout box, media query, paint")] }),
+      createFailure(UNTAGGED, { file: FILE, line: 3, detail: [advice("layout box, media query, paint")] }),
     ]);
   });
 
   it("names a reader reached through an imported name", () => {
     const source = spec('test("imported", async ({ page }) => {', "  await hue(page);", "});");
-    expect(validateCrossEngineTags(FILE, source, new Set(["hue"]))).toEqual([fail(UNTAGGED, { file: FILE, line: 1, detail: [advice("hue")] })]);
+    expect(validateCrossEngineTags(FILE, source, new Set(["hue"]))).toEqual([
+      createFailure(UNTAGGED, { file: FILE, line: 1, detail: [advice("hue")] }),
+    ]);
   });
 
   const loop = (tag: string) =>
@@ -223,7 +225,7 @@ describe("validateCrossEngineTags", () => {
     );
 
   it("fails an untagged test inside a top-level for that reads computed style, at the inner test's line", () => {
-    expect(validateCrossEngineTags(FILE, loop(""))).toEqual([fail(UNTAGGED, { file: FILE, line: 2, detail: [advice("computed style")] })]);
+    expect(validateCrossEngineTags(FILE, loop(""))).toEqual([createFailure(UNTAGGED, { file: FILE, line: 2, detail: [advice("computed style")] })]);
   });
 
   it("passes the test inside a top-level for once it is tagged", () => {
@@ -233,7 +235,7 @@ describe("validateCrossEngineTags", () => {
   const excluded: { label: string; body: string }[] = [
     { label: "document.activeElement", body: "await page.evaluate(() => document.activeElement?.id);" },
     { label: "toBeVisible", body: 'await expect(page.locator("a")).toBeVisible();' },
-    { label: "contrastRatio", body: 'expect(contrastRatio("#000000", "#ffffff")).toBe(21);' },
+    { label: "computeContrastRatio", body: 'expect(computeContrastRatio("#000000", "#ffffff")).toBe(21);' },
   ];
 
   for (const { label, body } of excluded) {
@@ -260,10 +262,10 @@ describe("validateCrossEngineTags", () => {
       "});",
     );
     expect(validateCrossEngineTags(FILE, source)).toEqual([
-      fail(MISPLACED, { file: FILE, line: 1 }),
-      fail(MISPLACED, { file: FILE, line: 4 }),
-      fail(MISPLACED, { file: FILE, line: 5 }),
-      fail(MISPLACED, { file: FILE, line: 9 }),
+      createFailure(MISPLACED, { file: FILE, line: 1 }),
+      createFailure(MISPLACED, { file: FILE, line: 4 }),
+      createFailure(MISPLACED, { file: FILE, line: 5 }),
+      createFailure(MISPLACED, { file: FILE, line: 9 }),
     ]);
   });
 
@@ -274,7 +276,9 @@ describe("validateCrossEngineTags", () => {
 
   it("fails a source it cannot lex with one finding and judges none of its blocks", () => {
     const source = spec('test("never closes, async ({ page }) => {', "  await page.evaluate(() => getComputedStyle(document.body).color);", "});");
-    expect(validateCrossEngineTags(FILE, source)).toEqual([fail("the spec cannot be lexed, so none of its blocks is judged", { file: FILE })]);
+    expect(validateCrossEngineTags(FILE, source)).toEqual([
+      createFailure("the spec cannot be lexed, so none of its blocks is judged", { file: FILE }),
+    ]);
   });
 });
 
@@ -309,7 +313,7 @@ describe("resolveFixtureReaders", () => {
   it("fails a fixture it cannot lex, at the fixture's own path", () => {
     expect(resolved('import { broken } from "./bad.fixture";')).toEqual({
       readers: [],
-      findings: [fail("the fixture cannot be lexed, so readers through it are unseen", { file: "src/ui/bad.fixture.ts" })],
+      findings: [createFailure("the fixture cannot be lexed, so readers through it are unseen", { file: "src/ui/bad.fixture.ts" })],
     });
   });
 });
@@ -339,10 +343,11 @@ describe("checkCrossEngineTags", () => {
     expect(checkCrossEngineTags({ root })).toEqual({
       ok: false,
       findings: [
-        fail(UNTAGGED, { file: "src/a.browser.ts", line: 3, detail: [advice("paint")] }),
-        fail("A top-level block that reads what the engine computes runs on Firefox and WebKit too; a false positive is tagged, never excused.", {
-          rule: "forge-test-cross-engine-tag",
-        }),
+        createFailure(UNTAGGED, { file: "src/a.browser.ts", line: 3, detail: [advice("paint")] }),
+        createFailure(
+          "A top-level block that reads what the engine computes runs on Firefox and WebKit too; a false positive is tagged, never excused.",
+          { rule: "forge-test-cross-engine-tag" },
+        ),
       ],
       summary: "1 browser specs tag every top-level block that reads what the engine computes, and skip an engine only on a case's first line.",
     });
@@ -381,7 +386,7 @@ describe("validateEngineSkips", () => {
 
   it("fails a skip after setup, at its line", () => {
     expect(validateEngineSkips("a.browser.ts", lines('  await page.goto("/");', `  ${SKIP}`))).toEqual([
-      fail("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
+      createFailure("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
         file: "a.browser.ts",
         line: 3,
       }),
@@ -391,7 +396,7 @@ describe("validateEngineSkips", () => {
   it("closes a run's findings with the rule", () => {
     const root = tempRoot({ "src/a.browser.ts": spec(lines('  await page.goto("/");', `  ${SKIP}`)) });
     expect(checkCrossEngineTags({ root }).findings.at(-1)).toEqual(
-      fail("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }),
+      createFailure("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }),
     );
   });
 });

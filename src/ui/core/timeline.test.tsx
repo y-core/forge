@@ -3,9 +3,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { escapeHtml } from "../../html/escape";
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { Timeline } from "./timeline";
 
 const MARKER = 'data-slot="timeline-marker"';
@@ -20,18 +20,18 @@ describe("Timeline", () => {
   });
 
   it("stacks the record down the block axis and says so in the state attribute", async () => {
-    expect(attrsOf(await render(<Timeline />))).toEqual({ "data-slot": "timeline", "data-orientation": "vertical" });
+    expect(readAttributes(await render(<Timeline />))).toEqual({ "data-slot": "timeline", "data-orientation": "vertical" });
   });
 
   it("lays a horizontal record along the inline axis rather than stacking it", async () => {
     const horizontal = await render(<Timeline orientation='horizontal' />);
 
-    expect(attrOf(horizontal, "data-orientation")).toBe("horizontal");
-    expect(variantClasses(horizontal, await render(<Timeline />))).toEqual({ added: [], dropped: ["flex-col"] });
+    expect(readAttribute(horizontal, "data-orientation")).toBe("horizontal");
+    expect(diffClasses(horizontal, await render(<Timeline />))).toEqual({ added: [], dropped: ["flex-col"] });
   });
 
   it("swaps the whole tone palette every marker inherits rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await render(<Timeline tone='success' />), await render(<Timeline />));
+    const { added, dropped } = diffClasses(await render(<Timeline tone='success' />), await render(<Timeline />));
 
     expect(added[0]).toBe("[--tone:var(--color-success)]");
     expect([...added, ...dropped].every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -41,8 +41,8 @@ describe("Timeline", () => {
   it("appends a caller class after its own and keeps its slot token ahead of an inherited one", async () => {
     const html = await render(<Timeline class='p-2' data-slot='history' />);
 
-    expect(classesOf(html).at(-1)).toBe("p-2");
-    expect(attrOf(html, "data-slot")).toBe("timeline history");
+    expect(readClasses(html).at(-1)).toBe("p-2");
+    expect(readAttribute(html, "data-slot")).toBe("timeline history");
   });
 });
 
@@ -50,8 +50,8 @@ describe("Timeline.Item", () => {
   it("treats an item with no state as upcoming and hides its rule when it is last", async () => {
     const html = await render(<Timeline.Item />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "timeline-item", "data-state": "upcoming" });
-    expect(classesOf(html, 'data-slot="timeline-rule"').filter((token) => token.startsWith("group-last/"))).toEqual([
+    expect(readAttributes(html)).toEqual({ "data-slot": "timeline-item", "data-state": "upcoming" });
+    expect(readClasses(html, 'data-slot="timeline-rule"').filter((token) => token.startsWith("group-last/"))).toEqual([
       "group-last/timeline-item:hidden",
     ]);
   });
@@ -61,12 +61,12 @@ describe("Timeline.Item", () => {
     const current = await render(<Timeline.Item state='current' />);
     const upcoming = await render(<Timeline.Item />);
 
-    expect([variantClasses(complete, upcoming, MARKER), variantClasses(current, upcoming, MARKER)]).toEqual([
+    expect([diffClasses(complete, upcoming, MARKER), diffClasses(current, upcoming, MARKER)]).toEqual([
       { added: [], dropped: [] },
       { added: [], dropped: [] },
     ]);
     // A variant binds the marker to its own item by child combinators, so the attribute carries them escaped.
-    expect(classesOf(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
+    expect(readClasses(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
       [
         "[:is([data-state=complete],[data-state=complete]>*)>&]:border-transparent",
         "[:is([data-state=complete],[data-state=complete]>*)>&]:bg-(--tone)",
@@ -78,21 +78,21 @@ describe("Timeline.Item", () => {
   });
 
   it("claims no ARIA current for the current item, since a record is not a wizard", async () => {
-    expect(attrsOf(await render(<Timeline.Item state='current' />))).toEqual({ "data-slot": "timeline-item", "data-state": "current" });
+    expect(readAttributes(await render(<Timeline.Item state='current' />))).toEqual({ "data-slot": "timeline-item", "data-state": "current" });
   });
 
   it("shows the marker it was given inside the circle a screen reader is told to skip", async () => {
     const html = await render(<Timeline.Item state='complete' marker='✓' />);
 
     expect(/data-slot="timeline-marker"[^>]*>([^<]*)</.exec(html)?.[1]).toBe("✓");
-    expect(attrOf(html, "aria-hidden", 'data-slot="timeline-marker-column"')).toBe("true");
+    expect(readAttribute(html, "aria-hidden", 'data-slot="timeline-marker-column"')).toBe("true");
   });
 
   it("appends a caller class and forwards an attribute onto the item itself", async () => {
     const html = await render(<Timeline.Item class='p-2' data-note='a&b' />);
 
-    expect(classesOf(html).at(-1)).toBe("p-2");
-    expect(attrsOf(html)).toEqual({ "data-slot": "timeline-item", "data-state": "upcoming", "data-note": "a&amp;b" });
+    expect(readClasses(html).at(-1)).toBe("p-2");
+    expect(readAttributes(html)).toEqual({ "data-slot": "timeline-item", "data-state": "upcoming", "data-note": "a&amp;b" });
   });
 
   it("puts Time and Content in the body, in the order given", async () => {
@@ -112,14 +112,14 @@ describe("Timeline.Item", () => {
       "timeline-time",
       "timeline-content",
     ]);
-    expect(attrOf(html, "datetime", 'data-slot="timeline-time"')).toBe("2026-09-04");
+    expect(readAttribute(html, "datetime", 'data-slot="timeline-time"')).toBe("2026-09-04");
   });
 
   it("emits every item state through the state-attribute builder", async () => {
     const states = ["complete", "current", "upcoming"] as const;
-    const emitted = await Promise.all(states.map(async (state) => attrOf(await render(<Timeline.Item state={state} />), "data-state")));
+    const emitted = await Promise.all(states.map(async (state) => readAttribute(await render(<Timeline.Item state={state} />), "data-state")));
 
-    expect(emitted).toEqual(states.map((state) => stateAttrs({ state })["data-state"]));
+    expect(emitted).toEqual(states.map((state) => createStateAttrs({ state })["data-state"]));
   });
 });
 
@@ -127,8 +127,8 @@ describe("Timeline.Time", () => {
   it("appends a caller class and escapes the datetime it was handed", async () => {
     const html = await render(<Timeline.Time class='font-medium' datetime={`R&D's "n" <x>`} />);
 
-    expect(classesOf(html).at(-1)).toBe("font-medium");
-    expect(attrOf(html, "datetime")).toBe("R&amp;D&#39;s &quot;n&quot; &lt;x&gt;");
+    expect(readClasses(html).at(-1)).toBe("font-medium");
+    expect(readAttribute(html, "datetime")).toBe("R&amp;D&#39;s &quot;n&quot; &lt;x&gt;");
   });
 });
 
@@ -136,8 +136,8 @@ describe("Timeline.Content", () => {
   it("appends a caller class and escapes a forwarded value", async () => {
     const html = await render(<Timeline.Content class='p-2' data-note={`R&D's "n" <x>`} />);
 
-    expect(classesOf(html).at(-1)).toBe("p-2");
-    expect(attrsOf(html)).toEqual({ "data-slot": "timeline-content", "data-note": "R&amp;D&#39;s &quot;n&quot; &lt;x&gt;" });
+    expect(readClasses(html).at(-1)).toBe("p-2");
+    expect(readAttributes(html)).toEqual({ "data-slot": "timeline-content", "data-note": "R&amp;D&#39;s &quot;n&quot; &lt;x&gt;" });
   });
 });
 
@@ -161,7 +161,7 @@ describe("Timeline.Item — forge-ui-not-color-alone", () => {
     const rendered = await Promise.all((["complete", "current", "upcoming"] as const).map((state) => render(<Timeline.Item state={state} />)));
 
     expect(rendered.map((html) => html.match(/<span class="sr-only">([^<]*)<\/span>/)?.[1])).toEqual(["Completed", "Current", "Not started"]);
-    expect(rendered.map((html) => attrOf(html, "aria-current"))).toEqual(["", "", ""]);
+    expect(rendered.map((html) => readAttribute(html, "aria-current"))).toEqual(["", "", ""]);
   });
 });
 

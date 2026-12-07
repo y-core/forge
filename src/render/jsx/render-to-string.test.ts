@@ -209,38 +209,38 @@ describe("renderToString — aria-* boolean attributes", () => {
   });
 });
 
-describe("renderToString — SafeHtml child (rawHtml)", () => {
-  it("renders a rawHtml child verbatim without escaping", async () => {
-    const { rawHtml } = await import("../../html/html");
+describe("renderToString — SafeHtml child (markSafeHtml)", () => {
+  it("renders a markSafeHtml child verbatim without escaping", async () => {
+    const { markSafeHtml } = await import("../../html/html");
     const node = el("div", null);
-    node.props.children = rawHtml("<b>bold</b> &amp; <i>italic</i>");
+    node.props.children = markSafeHtml("<b>bold</b> &amp; <i>italic</i>");
     expect(String(await renderToString(node))).toBe("<div><b>bold</b> &amp; <i>italic</i></div>");
   });
 
-  it("renders a rawHtml node directly (no element wrapper)", async () => {
-    const { rawHtml } = await import("../../html/html");
-    const raw = rawHtml("<span>raw</span>");
+  it("renders a markSafeHtml node directly (no element wrapper)", async () => {
+    const { markSafeHtml } = await import("../../html/html");
+    const raw = markSafeHtml("<span>raw</span>");
     expect(String(await renderToString(raw))).toBe("<span>raw</span>");
   });
 
-  it("renders rawHtml alongside plain string children in an array", async () => {
-    const { rawHtml } = await import("../../html/html");
-    const parts = ["prefix: ", rawHtml("<em>mid</em>"), " suffix"];
+  it("renders markSafeHtml alongside plain string children in an array", async () => {
+    const { markSafeHtml } = await import("../../html/html");
+    const parts = ["prefix: ", markSafeHtml("<em>mid</em>"), " suffix"];
     expect(String(await renderToString(parts))).toBe("prefix: <em>mid</em> suffix");
   });
 
-  it("renders an hx-on handler inside rawHtml markup verbatim, the trusted bypass", async () => {
-    const { rawHtml } = await import("../../html/html");
-    const node = el("div", { children: rawHtml('<button hx-on:click="go()">go</button>') });
+  it("renders an hx-on handler inside markSafeHtml markup verbatim, the trusted bypass", async () => {
+    const { markSafeHtml } = await import("../../html/html");
+    const node = el("div", { children: markSafeHtml('<button hx-on:click="go()">go</button>') });
     expect(String(await renderToString(node))).toBe('<div><button hx-on:click="go()">go</button></div>');
   });
 
   // `<script>` and `<style>` are raw text, so the parser decodes no entity inside them: escaping a
-  // child corrupts it and `rawHtml` guards nothing. `scriptJson` / `styleText` are the way in.
-  it("carries a scriptJson child into a script element with no < left to close it", async () => {
-    const { scriptJson } = await import("../../html/html");
+  // child corrupts it and `markSafeHtml` guards nothing. `serializeScriptJson` / `styleText` are the way in.
+  it("carries a serializeScriptJson child into a script element with no < left to close it", async () => {
+    const { serializeScriptJson } = await import("../../html/html");
     const node = el("script", { type: "application/json" });
-    node.props.children = scriptJson({ bio: "</script><script>alert(1)</script>" });
+    node.props.children = serializeScriptJson({ bio: "</script><script>alert(1)</script>" });
     const out = String(await renderToString(node));
     expect(out.startsWith('<script type="application/json">')).toBe(true);
     expect(out.slice('<script type="application/json">'.length, -"</script>".length)).not.toContain("<");
@@ -343,10 +343,10 @@ describe("renderToString — html tagged template", () => {
     expect(String(result)).toBe("<div>&lt;script&gt;</div>");
   });
 
-  it("allows raw HTML via rawHtml", async () => {
-    const { html, rawHtml } = await import("../../html/html");
+  it("allows raw HTML via markSafeHtml", async () => {
+    const { html, markSafeHtml } = await import("../../html/html");
     const raw = "<span>raw</span>";
-    const result = html`<div>${rawHtml(raw)}</div>`;
+    const result = html`<div>${markSafeHtml(raw)}</div>`;
     expect(String(result)).toBe("<div><span>raw</span></div>");
   });
 
@@ -443,8 +443,8 @@ describe("renderToString — URL attribute sanitization", () => {
   // Escaped once, so the browser's one decoding pass hands the parser the markup itself. Trusted
   // markup had no way into a frame at all: `data-bind-attr` refuses `srcdoc` outright.
   it("single-escapes a `SafeHtml` `srcdoc`, so trusted markup reaches the frame as a document", async () => {
-    const { rawHtml } = await import("../../html/html");
-    const node = el("iframe", { srcdoc: rawHtml("<p>hi</p>") });
+    const { markSafeHtml } = await import("../../html/html");
+    const node = el("iframe", { srcdoc: markSafeHtml("<p>hi</p>") });
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&lt;p&gt;hi&lt;/p&gt;"></iframe>');
   });
 
@@ -509,8 +509,8 @@ describe("renderToString — URL attribute sanitization", () => {
   });
 
   it("drops an hx-on attribute whose value is SafeHtml, since the name alone decides", async () => {
-    const { rawHtml } = await import("../../html/html");
-    const node = el("button", { "hx-on:click": rawHtml("alert(1)"), children: "go" });
+    const { markSafeHtml } = await import("../../html/html");
+    const node = el("button", { "hx-on:click": markSafeHtml("alert(1)"), children: "go" });
     expect(String(await renderToString(node))).toBe("<button>go</button>");
   });
 

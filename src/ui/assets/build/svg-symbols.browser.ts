@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 import { mount } from "../../client/browser.fixture";
-import { svgToSymbol } from "./svg-symbols";
+import { convertSvgToSymbol } from "./svg-symbols";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** The symbols joined into one document, in the shape the asset pipeline writes a sprite. */
 function buildSprite(icons: Record<string, string>): string {
-  const symbols = Object.entries(icons).flatMap(([key, content]) => svgToSymbol(content, key, "icon-")?.symbol ?? []);
+  const symbols = Object.entries(icons).flatMap(([key, content]) => convertSvgToSymbol(content, key, "icon-")?.symbol ?? []);
   return `<svg xmlns="${SVG_NS}" style="display:none">\n${symbols.join("\n")}\n</svg>`;
 }
 

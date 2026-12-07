@@ -1,13 +1,13 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { setPendingHeader } from "../context/pending-headers";
 
 /** Typed accessor for the request ID variable set by `createRequestIdMiddleware`. @public */
-export const requestIdCtx = contextVar<string>("requestId");
+export const requestIdCtx = createContextVar<string>("requestId");
 
 /** Whether the chain declared the request transited Cloudflare, published for every rate limit's default key to read. @internal */
-export const cfHeadersTrustedCtx = contextVar<boolean>("cfHeadersTrusted");
+export const cfHeadersTrustedCtx = createContextVar<boolean>("cfHeadersTrusted");
 
 /** Middleware that assigns a request ID and echoes it into the `x-request-id` response header. @public */
 export function createRequestIdMiddleware(options?: { trustCfHeaders?: boolean }): Middleware {

@@ -38,7 +38,7 @@ export interface ServedWorker {
 type RawConfig = Record<string, unknown> & { dev?: Record<string, unknown>; define?: Record<string, string> };
 
 /** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, and over plain http. @internal */
-export function derivedConfig(raw: RawConfig, options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags"> = {}): RawConfig {
+export function deriveHarnessConfig(raw: RawConfig, options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags"> = {}): RawConfig {
   // A test reaches the origin with a plain `fetch`, which refuses the self-signed certificate wrangler serves https on.
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
@@ -87,7 +87,7 @@ function relocateD1(databases: unknown, fromDir: string): unknown {
 const isRelative = (value: string): boolean => value.startsWith("./") || value.startsWith("../");
 
 /** `raw` with every path wrangler resolves against the config's directory made absolute from `fromDir`, so it serves the same from anywhere. @internal */
-export function relocatedConfig(raw: RawConfig, fromDir: string): RawConfig {
+export function resolveConfigPaths(raw: RawConfig, fromDir: string): RawConfig {
   const relocated: RawConfig = { ...raw };
   for (const key of ["main", "base_dir", "tsconfig"]) if (relocated[key] !== undefined) relocated[key] = relocatePath(relocated[key], fromDir);
   for (const key of ["wasm_modules", "text_blobs", "data_blobs"])
@@ -106,7 +106,7 @@ function requiredSecrets(raw: RawConfig): string[] {
 }
 
 /** The secrets a served Worker is bound with: the fixtures, each overlaid by `given`; throws naming the first `secrets.required` name neither supplies. @internal */
-export function harnessSecrets(
+export function resolveHarnessSecrets(
   raw: RawConfig,
   fixtures: Readonly<Record<string, string>> | undefined,
   given?: Record<string, string>,
@@ -148,14 +148,14 @@ function withoutShellBindings<T>(start: () => Promise<T>): Promise<T> {
 let startQueue: Promise<unknown> = Promise.resolve();
 
 /** `start` run once every start queued before it has settled. @internal */
-export function queueStart<T>(start: () => Promise<T>): Promise<T> {
+export function enqueueStart<T>(start: () => Promise<T>): Promise<T> {
   const run = startQueue.then(start, start);
   startQueue = run.catch(() => undefined);
   return run;
 }
 
 /** The harness input serving the config file at `configPath`, the caller's vars and secrets bound over its own. @internal */
-export function harnessInput(options: ServeWorkerOptions, configPath: string): TestHarnessOptions {
+export function createHarnessInput(options: ServeWorkerOptions, configPath: string): TestHarnessOptions {
   const vars = options.vars ?? {};
   return { workers: [{ configPath, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(options.secrets ? { secrets: options.secrets } : {}) }] };
 }
@@ -170,12 +170,12 @@ export function withSiteOrigin(input: TestHarnessOptions, origin: string): TestH
 /** Starts a Worker under wrangler's `createTestHarness`, its origin known to it as `SITE_ORIGIN`, and resolves once it answers. @public */
 export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWorker> {
   const raw = experimental_readRawConfig({ config: options.config }).rawConfig as RawConfig;
-  const secrets = harnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
+  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
   // In a directory of its own, so no `.dev.vars` beside the config is read; its paths are made absolute to resolve as the original's do.
   const dir = mkdtempSync(join(tmpdir(), "forge-harness-"));
   const derived = join(dir, "wrangler.json");
-  writeFileSync(derived, JSON.stringify(relocatedConfig(derivedConfig(raw, options), dirname(resolve(options.config)))));
-  const input = harnessInput({ ...options, secrets }, derived);
+  writeFileSync(derived, JSON.stringify(resolveConfigPaths(deriveHarnessConfig(raw, options), dirname(resolve(options.config)))));
+  const input = createHarnessInput({ ...options, secrets }, derived);
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);
   harness.close = async () => {
@@ -186,7 +186,7 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
     }
   };
   const build = <T>(run: () => Promise<T>): Promise<T> =>
-    queueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
+    enqueueStart(() => withoutShellBindings(options.dev === true ? () => withDevConditions(run) : run));
   const update = harness.update.bind(harness);
   harness.update = (next) => build(() => update(next));
   const start = async (): Promise<string> => {

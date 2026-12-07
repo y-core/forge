@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { descriptionId, titleId } from "../contracts/naming";
+import { deriveDescriptionId, deriveTitleId } from "../contracts/naming";
 import type { InvokerShape } from "../contracts/types";
 import { buttonBox } from "./button";
 import { slotToken } from "./utils/as-child";
@@ -86,7 +86,7 @@ export function createDialogParts(
   const Title: FC<DialogTitleProps> = ({ for: target, level, class: cls, children, "data-slot": inherited, ...rest }) => {
     const Heading = `h${level ?? 2}` as "h2";
     return (
-      <Heading data-slot={slotToken(`${prefix}-title`, inherited)} id={titleId(target)} class={cn("text-base font-semibold", cls)} {...rest}>
+      <Heading data-slot={slotToken(`${prefix}-title`, inherited)} id={deriveTitleId(target)} class={cn("text-base font-semibold", cls)} {...rest}>
         {children}
       </Heading>
     );
@@ -95,7 +95,7 @@ export function createDialogParts(
   const Description: FC<DialogDescriptionProps> = ({ for: target, class: cls, children, "data-slot": inherited, ...rest }) => (
     <p
       data-slot={slotToken(`${prefix}-description`, inherited)}
-      id={descriptionId(target)}
+      id={deriveDescriptionId(target)}
       class={cn("text-sm text-muted-foreground", cls)}
       {...rest}>
       {children}

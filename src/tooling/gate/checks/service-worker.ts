@@ -15,7 +15,7 @@ import {
 } from "../../assets/service-worker";
 import { ServiceWorkerRecordSchema } from "../../assets/types";
 import type { ServiceWorkerRecord } from "../../assets/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, GateTier } from "../types";
 import type { ServiceWorkerCheckConfig } from "./types";
 
@@ -65,7 +65,8 @@ export async function checkServiceWorker(config: ServiceWorkerCheckConfig, tier:
   const entry = recordedPath(root, serviceWorker.entry);
   const worker = recordedPath(root, join(deployRoot(root, resolved.paths.publicDir), SERVICE_WORKER_FILE));
   const recordFile = serviceWorkerRecordPath(config.assetsPath ?? DEFAULT_ASSETS_PATH);
-  const missingBuild = (message: string, summary: string) => checkResult([fail(message, { file: recordFile, detail: [BUILD_HINT] })], summary);
+  const missingBuild = (message: string, summary: string) =>
+    checkResult([createFailure(message, { file: recordFile, detail: [BUILD_HINT] })], summary);
 
   if (!existsSync(resolve(root, recordFile))) {
     if (tier === "static") return checkResult([], "service worker: no recorded build, nothing to verify");
@@ -94,15 +95,15 @@ export async function checkServiceWorker(config: ServiceWorkerCheckConfig, tier:
 
   const fileFinding = (drift: Drift) =>
     "input" in drift
-      ? fail(drift.message, { file: record.worker, detail: [BUILD_HINT] })
-      : fail(drift.message, { file: recordFile, detail: [BUILD_HINT] });
+      ? createFailure(drift.message, { file: record.worker, detail: [BUILD_HINT] })
+      : createFailure(drift.message, { file: recordFile, detail: [BUILD_HINT] });
   const inputDrift = Object.entries(record.inputs).flatMap(([path, digest]) => driftOf(root, record, path, digest, false));
   const resolutionDrift = Object.entries(record.resolution).flatMap(([path, digest]) => driftOf(root, record, path, digest, true));
   const optionsDrift =
     serviceWorkerOptionsDigest(serviceWorker, root, record.minify) === record.options
       ? []
       : [
-          fail(`\`${config.assetConfig}\` now builds \`${entry}\` with options other than \`${worker}\` was built with`, {
+          createFailure(`\`${config.assetConfig}\` now builds \`${entry}\` with options other than \`${worker}\` was built with`, {
             file: config.assetConfig,
             detail: [BUILD_HINT],
           }),

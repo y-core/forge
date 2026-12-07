@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { utilityOf } from "../../../ui/core/utils/cn";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { loadDesignSystem } from "./design-system";
-import { resolveSources, stringLiterals, unresolvedSourceEntries } from "./source-scan";
+import { resolveSources, extractStringLiterals, unresolvedSourceEntries } from "./source-scan";
 import type { ClassTokensCheckConfig } from "./types";
 
 // Specs are excluded: they assert on *rendered* markup, so a class string in one is a fragment of an
@@ -43,11 +43,11 @@ export const CLASS_SHAPED = /[-/[\]:@()]/;
 // Every literal, not only the ones in a class position: a class string can live in a module-level
 // `const` (`src/ui/core/link.tsx`), which no class-position scan reaches.
 /** Judges every class token in one file against the design system that has to produce CSS for it. @public */
-export function unknownTokens(file: string, source: string, known: (token: string) => boolean, declared: ReadonlySet<string>): Finding[] {
+export function findUnknownTokens(file: string, source: string, known: (token: string) => boolean, declared: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
 
-  for (const literal of stringLiterals(source)) {
+  for (const literal of extractStringLiterals(source)) {
     const tokens = literal.text.split(/\s+/).filter(Boolean);
     const suspect = tokens.filter((token) => !known(token)).map((token) => [token, nearMiss(utilityOf(token), declared)] as const);
 
@@ -61,7 +61,7 @@ export function unknownTokens(file: string, source: string, known: (token: strin
       if (seen.has(key)) continue;
       seen.add(key);
       findings.push(
-        fail("class token matches no utility the design system produces CSS for", {
+        createFailure("class token matches no utility the design system produces CSS for", {
           file,
           line: literal.line,
           detail: [`\`${token}\``, `\`${near}\` is a utility this design system declares — \`${token}\` is not, so it renders nothing`],
@@ -73,17 +73,17 @@ export function unknownTokens(file: string, source: string, known: (token: strin
 }
 
 /** Reports every class fragment ending in a variant prefix, which only an interpolation completes. @public */
-export function danglingVariants(file: string, source: string, isVariantPrefix: (token: string) => boolean): Finding[] {
+export function findDanglingVariants(file: string, source: string, isVariantPrefix: (token: string) => boolean): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
 
-  for (const literal of stringLiterals(source)) {
+  for (const literal of extractStringLiterals(source)) {
     for (const token of literal.text.split(/\s+/)) {
       const key = `${literal.line}:${token}`;
       if (!token.endsWith(":") || seen.has(key) || !isVariantPrefix(token)) continue;
       seen.add(key);
       findings.push(
-        fail("class fragment ends in a variant — Tailwind scans source text and never sees the composed class", {
+        createFailure("class fragment ends in a variant — Tailwind scans source text and never sees the composed class", {
           file,
           line: literal.line,
           detail: [`\`${token}\``],
@@ -99,7 +99,7 @@ export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<
   const { root, sources } = config;
   const files = resolveSources(root, sources, SCANNED);
 
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "class-token");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "class-token");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -108,7 +108,7 @@ export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<
   const declared = new Set([...ds.utilities.keys("static"), ...ds.utilities.keys("functional")]);
 
   const candidates = [
-    ...new Set([...contents.values()].flatMap((source) => stringLiterals(source).flatMap((literal) => literal.text.split(/\s+/)))),
+    ...new Set([...contents.values()].flatMap((source) => extractStringLiterals(source).flatMap((literal) => literal.text.split(/\s+/)))),
   ].filter(Boolean);
   // A candidate Tailwind cannot turn into a rule comes back as `null` or as an empty node list,
   // depending on the version — both mean the same thing, so both count as producing no CSS.
@@ -120,8 +120,8 @@ export async function checkClassTokens(config: ClassTokensCheckConfig): Promise<
   const findings = files.flatMap((file) => {
     const source = contents.get(file) as string;
     return [
-      ...danglingVariants(file, source, (token) => known.has(`${token}block`)),
-      ...unknownTokens(file, source, (token) => known.has(token), declared),
+      ...findDanglingVariants(file, source, (token) => known.has(`${token}block`)),
+      ...findUnknownTokens(file, source, (token) => known.has(token), declared),
     ];
   });
   // Not "every class string resolves to CSS": a token the design system nowhere nearly declares is

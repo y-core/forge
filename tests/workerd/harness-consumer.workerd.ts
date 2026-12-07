@@ -45,7 +45,7 @@ const BUNDLE_IMPORTS = MANIFEST.forge.node.map((subpath) => {
 
 const ROUND_TRIP = `
 const { serveWorker } = await import("@y-core/forge/testing/harness");
-const { CSRF_HEADER_DEFAULT, mintTestCsrfToken } = await import("@y-core/forge/testing/form");
+const { CSRF_HEADER_DEFAULT, issueTestCsrfToken } = await import("@y-core/forge/testing/form");
 const { harness, origin } = await serveWorker({ config: ${JSON.stringify(CONFIG)} });
 const post = (headers) =>
   fetch(origin + "/api/contact", {
@@ -54,7 +54,7 @@ const post = (headers) =>
     body: new URLSearchParams({ name: "Jane", email: "jane@example.com", message: "Hello." }).toString(),
   }).then((res) => res.status);
 try {
-  const token = await mintTestCsrfToken(${JSON.stringify(CSRF_SECRET)}, "/api/contact");
+  const token = await issueTestCsrfToken(${JSON.stringify(CSRF_SECRET)}, "/api/contact");
   console.log(JSON.stringify({ minted: await post({ [CSRF_HEADER_DEFAULT]: token }), missing: await post({}) }));
 } finally {
   await harness.close();
@@ -87,10 +87,10 @@ const status = async (dev) => {
 console.log(JSON.stringify({ dev: await status(true), strict: await status(false) }));
 `;
 
-const HOST_CONFIG = `import { defineDbConfig, forgeSchema } from "@y-core/forge/tooling/db/host";
+const HOST_CONFIG = `import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
 export default defineDbConfig({
-  schemas: [forgeSchema("auth"), "config/db/schema.sql"],
+  schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"],
   migrations: "db/migrations",
 });
 `;
@@ -108,11 +108,11 @@ try {
 `;
 
 const EXPLAINED = `
-const { explainPlan, openTestD1, scansTable, usesIndex } = await import("@y-core/forge/testing/d1");
+const { explainPlan, openTestD1, hasTableScan, hasIndexLookup } = await import("@y-core/forge/testing/d1");
 const db = await openTestD1();
 try {
   const plan = await explainPlan(db, "SELECT id FROM posts WHERE user_id = ?", [1]);
-  console.log(JSON.stringify({ indexed: usesIndex(plan, "posts_user"), scanned: scansTable(plan, "posts") }));
+  console.log(JSON.stringify({ indexed: hasIndexLookup(plan, "posts_user"), scanned: hasTableScan(plan, "posts") }));
 } finally {
   await db.dispose();
 }
@@ -178,22 +178,22 @@ test.describe("forge installed from its packed tarball", () => {
     });
   }
 
-  test("cuts one element out of a page with testing/markup's elementOf under node", async () => {
+  test("cuts one element out of a page with testing/markup's findElement under node", async () => {
     const page = '<main><p class="lead">Save &amp; Exit</p><p data-ref="outcome">Done</p></main>';
     const run = await runNode(
       root,
-      `const { elementOf } = await import("@y-core/forge/testing/markup"); console.log(JSON.stringify(elementOf(${JSON.stringify(page)}, "p", 'data-ref="outcome"')));`,
+      `const { findElement } = await import("@y-core/forge/testing/markup"); console.log(JSON.stringify(findElement(${JSON.stringify(page)}, "p", 'data-ref="outcome"')));`,
     );
 
     expect(run.code).toBe(0);
     expect(JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "")).toBe('<p data-ref="outcome">Done</p>');
   });
 
-  test("reads every matching element out of a page with testing/markup's elementsOf under node", async () => {
+  test("reads every matching element out of a page with testing/markup's findElements under node", async () => {
     const page = '<ul><li data-ref="a">One</li><li data-ref="b">Two</li></ul>';
     const run = await runNode(
       root,
-      `const { elementsOf } = await import("@y-core/forge/testing/markup"); console.log(JSON.stringify(elementsOf(${JSON.stringify(page)}, "li", "data-ref")));`,
+      `const { findElements } = await import("@y-core/forge/testing/markup"); console.log(JSON.stringify(findElements(${JSON.stringify(page)}, "li", "data-ref")));`,
     );
 
     expect(run.code).toBe(0);
@@ -203,10 +203,10 @@ test.describe("forge installed from its packed tarball", () => {
   test("runs a service returning result's ok, err and captured throws under node", async () => {
     const run = await runNode(
       root,
-      `const { err, ok, result } = await import("@y-core/forge/result");
+      `const { captureResult, err, ok } = await import("@y-core/forge/result");
 const find = (id) => (id === 1 ? ok({ id }) : err("not-found"));
-const thrown = result(() => { throw new Error("disk full"); });
-const rejected = await result(Promise.reject("offline"));
+const thrown = captureResult(() => { throw new Error("disk full"); });
+const rejected = await captureResult(Promise.reject("offline"));
 console.log(JSON.stringify({ found: find(1), missing: find(2), done: ok(), thrown: [thrown.ok, thrown.error.message], rejected: [rejected.ok, rejected.error instanceof Error, rejected.error.message] }));`,
     );
 
@@ -224,10 +224,10 @@ console.log(JSON.stringify({ found: find(1), missing: find(2), done: ok(), throw
   test("parses a form with validation's field schemas and names a refused field's path under node", async () => {
     const run = await runNode(
       root,
-      `const { describeValidationIssue, formDigits, formMultilineText, formText, safeCheck, v } = await import("@y-core/forge/validation");
+      `const { describeValidationIssue, createFormDigits, createFormMultilineText, createFormText, createVouchedCheck, v } = await import("@y-core/forge/validation");
 const schema = v.object({
-  contact: v.object({ name: formText(), phone: formDigits(), email: v.pipe(formText(), safeCheck((value) => value.includes("@"), "Enter an email address.")) }),
-  message: formMultilineText(),
+  contact: v.object({ name: createFormText(), phone: createFormDigits(), email: v.pipe(createFormText(), createVouchedCheck((value) => value.includes("@"), "Enter an email address.")) }),
+  message: createFormMultilineText(),
 });
 const accepted = v.safeParse(schema, { contact: { name: "  Jane  ", phone: "(555) 010-2030", email: "jane@example.com" }, message: " Hi\\r\\nthere " });
 const refused = v.safeParse(schema, { contact: { name: "Jane", phone: "1", email: "jane" }, message: "Hi" });

@@ -4,12 +4,12 @@ import type { GateTier, ResolvedTier, ResolvedTiers, Step, StepsConfig, StepTier
 import { GATE_TIERS } from "./types";
 
 /** Names a lower tier whose resolved rows a tier includes in place. @public */
-export function tier<T extends GateTier>(name: T): TierRef<T> {
+export function createTierRef<T extends GateTier>(name: T): TierRef<T> {
   return { tier: name };
 }
 
 /** Types the default export of a `config/steps.config.ts`. @public */
-export function defineSteps(config: StepsConfig): StepsConfig {
+export function defineStepsConfig(config: StepsConfig): StepsConfig {
   return config;
 }
 
@@ -22,11 +22,11 @@ function entriesOf<K extends GateTier>(tiers: StepTiers, key: K): readonly (Step
 }
 
 /** Every step a table declares directly, its tiers walked in ascending order and each tier's order kept. @public */
-export function declaredSteps(tiers: StepTiers): readonly Step[] {
+export function flattenStepTiers(tiers: StepTiers): readonly Step[] {
   return GATE_TIERS.flatMap((key) => (entriesOf(tiers, key) ?? []).filter((entry): entry is Step => !isTierRef(entry)));
 }
 
-/** Whether a loaded module default is a `defineSteps` table. @public */
+/** Whether a loaded module default is a `defineStepsConfig` table. @public */
 export function isStepsConfig(value: unknown): value is StepsConfig {
   if (typeof value !== "object" || value === null) return false;
   const tiers = (value as { tiers?: unknown }).tiers;
@@ -58,7 +58,7 @@ function nearestBelow(resolved: Partial<Record<GateTier, ResolvedTier>>, key: Ga
   return undefined;
 }
 
-/** Expands every `tier()` reference in place, runs an undeclared tier as the nearest declared one below it, and refuses a reference to a non-lower tier or to one nothing below declares, and a label a tier holds twice. @public */
+/** Expands every `createTierRef()` reference in place, runs an undeclared tier as the nearest declared one below it, and refuses a reference to a non-lower tier or to one nothing below declares, and a label a tier holds twice. @public */
 export function resolveTiers(tiers: StepTiers): Result<ResolvedTiers, string> {
   const resolved: Partial<Record<GateTier, ResolvedTier>> = {};
 
@@ -80,12 +80,12 @@ export function resolveTiers(tiers: StepTiers): Result<ResolvedTiers, string> {
       }
       const ref = entry.tier;
       if (GATE_TIERS.indexOf(ref) >= GATE_TIERS.indexOf(key)) {
-        return err(`The ${key} tier includes tier("${ref}"), which is not below it — a tier may include only a lower one.`);
+        return err(`The ${key} tier includes createTierRef("${ref}"), which is not below it — a tier may include only a lower one.`);
       }
       const included = resolved[ref];
       if (included === undefined) {
         return err(
-          `The ${key} tier includes tier("${ref}"), which neither the table nor any tier below it declares — add a \`${ref}\` key, or drop the reference.`,
+          `The ${key} tier includes createTierRef("${ref}"), which neither the table nor any tier below it declares — add a \`${ref}\` key, or drop the reference.`,
         );
       }
       steps.push(...included.steps);

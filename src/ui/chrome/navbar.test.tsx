@@ -2,12 +2,12 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import type { ScopeDefinition } from "../client/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { NAVBAR_SCOPE } from "../contracts/navbar-contract";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import type { NavbarAction } from "../contracts/types";
 import { createIcon } from "../core/icon";
 import { Navbar } from "./navbar";
@@ -291,7 +291,7 @@ describe("Navbar — drawer mode", () => {
     const links = async (props: { collapsible?: "always"; collapsedAs?: "drawer" }) =>
       [
         ...(await render(<Navbar config={nested} resolveHref={id} icon={icon} {...props} />)).matchAll(/<a [^>]*data-slot="navbar-link"[^>]*>/g),
-      ].map(([tag]) => attrsOf(tag));
+      ].map(([tag]) => readAttributes(tag));
     const unstamped = [
       { href: "/route/a", "data-slot": "navbar-link" },
       { href: "/route/n", "data-slot": "navbar-link" },
@@ -462,7 +462,7 @@ describe("Navbar — drawer mode", () => {
       <Navbar config={A} resolveHref={id} icon={icon} collapsible='always' collapsedAs='drawer' placement='left' drawerEdge='trailing' />,
     );
 
-    expect([classesOf(out, 'class="group-open:hidden'), classesOf(out, 'class="hidden group-open:inline')]).toEqual([
+    expect([readClasses(out, 'class="group-open:hidden'), readClasses(out, 'class="hidden group-open:inline')]).toEqual([
       ["group-open:hidden", "rtl:-scale-x-100"],
       ["hidden", "group-open:inline", "rtl:-scale-x-100"],
     ]);
@@ -591,7 +591,7 @@ describe("Navbar — a horizontal bar sizes its row from the height token", () =
   it("stamps its placement on the disclosure as data-side, for each of the four placements", async () => {
     const sides = await Promise.all(
       placements.map(async (placement) =>
-        attrOf(await render(<Navbar config={A} resolveHref={id} icon={icon} placement={placement} />), "data-side", 'data-slot="navbar"'),
+        readAttribute(await render(<Navbar config={A} resolveHref={id} icon={icon} placement={placement} />), "data-side", 'data-slot="navbar"'),
       ),
     );
 
@@ -626,7 +626,10 @@ describe("Navbar — a horizontal bar sizes its row from the height token", () =
           "mobile drawer": <Navbar config={A} resolveHref={id} icon={icon} placement={placement} collapsible='mobile' collapsedAs='drawer' />,
           "always inline": <Navbar config={A} resolveHref={id} icon={icon} placement={placement} collapsible='always' />,
           "always drawer": <Navbar config={A} resolveHref={id} icon={icon} placement={placement} collapsible='always' collapsedAs='drawer' />,
-        }).map(async ([mode, node]) => [`${mode} ${placement}`, attrsOf(await render(node), 'data-slot="navbar"')["data-narrow-edge"] ?? null]),
+        }).map(async ([mode, node]) => [
+          `${mode} ${placement}`,
+          readAttributes(await render(node), 'data-slot="navbar"')["data-narrow-edge"] ?? null,
+        ]),
       ),
     );
 
@@ -677,7 +680,7 @@ describe("Navbar — the scope name is the contract", () => {
 describe("Navbar — the scope's action is typed", () => {
   it("refuses a misspelt action in the markup and in the handler table the client registers", () => {
     // @ts-expect-error — "closeNva" is not a NavbarAction
-    const attrs = scopeAttrs<NavbarAction>({ onClick: "closeNva" });
+    const attrs = createScopeAttrs<NavbarAction>({ onClick: "closeNva" });
     // @ts-expect-error — the scope's handler table is keyed by NavbarAction
     const on: ScopeDefinition<NavbarAction>["on"] = { closeNva: () => {} };
 
@@ -692,13 +695,13 @@ describe("Navbar — toggleLabel", () => {
     const given = await render(<Navbar config={A} resolveHref={id} icon={icon} toggleLabel='Menú' />);
     const shipped = await render(<Navbar config={A} resolveHref={id} icon={icon} />);
 
-    expect(attrOf(given, "aria-label", 'data-slot="navbar-toggle"')).toBe("Menú");
-    expect(attrOf(shipped, "aria-label", 'data-slot="navbar-toggle"')).toBe(LABEL_DEFAULTS.navbarToggle);
+    expect(readAttribute(given, "aria-label", 'data-slot="navbar-toggle"')).toBe("Menú");
+    expect(readAttribute(shipped, "aria-label", 'data-slot="navbar-toggle"')).toBe(LABEL_DEFAULTS.navbarToggle);
   });
 
   it("keeps the prop off the disclosure, which is not what it names", async () => {
     const out = await render(<Navbar config={A} resolveHref={id} icon={icon} toggleLabel='Menú' />);
 
-    expect(attrOf(out, "togglelabel", 'data-slot="navbar"')).toBe("");
+    expect(readAttribute(out, "togglelabel", 'data-slot="navbar"')).toBe("");
   });
 });

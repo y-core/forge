@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateFixtureRoot } from "./checks/gate.fixture";
-import { workerMainClosure } from "./closure";
+import { resolveWorkerMainClosure } from "./closure";
 
 const roots: string[] = [];
 
@@ -30,11 +30,11 @@ const APP = {
   "lib/uses-dep.ts": 'import { dep } from "dep";\nexport const usesDep = dep;\n',
 };
 
-describe("workerMainClosure()", () => {
+describe("resolveWorkerMainClosure()", () => {
   it("traces the `main` a Worker config names, resolved from the config's own directory", async () => {
     const root = fixtureRoot(Object.fromEntries(Object.entries(APP).map(([path, body]) => [`app/${path}`, body])));
 
-    expect(await workerMainClosure(root, "app/wrangler.jsonc")).toEqual([
+    expect(await resolveWorkerMainClosure(root, "app/wrangler.jsonc")).toEqual([
       "app/db/schema.sql",
       "app/src/routes/index.ts",
       "app/src/shared/index.ts",
@@ -45,13 +45,15 @@ describe("workerMainClosure()", () => {
   it("rejects a config that names no `main`, and one that is not there", async () => {
     const root = fixtureRoot({ "wrangler.jsonc": '{ "name": "db-only" }\n' });
 
-    await expect(workerMainClosure(root, "wrangler.jsonc")).rejects.toThrow("wrangler.jsonc names no `main` to trace");
-    await expect(workerMainClosure(root, "missing.jsonc")).rejects.toThrow();
+    await expect(resolveWorkerMainClosure(root, "wrangler.jsonc")).rejects.toThrow("wrangler.jsonc names no `main` to trace");
+    await expect(resolveWorkerMainClosure(root, "missing.jsonc")).rejects.toThrow();
   });
 
   it("rejects a `main` that is not a path as a malformed config, before tracing anything", async () => {
     const root = fixtureRoot({ ...APP, "wrangler.jsonc": '{ "name": "app", "main": 7 }\n' });
 
-    await expect(workerMainClosure(root, "wrangler.jsonc")).rejects.toThrow(`malformed wrangler config at ${join(root, "wrangler.jsonc")}: main: `);
+    await expect(resolveWorkerMainClosure(root, "wrangler.jsonc")).rejects.toThrow(
+      `malformed wrangler config at ${join(root, "wrangler.jsonc")}: main: `,
+    );
   });
 });

@@ -2,12 +2,12 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
 import type { Size, Tone } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { BadgeAppearance } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
-import { toneSurface } from "./utils/tone";
+import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type BadgeProps = JSX.IntrinsicElements["span"] & {
   tone?: Tone | undefined;
@@ -33,8 +33,8 @@ export const Badge: FC<BadgeProps> = ({
 }) => (
   <span
     data-slot={slotToken("badge", inherited)}
-    {...presentationAttrs({ tone, appearance })}
-    class={cn(badgeBox({ size }), toneSurface({ tone, appearance }), cls)}
+    {...createPresentationAttrs({ tone, appearance })}
+    class={cn(badgeBox({ size }), resolveToneSurfaceClasses({ tone, appearance }), cls)}
     {...rest}>
     {children}
   </span>

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, extname, join, relative, resolve } from "node:path";
 
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import { bundler } from "./peers";
 import type { EsbuildBuildOptions, EsbuildMetafile, JsBuildResult, JsBuildShape, ResolvedJsBundle } from "./types";
 
@@ -64,7 +64,7 @@ export async function buildJS(bundles: ResolvedJsBundle[], opts: { outDir: strin
 
   const byOutdir = new Map<string, ResolvedJsBundle[]>();
   for (const bundle of bundles) {
-    const key = safeJoin(absPublicDir, bundle.outdir);
+    const key = joinWithinBase(absPublicDir, bundle.outdir);
     // The schema rejects this too. Repeated here because the clean below is destructive and a
     // programmatic caller reaches this function without passing through the schema at all.
     if (key === absPublicDir) {

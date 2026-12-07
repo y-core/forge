@@ -1,11 +1,11 @@
-import { ownerDocument } from "./dom";
+import { readOwnerDocument } from "./dom";
 
 /** Writes `open` to every invoker in `popup`'s tree that names it through `aria-controls`. */
 function syncInvokers(popup: HTMLElement, open: boolean): void {
   const id = popup.id;
   if (!id) return;
   const root = popup.getRootNode() as Partial<ParentNode>;
-  const tree = typeof root.querySelectorAll === "function" ? (root as ParentNode) : ownerDocument(popup);
+  const tree = typeof root.querySelectorAll === "function" ? (root as ParentNode) : readOwnerDocument(popup);
   for (const invoker of tree.querySelectorAll(`[aria-controls="${CSS.escape(id)}"]`)) invoker.setAttribute("aria-expanded", String(open));
 }
 

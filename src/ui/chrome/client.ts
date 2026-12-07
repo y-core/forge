@@ -1,10 +1,10 @@
 // The chrome components' markup names the `menu` and `toolbar` scopes, which `ui/core/client`
 // registers — an app importing only this entry would otherwise resume neither.
 import "../core/client";
-import { eventTarget, ownerDocument, ownerWindow, safeStorage } from "../client/dom";
+import { readEventTarget, readOwnerDocument, readOwnerWindow, readLocalStorage } from "../client/dom";
 import { mountNavDrawer } from "../client/drawer";
 import { registerScope } from "../client/resume";
-import { computed, createSignal, effect, withOwner } from "../client/signal";
+import { createComputed, createSignal, createEffect, withOwner } from "../client/signal";
 import type { ReadonlySignal, Signal } from "../client/types";
 import { mountViewportCollapse } from "../client/viewport-collapse";
 import { MD_DOWN_QUERY } from "../client/viewport-disclosure";
@@ -57,8 +57,8 @@ function writeThemePref(storage: Storage | null, pref: string): void {
 }
 
 function createThemeDocument(doc: Document): ThemeDocument {
-  const win = ownerWindow(doc);
-  const storage = safeStorage(win);
+  const win = readOwnerWindow(doc);
+  const storage = readLocalStorage(win);
   // The FOUC script already applied the stored preference, so the signal is seeded from storage
   // rather than the other way round.
   const pref = createSignal(readThemePref(storage));
@@ -77,14 +77,14 @@ function createThemeDocument(doc: Document): ThemeDocument {
   // Nested inside the owner the resuming scope installed, so this computed and these effects land in a
   // bag that scope's disposal does not empty — the first of two toggles to go away must not stop the painting.
   const owned = withOwner(() => {
-    const dark = computed(() => pref.value === "dark" || (pref.value === DEFAULT_THEME_PREF && mqlDark.value));
+    const dark = createComputed(() => pref.value === "dark" || (pref.value === DEFAULT_THEME_PREF && mqlDark.value));
 
-    effect(() => {
+    createEffect(() => {
       doc.documentElement.setAttribute(THEME_ATTR, pref.value);
       writeThemePref(storage, pref.value);
     });
 
-    effect(() => {
+    createEffect(() => {
       doc.documentElement.classList.toggle(DARK_CLASS, dark.value);
     });
 
@@ -125,7 +125,7 @@ function releaseTheme(theme: ThemeDocument): void {
 registerScope<ThemeAction>(THEME_SCOPE, {
   eager: true,
   setup({ root, state }) {
-    const theme = acquireTheme(ownerDocument(root));
+    const theme = acquireTheme(readOwnerDocument(root));
     // Re-points this root's hydrated `pref` at the document's, so every toggle reads and writes one
     // signal — `resume` hands this same record to the action handlers.
     state.pref = theme.pref;
@@ -133,7 +133,7 @@ registerScope<ThemeAction>(THEME_SCOPE, {
   },
   on: {
     cycleTheme({ root }) {
-      const theme = themes.get(ownerDocument(root));
+      const theme = themes.get(readOwnerDocument(root));
       if (!theme) return;
       theme.pref.value = THEME_CYCLE.get(theme.pref.value) ?? DEFAULT_THEME_PREF;
     },
@@ -146,7 +146,7 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
   setup: ({ root, state }) => {
     const filters = state.filters;
 
-    effect(() => {
+    createEffect(() => {
       const active = new Set(((filters?.value as string[] | undefined) ?? []).map(String));
       for (const el of root.querySelectorAll<HTMLElement>("[data-filter]")) {
         const tokens = (el.getAttribute("data-filter") ?? "").split(/\s+/).filter(Boolean);
@@ -162,9 +162,9 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
     };
     // Per bar on the root, since a document listener misses a shadow-hosted bar's uncomposed dispatch
     // and sees a composed one retargeted to the host; the document keeps only its own dispatches.
-    const doc = ownerDocument(root);
+    const doc = readOwnerDocument(root);
     const onDocumentFilters = (event: Event) => {
-      if (eventTarget(event) === doc) applyFilters(event);
+      if (readEventTarget(event) === doc) applyFilters(event);
     };
     root.addEventListener(NAVBAR_FILTERS_EVENT, applyFilters, { capture: true });
     doc.addEventListener(NAVBAR_FILTERS_EVENT, onDocumentFilters);
@@ -184,7 +184,7 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
   },
   on: {
     closeNav: ({ root }) => {
-      const win = ownerWindow(root);
+      const win = readOwnerWindow(root);
       if (typeof win.matchMedia === "function" && !win.matchMedia(MD_DOWN_QUERY).matches) return;
       const bar = root.querySelector<HTMLDetailsElement>("[data-slot~='navbar']");
       if (bar) bar.open = false;

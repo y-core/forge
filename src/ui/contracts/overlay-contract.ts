@@ -17,6 +17,6 @@ export const POPOVER_SCOPE = "popover";
 // Stamped explicitly rather than left to the `commandfor` invoker mapping, which no engine ships
 // reliably: an expanded state no assistive technology can read is the same as no state at all.
 /** The expanded-state attributes a popover invoker carries at SSR, keyed to the popup's id and role. @public */
-export function invokerAttrs(popupId: string, kind: PopupKind): Record<string, string> {
+export function createInvokerAttrs(popupId: string, kind: PopupKind): Record<string, string> {
   return { "aria-controls": popupId, "aria-expanded": "false", "aria-haspopup": kind };
 }

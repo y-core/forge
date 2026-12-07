@@ -2,8 +2,8 @@ import { createCursor, letterheadTop, PdfPageCeiling } from "./cursor";
 import { place } from "./elements";
 import { HEADED, HEADING_TRACKING, INTRO_LINE, INTRO_SIZE, LINE, SUBTITLE_SIZE, TITLE_SIZE } from "./geometry";
 import { measureRun } from "./measure";
-import { pdfContentBox, resolvePdfPage } from "./page";
-import { toPdfElements } from "./tree";
+import { computePdfContentBox, resolvePdfPage } from "./page";
+import { convertToPdfElements } from "./tree";
 import type {
   PdfBand,
   PdfBox,
@@ -70,13 +70,13 @@ function sections(content: readonly PdfElement[]): PdfElement[][] {
 
 /** A band as the element it lays out to and the room it takes, which the content box then gives up. @internal */
 function bandOf(content: PdfContentOrUndefined, box: PdfBox, set?: PdfTypesetting): PdfBand | undefined {
-  const elements = toPdfElements(content ?? null);
+  const elements = convertToPdfElements(content ?? null);
   if (elements.length === 0) return undefined;
   const height = elements.reduce((total, element) => total + element.measure(box.width, set).height, 0);
   return { elements, height };
 }
 
-type PdfContentOrUndefined = Parameters<typeof toPdfElements>[0] | undefined;
+type PdfContentOrUndefined = Parameters<typeof convertToPdfElements>[0] | undefined;
 
 // A band is painted into a page that already exists, so it is drawn on a scratch cursor and its
 // nodes appended — which keeps the band's own layout out of the flowing content's baseline.
@@ -103,7 +103,7 @@ export function paginateWithin(
   set: PdfTypesetting = BASE14_TYPESETTING,
   ceiling?: number,
 ): { pages: PdfPage[]; over: boolean } {
-  const page = pdfContentBox(paper);
+  const page = computePdfContentBox(paper);
   const full: PdfBox = { x: page.x, width: page.width, height: page.bottom - page.top };
   const header = bandOf(doc.header, full, set);
   const footer = bandOf(doc.footer, full, set);
@@ -124,7 +124,7 @@ export function paginateWithin(
     cursor.newPage();
     drawFrontMatter(cursor, doc, measure);
 
-    for (const elements of sections(toPdfElements(doc.content))) {
+    for (const elements of sections(convertToPdfElements(doc.content))) {
       // A section taller than a page has to break somewhere, so `fits` is what separates it from one
       // worth moving whole: without that test it would open a blank page before the same overflow.
       if (elements[0]?.startsSection === true && !cursor.empty) {

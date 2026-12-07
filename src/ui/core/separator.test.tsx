@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Separator } from "./separator";
 
@@ -12,21 +12,24 @@ describe("Separator", () => {
   });
 
   it("announces its orientation, so a screen reader is not left to infer it from a border", async () => {
-    expect(attrsOf(await render(<Separator />))).toEqual({ "data-slot": "separator", "aria-orientation": "horizontal" });
+    expect(readAttributes(await render(<Separator />))).toEqual({ "data-slot": "separator", "aria-orientation": "horizontal" });
   });
 
   it("announces the vertical orientation when it is asked for one", async () => {
-    expect(attrsOf(await render(<Separator orientation='vertical' />))).toEqual({ "data-slot": "separator", "aria-orientation": "vertical" });
+    expect(readAttributes(await render(<Separator orientation='vertical' />))).toEqual({
+      "data-slot": "separator",
+      "aria-orientation": "vertical",
+    });
   });
 
   it("turns the rule on its side rather than drawing a second one across it", async () => {
-    expect(variantClasses(await render(<Separator orientation='vertical' />), await render(<Separator />))).toEqual({
+    expect(diffClasses(await render(<Separator orientation='vertical' />), await render(<Separator />))).toEqual({
       added: ["h-auto", "w-px", "self-stretch"],
       dropped: ["h-px", "w-full"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Separator class='my-sep' />)).at(-1)).toBe("my-sep");
+    expect(readClasses(await render(<Separator class='my-sep' />)).at(-1)).toBe("my-sep");
   });
 });

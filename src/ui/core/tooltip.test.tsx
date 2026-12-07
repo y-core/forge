@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { FC, JSX } from "../../render/jsx/types";
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Link } from "./link";
 import { Menu } from "./menu";
@@ -20,7 +20,7 @@ describe("Tooltip.Content", () => {
 
   it("keeps its own token ahead of one handed down through props", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Tooltip.Content id='tip' data-slot='rail-tip-body'>
             Hint
@@ -34,17 +34,17 @@ describe("Tooltip.Content", () => {
 
 describe("Tooltip", () => {
   it("carries the scope the controller resumes on, under its own slot token", async () => {
-    expect(attrsOf(await render(<Tooltip>x</Tooltip>))).toEqual({ "data-slot": "tooltip", "data-scope": "tooltip" });
+    expect(readAttributes(await render(<Tooltip>x</Tooltip>))).toEqual({ "data-slot": "tooltip", "data-scope": "tooltip" });
   });
 
   it("keeps its own token ahead of one handed down through props", async () => {
-    expect(attrOf(await render(<Tooltip data-slot='rail-tip'>x</Tooltip>), "data-slot")).toBe("tooltip rail-tip");
+    expect(readAttribute(await render(<Tooltip data-slot='rail-tip'>x</Tooltip>), "data-slot")).toBe("tooltip rail-tip");
   });
 });
 
 describe("Tooltip.Trigger", () => {
   it("is described by the content id when no kind is given", async () => {
-    expect(attrsOf(await render(<Tooltip.Trigger for='tip'>Save</Tooltip.Trigger>))).toEqual({
+    expect(readAttributes(await render(<Tooltip.Trigger for='tip'>Save</Tooltip.Trigger>))).toEqual({
       type: "button",
       "data-slot": "tooltip-trigger",
       "aria-describedby": "tip",
@@ -53,7 +53,7 @@ describe("Tooltip.Trigger", () => {
 
   it("keeps its own token ahead of one handed down through props", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Tooltip.Trigger for='tip' data-slot='my-thing'>
             Save
@@ -66,7 +66,7 @@ describe("Tooltip.Trigger", () => {
 
   it("composes the inherited token on the asChild path too, onto the caller's own element", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' asChild data-slot='my-thing'>
             <button type='button'>Save</button>
@@ -79,13 +79,13 @@ describe("Tooltip.Trigger", () => {
 
 describe("Tooltip.Trigger — the sm button box on the bare form", () => {
   it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
-    const classes = classesOf(await render(<Tooltip.Trigger for='tip'>Save</Tooltip.Trigger>));
+    const classes = readClasses(await render(<Tooltip.Trigger for='tip'>Save</Tooltip.Trigger>));
 
     for (const token of ["h-control-sm", "focus-ring", "border-transparent", "cursor-default"]) expect(classes).toContain(token);
   });
 
   it("lets a caller's padding evict the box's own while the height stays", async () => {
-    const classes = classesOf(
+    const classes = readClasses(
       await render(
         <Tooltip.Trigger for='tip' class='px-6'>
           Save
@@ -99,7 +99,7 @@ describe("Tooltip.Trigger — the sm button box on the bare form", () => {
 
   it("keeps the sm height under every shape it accepts, and refuses the square that would trade it away", async () => {
     for (const shape of ["default", "icon", "circle"] as const) {
-      expect(classesOf(await render(<Tooltip.Trigger for='tip' shape={shape} />))).toContain("h-control-sm");
+      expect(readClasses(await render(<Tooltip.Trigger for='tip' shape={shape} />))).toContain("h-control-sm");
     }
     // @ts-expect-error -- `square` resolves to `h-auto`, so the box would no longer hold the Floor
     void (<Tooltip.Trigger for='tip' shape='square' />);
@@ -111,11 +111,11 @@ describe("Tooltip.Trigger — the sm button box on the bare form", () => {
         <svg class='size-4' />
       </Tooltip.Trigger>,
     );
-    const classes = classesOf(html);
+    const classes = readClasses(html);
 
     for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
     expect(classes).not.toContain("px-3");
-    expect(attrsOf(html)).not.toHaveProperty("shape");
+    expect(readAttributes(html)).not.toHaveProperty("shape");
   });
 
   it("leaves the box to the child under asChild", async () => {
@@ -125,14 +125,14 @@ describe("Tooltip.Trigger — the sm button box on the bare form", () => {
       </Tooltip.Trigger>,
     );
 
-    expect(classesOf(html)).not.toContain("h-control-sm");
+    expect(readClasses(html)).not.toContain("h-control-sm");
   });
 });
 
 describe("Tooltip.Trigger asChild — the three-way token composition", () => {
   it("keeps the child's own token, the trigger's, and the inherited one", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Tooltip.Trigger for='tip' asChild data-slot='my-thing'>
             <button type='button' data-slot='inner'>
@@ -152,7 +152,7 @@ describe("Tooltip.Trigger asChild — the three-way token composition", () => {
       </Tooltip.Trigger>,
     );
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       type: "button",
       "data-slot": "menu-trigger tooltip-trigger my-thing",
       command: "toggle-popover",
@@ -167,7 +167,7 @@ describe("Tooltip.Trigger asChild — the three-way token composition", () => {
 
   it("leaves the trigger's own paint untouched, since every class the compound adds repeats or loses to it", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Tooltip.Trigger for='tip' asChild>
             <Menu.Trigger for='file-menu'>File</Menu.Trigger>
@@ -193,8 +193,8 @@ describe("Tooltip — a non-string inherited token contributes nothing", () => {
     const actual = await Promise.all(
       cases.map(async ({ inherited, label }) => ({
         label,
-        root: attrOf(await render(<Tooltip data-slot={inherited}>x</Tooltip>), "data-slot"),
-        trigger: attrOf(
+        root: readAttribute(await render(<Tooltip data-slot={inherited}>x</Tooltip>), "data-slot"),
+        trigger: readAttribute(
           await render(
             <Tooltip.Trigger for='tip' data-slot={inherited}>
               Save
@@ -202,7 +202,7 @@ describe("Tooltip — a non-string inherited token contributes nothing", () => {
           ),
           "data-slot",
         ),
-        asChild: attrOf(
+        asChild: readAttribute(
           await render(
             <Tooltip.Trigger for='tip' asChild data-slot={inherited}>
               <button type='button'>Save</button>
@@ -210,7 +210,7 @@ describe("Tooltip — a non-string inherited token contributes nothing", () => {
           ),
           "data-slot",
         ),
-        content: attrOf(
+        content: readAttribute(
           await render(
             <Tooltip.Content id='tip' data-slot={inherited}>
               Hint
@@ -238,14 +238,14 @@ describe("Tooltip.Trigger kind — which ARIA reference the content id lands on"
     const actual = await Promise.all(
       cases.map(async ({ kind }) => ({
         kind,
-        own: attrsOf(
+        own: readAttributes(
           await render(
             <Tooltip.Trigger for='tip' kind={kind}>
               B
             </Tooltip.Trigger>,
           ),
         ),
-        asChild: attrsOf(
+        asChild: readAttributes(
           await render(
             <Tooltip.Trigger for='tip' kind={kind} asChild>
               <button type='button'>B</button>
@@ -317,7 +317,7 @@ describe("Tooltip.Trigger kind=label refuses a second name", () => {
 
   it("keeps an aria-label in description kind, where the tooltip only describes", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' aria-label='Bold'>
             B
@@ -329,7 +329,7 @@ describe("Tooltip.Trigger kind=label refuses a second name", () => {
 
   it("treats an aria-label set to undefined as no name at all", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' kind='label' aria-label={undefined}>
             B
@@ -355,7 +355,7 @@ describe("Tooltip.Trigger disabled — inert but still hoverable and focusable",
 
   it("renders nothing inert for disabled={false}", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' disabled={false}>
             Save
@@ -367,7 +367,7 @@ describe("Tooltip.Trigger disabled — inert but still hoverable and focusable",
 
   it("converts an asChild button child's own disabled the same way", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' asChild>
             <button type='button' disabled>
@@ -381,7 +381,7 @@ describe("Tooltip.Trigger disabled — inert but still hoverable and focusable",
 
   it("keeps a disabled Toolbar.Button child inert as aria-disabled, never native disabled", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' asChild>
             <Toolbar.Button disabled>B</Toolbar.Button>
@@ -404,7 +404,7 @@ const BareButton: FC<JSX.IntrinsicElements["button"]> = (props) => <button {...p
 describe("Tooltip.Trigger asChild — a component child's type", () => {
   it("keeps a Toolbar.Button child's own type='submit', so it still submits its form", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='t' asChild>
             <Toolbar.Button type='submit'>Save</Toolbar.Button>
@@ -416,7 +416,7 @@ describe("Tooltip.Trigger asChild — a component child's type", () => {
 
   it("gives no type to a component child that sets none, since it cannot see what the child renders", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='t' asChild>
             <BareButton>Save</BareButton>
@@ -427,10 +427,10 @@ describe("Tooltip.Trigger asChild — a component child's type", () => {
   });
 
   it("gives no type to a Link child, adding only its slot token and aria-describedby", async () => {
-    const bare = attrsOf(await render(<Link href='/x'>Docs</Link>));
+    const bare = readAttributes(await render(<Link href='/x'>Docs</Link>));
 
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='t' asChild>
             <Link href='/x'>Docs</Link>
@@ -451,12 +451,12 @@ describe("Tooltip.Trigger asChild — an intrinsic button child's type", () => {
       </form>,
     );
 
-    expect(attrsOf(html, "aria-describedby")).toEqual({ type: "submit", "data-slot": "tooltip-trigger", "aria-describedby": "t" });
+    expect(readAttributes(html, "aria-describedby")).toEqual({ type: "submit", "data-slot": "tooltip-trigger", "aria-describedby": "t" });
   });
 
   it("lets the caller's own type override the child's", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='t' type='submit' asChild>
             <button type='button'>Save</button>
@@ -470,7 +470,7 @@ describe("Tooltip.Trigger asChild — an intrinsic button child's type", () => {
 describe("Tooltip.Trigger — a caller's aria-describedby joins the content id rather than replacing it", () => {
   it("lists the caller's id ahead of the content id on a plain trigger", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' aria-describedby='hint'>
             Save
@@ -482,7 +482,7 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
   it("keeps the asChild child's own id ahead of the content id", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' asChild>
             <button type='button' aria-describedby='hint'>
@@ -496,7 +496,7 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
   it("orders the child's id, then the trigger's, then the content id on the asChild path", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Tooltip.Trigger for='tip' asChild aria-describedby='a'>
             <button type='button' aria-describedby='b'>
@@ -511,7 +511,7 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
   it("names the content id once and collapses the caller's whitespace", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Tooltip.Trigger for='tip' aria-describedby='  hint  tip '>
             Save
@@ -524,7 +524,7 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
   it("keeps the caller's description in label kind without describing the trigger by the content it is named by", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' kind='label' aria-describedby='hint'>
             B
@@ -536,7 +536,7 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
   it("drops a blank caller description in label kind, and reduces it to the content id otherwise", async () => {
     const rendered = async (kind: "label" | undefined) =>
-      attrsOf(
+      readAttributes(
         await render(
           <Tooltip.Trigger for='tip' kind={kind} aria-describedby='  '>
             B

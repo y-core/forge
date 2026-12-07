@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { ESC } from "./ansi";
 import { BORDERS } from "./border";
-import { definitionList, renderGrid } from "./grid";
+import { renderDefinitionList, renderGrid } from "./grid";
 
 const RED = `${ESC}[31m`;
 const DEFAULT_FG = `${ESC}[39m`;
@@ -107,14 +107,14 @@ describe("renderGrid()", () => {
   });
 });
 
-describe("definitionList()", () => {
+describe("renderDefinitionList()", () => {
   it("returns no lines for no entries", () => {
-    expect(definitionList([])).toEqual([]);
+    expect(renderDefinitionList([])).toEqual([]);
   });
 
   it("aligns descriptions one gap past the longest term", () => {
     expect(
-      definitionList([
+      renderDefinitionList([
         { term: "previous:", description: "(none)" },
         { term: "next:", description: "1.0.0" },
         { term: "changelog:", description: "skipped" },
@@ -124,7 +124,7 @@ describe("definitionList()", () => {
 
   it("honours the indent and the gap", () => {
     expect(
-      definitionList(
+      renderDefinitionList(
         [
           { term: "previous:", description: "(none)" },
           { term: "next:", description: "1.0.0" },
@@ -136,14 +136,13 @@ describe("definitionList()", () => {
   });
 
   it("wraps a description at the given width, leaving the term column blank", () => {
-    expect(definitionList([{ term: "-v, --verbose", description: "Enable verbose output for every step" }], { indent: 2, width: 40 })).toEqual([
-      "  -v, --verbose  Enable verbose output",
-      "                 for every step",
-    ]);
+    expect(
+      renderDefinitionList([{ term: "-v, --verbose", description: "Enable verbose output for every step" }], { indent: 2, width: 40 }),
+    ).toEqual(["  -v, --verbose  Enable verbose output", "                 for every step"]);
   });
 
   it("leaves a term with no description without trailing whitespace", () => {
-    expect(definitionList([{ term: "--flag", description: "" }])).toEqual(["--flag"]);
+    expect(renderDefinitionList([{ term: "--flag", description: "" }])).toEqual(["--flag"]);
   });
 });
 

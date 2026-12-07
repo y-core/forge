@@ -12,7 +12,7 @@ import { createUserStore } from "../auth/stores/users";
 import { ok } from "../result/result";
 import { createD1Client } from "../storage/db/client";
 import { sql } from "../storage/db/sql";
-import { fakeAuthD1 } from "./auth-fakes";
+import { createFakeAuthD1 } from "./auth-fakes";
 
 const ADA = "018f0000-0000-7000-8000-000000000001";
 const GRACE = "018f0000-0000-7000-8000-000000000002";
@@ -22,8 +22,8 @@ const HANDLE = new Uint8Array([1, 2, 3, 4]);
 
 // Driven through the real stores rather than asserted against hand-written rows: what this fake owes
 // a consumer is that forge's own statements read back, which only the statements themselves prove.
-function stores(users: Parameters<typeof fakeAuthD1>[0]) {
-  const client = createD1Client(fakeAuthD1(users) as never);
+function stores(users: Parameters<typeof createFakeAuthD1>[0]) {
+  const client = createD1Client(createFakeAuthD1(users) as never);
   return {
     users: createUserStore(client),
     factors: createFactorStore(client),
@@ -38,7 +38,7 @@ const ACCOUNTS = [
   { id: GRACE, email: "grace@example.com", isAdmin: true, deactivatedAt: 99 },
 ];
 
-describe("fakeAuthD1 through the user store", () => {
+describe("createFakeAuthD1 through the user store", () => {
   it("reads an account back by id, decoding the UUID out of the BLOB column", async () => {
     const found = await stores(ACCOUNTS).users.findById(ADA);
     expect(found.ok && found.data?.id).toBe(ADA);
@@ -92,7 +92,7 @@ describe("fakeAuthD1 through the user store", () => {
   });
 });
 
-describe("fakeAuthD1 through the factor store", () => {
+describe("createFakeAuthD1 through the factor store", () => {
   it("lists a user's enrolments", async () => {
     const found = await stores(ACCOUNTS).factors.listByUser(ADA);
     expect(found.ok && found.data.map((row) => row.kind)).toEqual(["passkey", "totp-app"]);
@@ -123,7 +123,7 @@ describe("fakeAuthD1 through the factor store", () => {
   });
 });
 
-describe("fakeAuthD1 through the admin user store", () => {
+describe("createFakeAuthD1 through the admin user store", () => {
   it("pages the accounts newest first, which on a UUIDv7 key is time order", async () => {
     const listed = await stores(ACCOUNTS).admin.list();
     expect(listed.ok && listed.data.map((row) => row.id)).toEqual([GRACE, ADA]);
@@ -166,7 +166,7 @@ describe("fakeAuthD1 through the admin user store", () => {
   });
 });
 
-describe("fakeAuthD1 through the challenge store", () => {
+describe("createFakeAuthD1 through the challenge store", () => {
   it("takes a stored challenge back", async () => {
     const store = stores(ACCOUNTS).challenges;
     await store.put("ceremony", { challenge: "c1", sessionId: "s1" }, 300);
@@ -196,7 +196,7 @@ describe("fakeAuthD1 through the challenge store", () => {
   });
 });
 
-describe("fakeAuthD1 through the nonce store", () => {
+describe("createFakeAuthD1 through the nonce store", () => {
   it("reports the first claim on a key as the one that won", async () => {
     const claimed = await stores(ACCOUNTS).nonces.markConsumed("token", 300);
     expect(claimed.ok && claimed.data).toBe(true);
@@ -217,15 +217,15 @@ describe("fakeAuthD1 through the nonce store", () => {
   });
 });
 
-describe("fakeAuthD1 through the session store", () => {
+describe("createFakeAuthD1 through the session store", () => {
   const TOKEN = new Uint8Array(32).fill(7);
   const OTHER = new Uint8Array(32).fill(8);
   const THIRD = new Uint8Array(32).fill(9);
   const live = { userId: ADA, signedInAt: 1_000, signedInWith: "email-otp" } as const;
   const EXPIRES = 1_000 + AUTH_SESSION_MAX_MS;
 
-  function sessionStores(users: Parameters<typeof fakeAuthD1>[0] = ACCOUNTS, options?: Parameters<typeof createAuthSessionStore>[1]) {
-    const client = createD1Client(fakeAuthD1(users) as never);
+  function sessionStores(users: Parameters<typeof createFakeAuthD1>[0] = ACCOUNTS, options?: Parameters<typeof createAuthSessionStore>[1]) {
+    const client = createD1Client(createFakeAuthD1(users) as never);
     return { sessions: createAuthSessionStore(client, options), admin: createAdminUserStore(client), users: createUserStore(client) };
   }
 
@@ -371,7 +371,7 @@ describe("fakeAuthD1 through the session store", () => {
   });
 
   it("purges the rows expired at or before the instant, and keeps a later one", async () => {
-    const db = fakeAuthD1(ACCOUNTS);
+    const db = createFakeAuthD1(ACCOUNTS);
     const client = createD1Client(db as never);
     const sessions = createAuthSessionStore(client);
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
@@ -382,7 +382,7 @@ describe("fakeAuthD1 through the session store", () => {
   });
 
   it("deletes only as many expired rows as one bounded purge step names, the earliest-expiring first", async () => {
-    const db = fakeAuthD1(ACCOUNTS);
+    const db = createFakeAuthD1(ACCOUNTS);
     const client = createD1Client(db as never);
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
     await sessions.create({ tokenHash: THIRD, ...live, signedInAt: 1_002 }, null);
@@ -454,7 +454,7 @@ describe("fakeAuthD1 through the session store", () => {
   });
 });
 
-describe("fakeAuthD1 through an account removal", () => {
+describe("createFakeAuthD1 through an account removal", () => {
   const HOPPER = "018f0000-0000-7000-8000-000000000004";
   const DORA = "018f0000-0000-7000-8000-000000000005";
   const MISSING = "018f0000-0000-7000-8000-00000000ffff";
@@ -482,8 +482,8 @@ describe("fakeAuthD1 through an account removal", () => {
     { title: "nobody's for an id it holds no account for", users: [member, admin], target: MISSING, expected: { [ADA]: 1, [GRACE]: 1 } },
   ];
 
-  function removing(users: Parameters<typeof fakeAuthD1>[0]) {
-    const client = createD1Client(fakeAuthD1(users) as never);
+  function removing(users: Parameters<typeof createFakeAuthD1>[0]) {
+    const client = createD1Client(createFakeAuthD1(users) as never);
     return {
       sessions: createAuthSessionStore(client),
       adminUsers: createAdminUserStore(client),
@@ -530,7 +530,7 @@ describe("fakeAuthD1 through an account removal", () => {
 
   for (const { title, users, target, expected } of removals) {
     it(`drops ${title} sessions through the guarded account delete, and every other owner's stay`, async () => {
-      const client = createD1Client(fakeAuthD1(users) as never);
+      const client = createD1Client(createFakeAuthD1(users) as never);
       const sessions = createAuthSessionStore(client);
       for (const [index, user] of users.entries()) {
         await sessions.create(
@@ -550,15 +550,15 @@ describe("fakeAuthD1 through an account removal", () => {
   }
 });
 
-describe("fakeAuthD1 through a deactivation", () => {
+describe("createFakeAuthD1 through a deactivation", () => {
   const TOKEN = new Uint8Array(32).fill(7);
   const MEMBERS = [
     { id: ADA, email: "ada@example.com" },
     { id: GRACE, email: "grace@example.com", isAdmin: true },
   ];
 
-  function deactivating(users: Parameters<typeof fakeAuthD1>[0] = MEMBERS) {
-    const client = createD1Client(fakeAuthD1(users) as never);
+  function deactivating(users: Parameters<typeof createFakeAuthD1>[0] = MEMBERS) {
+    const client = createD1Client(createFakeAuthD1(users) as never);
     return { sessions: createAuthSessionStore(client), admin: createAdminUserStore(client), users: createUserStore(client) };
   }
 
@@ -607,7 +607,7 @@ describe("fakeAuthD1 through a deactivation", () => {
   });
 });
 
-describe("fakeAuthD1 through the security events a write records", () => {
+describe("createFakeAuthD1 through the security events a write records", () => {
   const TOKEN = new Uint8Array(32).fill(7);
   const MEMBERS = [
     { id: ADA, email: "ada@example.com" },
@@ -615,7 +615,7 @@ describe("fakeAuthD1 through the security events a write records", () => {
   ];
 
   function recording() {
-    const client = createD1Client(fakeAuthD1(MEMBERS) as never);
+    const client = createD1Client(createFakeAuthD1(MEMBERS) as never);
     return { sessions: createAuthSessionStore(client), admin: createAdminUserStore(client), events: createSecurityEventStore(client) };
   }
 
@@ -650,12 +650,12 @@ describe("fakeAuthD1 through the security events a write records", () => {
   });
 });
 
-describe("fakeAuthD1 through a purge", () => {
+describe("createFakeAuthD1 through a purge", () => {
   const PURGE_AT = 1 + AUTH_UNVERIFIED_USER_TTL_MS;
 
   it("deletes a stale unverified account with its sessions, and keeps a younger unverified one and a verified one", async () => {
     const client = createD1Client(
-      fakeAuthD1([
+      createFakeAuthD1([
         { id: ADA, email: "ada@example.com", emailVerifiedAt: null, createdAt: 1 },
         { id: GRACE, email: "grace@example.com", emailVerifiedAt: null, createdAt: 2 },
         { id: OPERATOR, email: "operator@example.com", createdAt: 1 },
@@ -682,7 +682,7 @@ describe("fakeAuthD1 through a purge", () => {
   it("deletes the lapsed challenges, sessions and security events, the earliest first, and keeps a challenge still live", async () => {
     const signedIn = Date.now();
     const at = signedIn + AUTH_SECURITY_EVENT_TTL_MS;
-    const client = createD1Client(fakeAuthD1(ACCOUNTS) as never);
+    const client = createD1Client(createFakeAuthD1(ACCOUNTS) as never);
     const challenges = createChallengeStore(client);
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
     await challenges.put("dead", { challenge: "c1", sessionId: "s1" }, 1);

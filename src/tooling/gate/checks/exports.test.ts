@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { checkExports, isPublished, parseSubpathPatterns } from "./exports";
 import { gateFixtureRoot } from "./gate.fixture";
@@ -119,7 +119,7 @@ describe("checkExports() — the passing tree", () => {
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([
-      fail("`@fixture/absent` resolved no export subpath — refusing to report a green exports gate that verified nothing"),
+      createFailure("`@fixture/absent` resolved no export subpath — refusing to report a green exports gate that verified nothing"),
     ]);
     expect(result.summary).toBe("");
   });

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import type { IccProfileCheckConfig } from "./types";
 
@@ -47,14 +47,14 @@ export function checkIccProfile(config: IccProfileCheckConfig): CheckResult {
   try {
     module = readFileSync(resolve(config.root, config.module), "utf-8");
   } catch {
-    return checkResult([fail("the generated ICC module is missing", { file: config.module, detail: ["run `bun run gen:icc`"] })], "");
+    return checkResult([createFailure("the generated ICC module is missing", { file: config.module, detail: ["run `bun run gen:icc`"] })], "");
   }
   const encoded = /"([A-Za-z0-9+/=]+)"/.exec(module)?.[1] ?? "";
   const drift = encoded !== base64(profile);
   if (drift) {
     return checkResult(
       [
-        fail("the committed ICC module no longer carries the profile beside it", {
+        createFailure("the committed ICC module no longer carries the profile beside it", {
           file: config.module,
           detail: [
             `\`${config.profile}\` encodes to something else — a replaced profile, or a hand edit`,
@@ -77,7 +77,10 @@ export function checkIccProfile(config: IccProfileCheckConfig): CheckResult {
     device === "mntr" || device === "prtr" ? undefined : `its device class is ${device}, and PDF/A admits only mntr or prtr`,
   ].filter((detail): detail is string => detail !== undefined);
   if (findings.length > 0)
-    return checkResult([fail("the ICC profile is not one PDF/A can name as an output intent", { file: config.profile, detail: findings })], "");
+    return checkResult(
+      [createFailure("the ICC profile is not one PDF/A can name as an output intent", { file: config.profile, detail: findings })],
+      "",
+    );
   return checkResult([], `${config.module} carries ${config.profile}, a ${device} profile of ${profile.length} bytes`);
 }
 

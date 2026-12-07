@@ -23,13 +23,13 @@ function isText(value: unknown): value is string | number {
 function loweredChildren(raw: unknown): unknown {
   if (isText(raw)) return String(raw);
   if (Array.isArray(raw) && raw.length > 0 && raw.every(isText)) return raw.map(String).join("");
-  return toPdfElements(raw as PdfContent);
+  return convertToPdfElements(raw as PdfContent);
 }
 
 /** A tree of components — factory calls, JSX descriptors, fragments and arrays — flattened to elements. @public */
-export function toPdfElements(content: PdfContent): PdfElement[] {
+export function convertToPdfElements(content: PdfContent): PdfElement[] {
   if (content === null || content === undefined || typeof content === "boolean") return [];
-  if (Array.isArray(content)) return content.flatMap((child) => toPdfElements(child as PdfContent));
+  if (Array.isArray(content)) return content.flatMap((child) => convertToPdfElements(child as PdfContent));
   if (isElement(content)) return [content];
   if (!isDescriptor(content)) return [];
 
@@ -40,5 +40,5 @@ export function toPdfElements(content: PdfContent): PdfElement[] {
   if (type === Fragment) return Array.isArray(children) ? (children as PdfElement[]) : [];
   if (typeof type !== "function") return [];
   const built = (type as (given: Record<string, unknown>) => unknown)({ ...props, children });
-  return toPdfElements(built as PdfContent);
+  return convertToPdfElements(built as PdfContent);
 }

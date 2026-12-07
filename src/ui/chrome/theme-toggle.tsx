@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
 import type { ThemeAction } from "../contracts/types";
 import type { Size } from "../contracts/types";
@@ -22,7 +22,7 @@ export const ThemeToggle: FC<ThemeToggleProps> = ({ icon: Icon, size = "md", lab
   const px = ICON_PX[size];
   return (
     <Resumable name={THEME_SCOPE} state={{ pref: DEFAULT_THEME_PREF }}>
-      <button type='button' class={cn(TOGGLE_BASE, cls)} {...scopeAttrs<ThemeAction>({ onClick: "cycleTheme" })}>
+      <button type='button' class={cn(TOGGLE_BASE, cls)} {...createScopeAttrs<ThemeAction>({ onClick: "cycleTheme" })}>
         <span class='theme-light-icon'>
           <Icon name='sun' width={px} height={px} />
           <span class='sr-only'>{labels?.light ?? LABEL_DEFAULTS.themeLight}</span>

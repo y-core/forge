@@ -1,4 +1,4 @@
-// `fakeD1` answers what it is told to answer, so `auth_sessions`' constraints, cascade and joins stay unproved until real D1 runs them.
+// `createFakeD1` answers what it is told to answer, so `auth_sessions`' constraints, cascade and joins stay unproved until real D1 runs them.
 import { expect, test } from "@playwright/test";
 
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
@@ -8,7 +8,7 @@ import { authSessionBounds, createAuthSessionStore } from "../../src/auth/stores
 import { createUserStore } from "../../src/auth/stores/users";
 import type { AuthSessionStore } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
-import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
 import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -62,7 +62,7 @@ async function liveIds(store: AuthSessionStore, userId: string, at: number): Pro
 function rawInsert(hash: Uint8Array, userId: string, signedInAt: number, expiresAt: number): Promise<unknown> {
   return db.binding
     .prepare("INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, id, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(hash, uuidToBytes(userId), signedInAt, expiresAt, uuidToBytes(uuidv7()), signedInAt)
+    .bind(hash, convertUuidToBytes(userId), signedInAt, expiresAt, convertUuidToBytes(generateUuidv7()), signedInAt)
     .run();
 }
 
@@ -83,7 +83,7 @@ test("deleting an auth_users row cascades to its sessions", async () => {
   const owner = await account();
   await signedIn(owner);
   await signedIn(owner);
-  await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(uuidToBytes(owner)).run();
+  await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(owner)).run();
   expect(await sessionCount(db, owner)).toBe(0);
 });
 
@@ -100,7 +100,7 @@ test("resolve refuses the session of a deactivated owner", async () => {
   const owner = await account();
   const hash = await signedIn(owner);
   // A raw write, so the row survives to test the JOIN rather than `setDeactivated`'s own delete.
-  await db.binding.prepare("UPDATE auth_users SET deactivated_at = ? WHERE id = ?").bind(SIGNED_IN_AT, uuidToBytes(owner)).run();
+  await db.binding.prepare("UPDATE auth_users SET deactivated_at = ? WHERE id = ?").bind(SIGNED_IN_AT, convertUuidToBytes(owner)).run();
   expect(await sessionCount(db, owner)).toBe(1);
   expect(await sessions.resolve(hash, SIGNED_IN_AT)).toEqual({ ok: true, data: null });
 });
@@ -116,7 +116,13 @@ test.describe("the idle bound", () => {
   test("resolve and listByUser keep a session seen inside the idle bound and drop it from the bound on, though it is unexpired", async () => {
     const owner = await account();
     const hash = tokenHash();
-    await insertSession(db, { tokenHash: hash, userId: owner, id: uuidv7(), signedInAt: SEEN, expiresAt: SEEN + IDLE_BOUNDED.absoluteLifetimeMs });
+    await insertSession(db, {
+      tokenHash: hash,
+      userId: owner,
+      id: generateUuidv7(),
+      signedInAt: SEEN,
+      expiresAt: SEEN + IDLE_BOUNDED.absoluteLifetimeMs,
+    });
     expect(await idleSessions.resolve(hash, cutOff)).toEqual({ ok: true, data: null });
     expect(await liveIds(idleSessions, owner, cutOff)).toEqual([]);
     expect((await liveIds(idleSessions, owner, cutOff - 1)).length).toBe(1);
@@ -128,7 +134,13 @@ test.describe("the idle bound", () => {
     const { touchIntervalMs } = authSessionBounds(IDLE_BOUNDED);
     const owner = await account();
     const hash = tokenHash();
-    await insertSession(db, { tokenHash: hash, userId: owner, id: uuidv7(), signedInAt: SEEN, expiresAt: SEEN + IDLE_BOUNDED.absoluteLifetimeMs });
+    await insertSession(db, {
+      tokenHash: hash,
+      userId: owner,
+      id: generateUuidv7(),
+      signedInAt: SEEN,
+      expiresAt: SEEN + IDLE_BOUNDED.absoluteLifetimeMs,
+    });
     await idleSessions.resolve(hash, SEEN + touchIntervalMs - 1);
     expect(await lastSeenAt(hash)).toBe(SEEN);
     await idleSessions.resolve(hash, SEEN + touchIntervalMs);
@@ -141,7 +153,14 @@ test("listByUser answers the owner's live sessions newest sign-in first, a tie b
   const owner = await account();
   const other = await account();
   const live = { expiresAt: at + 1_000, lastSeenAt: at - 1_000 };
-  const [earliest, tied, tiedLater, expired, idle, others] = [uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7(), uuidv7()];
+  const [earliest, tied, tiedLater, expired, idle, others] = [
+    generateUuidv7(),
+    generateUuidv7(),
+    generateUuidv7(),
+    generateUuidv7(),
+    generateUuidv7(),
+    generateUuidv7(),
+  ];
   await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: earliest, signedInAt: at - 3_000, ...live });
   await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: tied, signedInAt: at - 2_000, ...live });
   await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: tiedLater, signedInAt: at - 2_000, ...live });
@@ -231,7 +250,7 @@ test("changeEmail deletes every session of that user and leaves another user's",
   await signedIn(owner);
   await signedIn(owner);
   await signedIn(other);
-  const email = `${uuidv7()}@example.com`;
+  const email = `${generateUuidv7()}@example.com`;
   const held = await claimedEmailChange(db, owner, SIGNED_IN_AT);
   expect(await createUserStore(createD1Client(db.binding)).changeEmail(owner, email, email, SIGNED_IN_AT + 1, held)).toEqual({
     ok: true,
@@ -246,7 +265,7 @@ test("changeEmail against a request stamp the row no longer holds writes nothing
   const users = createUserStore(createD1Client(db.binding));
   const held = await claimedEmailChange(db, owner, SIGNED_IN_AT);
   expect(await users.claimEmailChange(owner, SIGNED_IN_AT + 60_000, 60_000)).toEqual({ ok: true, data: true });
-  const email = `${uuidv7()}@example.com`;
+  const email = `${generateUuidv7()}@example.com`;
   expect(await users.changeEmail(owner, email, email, SIGNED_IN_AT + 60_001, held)).toEqual({ ok: true, data: false });
   const found = await users.findById(owner);
   const changed = (await securityEvents(db, owner)).filter((event) => event.type === "email-changed");
@@ -259,7 +278,7 @@ test("setDeactivated(true) deletes the user's sessions and leaves another user's
   await signedIn(owner);
   await signedIn(owner);
   await signedIn(other);
-  expect(await createAdminUserStore(createD1Client(db.binding)).setDeactivated(owner, true, SIGNED_IN_AT + 1, uuidv7())).toEqual({
+  expect(await createAdminUserStore(createD1Client(db.binding)).setDeactivated(owner, true, SIGNED_IN_AT + 1, generateUuidv7())).toEqual({
     ok: true,
     data: "changed",
   });
@@ -274,7 +293,7 @@ test.describe("revocation", () => {
     const owner = await account();
     const other = await account();
     const keep = tokenHash();
-    const ids = { keep: uuidv7(), first: uuidv7(), second: uuidv7(), others: uuidv7() };
+    const ids = { keep: generateUuidv7(), first: generateUuidv7(), second: generateUuidv7(), others: generateUuidv7() };
     const row = { signedInAt: SIGNED_IN_AT, expiresAt: EXPIRES_AT };
     await insertSession(db, { tokenHash: keep, userId: owner, id: ids.keep, ...row });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: ids.first, ...row });
@@ -349,7 +368,7 @@ test.describe("revocation", () => {
     const credentials = createCredentialStore(createD1Client(db.binding));
     const holder = await account();
     const credential = await credentials.create(
-      { userId: holder, credentialId: `credential-${uuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
+      { userId: holder, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
       SIGNED_IN_AT,
       { keep: null },
     );

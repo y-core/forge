@@ -10,15 +10,15 @@ import type { AuthCredential, AuthUser } from "../../types";
 import { createAuthPaths } from "../paths";
 import { defineAdminRoutes } from "../routes";
 import {
-  approvalSchema,
-  authAdminElevateSchema,
-  authAdminUserSchema,
-  authEmailChangeSchema,
-  authPasskeyLabelSchema,
-  authSigninSchema,
-  authSignupSchema,
-  authTotpEnrolSchema,
-  authVerifySchema,
+  createApprovalSchema,
+  createAuthAdminElevateSchema,
+  createAuthAdminUserSchema,
+  createAuthEmailChangeSchema,
+  createAuthPasskeyLabelSchema,
+  createAuthSigninSchema,
+  createAuthSignupSchema,
+  createAuthTotpEnrolSchema,
+  createAuthVerifySchema,
 } from "../schemas";
 import { valuesOf } from "../web.fixture";
 import { AdminElevateView } from "./admin-elevate";
@@ -78,18 +78,18 @@ const TOTP_ENROLLING = {
 const SUBMITTING_VIEWS = [
   {
     view: "SigninView",
-    schema: authSigninSchema(),
+    schema: createAuthSigninSchema(),
     html: () => render(<SigninView submitPath='/auth/signin' signupPath='/auth/signup' csrfToken='csrf-1' icon={AppIcon} />),
   },
   {
     view: "SignupView",
-    schema: authSignupSchema(),
+    schema: createAuthSignupSchema(),
     html: () =>
       render(<SignupView submitPath='/auth/signup' signinPath='/auth/signin' csrfToken='csrf-1' addsSecondFactor={false} icon={AppIcon} />),
   },
   {
     view: "VerifyView",
-    schema: authVerifySchema(),
+    schema: createAuthVerifySchema(),
     html: () =>
       render(
         <VerifyView
@@ -104,7 +104,7 @@ const SUBMITTING_VIEWS = [
   },
   {
     view: "EmailChangeView",
-    schema: authEmailChangeSchema(),
+    schema: createAuthEmailChangeSchema(),
     html: () =>
       render(
         <EmailChangeView
@@ -118,7 +118,7 @@ const SUBMITTING_VIEWS = [
   },
   {
     view: "PasskeyEditView",
-    schema: authPasskeyLabelSchema(),
+    schema: createAuthPasskeyLabelSchema(),
     html: () =>
       render(
         <PasskeyEditView
@@ -132,18 +132,18 @@ const SUBMITTING_VIEWS = [
   },
   {
     view: "TotpEnrolView",
-    schema: authTotpEnrolSchema(),
+    schema: createAuthTotpEnrolSchema(),
     html: () => render(<TotpEnrolView state={TOTP_ENROLLING} enrolPath='/account/totp' csrfToken='csrf-1' mandatory={false} icon={AppIcon} />),
   },
   {
     view: "AdminElevateView",
-    schema: authAdminElevateSchema(),
+    schema: createAuthAdminElevateSchema(),
     html: () => render(<AdminElevateView adminCount={0} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} />),
   },
-  { view: "ApprovalView", schema: approvalSchema(), html: () => render(<ApprovalView submitPath='/approve' csrfToken='csrf-1' />) },
+  { view: "ApprovalView", schema: createApprovalSchema(), html: () => render(<ApprovalView submitPath='/approve' csrfToken='csrf-1' />) },
   {
     view: "AdminUserEditView",
-    schema: authAdminUserSchema(),
+    schema: createAuthAdminUserSchema(),
     html: () =>
       render(<AdminUserEditView user={USER} lastAdmin={false} self={false} outcome={null} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} />),
   },

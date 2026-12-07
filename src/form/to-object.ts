@@ -1,7 +1,7 @@
 import type { FormToObjectOptions, ReadonlyFormData } from "./types";
 
 /** The submitted body as a prototype-less plain object, carrying every entry the caller sent. @public */
-export function formToObject(
+export function convertFormToObject(
   formData: ReadonlyFormData,
   options: FormToObjectOptions = {},
 ): Record<string, FormDataEntryValue | FormDataEntryValue[]> {

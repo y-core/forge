@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { applySecurityHeaders, createSecurityHeaders } from "../../security/headers";
-import { fakeR2 } from "../../testing/fakes";
+import { createFakeR2 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import { UnsatisfiableRangeError } from "./errors";
 import { createR2Backend } from "./r2-backend";
@@ -759,14 +759,14 @@ describe("serveObject — under forge's security headers", () => {
 
 describe("serveObject — against the R2 fake", () => {
   it("answers 416 with the real size for a range beyond the object", async () => {
-    const backend = createR2Backend(fakeR2({ "file.txt": "abcdefghij" }));
+    const backend = createR2Backend(createFakeR2({ "file.txt": "abcdefghij" }));
     const res = await serveObject(backend, new Request("http://x/f", { headers: { Range: "bytes=50-60" } }), "file.txt");
     expect(res.status).toBe(416);
     expect(res.headers.get("Content-Range")).toBe("bytes */10");
   });
 
   it("serves a satisfiable range from the fake", async () => {
-    const backend = createR2Backend(fakeR2({ "file.txt": "abcdefghij" }));
+    const backend = createR2Backend(createFakeR2({ "file.txt": "abcdefghij" }));
     const res = await serveObject(backend, new Request("http://x/f", { headers: { Range: "bytes=2-4" } }), "file.txt");
     expect(res.status).toBe(206);
     expect(res.headers.get("Content-Range")).toBe("bytes 2-4/10");

@@ -20,7 +20,7 @@ function distance(a: string, b: string): number {
 }
 
 /** The one candidate closest to `input`, or `undefined` when none is close enough. @public */
-export function suggest(input: string, candidates: readonly string[]): string | undefined {
+export function findClosestCandidate(input: string, candidates: readonly string[]): string | undefined {
   const limit = Math.max(1, Math.floor(input.length / 3));
   const target = input.toLowerCase();
 

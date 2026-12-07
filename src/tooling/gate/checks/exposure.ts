@@ -1,6 +1,6 @@
 import { listDeployments } from "../../cf/config/environment";
 import type { DeploymentKey, ResolvedDeployment, WranglerDeployment } from "../../cf/config/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { ExposureCheckConfig, ExposurePosture } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -68,14 +68,14 @@ function judgeBlock(deployment: ResolvedDeployment, posture: ExposurePosture, fi
     const written = control.keys.filter((entry) => stated[entry.key] !== undefined);
     if (written.length > 1 && control.conflict !== undefined) {
       const names = written.map((entry) => `\`${prefix}${entry.key}\``).join(" and ");
-      findings.push(fail(`${names} are both stated, and ${control.conflict.message}`, { file, detail: [...control.conflict.detail] }));
+      findings.push(createFailure(`${names} are both stated, and ${control.conflict.message}`, { file, detail: [...control.conflict.detail] }));
       continue;
     }
 
     if (control.keys.every((entry) => effective[entry.key] === undefined)) {
       if (control.keys.some((entry) => !inherited.has(entry.key))) {
         const named = control.keys[0].key;
-        findings.push(fail(`\`${prefix}${named}\` is unstated, and ${control.consequence}`, { file, detail: [...control.detail] }));
+        findings.push(createFailure(`\`${prefix}${named}\` is unstated, and ${control.consequence}`, { file, detail: [...control.detail] }));
       }
       continue;
     }
@@ -84,7 +84,7 @@ function judgeBlock(deployment: ResolvedDeployment, posture: ExposurePosture, fi
     for (const entry of wrong.filter((candidate) => !inherited.has(candidate.key))) {
       const actual = describe(effective, entry.key);
       findings.push(
-        fail(`\`${prefix}${entry.key}\` is ${actual}, and \`require: "unroutable"\` asks for ${entry.want}`, {
+        createFailure(`\`${prefix}${entry.key}\` is ${actual}, and \`require: "unroutable"\` asks for ${entry.want}`, {
           file,
           detail: [...control.strictDetail],
         }),

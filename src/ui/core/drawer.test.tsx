@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSXNode } from "../../render/jsx/types";
-import { attrOf, attrsOf, classesOf, innerOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Drawer } from "./drawer";
 
@@ -24,7 +24,7 @@ describe("Drawer", () => {
 
   it("anchors to the left unless told otherwise, and names the edge where a controller can read it", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Drawer id='nav' titled>
             Body
@@ -32,25 +32,25 @@ describe("Drawer", () => {
         ),
       ),
     ).toEqual({ id: "nav", "data-slot": "drawer", "aria-labelledby": "nav-title", closedby: "any", "data-side": "left" });
-    expect(attrOf(await render(<Drawer id='nav' titled side='right' />), "data-side")).toBe("right");
+    expect(readAttribute(await render(<Drawer id='nav' titled side='right' />), "data-side")).toBe("right");
   });
 
   it("fills the panel's own axis, so a top drawer spans the inline axis instead of the block one", async () => {
-    expect(variantClasses(await render(<Drawer id='nav' titled side='top' />), await render(<Drawer id='nav' titled />))).toEqual({
+    expect(diffClasses(await render(<Drawer id='nav' titled side='top' />), await render(<Drawer id='nav' titled />))).toEqual({
       added: ["h-auto", "max-h-[85vh]", "w-full", "max-w-none"],
       dropped: ["h-dvh", "max-h-none", "w-80", "max-w-[85vw]"],
     });
   });
 
   it("lets a caller's width evict the default rather than stacking a second one", async () => {
-    expect(variantClasses(await render(<Drawer id='nav' titled class='w-96' />), await render(<Drawer id='nav' titled />))).toEqual({
+    expect(diffClasses(await render(<Drawer id='nav' titled class='w-96' />), await render(<Drawer id='nav' titled />))).toEqual({
       added: ["w-96"],
       dropped: ["w-80"],
     });
   });
 
   it("renders open and non-modal when open is set, without the closedby that would dismiss it on any page click", async () => {
-    expect(attrsOf(await render(<Drawer id='nav' titled open />))).toEqual({
+    expect(readAttributes(await render(<Drawer id='nav' titled open />))).toEqual({
       id: "nav",
       "data-slot": "drawer",
       "aria-labelledby": "nav-title",
@@ -63,9 +63,9 @@ describe("Drawer", () => {
   // — no top layer, no inertness, no backdrop — with nothing in the markup to say so.
   it("drops the non-modal open attribute when the caller asks for a modal as well", async () => {
     const html = await render(<Drawer id='nav' titled open openModal />);
-    const attrs = attrsOf(html);
+    const attrs = readAttributes(html);
 
-    expect(tagOf(html, 'data-open-modal=""')).toBe(tagOf(html));
+    expect(findTag(html, 'data-open-modal=""')).toBe(findTag(html));
     expect(attrs["data-scope"]).toBe("dialog");
     expect(attrs.open).toBeUndefined();
   });
@@ -73,7 +73,7 @@ describe("Drawer", () => {
   it("stamps the dialog scope and the resume marker for openModal, and never the open attribute a modal must not carry", async () => {
     const html = await render(<Drawer id='nav' titled openModal />);
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       id: "nav",
       "data-slot": "drawer",
       "aria-labelledby": "nav-title",
@@ -82,7 +82,7 @@ describe("Drawer", () => {
       closedby: "any",
       "data-side": "left",
     });
-    expect(tagOf(html, 'data-open-modal=""')).toBe(tagOf(html));
+    expect(findTag(html, 'data-open-modal=""')).toBe(findTag(html));
   });
 });
 
@@ -94,8 +94,8 @@ describe("Drawer — described by its own .Description", () => {
       </Drawer>,
     );
 
-    expect(attrOf(html, "aria-describedby", 'data-slot="drawer"')).toBe("nav-description");
-    expect(attrOf(html, "id", 'data-slot="drawer-description"')).toBe("nav-description");
+    expect(readAttribute(html, "aria-describedby", 'data-slot="drawer"')).toBe("nav-description");
+    expect(readAttribute(html, "id", 'data-slot="drawer-description"')).toBe("nav-description");
   });
 
   it("lists a caller's aria-describedby ahead of the Description reference rather than replacing it", async () => {
@@ -105,13 +105,13 @@ describe("Drawer — described by its own .Description", () => {
       </Drawer>,
     );
 
-    expect(attrOf(html, "aria-describedby", 'data-slot="drawer"')).toBe("hint nav-description");
+    expect(readAttribute(html, "aria-describedby", 'data-slot="drawer"')).toBe("hint nav-description");
   });
 });
 
 describe("Drawer — alert", () => {
   it("announces as an alertdialog that only an explicit close request dismisses", async () => {
-    expect(attrsOf(await render(<Drawer id='nav' titled alert />))).toEqual({
+    expect(readAttributes(await render(<Drawer id='nav' titled alert />))).toEqual({
       id: "nav",
       "data-slot": "drawer",
       role: "alertdialog",
@@ -130,8 +130,8 @@ describe("Drawer.Title", () => {
       </Drawer>,
     );
 
-    expect(attrOf(html, "id", 'data-slot="drawer-title"')).toBe("nav-title");
-    expect(attrOf(html, "aria-labelledby", 'data-slot="drawer"')).toBe("nav-title");
+    expect(readAttribute(html, "id", 'data-slot="drawer-title"')).toBe("nav-title");
+    expect(readAttribute(html, "aria-labelledby", 'data-slot="drawer"')).toBe("nav-title");
   });
 
   it("renders each level as its own tag, leaving the slot token, the derived id and the class untouched", async () => {
@@ -144,10 +144,10 @@ describe("Drawer.Title", () => {
         </Drawer.Title>,
       );
 
-      expect(tagOf(html).startsWith(`<h${level} `)).toBe(true);
-      expect(attrsOf(html)).toEqual({ "data-slot": "drawer-title", id: "nav-title" });
-      expect(classesOf(html)).toEqual(classesOf(base));
-      expect(innerOf(html)).toBe("t");
+      expect(findTag(html).startsWith(`<h${level} `)).toBe(true);
+      expect(readAttributes(html)).toEqual({ "data-slot": "drawer-title", id: "nav-title" });
+      expect(readClasses(html)).toEqual(readClasses(base));
+      expect(readInnerMarkup(html)).toBe("t");
     }
   });
 });
@@ -156,14 +156,14 @@ describe("Drawer.Trigger", () => {
   it("opens the drawer as a modal through an invoker command, needing no script of its own", async () => {
     const html = await render(<Drawer.Trigger for='nav'>Menu</Drawer.Trigger>);
 
-    expect(attrsOf(html)).toEqual({ type: "button", "data-slot": "drawer-trigger", command: "show-modal", commandfor: "nav" });
-    expect(innerOf(html)).toBe("Menu");
+    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "drawer-trigger", command: "show-modal", commandfor: "nav" });
+    expect(readInnerMarkup(html)).toBe("Menu");
   });
 });
 
 describe("Drawer.Close", () => {
   it("closes the drawer outright by default, through the same invoker mechanism", async () => {
-    expect(attrsOf(await render(<Drawer.Close for='nav'>Done</Drawer.Close>))).toEqual({
+    expect(readAttributes(await render(<Drawer.Close for='nav'>Done</Drawer.Close>))).toEqual({
       type: "button",
       "data-slot": "drawer-close",
       command: "close",
@@ -178,7 +178,7 @@ describe("Drawer.Close", () => {
       </Drawer.Close>,
     );
 
-    expect(attrOf(html, "command")).toBe("request-close");
+    expect(readAttribute(html, "command")).toBe("request-close");
   });
 });
 
@@ -187,7 +187,7 @@ describe("Drawer.Trigger and Drawer.Close — the sm button box", () => {
 
   it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
     for (const Invoker of invokers) {
-      const classes = classesOf(await render(<Invoker for='nav'>Go</Invoker>));
+      const classes = readClasses(await render(<Invoker for='nav'>Go</Invoker>));
 
       for (const token of ["h-control-sm", "focus-ring", "border-transparent"]) expect(classes).toContain(token);
     }
@@ -195,7 +195,7 @@ describe("Drawer.Trigger and Drawer.Close — the sm button box", () => {
 
   it("lets a caller's conflicting class evict the box's own while the height stays", async () => {
     for (const Invoker of invokers) {
-      const classes = classesOf(
+      const classes = readClasses(
         await render(
           <Invoker for='nav' class='px-6 text-base'>
             Go
@@ -216,31 +216,31 @@ describe("Drawer.Trigger and Drawer.Close — the sm button box", () => {
           <svg class='size-4' />
         </Invoker>,
       );
-      const classes = classesOf(html);
+      const classes = readClasses(html);
 
       for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
       expect(classes).not.toContain("px-3");
-      expect(attrsOf(html)).not.toHaveProperty("shape");
+      expect(readAttributes(html)).not.toHaveProperty("shape");
     }
   });
 });
 
 describe("Drawer sections", () => {
   it("renders the three bands as divs under their own slot tokens", async () => {
-    expect(attrsOf(await render(<Drawer.Header>Menu</Drawer.Header>))).toEqual({ "data-slot": "drawer-header" });
-    expect(attrsOf(await render(<Drawer.Content>Links</Drawer.Content>))).toEqual({ "data-slot": "drawer-content" });
-    expect(attrsOf(await render(<Drawer.Footer>Actions</Drawer.Footer>))).toEqual({ "data-slot": "drawer-footer" });
+    expect(readAttributes(await render(<Drawer.Header>Menu</Drawer.Header>))).toEqual({ "data-slot": "drawer-header" });
+    expect(readAttributes(await render(<Drawer.Content>Links</Drawer.Content>))).toEqual({ "data-slot": "drawer-content" });
+    expect(readAttributes(await render(<Drawer.Footer>Actions</Drawer.Footer>))).toEqual({ "data-slot": "drawer-footer" });
   });
 
   it("scrolls the content band alone, with the header and footer ruled off and pinned either side of it", async () => {
-    expect(classesOf(await render(<Drawer.Content>Links</Drawer.Content>)).filter((token) => token.startsWith("overflow-"))).toEqual([
+    expect(readClasses(await render(<Drawer.Content>Links</Drawer.Content>)).filter((token) => token.startsWith("overflow-"))).toEqual([
       "overflow-y-auto",
     ]);
-    expect(classesOf(await render(<Drawer.Header>Menu</Drawer.Header>)).filter((token) => token.startsWith("border-"))).toEqual([
+    expect(readClasses(await render(<Drawer.Header>Menu</Drawer.Header>)).filter((token) => token.startsWith("border-"))).toEqual([
       "border-b",
       "border-border",
     ]);
-    expect(classesOf(await render(<Drawer.Footer>Actions</Drawer.Footer>)).filter((token) => token.startsWith("border-"))).toEqual([
+    expect(readClasses(await render(<Drawer.Footer>Actions</Drawer.Footer>)).filter((token) => token.startsWith("border-"))).toEqual([
       "border-t",
       "border-border",
     ]);
@@ -249,14 +249,14 @@ describe("Drawer sections", () => {
 
 describe("Drawer — the name the root resolves to", () => {
   it("points at the trigger a titleless drawer was opened from, and drops the derived reference", async () => {
-    const byRef = attrsOf(
+    const byRef = readAttributes(
       await render(
         <Drawer id='filters' labelledby='filters-trigger'>
           Body
         </Drawer>,
       ),
     );
-    const byLabel = attrsOf(
+    const byLabel = readAttributes(
       await render(
         <Drawer id='filters' label='Filters'>
           Body
@@ -273,7 +273,7 @@ describe("Drawer — the name the root resolves to", () => {
   // a `.js` consumer — so the mechanism is asserted where the type is not the thing holding it.
   it("emits no reference at all when the caller asserted nothing, reached through a widened type", async () => {
     const widened = Drawer as unknown as (props: { id: string }) => JSXNode;
-    const attrs = attrsOf(await render(widened({ id: "filters" })));
+    const attrs = readAttributes(await render(widened({ id: "filters" })));
 
     expect(attrs).not.toHaveProperty("aria-labelledby");
     expect(attrs).not.toHaveProperty("aria-label");
@@ -291,21 +291,21 @@ describe("Drawer — the name the root resolves to", () => {
         <Drawer.Title for='filters'>Filters</Drawer.Title>
       </Drawer>,
     );
-    const named = attrOf(html, "aria-labelledby", 'data-slot="drawer"');
+    const named = readAttribute(html, "aria-labelledby", 'data-slot="drawer"');
 
     expect(named).toBe("filters-title");
-    expect(tagOf(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
+    expect(findTag(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
   });
 });
 
 describe("Drawer — a caller's aria-labelledby joins the derived name rather than replacing it", () => {
   it("lists the caller's id ahead of the title reference", async () => {
-    expect(attrOf(await render(<Drawer id='nav' titled aria-labelledby='extra' />), "aria-labelledby", 'data-slot="drawer"')).toBe(
+    expect(readAttribute(await render(<Drawer id='nav' titled aria-labelledby='extra' />), "aria-labelledby", 'data-slot="drawer"')).toBe(
       "extra nav-title",
     );
   });
 
   it("lists an id once when the caller repeats the one they named the drawer by", async () => {
-    expect(attrOf(await render(<Drawer id='nav' labelledby='t' aria-labelledby='t' />), "aria-labelledby", 'data-slot="drawer"')).toBe("t");
+    expect(readAttribute(await render(<Drawer id='nav' labelledby='t' aria-labelledby='t' />), "aria-labelledby", 'data-slot="drawer"')).toBe("t");
   });
 });

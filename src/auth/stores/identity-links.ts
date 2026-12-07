@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
-import { uuidFromBytes, uuidv7Bytes } from "../../storage/db/uuid";
+import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { IdentityLinkStore } from "../types";
 import { readIdentityLink, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import type { IdentityLinkRow } from "./types";
@@ -28,14 +28,14 @@ export function createIdentityLinkStore(db: D1Client): IdentityLinkStore {
     async link(input, at) {
       const owner = uuidKey(input.userId);
       if (!owner) return err(unknownOwner("identityLinks.link"));
-      const idBytes = uuidv7Bytes();
+      const idBytes = generateUuidv7Bytes();
       const outcome = await db.execute(
         sql`INSERT INTO auth_identity_links (id, user_id, provider, subject, created_at, updated_at)
             VALUES (${idBytes}, ${owner}, ${input.provider}, ${input.subject}, ${at}, ${at})`,
       );
       if (!outcome.ok) return err(storeError("identityLinks.link", outcome.error));
       return ok({
-        id: uuidFromBytes(idBytes),
+        id: convertBytesToUuid(idBytes),
         userId: input.userId,
         provider: input.provider,
         subject: input.subject,

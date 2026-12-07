@@ -1,6 +1,6 @@
 import { createCfClient } from "../../api/client";
 import type { SyncResult } from "../../types";
-import { failureRows, staleIdDetail } from "./rows";
+import { createFailureRows, describeStaleId } from "./rows";
 import type { ReconcileResult, ResourceHandler } from "./types";
 import type { ProvisionSpec } from "./types";
 
@@ -22,7 +22,7 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
 
       if (!listResult.ok) {
         const identities = entries.map((entry) => ({ binding: entry.binding }));
-        return { entries: [...entries], results: failureRows(spec.type, identities, listResult.error, ctx) };
+        return { entries: [...entries], results: createFailureRows(spec.type, identities, listResult.error, ctx) };
       }
 
       const remoteById = new Map(listResult.data.filter((r) => r.id !== undefined).map((r) => [r.id as string, r]));
@@ -40,7 +40,7 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
         }
 
         const remoteName = spec.localName?.(entry) ?? spec.naming(ctx.prefix, entry.binding);
-        const stale = staleIdDetail(localId);
+        const stale = describeStaleId(localId);
 
         const byName = remoteByName.get(remoteName);
         if (byName) {
@@ -57,7 +57,7 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
 
         const createResult = await spec.create(client, ctx.auth.accountId, remoteName, ctx);
         if (!createResult.ok) {
-          results.push(...failureRows(spec.type, [{ binding: entry.binding, remoteName }], createResult.error, ctx));
+          results.push(...createFailureRows(spec.type, [{ binding: entry.binding, remoteName }], createResult.error, ctx));
           updated.push(entry);
           continue;
         }

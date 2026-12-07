@@ -1,8 +1,13 @@
 diff --git a/src/logging/slow-request-log.test.ts b/src/logging/slow-request-log.test.ts
-index 0863ca9e..21ee0496 100644
+index 0863ca9e..48b2bcb9 100644
 --- a/src/logging/slow-request-log.test.ts
 +++ b/src/logging/slow-request-log.test.ts
-@@ -31,13 +31,6 @@ describe("slowRequestLog", () => {
+@@ -27,17 +27,10 @@ describe("slowRequestLog", () => {
+ 
+     expect(res.status).toBe(200);
+     const [record] = slow(records);
+-    expect([slow(records).length, record?.level, record?.data?.method, record?.data?.url]).toEqual([1, "warn", "GET", "http://localhost/search"]);
++    expect([slow(records).length, record?.level, record?.data?.method, record?.data?.target]).toEqual([1, "warn", "GET", "http://localhost/search"]);
      expect(typeof record?.data?.duration).toBe("number");
    });
  
@@ -17,7 +22,7 @@ index 0863ca9e..21ee0496 100644
      const { app, records } = makeApp(60_000);
      await app.request("/search");
 diff --git a/src/logging/slow-request-log.ts b/src/logging/slow-request-log.ts
-index f0dac779..2d1108d3 100644
+index f0dac779..73171679 100644
 --- a/src/logging/slow-request-log.ts
 +++ b/src/logging/slow-request-log.ts
 @@ -10,7 +10,7 @@ export function slowRequestLog(options: SlowRequestLogOptions): Middleware {
@@ -25,7 +30,7 @@ index f0dac779..2d1108d3 100644
      const duration = Date.now() - start;
      if (duration >= options.thresholdMs) {
 -      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, url: context.url, duration });
-+      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, url: context.request.url, duration });
++      requestLog.getOptional(context)?.warn("request.slow", { method: context.request.method, target: context.request.url, duration });
      }
      return res;
    };

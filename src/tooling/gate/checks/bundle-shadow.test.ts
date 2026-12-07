@@ -218,11 +218,11 @@ describe("validateBundleShadows() — the import shapes it reads", () => {
 });
 
 const CONFIG_SPEC = `
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { BaseUrlConfigSchema } from "@y-core/forge/security";
 import { v } from "@y-core/forge/validation";
 
-const config = createConfig({ site: { url: env("SITE_ORIGIN") } }, v.object({ site: v.object({ url: BaseUrlConfigSchema }) }));
+const config = createConfig({ site: { url: createEnvRef("SITE_ORIGIN") } }, v.object({ site: v.object({ url: BaseUrlConfigSchema }) }));
 try {
   config.get({ SITE_ORIGIN: "http://example.com" });
 } catch (error) {
@@ -231,7 +231,7 @@ try {
 `;
 
 describe("forge packed as `dev:forge` installs it, under bun", () => {
-  it("keeps safeCheck's message through createConfig, so no internal import loads a bundle in place of its source", () => {
+  it("keeps createVouchedCheck's message through createConfig, so no internal import loads a bundle in place of its source", () => {
     const root = packedConsumer();
     roots.push(root);
     writeFileSync(join(root, "spec.ts"), CONFIG_SPEC);

@@ -6,11 +6,11 @@ import { requireRowsWritten, sql } from "../storage/db/sql";
 import { createKVStore } from "../storage/kv/store";
 import { UnsatisfiableRangeError } from "../storage/r2/errors";
 import { nullLogger } from "./context";
-import { fakeAssetsFetcher, fakeCacheStorage, fakeD1, fakeKV, fakeR2 } from "./fakes";
+import { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2 } from "./fakes";
 
-describe("fakeKV", () => {
+describe("createFakeKV", () => {
   it("reads a value as json and as a stream, in the string form and the options form", async () => {
-    const kv = fakeKV({ user: '{"id":1}' });
+    const kv = createFakeKV({ user: '{"id":1}' });
     expect(await kv.get<{ id: number }>("user", "json")).toEqual({ id: 1 });
     expect(await kv.get("user", { type: "json" })).toEqual({ id: 1 });
     expect(await new Response(await kv.get("user", "stream")).text()).toBe('{"id":1}');
@@ -18,18 +18,18 @@ describe("fakeKV", () => {
   });
 
   it("round-trips put/get in text mode", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await kv.put("k1", "hello");
     expect(await kv.get("k1", { type: "text" })).toBe("hello");
   });
 
   it("returns null for a missing key", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     expect(await kv.get("missing", { type: "text" })).toBeNull();
   });
 
   it("supports arrayBuffer mode", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await kv.put("k1", "bytes");
     const buf = await kv.get("k1", { type: "arrayBuffer" });
     expect(buf).not.toBeNull();
@@ -37,7 +37,7 @@ describe("fakeKV", () => {
   });
 
   it("stores and returns metadata via getWithMetadata", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await kv.put("k1", "v", { metadata: { tag: "t" } });
     const { value, metadata } = await kv.getWithMetadata("k1", { type: "text" });
     expect(value).toBe("v");
@@ -45,13 +45,13 @@ describe("fakeKV", () => {
   });
 
   it("deletes keys", async () => {
-    const kv = fakeKV({ gone: "soon" });
+    const kv = createFakeKV({ gone: "soon" });
     await kv.delete("gone");
     expect(await kv.get("gone", { type: "text" })).toBeNull();
   });
 
   it("lists keys sorted, with prefix filtering and limit", async () => {
-    const kv = fakeKV({ "b||2": "x", "a||1": "x", "c||3": "x" });
+    const kv = createFakeKV({ "b||2": "x", "a||1": "x", "c||3": "x" });
     const all = await kv.list();
     expect(all.keys.map((k) => k.name)).toEqual(["a||1", "b||2", "c||3"]);
     expect(all.list_complete).toBe(true);
@@ -64,7 +64,7 @@ describe("fakeKV", () => {
   });
 
   it("paginates via an offset-encoded cursor", async () => {
-    const kv = fakeKV({ a: "1", b: "2", c: "3", d: "4", e: "5" });
+    const kv = createFakeKV({ a: "1", b: "2", c: "3", d: "4", e: "5" });
     const first = await kv.list({ limit: 2 });
     expect(first.list_complete).toBe(false);
     expect(first.cursor).toBe("2");
@@ -82,14 +82,14 @@ describe("fakeKV", () => {
   });
 
   it("surfaces expiration on listed keys when set", async () => {
-    const kv = fakeKV(undefined, { now: () => 0 });
+    const kv = createFakeKV(undefined, { now: () => 0 });
     await kv.put("k1", "v", { expiration: 1234 });
     const listed = await kv.list();
     expect(listed.keys[0]).toEqual({ name: "k1", metadata: undefined, expiration: 1234 });
   });
 
   it("round-trips a non-UTF-8 byte sequence byte-identically", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const original = new Uint8Array([0xff, 0xfe, 0x00, 0x80]);
     await kv.put("bin", original.buffer as ArrayBuffer);
     const raw = await kv.get("bin", { type: "arrayBuffer" });
@@ -98,7 +98,7 @@ describe("fakeKV", () => {
   });
 
   it("returns a detached copy so mutating a read result cannot reach the store", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await kv.put("bin", new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
     const first = new Uint8Array((await kv.get("bin", { type: "arrayBuffer" })) as ArrayBuffer);
     first[0] = 9;
@@ -107,7 +107,7 @@ describe("fakeKV", () => {
   });
 
   it("records expirationTtl as an absolute expiration surfaced on list", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const before = Math.floor(Date.now() / 1000);
     await kv.put("k1", "v", { expirationTtl: 60 });
     const after = Math.floor(Date.now() / 1000);
@@ -118,7 +118,7 @@ describe("fakeKV", () => {
   });
 
   it("prefers an explicit expiration over expirationTtl", async () => {
-    const kv = fakeKV(undefined, { now: () => 0 });
+    const kv = createFakeKV(undefined, { now: () => 0 });
     await kv.put("k1", "v", { expiration: 1234, expirationTtl: 60 });
     const listed = await kv.list();
     expect(listed.keys[0]).toEqual({ name: "k1", metadata: undefined, expiration: 1234 });
@@ -126,7 +126,7 @@ describe("fakeKV", () => {
 
   it("serves a value written with a TTL until the injected clock passes its expiry", async () => {
     let now = 1_000_000;
-    const kv = fakeKV(undefined, { now: () => now });
+    const kv = createFakeKV(undefined, { now: () => now });
     await kv.put("k1", "v", { expirationTtl: 60, metadata: { m: 1 } });
 
     now += 59_000;
@@ -138,7 +138,7 @@ describe("fakeKV", () => {
 
   it("reports an expired key as absent through getWithMetadata and list alike", async () => {
     let now = 1_000_000;
-    const kv = fakeKV(undefined, { now: () => now });
+    const kv = createFakeKV(undefined, { now: () => now });
     await kv.put("k1", "v", { expirationTtl: 60, metadata: { m: 1 } });
     await kv.put("k2", "w");
 
@@ -149,7 +149,7 @@ describe("fakeKV", () => {
 
   it("expires a write given an absolute expiration, in unix seconds", async () => {
     let now = 1_000_000;
-    const kv = fakeKV(undefined, { now: () => now });
+    const kv = createFakeKV(undefined, { now: () => now });
     await kv.put("k1", "v", { expiration: 1_100 });
 
     expect(await kv.get("k1", { type: "text" })).toBe("v");
@@ -159,7 +159,7 @@ describe("fakeKV", () => {
 
   it("keeps a value written without a TTL however far the clock advances", async () => {
     let now = 1_000_000;
-    const kv = fakeKV({ seeded: "s" }, { now: () => now });
+    const kv = createFakeKV({ seeded: "s" }, { now: () => now });
     await kv.put("k1", "v");
 
     now += 86_400_000;
@@ -168,9 +168,9 @@ describe("fakeKV", () => {
   });
 });
 
-describe("fakeR2", () => {
+describe("createFakeR2", () => {
   it("round-trips put/get with body accessors", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     const put = await bucket.put("logo.svg", "<svg/>");
     expect(put.key).toBe("logo.svg");
     expect(put.size).toBe(6);
@@ -184,13 +184,13 @@ describe("fakeR2", () => {
   });
 
   it("returns null from get and head for a missing key", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     expect(await bucket.get("missing")).toBeNull();
     expect(await bucket.head("missing")).toBeNull();
   });
 
   it("stores and reflects http/custom metadata on put and head", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     await bucket.put("f", "body", { httpMetadata: { contentType: "text/plain" }, customMetadata: { owner: "u1" } });
     const head = await bucket.head("f");
     expect(head?.httpMetadata).toEqual({ contentType: "text/plain" });
@@ -198,7 +198,7 @@ describe("fakeR2", () => {
   });
 
   it("deletes single and multiple keys", async () => {
-    const bucket = fakeR2({ a: "1", b: "2", c: "3" });
+    const bucket = createFakeR2({ a: "1", b: "2", c: "3" });
     await bucket.delete("a");
     await bucket.delete(["b", "c"]);
     expect(await bucket.head("a")).toBeNull();
@@ -207,7 +207,7 @@ describe("fakeR2", () => {
   });
 
   it("lists with prefix, limit and cursor pagination", async () => {
-    const bucket = fakeR2({ "img/a": "1", "img/b": "2", "doc/c": "3" });
+    const bucket = createFakeR2({ "img/a": "1", "img/b": "2", "doc/c": "3" });
     const prefixed = await bucket.list({ prefix: "img/" });
     expect(prefixed.objects.map((o) => o.key)).toEqual(["img/a", "img/b"]);
     expect(prefixed.truncated).toBe(false);
@@ -220,57 +220,57 @@ describe("fakeR2", () => {
   });
 
   it("seeds from a record", async () => {
-    const bucket = fakeR2({ seeded: "hi" });
+    const bucket = createFakeR2({ seeded: "hi" });
     const obj = await bucket.get("seeded");
     expect(await obj?.text()).toBe("hi");
   });
 
   it("returns exactly the requested slice for an offset+length range", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file", { range: { offset: 2, length: 3 } });
     expect(await obj?.text()).toBe("cde");
     expect([...new Uint8Array((await obj?.arrayBuffer()) as ArrayBuffer)]).toEqual([0x63, 0x64, 0x65]);
   });
 
   it("runs an offset-only range to the end of the object", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file", { range: { offset: 7 } });
     expect(await obj?.text()).toBe("hij");
   });
 
   it("counts a suffix range back from the end of the object", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file", { range: { suffix: 4 } });
     expect(await obj?.text()).toBe("ghij");
   });
 
   it("clamps a range that overruns the object, as R2 does", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     expect(await (await bucket.get("file", { range: { offset: 8, length: 100 } }))?.text()).toBe("ij");
     expect(await (await bucket.get("file", { range: { suffix: 100 } }))?.text()).toBe("abcdefghij");
   });
 
   it("refuses a range that lies wholly outside the object, as R2 does", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     await expect(bucket.get("file", { range: { offset: 50 } })).rejects.toBeInstanceOf(UnsatisfiableRangeError);
   });
 
   it("honours a delimiter, collapsing keys into de-duplicated prefixes", async () => {
-    const bucket = fakeR2({ "a/1.txt": "1", "a/2.txt": "2", "b/1.txt": "3", "top.txt": "4" });
+    const bucket = createFakeR2({ "a/1.txt": "1", "a/2.txt": "2", "b/1.txt": "3", "top.txt": "4" });
     const res = await bucket.list({ delimiter: "/" });
     expect(res.objects.map((o) => o.key)).toEqual(["top.txt"]);
     expect(res.delimitedPrefixes).toEqual(["a/", "b/"]);
   });
 
   it("honours a delimiter under a prefix", async () => {
-    const bucket = fakeR2({ "a/x/1.txt": "1", "a/y/1.txt": "2", "a/top.txt": "3" });
+    const bucket = createFakeR2({ "a/x/1.txt": "1", "a/y/1.txt": "2", "a/top.txt": "3" });
     const res = await bucket.list({ prefix: "a/", delimiter: "/" });
     expect(res.objects.map((o) => o.key)).toEqual(["a/top.txt"]);
     expect(res.delimitedPrefixes).toEqual(["a/x/", "a/y/"]);
   });
 
   it("drops metadata when include is empty", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     await bucket.put("a.txt", "x", { httpMetadata: { contentType: "text/plain" }, customMetadata: { owner: "jane" } });
     const withMeta = await bucket.list({});
     expect(withMeta.objects[0]?.httpMetadata?.contentType).toBe("text/plain");
@@ -280,7 +280,7 @@ describe("fakeR2", () => {
   });
 
   it("round-trips an ArrayBufferView and a ReadableStream byte-exactly", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     const view = new Uint8Array([0, 159, 146, 150]);
     await bucket.put("view.bin", view);
     expect(new Uint8Array(await (await bucket.get("view.bin"))!.arrayBuffer())).toEqual(view);
@@ -299,13 +299,13 @@ describe("fakeR2", () => {
   });
 
   it("reports the full object size on a ranged read", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file", { range: { offset: 2, length: 3 } });
     expect(obj?.size).toBe(10);
   });
 
   it("streams only the ranged bytes through body", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file", { range: { offset: 1, length: 2 } });
     expect(obj).not.toBeNull();
     if (!obj) return;
@@ -313,59 +313,59 @@ describe("fakeR2", () => {
   });
 
   it("returns the whole object when no range is given", async () => {
-    const bucket = fakeR2({ file: "abcdefghij" });
+    const bucket = createFakeR2({ file: "abcdefghij" });
     const obj = await bucket.get("file");
     expect(await obj?.text()).toBe("abcdefghij");
   });
 });
 
-describe("fakeD1", () => {
+describe("createFakeD1", () => {
   it("returns configured rows for all()", async () => {
-    const db = fakeD1((query) => (query.includes("users") ? [{ id: 1 }, { id: 2 }] : []));
+    const db = createFakeD1((query) => (query.includes("users") ? [{ id: 1 }, { id: 2 }] : []));
     const res = await db.prepare("SELECT * FROM users").bind().all<{ id: number }>();
     expect(res.success).toBe(true);
     expect(res.results).toEqual([{ id: 1 }, { id: 2 }]);
   });
 
   it("returns the first row (or a column) for first()", async () => {
-    const db = fakeD1(() => [{ id: 7, name: "x" }]);
+    const db = createFakeD1(() => [{ id: 7, name: "x" }]);
     expect(await db.prepare("SELECT 1").bind().first()).toEqual({ id: 7, name: "x" });
     expect(await db.prepare("SELECT 1").bind().first<number>("id")).toBe(7);
   });
 
   it("returns null from first() when there are no rows", async () => {
-    const db = fakeD1(() => []);
+    const db = createFakeD1(() => []);
     expect(await db.prepare("SELECT 1").bind().first()).toBeNull();
   });
 
   it("returns default meta from run()", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     const res = await db.prepare("INSERT INTO t VALUES (?)").bind(1).run();
     expect(res).toEqual({ results: [], success: true, meta: { rows_written: 0, changes: 0, last_row_id: 0, duration: 0 } });
   });
 
   it("reports the rows a supplied responder says a write touched", async () => {
-    const db = fakeD1(() => [], { rowsWritten: (statement, params) => (statement.startsWith("UPDATE") && params[0] === 1 ? 1 : 0) });
+    const db = createFakeD1(() => [], { rowsWritten: (statement, params) => (statement.startsWith("UPDATE") && params[0] === 1 ? 1 : 0) });
     const matched = await db.prepare("UPDATE t SET a = ? WHERE id = ?").bind(1, 2).run();
     const missed = await db.prepare("UPDATE t SET a = ? WHERE id = ?").bind(0, 2).run();
     expect([matched.meta.rows_written, matched.meta.changes, missed.meta.rows_written]).toEqual([1, 1, 0]);
   });
 
   it("records bound calls with sql and params", async () => {
-    const db = fakeD1();
+    const db = createFakeD1();
     await db.prepare("SELECT * FROM t WHERE id = ?").bind(42).all();
     expect(db.calls).toEqual([{ sql: "SELECT * FROM t WHERE id = ?", params: [42] }]);
   });
 
   it("returns per-statement results from batch()", async () => {
-    const db = fakeD1(() => [{ ok: true }]);
+    const db = createFakeD1(() => [{ ok: true }]);
     const statements = [db.prepare("A").bind(), db.prepare("B").bind()];
     const results = await db.batch<{ ok: boolean }>(statements);
     expect(results.map((r) => r.results)).toEqual([[{ ok: true }], [{ ok: true }]]);
   });
 
   it("never fails when no failure injector is configured", async () => {
-    const db = fakeD1(() => [{ id: 1 }]);
+    const db = createFakeD1(() => [{ id: 1 }]);
     const client = createD1Client(db, { logger: nullLogger });
     expect(await client.query(sql`SELECT 1`)).toEqual({
       ok: true,
@@ -381,7 +381,7 @@ describe("fakeD1", () => {
 
   it("drives a client's error branch through failOn", async () => {
     const failure = new Error("D1_ERROR: no such table: users");
-    const db = fakeD1(() => [], { failOn: (sqlText) => (sqlText.includes("users") ? failure : null) });
+    const db = createFakeD1(() => [], { failOn: (sqlText) => (sqlText.includes("users") ? failure : null) });
     const client = createD1Client(db, { logger: nullLogger });
 
     const failed = await client.query(sql`SELECT * FROM users`);
@@ -393,7 +393,7 @@ describe("fakeD1", () => {
 
   it("injects failures into execute, queryOne, batch and exec", async () => {
     const failure = new Error("D1_ERROR: database is locked");
-    const db = fakeD1(() => [{ id: 1 }], { failOn: () => failure });
+    const db = createFakeD1(() => [{ id: 1 }], { failOn: () => failure });
     const client = createD1Client(db, { logger: nullLogger });
 
     const causes = await Promise.all([
@@ -411,7 +411,7 @@ describe("fakeD1", () => {
 
   it("passes the executed sql and bound params to failOn", async () => {
     const seen: { sql: string; params: unknown[] }[] = [];
-    const db = fakeD1(() => [], {
+    const db = createFakeD1(() => [], {
       failOn: (sqlText, params) => {
         seen.push({ sql: sqlText, params });
         return null;
@@ -422,7 +422,7 @@ describe("fakeD1", () => {
   });
 
   it("works as the binding behind a real createKVStore", async () => {
-    const store = createKVStore<{ theme: string }>(fakeKV(), { prefix: "settings" });
+    const store = createKVStore<{ theme: string }>(createFakeKV(), { prefix: "settings" });
     const set = await store.set("user-1", { theme: "dark" });
     expect(set.ok).toBe(true);
     const got = await store.get("user-1");
@@ -431,30 +431,30 @@ describe("fakeD1", () => {
   });
 });
 
-describe("fakeAssetsFetcher", () => {
+describe("createFakeAssetsFetcher", () => {
   it("serves a known path with 200 and the exact body", async () => {
-    const assets = fakeAssetsFetcher({ "/assets/css/main.css": "body{color:red}" });
+    const assets = createFakeAssetsFetcher({ "/assets/css/main.css": "body{color:red}" });
     const res = await assets.fetch(new Request("http://test/assets/css/main.css"));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("body{color:red}");
   });
 
   it("returns 404 with a Not Found body for unknown paths", async () => {
-    const assets = fakeAssetsFetcher({});
+    const assets = createFakeAssetsFetcher({});
     const res = await assets.fetch(new Request("http://test/missing.js"));
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("Not Found");
   });
 
   it("serves the same body for a string, a URL and a Request", async () => {
-    const assets = fakeAssetsFetcher({ "/app.css": "body{margin:0}" });
+    const assets = createFakeAssetsFetcher({ "/app.css": "body{margin:0}" });
     const url = "http://test/app.css";
     const bodies = await Promise.all([url, new URL(url), new Request(url)].map(async (input) => (await assets.fetch(input)).text()));
     expect(bodies).toEqual(["body{margin:0}", "body{margin:0}", "body{margin:0}"]);
   });
 
   it("answers HEAD with headers and no body", async () => {
-    const assets = fakeAssetsFetcher({ "/app.css": "body{margin:0}" });
+    const assets = createFakeAssetsFetcher({ "/app.css": "body{margin:0}" });
     const viaRequest = await assets.fetch(new Request("http://test/app.css", { method: "HEAD" }));
     const viaInit = await assets.fetch("http://test/app.css", { method: "HEAD" });
     for (const res of [viaRequest, viaInit]) {
@@ -466,27 +466,27 @@ describe("fakeAssetsFetcher", () => {
 
   it("serves bytes with the content type their extension maps to", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const assets = fakeAssetsFetcher({ "/logo.png": png });
+    const assets = createFakeAssetsFetcher({ "/logo.png": png });
     const res = await assets.fetch("http://test/logo.png");
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
   });
 
   it("serves a script with its active content type rather than the storage downgrade", async () => {
-    const assets = fakeAssetsFetcher({ "/sw.js": "self.skipWaiting()" });
+    const assets = createFakeAssetsFetcher({ "/sw.js": "self.skipWaiting()" });
     const res = await assets.fetch("http://test/sw.js");
     expect(res.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
   });
 
   it("prefers an entry's explicit type over its extension", async () => {
-    const assets = fakeAssetsFetcher({ "/manifest.json": { body: "{}", type: "application/manifest+json" } });
+    const assets = createFakeAssetsFetcher({ "/manifest.json": { body: "{}", type: "application/manifest+json" } });
     const res = await assets.fetch("http://test/manifest.json");
     expect(res.headers.get("content-type")).toBe("application/manifest+json");
     expect(await res.text()).toBe("{}");
   });
 
   it("serves an extension the table does not map, or one spelling an Object prototype key, as octet-stream", async () => {
-    const assets = fakeAssetsFetcher({ "/LICENSE": "MIT", "/data.constructor": "x", "/notes.__proto__": "y" });
+    const assets = createFakeAssetsFetcher({ "/LICENSE": "MIT", "/data.constructor": "x", "/notes.__proto__": "y" });
     const types = await Promise.all(
       ["/LICENSE", "/data.constructor", "/notes.__proto__"].map(async (path) =>
         (await assets.fetch(`http://test${path}`)).headers.get("content-type"),
@@ -497,18 +497,18 @@ describe("fakeAssetsFetcher", () => {
 
   it("serves a byte body under an entry's explicit type", async () => {
     const font = new Uint8Array([0x77, 0x4f, 0x46, 0x32]);
-    const assets = fakeAssetsFetcher({ "/fonts/body": { body: font, type: "font/woff2" } });
+    const assets = createFakeAssetsFetcher({ "/fonts/body": { body: font, type: "font/woff2" } });
     const res = await assets.fetch(new Request("http://test/fonts/body"));
     expect({ type: res.headers.get("content-type"), body: new Uint8Array(await res.arrayBuffer()) }).toEqual({ type: "font/woff2", body: font });
   });
 
   it("answers a HEAD for a missing path 404", async () => {
-    const res = await fakeAssetsFetcher({}).fetch("http://test/missing.css", { method: "HEAD" });
+    const res = await createFakeAssetsFetcher({}).fetch("http://test/missing.css", { method: "HEAD" });
     expect(res.status).toBe(404);
   });
 
   it("records every requested path in order, missing ones included", async () => {
-    const assets = fakeAssetsFetcher({ "/a.css": "a" });
+    const assets = createFakeAssetsFetcher({ "/a.css": "a" });
     await assets.fetch("http://test/a.css");
     await assets.fetch(new URL("http://test/missing.js"));
     await assets.fetch(new Request("http://test/a.css?v=2"));
@@ -516,20 +516,20 @@ describe("fakeAssetsFetcher", () => {
   });
 });
 
-describe("fakeKV — platform refusals", () => {
+describe("createFakeKV — platform refusals", () => {
   it("refuses an expirationTtl below the 60-second floor", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await expect(kv.put("k", "v", { expirationTtl: 59 })).rejects.toThrow("KV put: expirationTtl must be at least 60 seconds, received 59");
   });
 
   it("accepts an expirationTtl of exactly 60", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     await kv.put("k", "v", { expirationTtl: 60 });
     expect(await kv.get("k", { type: "text" })).toBe("v");
   });
 
   it("round-trips an ArrayBufferView and a ReadableStream byte-exactly", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const view = new Uint8Array([0, 159, 146, 150]);
     await kv.put("view", view);
     expect(new Uint8Array((await kv.get("view", { type: "arrayBuffer" })) as ArrayBuffer)).toEqual(view);
@@ -548,7 +548,7 @@ describe("fakeKV — platform refusals", () => {
   });
 });
 
-describe("fakeR2 — sha256 checksum refusals", () => {
+describe("createFakeR2 — sha256 checksum refusals", () => {
   const HELLO_SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
   async function refusalOf(pending: Promise<unknown>): Promise<{ isError: boolean; name: unknown; code: unknown }> {
@@ -568,7 +568,7 @@ describe("fakeR2 — sha256 checksum refusals", () => {
 
   for (const { label, body, sha256 } of mismatches) {
     it(`rejects ${label} as R2Error 10037 and stores nothing`, async () => {
-      const bucket = fakeR2();
+      const bucket = createFakeR2();
       expect(await refusalOf(bucket.put("k", body, { sha256 }))).toEqual({ isError: true, name: "R2Error", code: 10037 });
       expect(await bucket.head("k")).toBeNull();
     });
@@ -583,7 +583,7 @@ describe("fakeR2 — sha256 checksum refusals", () => {
 
   for (const { label, sha256, message } of malformed) {
     it(`rejects ${label} as a TypeError with no code and stores nothing`, async () => {
-      const bucket = fakeR2();
+      const bucket = createFakeR2();
       const thrown = await bucket.put("k", "hello", { sha256 }).then(
         () => undefined,
         (error: unknown) => error,
@@ -596,13 +596,13 @@ describe("fakeR2 — sha256 checksum refusals", () => {
   }
 
   it("leaves an existing object untouched when the replacement is refused", async () => {
-    const bucket = fakeR2({ k: "original" });
+    const bucket = createFakeR2({ k: "original" });
     await refusalOf(bucket.put("k", "hellO", { sha256: HELLO_SHA256 }));
     expect(await (await bucket.get("k"))?.text()).toBe("original");
   });
 
   it("verifies a streamed body against its digest", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode("hel"));
@@ -615,27 +615,27 @@ describe("fakeR2 — sha256 checksum refusals", () => {
   });
 
   it("verifies the viewed bytes of an offset ArrayBufferView, not its whole buffer", async () => {
-    const bucket = fakeR2();
+    const bucket = createFakeR2();
     const backing = new TextEncoder().encode("xxhelloyy");
     await bucket.put("k", backing.subarray(2, 7), { sha256: HELLO_SHA256 });
     expect(await (await bucket.get("k"))?.text()).toBe("hello");
   });
 });
 
-describe("fakeD1 — platform refusals", () => {
+describe("createFakeD1 — platform refusals", () => {
   it("rejects an unknown column on first()", async () => {
-    const db = fakeD1(() => [{ id: 1 }]);
+    const db = createFakeD1(() => [{ id: 1 }]);
     await expect(db.prepare("select id from t").first("nope")).rejects.toThrow("D1_ERROR: no such column: nope");
   });
 
   it("returns the value for a column the row carries", async () => {
-    const db = fakeD1(() => [{ id: 1 }]);
+    const db = createFakeD1(() => [{ id: 1 }]);
     expect(await db.prepare("select id from t").first("id")).toBe(1);
   });
 
   it("rolls back a guarded batch whose write matched no row", async () => {
     const client = createD1Client(
-      fakeD1(() => []),
+      createFakeD1(() => []),
       { logger: nullLogger },
     );
     const outcome = await client.batch([sql`UPDATE t SET a = ${1} WHERE id = ${2}`, requireRowsWritten()]);
@@ -646,7 +646,7 @@ describe("fakeD1 — platform refusals", () => {
   });
 
   it("commits the same guarded batch once the write reports a row", async () => {
-    const db = fakeD1(() => [], { rowsWritten: () => 1 });
+    const db = createFakeD1(() => [], { rowsWritten: () => 1 });
     const client = createD1Client(db, { logger: nullLogger });
     const outcome = await client.batch([sql`UPDATE t SET a = ${1} WHERE id = ${2}`, requireRowsWritten()]);
     expect(outcome.ok).toBe(true);
@@ -656,18 +656,18 @@ describe("fakeD1 — platform refusals", () => {
   // with none behind it the guard has nothing to fail on. The fake need not diagnose it.
   it("leaves a guard behind a non-write inert", async () => {
     const client = createD1Client(
-      fakeD1(() => []),
+      createFakeD1(() => []),
       { logger: nullLogger },
     );
     expect((await client.batch([sql`SELECT 1`, requireRowsWritten()])).ok).toBe(true);
   });
 });
 
-describe("fakeCacheStorage", () => {
-  const server = fakeAssetsFetcher({ "/a.css": "a", "/b.js": "b" });
+describe("createFakeCacheStorage", () => {
+  const server = createFakeAssetsFetcher({ "/a.css": "a", "/b.js": "b" });
 
   it("stores what addAll fetched and answers each match with a fresh body", async () => {
-    const cache = await fakeCacheStorage({ fetch: server.fetch }).open("v1");
+    const cache = await createFakeCacheStorage({ fetch: server.fetch }).open("v1");
     await cache.addAll(["/a.css", "http://test/b.js"]);
     expect(await (await cache.match("http://test/a.css"))?.text()).toBe("a");
     expect(await (await cache.match(new Request("http://test/a.css")))?.text()).toBe("a");
@@ -675,20 +675,20 @@ describe("fakeCacheStorage", () => {
   });
 
   it("refuses the whole addAll when any response is not ok, as a real Cache does", async () => {
-    const cache = await fakeCacheStorage({ fetch: server.fetch }).open("v1");
+    const cache = await createFakeCacheStorage({ fetch: server.fetch }).open("v1");
     await expect(cache.addAll(["/a.css", "/missing"])).rejects.toThrow(TypeError);
     expect(await cache.match("/a.css")).toBeUndefined();
   });
 
   it("rejects addAll with no network, and matches no non-GET request", async () => {
-    const storage = fakeCacheStorage();
+    const storage = createFakeCacheStorage();
     const cache = await storage.open("v1");
     await expect(cache.addAll(["/a.css"])).rejects.toThrow("Failed to fetch");
     expect(await cache.match(new Request("http://test/a.css", { method: "POST" }))).toBeUndefined();
   });
 
   it("lists, keeps and deletes caches by name", async () => {
-    const storage = fakeCacheStorage();
+    const storage = createFakeCacheStorage();
     await storage.open("v1");
     await storage.open("v2");
     expect(await storage.keys()).toEqual(["v1", "v2"]);

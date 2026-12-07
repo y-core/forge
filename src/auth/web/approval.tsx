@@ -4,13 +4,13 @@
 import { get, post, route } from "@remix-run/fetch-router/routes";
 
 import type { Forge } from "../../app/forge-app";
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import { getAppContext } from "../../context/types";
 import type { AppContext, Middleware, RequestHandler } from "../../context/types";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../../crypto/keyring/resolver";
 import { timingSafeEqual } from "../../crypto/primitives/timing";
-import { mintCsrf } from "../../form/csrf";
-import { safeRedirectPath } from "../../http/redirect-path";
+import { issueCsrfToken } from "../../form/csrf";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { requestLog } from "../../logging/request-logger";
 import { sessionCtx } from "../../session/session";
 import { APPROVAL_TTL_MS } from "../config";
@@ -22,7 +22,7 @@ import { authCsrfHeader, turnstileCheckFor, turnstileWidgetFor } from "./options
 import { APPROVAL_RETURN_PARAM, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { renderAuthDocument } from "./render";
-import { approvalSchema } from "./schemas";
+import { createApprovalSchema } from "./schemas";
 import type { Approval, ApprovalOptions } from "./types";
 import { ApprovalView } from "./views/approval";
 
@@ -31,7 +31,7 @@ const UNGUARDED =
 
 const MIN_APPROVAL_TTL_MS = 1_000;
 
-const promptGuarded = contextVar<true>("auth.approval.guarded");
+const promptGuarded = createContextVar<true>("auth.approval.guarded");
 
 const markGuarded: Middleware = (context, next) => {
   promptGuarded.set(context, true);
@@ -91,11 +91,11 @@ async function renderPrompt<Bindings>(
   fieldError?: string,
   status?: number,
 ): Promise<Response> {
-  const returnTo = safeRedirectPath(c.url.searchParams.get(APPROVAL_RETURN_PARAM), "");
+  const returnTo = sanitizeRedirectPath(c.url.searchParams.get(APPROVAL_RETURN_PARAM), "");
   const View = approval.view ?? ApprovalView;
   const props = {
     submitPath: returnTo === "" ? approval.path : authWithQuery(approval.path, APPROVAL_RETURN_PARAM, returnTo),
-    csrfToken: await mintCsrf(c, approval.path),
+    csrfToken: await issueCsrfToken(c, approval.path),
     ...authCsrfHeader(c),
     fieldError,
     turnstile: await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
@@ -109,7 +109,7 @@ async function submitPrompt<Bindings>(c: AppContext<Bindings>, approval: Approva
   const session = sessionCtx.get(c, NO_SESSION);
 
   const check = await turnstileCheckFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION);
-  const parsed = await readAuthSubmission(c, approvalSchema(), check);
+  const parsed = await readAuthSubmission(c, createApprovalSchema(), check);
   // One refusal for both: telling a failed challenge from a wrong code tells a script which one to solve.
   if (!parsed.ok || !timingSafeEqual(parsed.data.code, expected)) {
     requestLog.getOptional(c)?.warn("auth.approval.refused", { refusal: parsed.ok ? "mismatch" : "submission" });
@@ -118,7 +118,7 @@ async function submitPrompt<Bindings>(c: AppContext<Bindings>, approval: Approva
   }
 
   markApproval(session, { presentedAt: Date.now(), digest: await signApprovalCode(await approval.ring(c), expected) });
-  return createAuthRedirect(c, safeRedirectPath(c.url.searchParams.get(APPROVAL_RETURN_PARAM), "/"));
+  return createAuthRedirect(c, sanitizeRedirectPath(c.url.searchParams.get(APPROVAL_RETURN_PARAM), "/"));
 }
 
 /** Maps `approval`'s prompt page at its path; its guards are `approval.contribution`, registered by `applyMiddlewareChain`. @public */

@@ -1,5 +1,5 @@
 import { ACTIVE_COMPOSITE_ITEM } from "../contracts/composite-contract";
-import { activeElement, contains, eventTarget, isRtl, ownerWindow } from "./dom";
+import { readActiveElement, hasDescendant, readEventTarget, isRtl, readOwnerWindow } from "./dom";
 import type { RovingFocusOptions } from "./types";
 
 const ARROW_UP = "ArrowUp";
@@ -76,7 +76,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   if (existing) return existing;
 
   const { items: selector, orientation = "horizontal", loop = true, typeahead = false, typeaheadTimeout = 500 } = options;
-  const win = ownerWindow(root) as Window & typeof globalThis;
+  const win = readOwnerWindow(root) as Window & typeof globalThis;
 
   let buffer = "";
   let bufferTimer = 0;
@@ -103,7 +103,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
   /** Shadow-safe, so a click on a `<span>` inside a button still identifies the item. */
   function indexOf(items: HTMLElement[], node: Node | null): number {
-    return items.findIndex((item) => contains(item, node));
+    return items.findIndex((item) => hasDescendant(item, node));
   }
 
   /** The next item in the ring in `stride`'s direction, or `-1` when every one of them has left it. */
@@ -187,7 +187,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     // `listItems()` is a `querySelectorAll` plus a `checkVisibility()` per hit, each forcing style
     // resolution — so it is deferred past every gate that can reject a key without seeing the ring.
     if (typeahead && key.length === 1 && key !== " " && !modified) {
-      if (consumesText(eventTarget(keyEvent))) return;
+      if (consumesText(readEventTarget(keyEvent))) return;
       const typeaheadItems = listItems();
       if (typeaheadItems.length === 0) return;
       runTypeahead(typeaheadItems, key);
@@ -202,7 +202,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
     const items = listItems();
     if (items.length === 0) return;
-    const keyTarget = eventTarget(keyEvent) as Node | null;
+    const keyTarget = readEventTarget(keyEvent) as Node | null;
     if (indexOf(items, keyTarget) === NO_CURRENT && !withinNestedComposite(root, keyTarget)) return;
 
     // The `&&` chain keeps `getComputedStyle`'s forced style recalculation off every key whose
@@ -213,7 +213,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     const forwardKey = orientation === "vertical" ? ARROW_DOWN : horizontalForward;
     const backwardKey = orientation === "vertical" ? ARROW_UP : horizontalBackward;
 
-    if (belongsToTextField(eventTarget(keyEvent), key, keyEvent.shiftKey, forwardKey, backwardKey)) return;
+    if (belongsToTextField(readEventTarget(keyEvent), key, keyEvent.shiftKey, forwardKey, backwardKey)) return;
 
     const current = tabStopIndex(items);
     const isForward = (orientation !== "vertical" && key === horizontalForward) || (orientation !== "horizontal" && key === ARROW_DOWN);
@@ -250,7 +250,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
   const onFocusIn = (event: Event) => {
     const items = listItems();
-    const index = indexOf(items, eventTarget(event) as Node | null);
+    const index = indexOf(items, readEventTarget(event) as Node | null);
     if (index === -1) return;
     setTabStop(items, index);
     lastFocusedIndex = index;
@@ -261,7 +261,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   // only a move to a real element elsewhere forgets where the user was.
   const onFocusOut = (event: Event) => {
     const next = (event as FocusEvent).relatedTarget as Node | null;
-    if (!next || contains(root, next)) return;
+    if (!next || hasDescendant(root, next)) return;
     lastFocusedIndex = -1;
     lastFocusedItem = null;
   };
@@ -292,7 +292,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
   /** The focused item, else the written stop if it can still take focus, else the nearest one that can, forward first. */
   function standingStop(items: HTMLElement[]): number {
-    const focused = indexOf(items, activeElement(root));
+    const focused = indexOf(items, readActiveElement(root));
     if (focused !== NO_CURRENT) return focused;
     if (!ringWritten) return NO_CURRENT;
     const written = tabStopIndex(items);
@@ -330,8 +330,8 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
         // The membership test first, because the pass below costs a `checkVisibility()` per item and
         // most of what a `{subtree: true}` observer delivers never reaches the ring at all.
         if (!touchesRing(records)) return;
-        const focused = activeElement(root);
-        const inside = focused !== null && contains(root, focused);
+        const focused = readActiveElement(root);
+        const inside = focused !== null && hasDescendant(root, focused);
 
         // Over the whole current list, because an item that arrived or was revealed since the last
         // pass carries its own tab stop and only rewriting every item takes the ring back to one.

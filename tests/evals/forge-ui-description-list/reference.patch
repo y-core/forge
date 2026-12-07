@@ -34,7 +34,7 @@ index 00000000..64d36bd4
 +/** @jsxImportSource @y-core/forge/render/jsx */
 +import { describe, expect, it } from "bun:test";
 +
-+import { attrOf, attrsOf, classesOf, tagOf, variantClasses } from "../../testing/markup";
++import { diffClasses, findTag, readAttribute, readAttributes, readClasses } from "../../testing/markup";
 +import { render } from "../../testing/render";
 +import { DescriptionList } from "./description-list";
 +
@@ -47,7 +47,7 @@ index 00000000..64d36bd4
 +  });
 +
 +  it("lets a caller gap evict its own rather than sitting behind it", async () => {
-+    expect(variantClasses(await render(<DescriptionList class='gap-y-4' />), await render(<DescriptionList />))).toEqual({
++    expect(diffClasses(await render(<DescriptionList class='gap-y-4' />), await render(<DescriptionList />))).toEqual({
 +      added: ["gap-y-4"],
 +      dropped: ["gap-y-2"],
 +    });
@@ -58,22 +58,22 @@ index 00000000..64d36bd4
 +  it("renders a plain term with no link inside it", async () => {
 +    const html = await render(<DescriptionList.Term>Owner</DescriptionList.Term>);
 +
-+    expect(attrsOf(html)).toEqual({ "data-slot": "description-list-term" });
-+    expect(tagOf(html, 'data-slot="description-list-link"')).toBe("");
++    expect(readAttributes(html)).toEqual({ "data-slot": "description-list-term" });
++    expect(findTag(html, 'data-slot="description-list-link"')).toBe("");
 +  });
 +
 +  it("wraps the term's text in a link when given an href, leaving the term itself a dt", async () => {
 +    const html = await render(<DescriptionList.Term href='/people/ada'>Owner</DescriptionList.Term>);
 +
-+    expect(tagOf(html).startsWith("<dt ")).toBe(true);
-+    expect(attrOf(html, "href", 'data-slot="description-list-link"')).toBe("/people/ada");
++    expect(findTag(html).startsWith("<dt ")).toBe(true);
++    expect(readAttribute(html, "href", 'data-slot="description-list-link"')).toBe("/people/ada");
 +    expect(html.split(/<[^>]+>/).filter(Boolean)).toEqual(["Owner"]);
 +  });
 +
 +  it("paints the forge focus ring on the link, so keyboard focus shows", async () => {
 +    const html = await render(<DescriptionList.Term href='/a'>A</DescriptionList.Term>);
 +
-+    expect(classesOf(html, 'data-slot="description-list-link"')).toEqual([
++    expect(readClasses(html, 'data-slot="description-list-link"')).toEqual([
 +      "focus-ring",
 +      "rounded-sm",
 +      "underline",
@@ -85,7 +85,7 @@ index 00000000..64d36bd4
 +  it("collapses a script-scheme href to a fragment, as the renderer does for every URL attribute", async () => {
 +    const html = await render(<DescriptionList.Term href='javascript:alert(1)'>A</DescriptionList.Term>);
 +
-+    expect(attrOf(html, "href", 'data-slot="description-list-link"')).toBe("#");
++    expect(readAttribute(html, "href", 'data-slot="description-list-link"')).toBe("#");
 +  });
 +});
 +
@@ -93,9 +93,9 @@ index 00000000..64d36bd4
 +  it("renders a dd under its slot, muted against the term", async () => {
 +    const html = await render(<DescriptionList.Details>Ada</DescriptionList.Details>);
 +
-+    expect(tagOf(html).startsWith("<dd ")).toBe(true);
-+    expect(attrsOf(html)).toEqual({ "data-slot": "description-list-details" });
-+    expect(classesOf(html)).toEqual(["text-muted-foreground"]);
++    expect(findTag(html).startsWith("<dd ")).toBe(true);
++    expect(readAttributes(html)).toEqual({ "data-slot": "description-list-details" });
++    expect(readClasses(html)).toEqual(["text-muted-foreground"]);
 +  });
 +});
 diff --git a/src/ui/core/description-list.tsx b/src/ui/core/description-list.tsx

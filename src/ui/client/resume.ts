@@ -1,7 +1,7 @@
 import { ISLAND_STATE_ATTR, ISLAND_STATE_KEY } from "../contracts/island-contract";
 import { SCOPE_EVENTS } from "../contracts/scope-events";
 import { isDisabled } from "./composite";
-import { asElement, closestAcross, eventTarget, ownerDocument, queryTrees, shadowTrees } from "./dom";
+import { convertToElement, findClosestAcross, readEventTarget, readOwnerDocument, queryTrees, findShadowTrees } from "./dom";
 import { createSignal, withOwner } from "./signal";
 import type { Signal } from "./types";
 import type { ScopeDefinition } from "./types";
@@ -89,13 +89,13 @@ function delegate(doc: Document): Delegation {
 
 /** Resumes every eager scope under `within` and returns a disposer for the scopes this call resumed. @public */
 export function resume(within?: Node): () => void {
-  const doc = ownerDocument(within);
+  const doc = readOwnerDocument(within);
   const delegation = delegate(doc);
 
   const mine: HTMLElement[] = [];
   const warnedUnknown = new Set<string>();
   const walkRoot = scanRoot(within, doc);
-  const trees = shadowTrees(walkRoot as ScopeTree);
+  const trees = findShadowTrees(walkRoot as ScopeTree);
   delegation.listenIn(trees);
   sweepDetachedScopes();
   for (const el of findScopes(walkRoot, trees)) {
@@ -127,7 +127,7 @@ export function resume(within?: Node): () => void {
     delegation.holders -= 1;
     if (delegation.holders > 0) return;
     for (const root of [...active.keys()]) {
-      if (ownerDocument(root) === doc) disposeScope(root);
+      if (readOwnerDocument(root) === doc) disposeScope(root);
     }
     delegation.remove();
   };
@@ -140,7 +140,7 @@ export function scanRoot(within: Node | undefined, doc: Document): ParentNode {
 }
 
 /** Every `[data-scope]` at or below `root`, descending into open shadow roots. @internal */
-export function findScopes(root: ParentNode, trees: readonly ScopeTree[] = shadowTrees(root as ScopeTree)): HTMLElement[] {
+export function findScopes(root: ParentNode, trees: readonly ScopeTree[] = findShadowTrees(root as ScopeTree)): HTMLElement[] {
   const self = (root as Partial<HTMLElement>).dataset?.scope !== undefined ? [root as HTMLElement] : [];
   return [...self, ...queryTrees<HTMLElement>(trees, "[data-scope]")];
 }
@@ -208,9 +208,9 @@ function resumeOnDemand(root: HTMLElement, def: ScopeDefinition): Record<string,
 
 function runAction(action: string, el: HTMLElement, event: Event, from: Node | null = el): void {
   if (isDisabled(el)) return;
-  // `closestAcross`, not `closest`: a trigger inside a shadow root would otherwise never find the
+  // `findClosestAcross`, not `closest`: a trigger inside a shadow root would otherwise never find the
   // scope root that encloses its host.
-  let scopeEl = closestAcross<HTMLElement>(from, "[data-scope]");
+  let scopeEl = findClosestAcross<HTMLElement>(from, "[data-scope]");
   while (scopeEl) {
     const def = scopes.get(scopeEl.dataset.scope ?? "");
     if (def) {
@@ -221,19 +221,19 @@ function runAction(action: string, el: HTMLElement, event: Event, from: Node | n
         return;
       }
     }
-    scopeEl = closestAcross<HTMLElement>(scopeEl.parentNode, "[data-scope]");
+    scopeEl = findClosestAcross<HTMLElement>(scopeEl.parentNode, "[data-scope]");
   }
 }
 
 function cancelInertClick(event: Event): void {
-  if (!closestAcross(eventTarget(event) as Node | null, '[aria-disabled="true"]')) return;
+  if (!findClosestAcross(readEventTarget(event) as Node | null, '[aria-disabled="true"]')) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }
 
 function dispatch(type: string, event: Event): void {
-  // `eventTarget`, not `event.target`: an event that crossed a shadow boundary reports the host.
-  const el = closestAcross<HTMLElement>(eventTarget(event) as Node | null, `[data-on-${type}]`);
+  // `readEventTarget`, not `event.target`: an event that crossed a shadow boundary reports the host.
+  const el = findClosestAcross<HTMLElement>(readEventTarget(event) as Node | null, `[data-on-${type}]`);
   if (!el) return;
   const action = el.getAttribute(`data-on-${type}`);
   if (!action) return;
@@ -245,7 +245,7 @@ function dispatchCommand(event: Event): void {
   if (command?.slice(0, 2) !== "--") return;
   const source = (event as CommandEvent).source as HTMLElement | null;
   if (!source) return;
-  runAction(command.slice(2), source, event, asElement(eventTarget(event)));
+  runAction(command.slice(2), source, event, convertToElement(readEventTarget(event)));
 }
 
 /** Rebuilds `data-island-state` into signals, throwing unless the payload is a JSON object. @internal */

@@ -3,7 +3,7 @@ import { CliError } from "../../../src/tooling/cli/errors";
 import type { CommandBase } from "../../../src/tooling/cli/types";
 import { resolveRepoRoot } from "../paths";
 import { loadRegister, registerTrees } from "../rules/load";
-import { detectorClass, ruleStats } from "../rules/stats";
+import { classifyRuleDetectors, computeRuleStats } from "../rules/stats";
 import type { DetectorClass, RegisteredRule } from "../rules/types";
 import { resolveKind } from "../sync/kind";
 import { KIND_FLAG, ROOT_FLAG, STATS_FLAG } from "./flags";
@@ -11,12 +11,12 @@ import { KIND_FLAG, ROOT_FLAG, STATS_FLAG } from "./flags";
 const CLASSES: readonly DetectorClass[] = ["automated", "test", "triaged", "runtime", "review-only", "guidance"];
 
 function listing(rules: readonly RegisteredRule[]): string[] {
-  const lines = rules.flatMap((rule) => [`${rule.id}  ${detectorClass(rule)}  ${rule.rationale.chunk}`, `  ${rule.statement}`]);
+  const lines = rules.flatMap((rule) => [`${rule.id}  ${classifyRuleDetectors(rule)}  ${rule.rationale.chunk}`, `  ${rule.statement}`]);
   return [...lines, `${rules.length} rules`];
 }
 
 function coverage(rules: readonly RegisteredRule[]): string[] {
-  const stats = ruleStats(rules);
+  const stats = computeRuleStats(rules);
   const reviewOnly = stats.byClass["review-only"];
   const counted = stats.total - stats.byClass.guidance;
   const share = counted === 0 ? "0.0" : ((reviewOnly / counted) * 100).toFixed(1);

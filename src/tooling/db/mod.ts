@@ -1,7 +1,7 @@
-export { timeTravelInfo, timeTravelRestore } from "./bookmark";
+export { captureTimeTravelBookmark, restoreTimeTravelBookmark } from "./bookmark";
 export { createDbCommands } from "./commands";
-export { confirmPrinter, resolveDbContext, withDbRun } from "./context";
-export { defineDbConfig, forgeSchema } from "./declared";
+export { resolveConfirmPrinter, resolveDbContext, withDbRun } from "./context";
+export { defineDbConfig, deriveForgeSchemaSpecifier } from "./declared";
 export type {
   ApplyPlan,
   Bookmark,
@@ -42,9 +42,9 @@ export { readSeeds } from "./seed/apply";
 export { composeSeedFixture } from "./seed/fixture";
 export { lintSeeds } from "./seed/lint";
 
-export { standbyHome, standbyStatePath } from "./home";
+export { createStandbyHome, deriveStandbyStatePath } from "./home";
 export { runStandbyReset } from "./standby";
 
-export { checkSchema } from "./schema/check";
+export { checkSchemaDrift } from "./schema/check";
 export { composeMigration } from "./schema/compose";
 export type { ComposeOptions, ComposeOutcome, ComposeStamp, SchemaCheckReport } from "./schema/types";

@@ -1,6 +1,6 @@
 import { CF_OPERATIONS } from "../../api/operations";
 import type { R2BucketConfig } from "../../types";
-import { dnsName } from "./naming";
+import { deriveDnsName } from "./naming";
 import { createProvisionedHandler } from "./provisioned";
 
 const path = (accountId: string) => `/accounts/${encodeURIComponent(accountId)}/r2/buckets`;
@@ -17,7 +17,7 @@ export const r2Handler = createProvisionedHandler<R2BucketConfig>({
     const res = await client.put(`${path(accountId)}/${encodeURIComponent(name)}`, {}, CF_OPERATIONS.createR2Bucket);
     return res.ok ? { ok: true, data: { name } } : res;
   },
-  naming: dnsName,
+  naming: deriveDnsName,
   localName: (entry) => entry.bucket_name,
   writeback: (entry, _remote, name) => ({ ...entry, bucket_name: name }),
 });

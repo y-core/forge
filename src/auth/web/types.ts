@@ -96,7 +96,7 @@ export interface AuthEnrolmentPaths {
 export interface AuthEnrolmentGuardOptions<Bindings = Record<string, unknown>> {
   /** Built per request, since the registry is assembled from Worker bindings. */
   readonly factors: AuthGuardResolver<Bindings, Pick<AuthFactorRegistry, "resolve">>;
-  /** Where a user who still owes an enrolment is sent — spell it `authEnrolmentPaths(paths.auth)`. */
+  /** Where a user who still owes an enrolment is sent — spell it `listAuthEnrolmentPaths(paths.auth)`. */
   readonly enrolmentPaths: AuthEnrolmentPaths;
   /** Where a user who owes a step-up is sent — read off `createAuthPaths`. */
   readonly stepUpPath: string;
@@ -511,7 +511,7 @@ export interface AuthFactorChoices {
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to navbar rendering
 export type AuthNavContext = RequestContext<any, any>;
 
-/** Options for `authNav`. @public */
+/** Options for `renderAuthNav`. @public */
 export interface AuthNavOptions {
   /** Where the sign-out form posts, from `createAuthPaths(...).auth.signout()`; on a request no CSRF policy covers, the link to the confirm page at the same path. */
   readonly signoutPath: string;

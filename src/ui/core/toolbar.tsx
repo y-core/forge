@@ -1,11 +1,11 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { ComponentFn, FC, JSX, JSXNode } from "../../render/jsx/types";
-import { nameAttrs } from "../contracts/naming";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createNameAttrs } from "../contracts/naming";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { TOOLBAR_ITEM_ATTR, TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import type { ContainerNaming, Orientation, Size } from "../contracts/types";
-import { buttonVariants } from "./button";
+import { resolveButtonClasses } from "./button";
 import type { ButtonProps } from "./types";
 import { cloneAsChild, INERT_ANCHOR_PROPS, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -55,8 +55,8 @@ const PRESSED_CUE = "data-pressed:bg-accent data-pressed:text-accent-foreground 
 function itemAttrs(pressed: boolean | undefined, disabled = false): Record<string, string> {
   return {
     [TOOLBAR_ITEM_ATTR]: "",
-    ...(pressed === undefined ? {} : { "aria-pressed": String(pressed), ...stateAttrs({ pressed }) }),
-    ...(disabled ? { "aria-disabled": "true", ...stateAttrs({ disabled: true }) } : {}),
+    ...(pressed === undefined ? {} : { "aria-pressed": String(pressed), ...createStateAttrs({ pressed }) }),
+    ...(disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}),
   };
 }
 
@@ -77,10 +77,10 @@ const ToolbarRoot: FC<ToolbarRootProps> = ({
 }) => (
   <div
     role='toolbar'
-    {...nameAttrs({ label, labelledby })}
+    {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("toolbar", inherited)}
     data-scope={TOOLBAR_SCOPE}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     aria-orientation={orientation}
     class={cn(ROOT_BASE, orientation === "vertical" && "flex-col", cls)}
     {...rest}>
@@ -96,7 +96,7 @@ const ToolbarRoot: FC<ToolbarRootProps> = ({
 
 function itemClass(styling: ToolbarItemStyling, cls: string | undefined, extra?: string): string {
   const merged = cn(styling.pressed !== undefined && PRESSED_CUE, extra, cls);
-  return buttonVariants({
+  return resolveButtonClasses({
     tone: styling.tone ?? "neutral",
     appearance: styling.appearance ?? "ghost",
     size: styling.size ?? "sm",

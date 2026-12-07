@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { canonSources, discover, localSources, repoRelative } from "./source";
+import { listCanonSources, discover, listLocalSources, deriveRepoRelativePath } from "./source";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -21,29 +21,29 @@ function tree(files: readonly string[], prefix: string): string {
   return root;
 }
 
-describe("canonSources()", () => {
+describe("listCanonSources()", () => {
   const canon = tree(["shared/AGENT_GUIDE.md", "libs/CODE_RULES.md", "apps/APP_ARCHITECTURE.md"], "warden-canon-");
 
   it("takes `shared` and the repository's own tree, and never the other one", () => {
-    expect(canonSources("libs", canon).map((doc) => `${doc.tree}/${doc.path}`)).toEqual(["shared/AGENT_GUIDE.md", "libs/CODE_RULES.md"]);
+    expect(listCanonSources("libs", canon).map((doc) => `${doc.tree}/${doc.path}`)).toEqual(["shared/AGENT_GUIDE.md", "libs/CODE_RULES.md"]);
   });
 
   it("indexing the other tree would return two hits for every shared rule, so it does not", () => {
-    expect(canonSources("apps", canon).map((doc) => doc.tree)).toEqual(["shared", "apps"]);
+    expect(listCanonSources("apps", canon).map((doc) => doc.tree)).toEqual(["shared", "apps"]);
   });
 
   it("strips the tree from the path, so a citation spells the document and not its directory", () => {
-    expect(canonSources("libs", canon).map((doc) => doc.path)).toEqual(["AGENT_GUIDE.md", "CODE_RULES.md"]);
+    expect(listCanonSources("libs", canon).map((doc) => doc.path)).toEqual(["AGENT_GUIDE.md", "CODE_RULES.md"]);
   });
 });
 
-describe("localSources()", () => {
+describe("listLocalSources()", () => {
   const files = ["docs/NAMESPACES.md", "src/ui/design/floor.md", "src/ui/README.md", "src/ui/core/button.tsx", "README.md"];
 
   it("takes docs/, the design corpus, every source README, and a library's front page", () => {
     const root = tree(files, "warden-local-");
 
-    expect(localSources(root, "libs").map((doc) => doc.path)).toEqual([
+    expect(listLocalSources(root, "libs").map((doc) => doc.path)).toEqual([
       "README.md",
       "docs/NAMESPACES.md",
       "src/ui/README.md",
@@ -54,13 +54,13 @@ describe("localSources()", () => {
   it("drops an application's front page, which has no frontmatter and would gloss as nothing", () => {
     const root = tree(files, "warden-local-app-");
 
-    expect(localSources(root, "apps").map((doc) => doc.path)).toEqual(["docs/NAMESPACES.md", "src/ui/README.md", "src/ui/design/floor.md"]);
+    expect(listLocalSources(root, "apps").map((doc) => doc.path)).toEqual(["docs/NAMESPACES.md", "src/ui/README.md", "src/ui/design/floor.md"]);
   });
 
   it("lists a document under both `docs/` and a README root exactly once", () => {
     const root = tree(["docs/README.md"], "warden-dedupe-");
 
-    expect(localSources(root, "libs").map((doc) => doc.path)).toEqual(["docs/README.md"]);
+    expect(listLocalSources(root, "libs").map((doc) => doc.path)).toEqual(["docs/README.md"]);
   });
 });
 
@@ -76,8 +76,8 @@ describe("discover()", () => {
   });
 });
 
-describe("repoRelative()", () => {
+describe("deriveRepoRelativePath()", () => {
   it("spells a path the way an id does, whatever the host separator", () => {
-    expect(repoRelative("/repo", "/repo/docs/A.md")).toBe("docs/A.md");
+    expect(deriveRepoRelativePath("/repo", "/repo/docs/A.md")).toBe("docs/A.md");
   });
 });

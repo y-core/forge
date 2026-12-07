@@ -1,4 +1,4 @@
-import { descriptionId, nameAttrs, titleId } from "./naming";
+import { deriveDescriptionId, createNameAttrs, deriveTitleId } from "./naming";
 import type { DialogAlertFlags } from "./types";
 
 /** Resumable-scope name a `Dialog` asked to open modally stamps. Eager. @public */
@@ -12,13 +12,13 @@ export const DIALOG_OPEN_MODAL_ATTR = "data-open-modal";
 // The derived reference is reachable only through `titled`, which is the caller asserting the `.Title`
 // it points at: emitted unconditionally it is a dangling IDREF, which names nothing at all.
 /** How a `<dialog>` root is named — the caller's own name, else the reference derived from its `.Title`. @public */
-export function dialogNameAttrs(
+export function createDialogNameAttrs(
   id: string,
   naming: { label?: string | undefined; labelledby?: string | undefined; titled?: true | undefined },
 ): Record<string, string> {
-  const named = nameAttrs(naming);
+  const named = createNameAttrs(naming);
   if (Object.keys(named).length > 0) return named;
-  return naming.titled === true ? { "aria-labelledby": titleId(id) } : {};
+  return naming.titled === true ? { "aria-labelledby": deriveTitleId(id) } : {};
 }
 
 // Emitted on the caller's word, exactly as the title reference is: a description that resolves to
@@ -30,7 +30,7 @@ export function dialogAlertAttrs(
 ): { role: "alertdialog" | undefined; "aria-describedby": string | undefined; closedby: "closerequest" | "any" } {
   return {
     role: flags.alert ? "alertdialog" : undefined,
-    "aria-describedby": flags.described ? descriptionId(id) : undefined,
+    "aria-describedby": flags.described ? deriveDescriptionId(id) : undefined,
     closedby: flags.alert ? "closerequest" : "any",
   };
 }

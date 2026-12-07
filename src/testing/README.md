@@ -10,7 +10,7 @@ Every suite for your forge app needs the same fixtures: a request context the pr
 the real ones do, a CSRF token that verifies, and a way to turn a component into the string you assert against. This namespace ships them.
 
 ```ts
-import { buildRequest, createTestContext, fakeD1, fakeKV, mintTestCsrfToken, render } from "@y-core/forge/testing";
+import { buildRequest, createTestContext, createFakeD1, createFakeKV, issueTestCsrfToken, render } from "@y-core/forge/testing";
 ```
 
 Import it from test files only. A fixture that runs under node, or that loads every UI barrel, has its own subpath, named in the section that
@@ -26,18 +26,18 @@ Reach the code under test in one of two ways: dispatch through the app, or build
 chain. The fake bindings go in its third argument.
 
 ```ts
-import { fakeKV } from "@y-core/forge/testing";
+import { createFakeKV } from "@y-core/forge/testing";
 
-const res = await app.request("/settings", { method: "POST", body: new URLSearchParams({ theme: "dark" }) }, { SETTINGS_KV: fakeKV() });
+const res = await app.request("/settings", { method: "POST", body: new URLSearchParams({ theme: "dark" }) }, { SETTINGS_KV: createFakeKV() });
 ```
 
 **Build a context** when the assertion is about one function. `createTestContext` hands a handler or a middleware the context the router would have
 built for it, with no app in the way.
 
 ```ts
-import { buildRequest, createTestContext, fakeKV } from "@y-core/forge/testing";
+import { buildRequest, createTestContext, createFakeKV } from "@y-core/forge/testing";
 
-const c = createTestContext<AppEnv, AppConfig>(buildRequest("/settings"), { env: { SETTINGS_KV: fakeKV() }, config: testConfig });
+const c = createTestContext<AppEnv, AppConfig>(buildRequest("/settings"), { env: { SETTINGS_KV: createFakeKV() }, config: testConfig });
 const res = await settingsHandler(c);
 ```
 
@@ -49,9 +49,9 @@ const res = await settingsHandler(c);
 `env`, an `ExecutionContext` whose members do nothing, no config, and `nullLogger`. Pass a field only when the assertion touches it.
 
 ```ts
-import { buildRequest, createTestContext, fakeKV } from "@y-core/forge/testing";
+import { buildRequest, createTestContext, createFakeKV } from "@y-core/forge/testing";
 
-const c = createTestContext(buildRequest("/settings", { formData: { theme: "dark" } }), { env: { SETTINGS_KV: fakeKV() } });
+const c = createTestContext(buildRequest("/settings", { formData: { theme: "dark" } }), { env: { SETTINGS_KV: createFakeKV() } });
 ```
 
 `definePage`, `defineAction` and `createRateLimiter` write their records to the context's request logger, so under that default they log nothing.
@@ -72,7 +72,7 @@ A logger the app builds for itself, such as `createD1Client`'s, takes `capture.l
 the same sink as a bare `LogChannel`, for `createRequestLogger({ channels: () => [capture.channel] })`.
 
 Pass `executionCtx` when the assertion is about `waitUntil`: `collectExecutionContext()` keeps each deferred promise in `pending` and awaits
-them through `drain()`. `mockExecutionContext()` drops them, so pass it only when the test ignores deferred work.
+them through `drain()`. `createMockExecutionContext()` drops them, so pass it only when the test ignores deferred work.
 
 `buildRequest` exists so that no test writes `new Request(…)` or hardcodes an origin. A relative path resolves against `http://test`,
 the method is inferred from whether there is a body, and `formData`/`json` set their own content-type. Supply exactly one body helper. If you
@@ -128,12 +128,12 @@ export function buildApp(logChannels: () => LogChannel[] = () => [createConsoleC
 export default buildApp();
 ```
 
-A spec then passes `quietChannel()` to drop every record, or `captureLogs().channel` to assert on them:
+A spec then passes `createQuietChannel()` to drop every record, or `captureLogs().channel` to assert on them:
 
 ```ts
-import { captureLogs, quietChannel } from "@y-core/forge/testing";
+import { captureLogs, createQuietChannel } from "@y-core/forge/testing";
 
-const res = await buildApp(() => [quietChannel()]).request("/orders", {}, TEST_ENV);
+const res = await buildApp(() => [createQuietChannel()]).request("/orders", {}, TEST_ENV);
 expect(res.status).toBe(200);
 
 const capture = captureLogs();
@@ -152,12 +152,12 @@ The fakes implement the structural contracts that the `storage` and `app` namesp
 keyed by name or path:
 
 ```ts
-import { fakeAssetsFetcher, fakeKV, fakeR2 } from "@y-core/forge/testing";
+import { createFakeAssetsFetcher, createFakeKV, createFakeR2 } from "@y-core/forge/testing";
 
 const TEST_ENV = {
-  SETTINGS_KV: fakeKV({ "user:1": JSON.stringify({ theme: "dark" }) }),
-  MEDIA: fakeR2({ "logo.svg": "<svg/>" }),
-  ASSETS: fakeAssetsFetcher({
+  SETTINGS_KV: createFakeKV({ "user:1": JSON.stringify({ theme: "dark" }) }),
+  MEDIA: createFakeR2({ "logo.svg": "<svg/>" }),
+  ASSETS: createFakeAssetsFetcher({
     "/assets/app.css": "body{margin:0}",
     "/logo.png": PNG_BYTES,
     "/site.webmanifest": { body: "{}", type: "application/manifest+json" },
@@ -165,30 +165,30 @@ const TEST_ENV = {
 };
 ```
 
-`fakeAssetsFetcher` accepts a string, a `URL` or a `Request`, as the real binding does. It sets the content type from the entry's `type`, or else
-from the extension, and answers `HEAD` with headers and no body. Every path it was asked for is recorded on `requests`, in order.
+`createFakeAssetsFetcher` accepts a string, a `URL` or a `Request`, as the real binding does. It sets the content type from the entry's `type`, or
+else from the extension, and answers `HEAD` with headers and no body. Every path it was asked for is recorded on `requests`, in order.
 
-`fakeCacheStorage` stands in for `caches` when a test drives `attachPrecache` from `@y-core/forge/assets/client`. Its `addAll` fetches through the
-`fetch` you give it. Like a real `Cache`, it stores nothing unless every response is ok. If you give no `fetch`, the network is unreachable and
+`createFakeCacheStorage` stands in for `caches` when a test drives `attachPrecache` from `@y-core/forge/assets/client`. Its `addAll` fetches through
+the `fetch` you give it. Like a real `Cache`, it stores nothing unless every response is ok. If you give no `fetch`, the network is unreachable and
 `addAll` rejects:
 
 ```ts
-import { fakeAssetsFetcher, fakeCacheStorage } from "@y-core/forge/testing";
+import { createFakeAssetsFetcher, createFakeCacheStorage } from "@y-core/forge/testing";
 
-const caches = fakeCacheStorage({ fetch: fakeAssetsFetcher({ "/assets/app.css": "body{margin:0}" }).fetch });
+const caches = createFakeCacheStorage({ fetch: createFakeAssetsFetcher({ "/assets/app.css": "body{margin:0}" }).fetch });
 const cache = await caches.open("v1");
 await cache.addAll(["/assets/app.css"]);
 expect(await (await cache.match("/assets/app.css"))?.text()).toBe("body{margin:0}");
 ```
 
-`fakeD1` does two jobs. Its first argument answers the rows for a statement, and every bound statement is recorded on `calls`, so one fake covers
-the arrange and the assert:
+`createFakeD1` does two jobs. Its first argument answers the rows for a statement, and every bound statement is recorded on `calls`, so one fake
+covers the arrange and the assert:
 
 ```ts
 import { createD1Client, sql } from "@y-core/forge/storage/db";
-import { fakeD1, nullLogger } from "@y-core/forge/testing";
+import { createFakeD1, nullLogger } from "@y-core/forge/testing";
 
-const db = fakeD1((text) => (text.includes("users") ? [{ id: 1, email: "ada@example.com" }] : []));
+const db = createFakeD1((text) => (text.includes("users") ? [{ id: 1, email: "ada@example.com" }] : []));
 const found = await createD1Client(db, { logger: nullLogger }).query(sql`SELECT * FROM users WHERE id = ${1}`);
 
 expect(found).toEqual({ ok: true, data: [{ id: 1, email: "ada@example.com" }] });
@@ -200,9 +200,9 @@ should fail, and `null` for every other. `rowsWritten` is how a write claims to 
 `requireRowsWritten()` guard fire, so a test whose batch is meant to commit sets `rowsWritten` to say so.
 
 ```ts
-import { fakeD1 } from "@y-core/forge/testing";
+import { createFakeD1 } from "@y-core/forge/testing";
 
-const db = fakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPDATE") ? 1 : 0) });
+const db = createFakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPDATE") ? 1 : 0) });
 ```
 
 **These fakes refuse what the real binding refuses** — a too-short TTL, a range wholly outside an object, a column the row does not carry. When a
@@ -213,9 +213,9 @@ test fails against one of those, the fake shows what production would do. [`TEST
 
 ## Running queries against real D1 in tests
 
-`fakeD1` runs no SQL: it injects failures and records calls. When the test is about what your SQL does to your schema — a constraint, a cascade, a
-batch rolling back — open a real database instead. `openTestD1` starts wrangler's local D1 and applies every migration in the order wrangler would.
-It reads the migrations from the directory that `config/db.config.ts` names:
+`createFakeD1` runs no SQL: it injects failures and records calls. When the test is about what your SQL does to your schema — a constraint, a
+cascade, a batch rolling back — open a real database instead. `openTestD1` starts wrangler's local D1 and applies every migration in the order
+wrangler would. It reads the migrations from the directory that `config/db.config.ts` names:
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -272,28 +272,28 @@ The engine is SQLite, not D1, so a limit D1 enforces is still the workerd set's 
 loses its index fails a test instead of showing up later as rows read on the bill:
 
 ```ts
-import { explainPlan, scansTable, usesIndex } from "@y-core/forge/testing/d1";
+import { explainPlan, hasTableScan, hasIndexLookup } from "@y-core/forge/testing/d1";
 
 const plan = await explainPlan(db, "SELECT id FROM posts WHERE user_id = ? ORDER BY id", [userId]);
-expect(usesIndex(plan, "posts_user")).toBe(true);
-expect(scansTable(plan, "posts")).toBe(false);
+expect(hasIndexLookup(plan, "posts_user")).toBe(true);
+expect(hasTableScan(plan, "posts")).toBe(false);
 ```
 
-`usesIndex` matches a search or scan through the named index, covering or not. `scansTable` matches a step that reads every row of a table with no
-index to narrow it. Pass it the name that the query reads the table by: for `FROM users AS u` that is `u`, because D1's plan names the alias and
-nothing else. For anything the two do not cover, each step's `detail` is SQLite's own text.
+`hasIndexLookup` matches a search or scan through the named index, covering or not. `hasTableScan` matches a step that reads every row of a table
+with no index to narrow it. Pass it the name that the query reads the table by: for `FROM users AS u` that is `u`, because D1's plan names the alias
+and nothing else. For anything the two do not cover, each step's `detail` is SQLite's own text.
 
 ---
 
 ## Asserting an expiry without waiting for one
 
-`fakeKV` judges every write's expiry against the clock you give it: advance that clock rather than sleep ([`TEST_RUNNERS.md`][tr-7b] §7b).
+`createFakeKV` judges every write's expiry against the clock you give it: advance that clock rather than sleep ([`TEST_RUNNERS.md`][tr-7b] §7b).
 
 ```ts
-import { fakeKV } from "@y-core/forge/testing";
+import { createFakeKV } from "@y-core/forge/testing";
 
 let now = Date.UTC(2026, 0, 1);
-const kv = fakeKV({}, { now: () => now });
+const kv = createFakeKV({}, { now: () => now });
 
 await kv.put("otp:ada", "123456", { expirationTtl: 300 });
 now += 301_000;
@@ -308,23 +308,23 @@ namespace.
 
 ## Seeding an account for an auth test
 
-`fakeAuthD1` is `fakeD1` with forge's auth schema already modeled. State the accounts in domain terms, and it answers the statements of the user,
-factor and admin stores. It binds each id as the 16 `BLOB` bytes for you. It also holds the challenge, nonce and session rows written to it, so a
-taken challenge is spent, a replayed nonce loses, and a signed-out or revoked session stays gone. Deactivating an account through the admin store
-deletes its session rows, and reactivating it revives none of them. It holds each account's email-change cooldown claim, so a second request inside
-the cooldown is refused as `too-soon`.
+`createFakeAuthD1` is `createFakeD1` with forge's auth schema already modeled. State the accounts in domain terms, and it answers the statements of
+the user, factor and admin stores. It binds each id as the 16 `BLOB` bytes for you. It also holds the challenge, nonce and session rows written to
+it, so a taken challenge is spent, a replayed nonce loses, and a signed-out or revoked session stays gone. Deactivating an account through the admin
+store deletes its session rows, and reactivating it revives none of them. It holds each account's email-change cooldown claim, so a second request
+inside the cooldown is refused as `too-soon`.
 
 ```ts
-import { fakeAuthD1 } from "@y-core/forge/testing";
+import { createFakeAuthD1 } from "@y-core/forge/testing";
 
-const DB = fakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, factors: [{ kind: "passkey" }] }]);
+const DB = createFakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, factors: [{ kind: "passkey" }] }]);
 ```
 
 Only `id` and `email` are required. Every other field defaults to the ordinary case — a verified, active, non-admin account with no factors — so
 each field you write is a departure from it. `deactivatedAt` gives the suspended account, and `confirmedAt: null` on a factor gives an enrollment
 that was begun and never finished, which reaches the pending-enrollment and step-up paths.
 
-It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first; return `null` from it to fall through to the modeled tables.
+It takes the same options as `createFakeD1`. A `rowsWritten` you supply is asked first; return `null` from it to fall through to the modeled tables.
 
 [`src/auth/README.md`][auth-readme] shows how to mount a full auth app, seed a signed-in session, and make the CSRF round trip through it.
 
@@ -332,15 +332,15 @@ It takes the same options as `fakeD1`. A `rowsWritten` you supply is asked first
 
 ## Posting through CSRF protection
 
-`mintTestCsrfToken` mints a token with the production minter, so a POST test needs no prior GET and nothing is mocked
+`issueTestCsrfToken` mints a token with the production minter, so a POST test needs no prior GET and nothing is mocked
 ([`TESTING.md`][t-5c] §5c). The secret is the hex key in the app's active `APP_KEY` slot — the same one the app under test is configured with.
 
 ```ts
-import { mintTestCsrfToken } from "@y-core/forge/testing";
+import { issueTestCsrfToken } from "@y-core/forge/testing";
 
 const TEST_APP_KEY_A = "8550c394c93600988d55fda7027f24b3e0dc61e81530df3b9ba5c0e0f3012059";
 
-const token = await mintTestCsrfToken(TEST_APP_KEY_A, "/api/contact");
+const token = await issueTestCsrfToken(TEST_APP_KEY_A, "/api/contact");
 const res = await app.request(
   "/api/contact",
   { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: token, name: "Jane" }) },
@@ -355,14 +355,14 @@ subject — usually the session id — as `{ subject }`. Otherwise verification 
 
 ## Answering an authenticator-app prompt
 
-`totpCodes` reads the `otpauth://` URI that the enrollment page shows. It returns the code an authenticator app would display, by the URI's own
-algorithm, digits and period. It also returns the code for the step before, and both come from one clock reading. A Playwright spec runs under node,
-which strips no types under `node_modules`, so it imports the prebuilt `@y-core/forge/testing/totp` rather than this barrel.
+`deriveTotpCodes` reads the `otpauth://` URI that the enrollment page shows. It returns the code an authenticator app would display, by the URI's
+own algorithm, digits and period. It also returns the code for the step before, and both come from one clock reading. A Playwright spec runs under
+node, which strips no types under `node_modules`, so it imports the prebuilt `@y-core/forge/testing/totp` rather than this barrel.
 
 ```ts
-import { totpCodes } from "@y-core/forge/testing/totp";
+import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
-const totp = await totpCodes(uri, Date.now());
+const totp = await deriveTotpCodes(uri, Date.now());
 await page.getByLabel("Code from your app").fill(totp.previous);
 // … and at the step-up that follows:
 await page.getByLabel("Verification code").fill(totp.current);
@@ -394,46 +394,46 @@ A page served through `app.request` is too long to `toBe`, and a nonce makes it 
 ([`TESTING.md`][t-3a] §3a). Cut the element out and assert it whole, so a substring never stands in for the markup.
 
 ```ts
-import { attrOf, elementOf, innerOf } from "@y-core/forge/testing";
+import { readAttribute, findElement, readInnerMarkup } from "@y-core/forge/testing";
 
 const html = await (await app.request("/account", { headers: { cookie } }, TEST_ENV)).text();
 
-expect(elementOf(html, "title")).toBe("<title>Your account — Forge Studio</title>");
-expect(elementOf(html, "span", 'data-ref="account-email"')).toBe('<span data-ref="account-email">a&amp;b@example.com</span>');
-expect(attrOf(elementOf(html, "form"), "action")).toBe("/auth/signout");
+expect(findElement(html, "title")).toBe("<title>Your account — Forge Studio</title>");
+expect(findElement(html, "span", 'data-ref="account-email"')).toBe('<span data-ref="account-email">a&amp;b@example.com</span>');
+expect(readAttribute(findElement(html, "form"), "action")).toBe("/auth/signout");
 ```
 
-`elementOf` is the whole first element of the tag it is given, children included. Given a selector, it is the first element whose opening
+`findElement` is the whole first element of the tag it is given, children included. Given a selector, it is the first element whose opening
 tag carries that attribute spelled exactly as rendered. A void element such as `<meta>` is its opening tag. Children run to the closing tag that
 matches the opening one, so an element nested inside another of its own kind is read whole within the outer one. An element whose closing tag never
 comes answers `""`.
 
-Use `innerOf` when the case is about an element's children. Use `attrOf`, `attrsOf` or `classesOf` when it is about one attribute, every attribute
-or the class list. Use `variantClasses` when it is about which class tokens one render added and dropped against another.
+Use `readInnerMarkup` when the case is about an element's children. Use `readAttribute`, `readAttributes` or `readClasses` when it is about one
+attribute, every attribute or the class list. Use `diffClasses` when it is about which class tokens one render added and dropped against another.
 Each answers `""` or an empty record for an element the page never rendered, and a `toBe` against the expected markup turns that into a failure.
-`tagsOf`, `elementsOf` and `attrValuesOf` are the plural forms of `tagOf`, `elementOf` and `attrOf`. Each returns every match in document order,
-with a nested element of the same name as an entry of its own, and an empty list when nothing matches.
+`findTags`, `findElements` and `readAttributeValues` are the plural forms of `findTag`, `findElement` and `readAttribute`. Each returns every match
+in document order, with a nested element of the same name as an entry of its own, and an empty list when nothing matches.
 
 A spec that node runs, such as a Playwright or workerd spec, imports the same helpers from their prebuilt subpath:
 
 ```ts
-import { attrOf, elementOf, innerOf } from "@y-core/forge/testing/markup";
+import { readAttribute, findElement, readInnerMarkup } from "@y-core/forge/testing/markup";
 ```
 
 ---
 
 ## Testing a zone allow-list
 
-`zoneAllows` from `@y-core/forge/testing/zone` answers whether a `buildAllowExpression` predicate admits a request path. An app
+`matchesAllowExpression` from `@y-core/forge/testing/zone` answers whether a `buildAllowExpression` predicate admits a request path. An app
 tests its `zone.allow` surface against forge's own output, not against a parser of its own:
 
 ```ts
 import { buildAllowExpression } from "@y-core/forge/site";
-import { zoneAllows } from "@y-core/forge/testing/zone";
+import { matchesAllowExpression } from "@y-core/forge/testing/zone";
 
 const expression = buildAllowExpression(zone);
-expect(zoneAllows(expression, "/admin/users/1")).toBe(true);
-expect(zoneAllows(expression, "/admin/users/1/unknown")).toBe(false);
+expect(matchesAllowExpression(expression, "/admin/users/1")).toBe(true);
+expect(matchesAllowExpression(expression, "/admin/users/1/unknown")).toBe(false);
 ```
 
 It evaluates the path clauses that `buildAllowExpression` emits. On any other syntax, including the `http.host` of a `buildAllowRule` expression, it
@@ -501,15 +501,15 @@ test sends. Pass `siteHost: "localhost"` for a WebAuthn test, because WebAuthn r
 Storage is empty at every start. To run the config's D1 migrations, call `await harness.getWorker().applyD1Migrations("DB")` before the first
 request. `harness.getLogs()` returns what the Worker logged, and `harness.close()` stops the runtime.
 
-**Submitting a form** needs a CSRF token. `@y-core/forge/testing/form` carries `mintTestCsrfToken` with the form defaults that a spec posts against;
-mint the token under the fixture of the slot `APP_KEY_ACTIVE` names, here `A`:
+**Submitting a form** needs a CSRF token. `@y-core/forge/testing/form` carries `issueTestCsrfToken` with the form defaults that a spec posts
+against; mint the token under the fixture of the slot `APP_KEY_ACTIVE` names, here `A`:
 
 ```ts
-import { CSRF_HEADER_DEFAULT, mintTestCsrfToken } from "@y-core/forge/testing/form";
+import { CSRF_HEADER_DEFAULT, issueTestCsrfToken } from "@y-core/forge/testing/form";
 
 import fixtures from "./src/app/secrets.fixtures";
 
-const token = await mintTestCsrfToken(fixtures.APP_KEY_A, "/api/contact");
+const token = await issueTestCsrfToken(fixtures.APP_KEY_A, "/api/contact");
 const res = await fetch(`${origin}/api/contact`, { method: "POST", headers: { [CSRF_HEADER_DEFAULT]: token }, body: new FormData() });
 ```
 
@@ -622,17 +622,17 @@ module` only. Keep a local stub for a module that neither declares. A call that 
 
 **`app.request` takes a `RequestInit`, not a `Request`.** Pass a `buildRequest` result to `createTestContext`, or to `app.fetch(request, env, ctx)`
 when you want the whole chain. If you pass it as the second argument of `app.request`, the body is silently lost. `app.fetch` takes an execution
-context: pass `mockExecutionContext()`, or `collectExecutionContext()` when the assertion is about the deferred work itself. Its `pending` shows
-that work was handed over, and `drain()` lets the work finish, so a test can assert the in-between state that `app.request` never exposes.
+context: pass `createMockExecutionContext()`, or `collectExecutionContext()` when the assertion is about the deferred work itself. Its `pending`
+shows that work was handed over, and `drain()` lets the work finish, so a test can assert the in-between state that `app.request` never exposes.
 
-**`fakeD1.calls` records at `bind`, not at `prepare`.** Everything that `createD1Client` issues binds. This affects only a test that drives
+**`createFakeD1.calls` records at `bind`, not at `prepare`.** Everything that `createD1Client` issues binds. This affects only a test that drives
 `db.prepare(…)` by hand, or one that asserts on an `exec()` that was never a prepared statement.
 
 **`createD1Client` logs slow statements and query-budget trips at warn** through a logger of its own unless you pass one. Pass
 `captureLogs().logger` to assert on them, or `nullLogger` to drop them.
 
-**A statement that `fakeAuthD1` does not model answers no rows** rather than throwing, which reads as "absent", not "failed". If a test needs a
-value to survive a round trip through an unmodelled table, hand the code a store of the test's own ([`src/auth/README.md`][auth-readme]).
+**A statement that `createFakeAuthD1` does not model answers no rows** rather than throwing, which reads as "absent", not "failed". If a test needs
+a value to survive a round trip through an unmodelled table, hand the code a store of the test's own ([`src/auth/README.md`][auth-readme]).
 
 ---
 

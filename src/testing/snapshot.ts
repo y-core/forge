@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { err, ok, toError } from "../result/result";
+import { err, ok, convertToError } from "../result/result";
 import type { Result } from "../result/types";
 
 /** How many differing lines a report renders before it truncates; `diff` is never truncated. */
@@ -91,7 +91,7 @@ function write(actual: string, path: string, state: SnapshotMatch["state"]): Sna
     writeFileSync(path, actual, "utf-8");
     return ok({ path, state });
   } catch (thrown) {
-    const cause = toError(thrown);
+    const cause = convertToError(thrown);
     return mismatch(path, "unwritable", `${path}: the fixture could not be written — ${cause.message}`, cause);
   }
 }
@@ -111,7 +111,7 @@ export async function matchTextSnapshot(actual: string, path: string, options: S
   try {
     expected = readFileSync(path, "utf-8");
   } catch (thrown) {
-    const cause = toError(thrown);
+    const cause = convertToError(thrown);
     return mismatch(path, "unreadable", `${path}: the fixture could not be read — ${cause.message}`, cause);
   }
   if (expected === actual) return ok({ path, state: "matched" });

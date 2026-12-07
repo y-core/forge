@@ -1,16 +1,16 @@
 import type { RequestMethod, Route } from "@remix-run/fetch-router/routes";
 
 import { ConfigKey, getAppContext } from "../context/types";
-import { formToObject } from "../form/to-object";
+import { convertFormToObject } from "../form/to-object";
 import { CacheControl, Vary } from "../http/headers";
 import { isSafeHttpMethod } from "../http/method";
 import { rebuildResponse } from "../http/rebuild";
-import { fragmentResponse } from "../http/response";
+import { createFragmentResponse } from "../http/response";
 import { createLogger } from "../logging/logger";
 import { loggerFor } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import { renderValidationErrors } from "../render/htmx/fragment";
-import { toError } from "../result/result";
+import { convertToError } from "../result/result";
 import type { RouteParams } from "../router/types";
 import { describeValidationIssue } from "../validation/format-issues";
 import { v } from "../validation/validation";
@@ -66,7 +66,7 @@ function applyResponseHeaders(res: Response, cacheHeader: string | undefined, ex
 }
 
 function refuseQuery(issues: readonly v.BaseIssue<unknown>[]): Response {
-  return fragmentResponse(renderValidationErrors(issues.map(describeValidationIssue)), 400);
+  return createFragmentResponse(renderValidationErrors(issues.map(describeValidationIssue)), 400);
 }
 
 /** Wraps a view/loader into a RequestHandler with query validation, caching, custom headers, and error recovery. @internal */
@@ -114,7 +114,7 @@ export function definePage<
     try {
       let query: v.InferOutput<Q> | undefined;
       if (def.query !== undefined) {
-        const parsed = v.safeParse(def.query, formToObject(c.url.searchParams), queryConfig);
+        const parsed = v.safeParse(def.query, convertFormToObject(c.url.searchParams), queryConfig);
         if (!parsed.success) {
           const refusal = def.onQueryError ? await def.onQueryError(parsed.issues, c) : refuseQuery(parsed.issues);
           return applyResponseHeaders(refusal, cacheHeader, def.headers);
@@ -150,7 +150,7 @@ export function definePage<
       const viewRes = await def.view(c, config, state);
       return applyResponseHeaders(viewRes, cacheHeader, def.headers);
     } catch (err) {
-      const error = toError(err);
+      const error = convertToError(err);
       // A gone client gets no page and no record — the boundary answers 499 (`ERROR_HANDLING.md` §5b).
       if (c.request.signal.aborted) throw error;
       if (def.onError) {

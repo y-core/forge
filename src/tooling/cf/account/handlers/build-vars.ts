@@ -8,7 +8,7 @@ import { CF_OPERATIONS } from "../../api/operations";
 import { surfaceDetail } from "../../target";
 import type { SyncResult } from "../../types";
 import { readBuildSettings } from "./build-settings";
-import { failureRows } from "./rows";
+import { createFailureRows } from "./rows";
 import type { BuildScope, HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 const VARIABLE = "BUN_VERSION";
@@ -85,7 +85,7 @@ function unavailableRow(detail: string): SyncResult {
 async function reconcileBuildVars(pin: Extract<BunPin, { kind: "exact" }>, ctx: HandlerContext): Promise<SyncResult[]> {
   const client = createCfClient(ctx.auth, ctx.fetch);
   const read = await readBuildSettings(client, ctx);
-  if (read.kind === "scripts-failed") return failureRows("build_vars", [{ binding: VARIABLE }], read.error, ctx);
+  if (read.kind === "scripts-failed") return createFailureRows("build_vars", [{ binding: VARIABLE }], read.error, ctx);
   if (read.kind === "unavailable") return [unavailableRow(read.detail)];
   if (read.kind === "settings-failed") {
     const detail = surfaceDetail(describeCfFailure(read.error, ctx.scriptName, CI));

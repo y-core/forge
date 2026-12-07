@@ -1,10 +1,10 @@
 import { readTurnstileKey, turnstileVerifyOptions } from "../../app/turnstile";
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import type { AppContext } from "../../context/types";
 import { CSRF_HEADER_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
-import { mintCsrf } from "../../form/csrf";
+import { issueCsrfToken } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
-import { safeRedirectPath } from "../../http/redirect-path";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { createAdminUserService } from "../admin/service";
@@ -14,7 +14,7 @@ import type { AuthFactorKind, PasskeyMode } from "../types";
 import type { AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
 import type { AuthPasskeyContract, AuthTurnstileWidget } from "./views/types";
 
-const authServicesCtx = contextVar<Promise<AuthRequestSurface>>("auth.services");
+const authServicesCtx = createContextVar<Promise<AuthRequestSurface>>("auth.services");
 
 /** This request's services, built once however many times this request asks for them. @internal */
 export function authServices<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthRequestSurface> {
@@ -41,14 +41,14 @@ export function authSettledPath<Bindings>(options: AuthWebOptions<Bindings>): st
 /** The same-origin path this request asked to return to, or the settled one. @internal */
 export function authReturnPath<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string {
   const asked = c.url.searchParams.get(options.returnParam ?? "next");
-  return safeRedirectPath(asked, authSettledPath(options));
+  return sanitizeRedirectPath(asked, authSettledPath(options));
 }
 
 /** `path` carrying this request's return-to, when it asked for one that is safe to follow. @internal */
 export function authReturnQuery<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, path: string): string {
   const param = options.returnParam ?? "next";
   const asked = c.url.searchParams.get(param);
-  const safe = asked === null ? "" : safeRedirectPath(asked, "");
+  const safe = asked === null ? "" : sanitizeRedirectPath(asked, "");
   return safe === "" ? path : `${path}?${new URLSearchParams({ [param]: safe }).toString()}`;
 }
 
@@ -110,8 +110,8 @@ export async function authPasskeyContract<Bindings>(
     mode,
     optionsPath,
     verifyPath,
-    optionsToken: await mintCsrf(c, optionsPath),
-    verifyToken: await mintCsrf(c, verifyPath),
+    optionsToken: await issueCsrfToken(c, optionsPath),
+    verifyToken: await issueCsrfToken(c, verifyPath),
     redirect,
     ...(csrfHeader !== undefined && csrfHeader !== PASSKEY_CSRF_HEADER_DEFAULT ? { csrfHeader } : {}),
   };

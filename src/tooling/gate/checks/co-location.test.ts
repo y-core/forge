@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { checkCoLocation } from "./co-location";
 
 const roots: string[] = [];
@@ -100,7 +100,7 @@ describe("checkCoLocation() — the vacuity refusal", () => {
     const result = checkCoLocation({ root: fixtureRoot(), sources: ["src/ui"] });
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src/ui` matched no file — refusing to report a green co-location gate that scanned nothing")]);
+    expect(result.findings).toEqual([createFailure("`src/ui` matched no file — refusing to report a green co-location gate that scanned nothing")]);
     expect(result.summary).toBe("");
   });
 

@@ -51,7 +51,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/toolbar-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/turnstile-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/test-setup.ts", "the preload that every spec runs under; it has no behaviour to assert"],
-  ["src/tooling/lint/data/design-scale.ts", "generated from the stylesheet, and `designScaleStep` holds it against the source"],
+  ["src/tooling/lint/data/design-scale.ts", "generated from the stylesheet, and `createDesignScaleStep` holds it against the source"],
   ["src/form/constants.ts", "declared data — the parsers that read the constants are tested"],
   ["src/render/markdown/trusted-types.ts", "a declared policy name — the viewport's writes through it are tested in `html.browser.ts`"],
   ["src/auth/config.ts", "the declared algorithm list — the ceremony builders and the capability probe that read it are tested"],

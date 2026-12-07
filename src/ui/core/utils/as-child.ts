@@ -1,6 +1,6 @@
 import { cloneElement, Fragment, isValidElement } from "../../../render/jsx/element";
 import type { JSXElement, JSXNode } from "../../../render/jsx/types";
-import { stateAttrs } from "../../contracts/state-attrs";
+import { createStateAttrs } from "../../contracts/state-attrs";
 import { cn } from "./cn";
 import { mergeIdRefs } from "./id-refs";
 import type { AsChildOptions } from "./types";
@@ -52,7 +52,7 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
     // it out, so an `<a>` would come out `<a disabled aria-disabled="true">`.
     ...(isButton || (childType === undefined && !isAnchor)
       ? definedEntries({ disabled: options.disabled, type: options.type ?? children.props.type ?? (isButton ? "button" : undefined) })
-      : { disabled: undefined, ...(options.disabled ? { "aria-disabled": "true", ...stateAttrs({ disabled: true }) } : {}) }),
+      : { disabled: undefined, ...(options.disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}) }),
     ...(isAnchor && inert ? INERT_ANCHOR_PROPS : {}),
     ...(present(options.prefix) || present(options.suffix)
       ? { children: [options.prefix ?? null, children.props.children, options.suffix ?? null] }

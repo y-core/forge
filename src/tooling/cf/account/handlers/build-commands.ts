@@ -3,11 +3,11 @@ import { dirname, join, resolve } from "node:path";
 import { createCfClient } from "../../api/client";
 import { WORKERS_CI_PERMISSION } from "../../api/endpoints";
 import { classifyCfError, describeCfFailure } from "../../api/errors";
-import { judgeDeployCommand, listForgeVerbFlags, readPackageScripts } from "../../deploy-command";
+import { assessDeployCommand, listForgeVerbFlags, readPackageScripts } from "../../deploy-command";
 import { surfaceDetail } from "../../target";
 import type { PackageScripts, SyncResult } from "../../types";
 import { readBuildSettings, readPreviews } from "./build-settings";
-import { failureRows } from "./rows";
+import { createFailureRows } from "./rows";
 import type { BuildScope, HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 const BINDING = "deploy_command";
@@ -39,7 +39,7 @@ function commandRow(label: string, key: BuildScope["key"], raw: string | null | 
   const row = { resourceType: "build_commands" as const, binding: BINDING, remote: true };
   const fix = FIX[key];
 
-  const verdict = judgeDeployCommand(command, scripts, SCOPE[key]);
+  const verdict = assessDeployCommand(command, scripts, SCOPE[key]);
   switch (verdict.kind) {
     case "forge":
       return { ...row, action: "in-sync", detail: `${label} · ${shown}` };
@@ -74,7 +74,7 @@ async function reconcileBuildCommands(scripts: PackageScripts, ctx: HandlerConte
   const read = await readBuildSettings(createCfClient(ctx.auth, ctx.fetch), ctx);
   switch (read.kind) {
     case "scripts-failed":
-      return { results: failureRows("build_commands", [{ binding: BINDING }], read.error, ctx) };
+      return { results: createFailureRows("build_commands", [{ binding: BINDING }], read.error, ctx) };
     case "unavailable":
       return { results: [{ resourceType: "build_commands", binding: BINDING, action: "unavailable", detail: surfaceDetail(read.detail) }] };
     case "settings-failed": {

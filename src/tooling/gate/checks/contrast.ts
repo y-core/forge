@@ -1,18 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { computeContrastRatio } from "../../../ui/contracts/theme/color";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { compositeOver, contrastRatio, oklchToPaintedHex, parseOklch } from "./color";
-import { checkAccepted, checkDarkHoldsOnlySteps, MODE_LABEL, mergeThemes, parseThemeDeclarations } from "./contrast-parse";
-import { blankComments, lineAt, listFiles } from "./source-scan";
+import { computeCompositeColor, convertOklchToPaintedHex, parseOklch } from "./color";
+import { checkAccepted, checkDarkModeDeclarations, MODE_LABEL, mergeThemes, parseThemeDeclarations } from "./contrast-parse";
+import { maskComments, findLineAtIndex, listFiles } from "./source-scan";
 import type { Mode, ParsedTheme } from "./types";
 import type { ContrastCheckConfig, ContrastCriterion, ContrastPairInput, ContrastSideInput, Measurement, Unresolved } from "./types";
 
 /** Reads `--color-*` declarations out of an upstream palette stylesheet. @public */
 export function parsePalette(css: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const match of blankComments(css).matchAll(/(--color-[a-z0-9]+(?:-[a-z0-9]+)*)\s*:\s*([^;}]+)[;}]/g)) {
+  for (const match of maskComments(css).matchAll(/(--color-[a-z0-9]+(?:-[a-z0-9]+)*)\s*:\s*([^;}]+)[;}]/g)) {
     const property = match[1];
     const value = match[2];
     if (property !== undefined && value !== undefined) out.set(property, value.trim().replace(/\s+/g, " "));
@@ -42,7 +43,7 @@ export function resolveColor(token: string, mode: Mode, theme: ParsedTheme, pale
     }
 
     const oklch = parseOklch(value);
-    if (oklch !== null) return oklchToPaintedHex(oklch.l, oklch.c, oklch.h);
+    if (oklch !== null) return convertOklchToPaintedHex(oklch.l, oklch.c, oklch.h);
 
     const indirect = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(value);
     if (indirect === null) {
@@ -94,8 +95,8 @@ export function measurePairs(
         out.push(base);
         continue;
       }
-      const painted = alpha === undefined ? foreground : compositeOver(foreground, background, alpha);
-      out.push({ ...base, ratio: contrastRatio(painted, background) });
+      const painted = alpha === undefined ? foreground : computeCompositeColor(foreground, background, alpha);
+      out.push({ ...base, ratio: computeContrastRatio(painted, background) });
     }
   }
   return out;
@@ -109,15 +110,15 @@ function checkNoDarkBlock(root: string, cssDir: string): Finding[] {
   const files = listFiles(resolve(root, cssDir), (name) => name.endsWith(".css"));
 
   for (const name of files) {
-    const source = blankComments(readFileSync(resolve(root, cssDir, name), "utf-8"));
+    const source = maskComments(readFileSync(resolve(root, cssDir, name), "utf-8"));
     for (const match of source.matchAll(/\.dark(?![\w-])[^;{}()]*\{/g)) {
       const block = blockAt(source, match.index + match[0].length);
       const declared = [...block.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)].map((property) => property[1]);
       if (declared.length === 0) continue;
       findings.push(
-        fail(
+        createFailure(
           `declares ${declared.join(", ")} under \`.dark\` — every step is declared once, in \`:root\`, and one that differs by mode is written with \`light-dark()\`. A second block cannot be supplied safely: it weighs the same 0-1-0 as \`:root\`, so a consumer's scheme replaces one half and silently keeps forge's other one`,
-          { file: `${cssDir}/${name}`, line: lineAt(source, match.index) },
+          { file: `${cssDir}/${name}`, line: findLineAtIndex(source, match.index) },
         ),
       );
     }
@@ -141,12 +142,12 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
   const accepted = config.accepted ?? [];
   const findings: Finding[] = [];
 
-  if (pairs.length === 0) return scannedNothing("no audited pairs", "contrast", "measured");
+  if (pairs.length === 0) return createEmptyScanResult("no audited pairs", "contrast", "measured");
 
   for (const file of config.tokenFiles) {
     if (existsSync(resolve(root, file))) continue;
     return checkResult(
-      [fail("a token file is missing — the audit reads the whole layer, so a gap in it is not something to work around", { file })],
+      [createFailure("a token file is missing — the audit reads the whole layer, so a gap in it is not something to work around", { file })],
       "",
     );
   }
@@ -158,9 +159,10 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
   for (const mode of ["light", "dark"] as const) {
     if (theme[mode].size === 0) {
       findings.push(
-        fail(`no ${MODE_LABEL[mode]} values parsed from any \`:root\` block — a scheme declares its per-mode steps with \`light-dark()\``, {
-          file: cssDir,
-        }),
+        createFailure(
+          `no ${MODE_LABEL[mode]} values parsed from any \`:root\` block — a scheme declares its per-mode steps with \`light-dark()\``,
+          { file: cssDir },
+        ),
       );
     }
   }
@@ -174,7 +176,9 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
       ["background", measurement.background],
     ] as const) {
       if (typeof resolved === "string") continue;
-      findings.push(fail(`${measurement.token} (${measurement.mode}): ${side} \`${resolved.token}\` ${resolved.reason}`, { file: cssDir }));
+      findings.push(
+        createFailure(`${measurement.token} (${measurement.mode}): ${side} \`${resolved.token}\` ${resolved.reason}`, { file: cssDir }),
+      );
     }
     if (measurement.ratio === undefined) continue;
     // Unrounded, so the gate and a customiser — which compares the raw value — cannot disagree
@@ -183,20 +187,20 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
     const fg = typeof measurement.foreground === "string" ? measurement.foreground : "?";
     const bg = typeof measurement.background === "string" ? measurement.background : "?";
     findings.push(
-      fail(
+      createFailure(
         `${measurement.token} (${measurement.mode}) measures ${measurement.ratio.toFixed(2)}:1 against a ${measurement.floor}:1 floor — ${criteria[measurement.criterion]?.name ?? measurement.criterion}. ${fg}${measurement.alpha === undefined ? "" : ` at ${Math.round(measurement.alpha * 100)}%`} on ${bg}`,
         { file: cssDir },
       ),
     );
   }
 
-  findings.push(...checkDarkHoldsOnlySteps(theme, config.mappingFile));
+  findings.push(...checkDarkModeDeclarations(theme, config.mappingFile));
   if (accepted.length > 0) findings.push(...checkAccepted(theme, accepted, config.mappingFile));
 
   const mapping = sheets.find((sheet) => sheet.file === config.mappingFile);
   if (mapping !== undefined && mapping.parsed.dark.size > 0) {
     findings.push(
-      fail(
+      createFailure(
         `declares ${mapping.parsed.dark.size} propert${mapping.parsed.dark.size === 1 ? "y" : "ies"} under \`.dark\` — the mapping layer is mode-free by construction, and a mode-varying value belongs in a scheme file`,
         { file: config.mappingFile },
       ),
@@ -222,7 +226,7 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
     const tokens = overrides.filter((token) => !token.startsWith("--gray-"));
     if (tokens.length > 0) {
       findings.push(
-        fail(`overrides audited tokens beyond the scale (${tokens.join(", ")}) — re-measure against this scheme's values`, {
+        createFailure(`overrides audited tokens beyond the scale (${tokens.join(", ")}) — re-measure against this scheme's values`, {
           file: `${cssDir}/${name}`,
         }),
       );

@@ -65,7 +65,7 @@ second copy of a fact forge does not own.
 `[aria-pressed="true"]` couples presentation to an accessibility contract, so when the correct ARIA for a widget changes, the styling breaks with
 it.
 
-**Writing the pair is the controller's own step, and deliberately not one function's**: `applyStateAttrs` reconciles the `data-` half and the
+**Writing the pair is the controller's own step, and deliberately not one function's**: `applyStateToElement` reconciles the `data-` half and the
 controller writes the ARIA half beside it, because which ARIA attribute a state maps to is the widget's question — `selected` is `aria-selected` on
 a tab and `aria-current` on a carousel dot.
 

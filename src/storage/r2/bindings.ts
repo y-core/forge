@@ -1,6 +1,6 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { bindingSchema, validateBindings } from "../../context/env-validation";
+import { createBindingSchema, validateBindings } from "../../context/env-validation";
 import type { AppContext } from "../../context/types";
 import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
@@ -8,7 +8,7 @@ import type { ObjectStore, R2BindingOptions, R2Bucket, R2BucketLike } from "./ty
 
 /** Middleware that validates an R2 bucket binding exists on first request. @public */
 export function validateR2Binding(name: string): Middleware {
-  return validateBindings(bindingSchema(name, ["get", "put"], "an R2 bucket binding"));
+  return validateBindings(createBindingSchema(name, ["get", "put"], "an R2 bucket binding"));
 }
 
 /** Resolves an ObjectStore from the current request context using an R2 backend. @public */

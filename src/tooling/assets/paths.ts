@@ -1,7 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 
 /** Joins `segments` onto `base`, throwing if the result escapes the base directory. */
-export function safeJoin(base: string, ...segments: string[]): string {
+export function joinWithinBase(base: string, ...segments: string[]): string {
   const root = resolve(base);
   const target = segments.length === 0 ? root : resolve(root, ...segments);
   const rel = relative(root, target);
@@ -25,7 +25,7 @@ export function deployRoot(root: string, publicDir: string): string {
   const top = rel.split(sep)[0];
   // `dirname` on a single-segment `publicDir` is a step upward out of the app entirely.
   if (top === undefined || top === "") return resolve(root);
-  return safeJoin(root, top);
+  return joinWithinBase(root, top);
 }
 
 // Same normalization `createManifest` applies, so a build-time URL cannot disagree with the served one.

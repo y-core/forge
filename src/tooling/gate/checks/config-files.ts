@@ -4,9 +4,9 @@ import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { stripJsonc } from "../../cli/jsonc";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { balancedSpan, blankSourceComments, blankSourceLiterals, endOfString, isTestSource, lineAt, listFiles } from "./source-scan";
+import { findClosingBracket, maskSourceComments, blankSourceLiterals, endOfString, isTestSource, findLineAtIndex, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
 import type { ConfigFileCheckConfig } from "./types";
 
@@ -102,7 +102,7 @@ function callsDefineHelper(text: string, bindings: ReadonlySet<string>): boolean
   if (callee === null) return false;
   const name = callee[1] ?? "";
   if (!DEFINE_HELPER.test(name) || !bindings.has(name)) return false;
-  const close = balancedSpan(body, callee[0].length - 1);
+  const close = findClosingBracket(body, callee[0].length - 1);
   return close !== -1 && /^[\s;]*$/.test(body.slice(close + 1));
 }
 
@@ -111,10 +111,10 @@ function checkConfigFile(root: string, name: string): Finding[] {
   const raw = readFileSync(join(root, "config", name), "utf-8");
   const source = blankSourceLiterals(raw);
   const findings: Finding[] = [];
-  const at = (index: number): { file: string; line: number } => ({ file, line: lineAt(source, index) });
+  const at = (index: number): { file: string; line: number } => ({ file, line: findLineAtIndex(source, index) });
 
   const main = source.indexOf("import.meta.main");
-  if (main !== -1) findings.push(fail("runs code when executed directly (`import.meta.main`) — a config module only declares", at(main)));
+  if (main !== -1) findings.push(createFailure("runs code when executed directly (`import.meta.main`) — a config module only declares", at(main)));
 
   const bindings = new Set<string>();
   let defaultExport: Statement | undefined;
@@ -132,19 +132,22 @@ function checkConfigFile(root: string, name: string): Finding[] {
           .slice(start, start + text.length)
           .split("\n")[0]
           ?.trim() ?? "";
-      findings.push(fail(`exports \`${firstLine}\` — a config module's only export is its default`, at(start)));
+      findings.push(createFailure(`exports \`${firstLine}\` — a config module's only export is its default`, at(start)));
     } else {
       const token = /^[A-Za-z_$][\w$]*|^\S/.exec(text)?.[0] ?? "";
       findings.push(
-        fail(`top-level \`${token}\` statement — a config module holds only imports, \`const\` declarations and its default export`, at(start)),
+        createFailure(
+          `top-level \`${token}\` statement — a config module holds only imports, \`const\` declarations and its default export`,
+          at(start),
+        ),
       );
     }
   }
 
   if (defaultExport === undefined) {
-    findings.push(fail("has no default export", { file }));
+    findings.push(createFailure("has no default export", { file }));
   } else if (!callsDefineHelper(defaultExport.text, bindings)) {
-    findings.push(fail("default export is not a call to an imported `define*` helper", at(defaultExport.start)));
+    findings.push(createFailure("default export is not a call to an imported `define*` helper", at(defaultExport.start)));
   }
   return findings;
 }
@@ -174,10 +177,11 @@ function readJson(path: string): JsonObject | string {
 function localConfig(root: string, file: string): { config?: JsonObject; findings: Finding[] } {
   const findings: Finding[] = [];
   const jsonc = file.replace(/\.json$/, ".jsonc");
-  if (existsSync(join(root, jsonc))) findings.push(fail(`name it \`${file}\` — the fleet spells every tool config \`.json\``, { file: jsonc }));
-  if (!existsSync(join(root, file))) return { findings: findings.length > 0 ? findings : [fail("is missing", { file })] };
+  if (existsSync(join(root, jsonc)))
+    findings.push(createFailure(`name it \`${file}\` — the fleet spells every tool config \`.json\``, { file: jsonc }));
+  if (!existsSync(join(root, file))) return { findings: findings.length > 0 ? findings : [createFailure("is missing", { file })] };
   const config = readJson(join(root, file));
-  if (typeof config === "string") return { findings: [...findings, fail(config, { file })] };
+  if (typeof config === "string") return { findings: [...findings, createFailure(config, { file })] };
   return { config, findings };
 }
 
@@ -199,15 +203,18 @@ function checkOxlint(root: string, base: JsonObject): Finding[] {
   const file = ".oxlintrc.json";
   const { config, findings } = localConfig(root, file);
   if (config === undefined) return findings;
-  if (!stringsOf(config["extends"]).includes(OXLINT_BASE)) findings.push(fail(`does not extend \`${OXLINT_BASE}\``, { file }));
+  if (!stringsOf(config["extends"]).includes(OXLINT_BASE)) findings.push(createFailure(`does not extend \`${OXLINT_BASE}\``, { file }));
   for (const key of Object.keys(config).filter((name) => !OXLINT_LOCAL_KEYS.has(name))) {
-    findings.push(fail(`sets \`${key}\` — the base states it, and a local value replaces the base's`, { file }));
+    findings.push(createFailure(`sets \`${key}\` — the base states it, and a local value replaces the base's`, { file }));
   }
   for (const rule of overridden(config["rules"], base["rules"])) {
-    findings.push(fail(`overrides the base's \`${rule}\` — a local rule is an addition; a change to a base rule is made in the base`, { file }));
+    findings.push(
+      createFailure(`overrides the base's \`${rule}\` — a local rule is an addition; a change to a base rule is made in the base`, { file }),
+    );
   }
   const ignores = missingFrom(config["ignorePatterns"], LINT_IGNORES);
-  if (ignores.length > 0) findings.push(fail(`\`ignorePatterns\` leaves out ${ignores.map((entry) => `\`${entry}\``).join(", ")}`, { file }));
+  if (ignores.length > 0)
+    findings.push(createFailure(`\`ignorePatterns\` leaves out ${ignores.map((entry) => `\`${entry}\``).join(", ")}`, { file }));
   return findings;
 }
 
@@ -219,10 +226,11 @@ function checkOxfmt(root: string, base: JsonObject): Finding[] {
   for (const [key, value] of Object.entries(base)) {
     if (key === "ignorePatterns") continue;
     if (canonicalJson(config[key]) !== canonicalJson(value))
-      findings.push(fail(`\`${key}\` differs from the base's \`${canonicalJson(value)}\``, { file }));
+      findings.push(createFailure(`\`${key}\` differs from the base's \`${canonicalJson(value)}\``, { file }));
   }
   const ignores = missingFrom(config["ignorePatterns"], stringsOf(base["ignorePatterns"]));
-  if (ignores.length > 0) findings.push(fail(`\`ignorePatterns\` leaves out ${ignores.map((entry) => `\`${entry}\``).join(", ")}`, { file }));
+  if (ignores.length > 0)
+    findings.push(createFailure(`\`ignorePatterns\` leaves out ${ignores.map((entry) => `\`${entry}\``).join(", ")}`, { file }));
   return findings;
 }
 
@@ -230,13 +238,15 @@ function checkTsconfig(root: string, base: JsonObject): Finding[] {
   const file = "tsconfig.json";
   const { config, findings } = localConfig(root, file);
   if (config === undefined) return findings;
-  if (config["extends"] !== TSCONFIG_BASE) findings.push(fail(`does not extend \`${TSCONFIG_BASE}\``, { file }));
+  if (config["extends"] !== TSCONFIG_BASE) findings.push(createFailure(`does not extend \`${TSCONFIG_BASE}\``, { file }));
   for (const option of overridden(config["compilerOptions"], base["compilerOptions"])) {
     findings.push(
-      fail(`overrides the base's \`${option}\` — a local compiler option is an addition; a change to a base one is made in the base`, { file }),
+      createFailure(`overrides the base's \`${option}\` — a local compiler option is an addition; a change to a base one is made in the base`, {
+        file,
+      }),
     );
   }
-  if ("exclude" in config) findings.push(fail("has an `exclude` key — `include` is the whole answer", { file }));
+  if ("exclude" in config) findings.push(createFailure("has an `exclude` key — `include` is the whole answer", { file }));
   return findings;
 }
 
@@ -246,14 +256,16 @@ function checkNodeProgram(root: string): Finding[] {
   if (config === undefined) return findings;
   if (config["extends"] !== NODE_TSCONFIG_PARENT)
     findings.push(
-      fail("does not extend `./tsconfig.json` — the node program takes the Worker program's options and adds only its `include`", { file }),
+      createFailure("does not extend `./tsconfig.json` — the node program takes the Worker program's options and adds only its `include`", {
+        file,
+      }),
     );
-  if (!("include" in config)) findings.push(fail("has no `include` — the node program names the tree it compiles, `tests/`", { file }));
+  if (!("include" in config)) findings.push(createFailure("has no `include` — the node program names the tree it compiles, `tests/`", { file }));
   for (const key of Object.keys(config).filter((name) => name !== "extends" && name !== "include")) {
     findings.push(
       key === "exclude"
-        ? fail("has an `exclude` key — `include` is the whole answer", { file })
-        : fail(`sets \`${key}\` — the node program differs from the Worker program in its \`include\` alone`, { file }),
+        ? createFailure("has an `exclude` key — `include` is the whole answer", { file })
+        : createFailure(`sets \`${key}\` — the node program differs from the Worker program in its \`include\` alone`, { file }),
     );
   }
   return findings;
@@ -299,9 +311,9 @@ function entriesOf(value: Json | undefined): JsonObject {
 function checkScheduledScript(manifest: JsonObject): Finding[] {
   const command = entriesOf(manifest["scripts"])[SCHEDULED_SCRIPT];
   if (command === undefined)
-    return [fail(`\`scripts\` has no \`${SCHEDULED_SCRIPT}\` — the release and the daily cron run it`, { file: MANIFEST })];
+    return [createFailure(`\`scripts\` has no \`${SCHEDULED_SCRIPT}\` — the release and the daily cron run it`, { file: MANIFEST })];
   if (typeof command === "string" && /--tier[\s=]+scheduled\b/.test(command)) return [];
-  return [fail(`\`${SCHEDULED_SCRIPT}\` does not run the gate with \`--tier scheduled\``, { file: MANIFEST })];
+  return [createFailure(`\`${SCHEDULED_SCRIPT}\` does not run the gate with \`--tier scheduled\``, { file: MANIFEST })];
 }
 
 function devPins(manifest: JsonObject): JsonObject {
@@ -317,11 +329,15 @@ function peerFloor(range: Json | undefined): string | undefined {
 function checkTypeAwareLinter(root: string, manifest: JsonObject): Finding[] {
   const pin = devPins(manifest)[TYPE_AWARE_LINTER];
   if (pin === undefined)
-    return [fail(`has no \`${TYPE_AWARE_LINTER}\` devDependency — the preset's \`lint:types\` row runs it`, { file: MANIFEST })];
+    return [createFailure(`has no \`${TYPE_AWARE_LINTER}\` devDependency — the preset's \`lint:types\` row runs it`, { file: MANIFEST })];
   const oxlint = installedManifest(root, "oxlint");
   const floor = oxlint !== undefined ? peerFloor(entriesOf(oxlint["peerDependencies"])[TYPE_AWARE_LINTER]) : undefined;
   if (floor === undefined || pin === floor) return [];
-  return [fail(`pins \`${TYPE_AWARE_LINTER}\` at \`${String(pin)}\`, but the installed \`oxlint\` peer-requires \`${floor}\``, { file: MANIFEST })];
+  return [
+    createFailure(`pins \`${TYPE_AWARE_LINTER}\` at \`${String(pin)}\`, but the installed \`oxlint\` peer-requires \`${floor}\``, {
+      file: MANIFEST,
+    }),
+  ];
 }
 
 // Forge's manifest is the fleet's pin, so an application's toolchain neither lags nor leads the forge it installed.
@@ -331,11 +347,13 @@ function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
   const fleet = devPins(forge);
   const local = devPins(manifest);
   const findings = TOOLCHAIN_PINS.filter((name) => fleet[name] !== undefined && local[name] !== undefined && local[name] !== fleet[name]).map(
-    (name) => fail(`pins \`${name}\` at \`${String(local[name])}\`, where forge pins \`${String(fleet[name])}\``, { file: MANIFEST }),
+    (name) => createFailure(`pins \`${name}\` at \`${String(local[name])}\`, where forge pins \`${String(fleet[name])}\``, { file: MANIFEST }),
   );
   const bun = forge["packageManager"];
   if (typeof bun === "string" && manifest["packageManager"] !== bun)
-    findings.push(fail(`\`packageManager\` is \`${String(manifest["packageManager"])}\`, where forge's is \`${bun}\``, { file: MANIFEST }));
+    findings.push(
+      createFailure(`\`packageManager\` is \`${String(manifest["packageManager"])}\`, where forge's is \`${bun}\``, { file: MANIFEST }),
+    );
   return findings;
 }
 
@@ -356,15 +374,19 @@ function checkReleaseAge(root: string): Finding[] {
   const path = join(root, BUNFIG);
   const age = existsSync(path) ? releaseAge(readFileSync(path, "utf-8")) : undefined;
   if (age === undefined)
-    return [fail(`sets no \`[install] minimumReleaseAge\` — set it to at least \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG })];
+    return [
+      createFailure(`sets no \`[install] minimumReleaseAge\` — set it to at least \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG }),
+    ];
   if (age >= MIN_RELEASE_AGE_SECONDS) return [];
-  return [fail(`sets \`minimumReleaseAge\` to \`${age}\` — the fleet's floor is \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG })];
+  return [
+    createFailure(`sets \`minimumReleaseAge\` to \`${age}\` — the fleet's floor is \`${MIN_RELEASE_AGE_SECONDS}\` (three days)`, { file: BUNFIG }),
+  ];
 }
 
 function checkManifest(root: string, baseline: boolean): Finding[] {
   const manifest = readManifest(root);
   if (manifest === undefined) return [];
-  if (typeof manifest === "string") return [fail(manifest, { file: MANIFEST })];
+  if (typeof manifest === "string") return [createFailure(manifest, { file: MANIFEST })];
   return [
     ...checkScheduledScript(manifest),
     ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, FORGE_MANIFEST_DIR), ...checkReleaseAge(root)] : []),
@@ -398,7 +420,7 @@ function checkAmbientTypes(root: string): Finding[] {
       types === undefined
         ? "sets no `compilerOptions.types`, so every installed `@types/*` is included"
         : `sets \`types\` to \`${canonicalJson(types)}\``;
-    return [fail(`${what} — a library's compiler includes no ambient type package, so set it to \`[]\``, { file })];
+    return [createFailure(`${what} — a library's compiler includes no ambient type package, so set it to \`[]\``, { file })];
   });
 }
 
@@ -422,7 +444,7 @@ function checkMarkdownIgnored(root: string): Finding[] {
   if (stringsOf(config["ignorePatterns"]).includes(MARKDOWN_IGNORE)) return findings;
   return [
     ...findings,
-    fail(
+    createFailure(
       `\`ignorePatterns\` leaves out \`${MARKDOWN_IGNORE}\` while the table runs \`validate-markdown\` — the formatter and the check would own the same bytes`,
       { file },
     ),
@@ -444,9 +466,9 @@ function checkPlaywrightImports(root: string, nodeSubpaths: readonly string[]): 
   return [...source.matchAll(/from\s+"([^"]+)"/g)]
     .filter((match) => !reachesNodeSubpath(match[1] ?? ""))
     .map((match) =>
-      fail(
+      createFailure(
         `imports \`${match[1] ?? ""}\`, which no \`forge.node\` subpath covers — node loads this file and cannot strip a \`.ts\` under \`node_modules\``,
-        { file: PLAYWRIGHT_CONFIG, line: lineAt(source, match.index) },
+        { file: PLAYWRIGHT_CONFIG, line: findLineAtIndex(source, match.index) },
       ),
     );
 }
@@ -519,7 +541,7 @@ function resolvedSource(target: string): string | undefined {
 
 function linkedFiles(file: string): string[] {
   const source = readFileSync(file, "utf-8");
-  const specifiers = [...blankSourceComments(source).matchAll(SPECIFIER)]
+  const specifiers = [...maskSourceComments(source).matchAll(SPECIFIER)]
     .map((match) => match[1] ?? "")
     .filter((specifier) => specifier.startsWith("./") || specifier.startsWith("../"));
   const paths = [...source.matchAll(REFERENCE)].filter((match) => match[1] === "path").map((match) => match[2] ?? "");
@@ -559,23 +581,23 @@ function shimReferences(source: string, file: string): number[] {
   for (const match of source.matchAll(REFERENCE)) {
     const target = match[2] ?? "";
     const named = match[1] === "types" ? target === NODE_SHIM : isNodeShimFile(resolve(dirname(file), target));
-    if (named) lines.push(lineAt(source, match.index));
+    if (named) lines.push(findLineAtIndex(source, match.index));
   }
-  const code = blankSourceComments(source);
-  for (const match of code.matchAll(SPECIFIER)) if (match[1] === NODE_SHIM) lines.push(lineAt(code, match.index));
+  const code = maskSourceComments(source);
+  for (const match of code.matchAll(SPECIFIER)) if (match[1] === NODE_SHIM) lines.push(findLineAtIndex(code, match.index));
   return lines.sort((a, b) => a - b);
 }
 
 function checkWorkerProgram(root: string, program: string, defaulted: boolean): Finding[] {
   const path = resolve(root, program);
-  if (!existsSync(path)) return defaulted ? [] : [fail("is missing — `workerPrograms` names it", { file: program })];
+  if (!existsSync(path)) return defaulted ? [] : [createFailure("is missing — `workerPrograms` names it", { file: program })];
   const config = readJson(path);
-  if (typeof config === "string") return defaulted ? [] : [fail(config, { file: program })];
+  if (typeof config === "string") return defaulted ? [] : [createFailure(config, { file: program })];
   const findings: Finding[] = [];
   const types = declaredTypes(path);
   if (Array.isArray(types) && types.includes(NODE_SHIM))
     findings.push(
-      fail(
+      createFailure(
         `lists \`${NODE_SHIM}\` in \`types\`, so every file it compiles sees the node modules — reference the shim from the node program instead`,
         { file: program },
       ),
@@ -583,7 +605,7 @@ function checkWorkerProgram(root: string, program: string, defaulted: boolean): 
   for (const file of programFiles(root, path)) {
     for (const line of shimReferences(readFileSync(join(root, file), "utf-8"), join(root, file))) {
       findings.push(
-        fail(
+        createFailure(
           `references \`${NODE_SHIM}\`, and \`${program}\` compiles it with the Worker files, where \`node:*\` would then typecheck — reference it from a file only the node program compiles`,
           { file, line },
         ),
@@ -626,20 +648,20 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
   const findings: Finding[] = listed
     .filter((entry) => entry.isDirectory() && !declaredDirs.has(`config/${entry.name}`))
     .map((entry) =>
-      fail("is a directory no tool is declared to write — move what it holds to the code it serves, or declare it in `stateDirs`", {
+      createFailure("is a directory no tool is declared to write — move what it holds to the code it serves, or declare it in `stateDirs`", {
         file: `config/${entry.name}`,
       }),
     );
   for (const name of files) {
     const file = `config/${name}`;
     if (isTestSource(name)) {
-      findings.push(fail("is a test — a config gets no test; test the code that reads it, beside that code", { file }));
+      findings.push(createFailure("is a test — a config gets no test; test the code that reads it, beside that code", { file }));
       continue;
     }
     if (!name.endsWith(".ts")) {
       if (!declared.has(file) && !imported.has(name))
         findings.push(
-          fail("is neither a module a `*.config.ts` imports nor a declared state file — move it, or declare it in `stateFiles`", { file }),
+          createFailure("is neither a module a `*.config.ts` imports nor a declared state file — move it, or declare it in `stateFiles`", { file }),
         );
       continue;
     }
@@ -648,13 +670,13 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
     const main = source.indexOf("import.meta.main");
     if (main !== -1)
       findings.push(
-        fail("runs code when executed directly (`import.meta.main`) — a script belongs beside the code it serves", {
+        createFailure("runs code when executed directly (`import.meta.main`) — a script belongs beside the code it serves", {
           file,
-          line: lineAt(source, main),
+          line: findLineAtIndex(source, main),
         }),
       );
     else if (!imported.has(name))
-      findings.push(fail("is a module no `*.config.ts` imports — fold it into the code that uses it, or delete it", { file }));
+      findings.push(createFailure("is a module no `*.config.ts` imports — fold it into the code that uses it, or delete it", { file }));
   }
   return findings;
 }
@@ -662,7 +684,7 @@ function checkConfigScope(root: string, stateFiles: readonly string[], stateDirs
 /** Holds every `config/*.config.ts` to imports, `const` declarations and one default export calling an imported `define*` helper, `config/` to those modules, what they import and its state files, `package.json` to a `verify:scheduled` script, the tool configs and toolchain pins to forge's and `bunfig.toml` to an `[install] minimumReleaseAge` of at least three days under `baseline` and every root tsconfig to `types: []` without it, markdown off the formatter under `markdown`, the Playwright config to `nodeSubpaths`, and every `workerPrograms` tsconfig to reaching no file, and listing no `types` entry, that names the node shim. @public */
 export function checkConfigFiles(config: ConfigFileCheckConfig): CheckResult {
   const files = listFiles(join(config.root, "config"), (name) => name.endsWith(".config.ts"));
-  if (files.length === 0) return scannedNothing("`config/` holds no `*.config.ts` module", "config-files");
+  if (files.length === 0) return createEmptyScanResult("`config/` holds no `*.config.ts` module", "config-files");
   const findings = [
     ...files.flatMap((name) => checkConfigFile(config.root, name)),
     ...checkConfigScope(config.root, config.stateFiles ?? CONFIG_STATE_FILES, config.stateDirs ?? CONFIG_STATE_DIRS),

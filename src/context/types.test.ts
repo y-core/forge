@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { createTestContext, mockExecutionContext } from "../testing/context";
+import { createTestContext, createMockExecutionContext } from "../testing/context";
 import { ConfigKey, EnvKey, ExecutionContextKey, getAppContext, RequestContext } from "./types";
 
 const MISSING_STATE =
@@ -16,7 +16,7 @@ describe("context keys", () => {
 
   it("store and read back independently on one context", () => {
     const c = new RequestContext(request());
-    const executionCtx = mockExecutionContext();
+    const executionCtx = createMockExecutionContext();
     c.set(EnvKey, { API: "k" });
     c.set(ExecutionContextKey, executionCtx);
     c.set(ConfigKey, { mode: "test" });
@@ -33,7 +33,7 @@ describe("getAppContext", () => {
   });
 
   it("exposes env, executionCtx and config as properties", () => {
-    const executionCtx = mockExecutionContext();
+    const executionCtx = createMockExecutionContext();
     const c = getAppContext<{ API: string }, Record<string, string>, { mode: string }>(
       createTestContext(request(), { env: { API: "k" }, executionCtx, config: { mode: "test" } }),
     );
@@ -60,7 +60,7 @@ describe("getAppContext", () => {
 
   it("throws when only executionCtx and config were injected", () => {
     const c = new RequestContext(request());
-    c.set(ExecutionContextKey, mockExecutionContext());
+    c.set(ExecutionContextKey, createMockExecutionContext());
     c.set(ConfigKey, { mode: "test" });
     expect(() => getAppContext(c)).toThrow(MISSING_STATE);
   });

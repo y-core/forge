@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { OtpInput } from "./otp-input";
 
@@ -23,7 +23,7 @@ describe("OtpInput", () => {
   });
 
   it("is one native one-time-code field, six cells wide by default, so paste and autofill still work", async () => {
-    expect(attrsOf(await code(), EDITOR)).toEqual({
+    expect(readAttributes(await code(), EDITOR)).toEqual({
       "data-slot": "otp-input",
       type: "text",
       inputmode: "numeric",
@@ -36,8 +36,8 @@ describe("OtpInput", () => {
   it("sets both the controller's digit cap and the cell count the frame paints from the one length prop", async () => {
     const four = await code({ length: 4 });
 
-    expect(attrOf(four, "data-otp-length", FRAME)).toBe("4");
-    expect(variantClasses(four, await code(), FRAME)).toEqual({ added: ["[--otp-length:4]"], dropped: ["[--otp-length:6]"] });
+    expect(readAttribute(four, "data-otp-length", FRAME)).toBe("4");
+    expect(diffClasses(four, await code(), FRAME)).toEqual({ added: ["[--otp-length:4]"], dropped: ["[--otp-length:6]"] });
   });
 
   it("takes no pattern or maxlength from a caller, either of which would refuse a code pasted with a separator", () => {
@@ -58,15 +58,15 @@ describe("OtpInput", () => {
     for (const { size, height, type } of scales) {
       const html = await code({ size });
 
-      expect(attrOf(html, "data-size", FRAME)).toBe(size);
-      expect(attrOf(html, "data-size", EDITOR)).toBe(size);
-      expect(variantClasses(html, baseline, FRAME)).toEqual({ added: [height], dropped: ["h-control-md"] });
-      expect(variantClasses(html, baseline, EDITOR)).toEqual({ added: [type], dropped: ["text-base"] });
+      expect(readAttribute(html, "data-size", FRAME)).toBe(size);
+      expect(readAttribute(html, "data-size", EDITOR)).toBe(size);
+      expect(diffClasses(html, baseline, FRAME)).toEqual({ added: [height], dropped: ["h-control-md"] });
+      expect(diffClasses(html, baseline, EDITOR)).toEqual({ added: [type], dropped: ["text-base"] });
     }
   });
 
   it("wires id, name and the aria-* description chain from a field descriptor, as Input does", async () => {
-    expect(attrsOf(await render(<OtpInput field={{ name: "code", error: "Required", description: true }} />), EDITOR)).toEqual({
+    expect(readAttributes(await render(<OtpInput field={{ name: "code", error: "Required", description: true }} />), EDITOR)).toEqual({
       "data-slot": "otp-input",
       type: "text",
       inputmode: "numeric",
@@ -82,7 +82,7 @@ describe("OtpInput", () => {
   it("stamps the invalid and busy state hooks with their ARIA twins, so the frame paints and a reader hears the same state", async () => {
     const html = await code({ invalid: true, busy: true });
 
-    expect(attrsOf(html, EDITOR)).toEqual({
+    expect(readAttributes(html, EDITOR)).toEqual({
       "data-slot": "otp-input",
       type: "text",
       inputmode: "numeric",
@@ -94,7 +94,7 @@ describe("OtpInput", () => {
       "aria-invalid": "true",
       "aria-busy": "true",
     });
-    expect(classesOf(html, FRAME).filter((token) => token.startsWith("state-"))).toEqual(["state-disabled", "state-invalid"]);
-    expect(classesOf(html, EDITOR).filter((token) => token.startsWith("state-"))).toEqual(["state-busy"]);
+    expect(readClasses(html, FRAME).filter((token) => token.startsWith("state-"))).toEqual(["state-disabled", "state-invalid"]);
+    expect(readClasses(html, EDITOR).filter((token) => token.startsWith("state-"))).toEqual(["state-busy"]);
   });
 });

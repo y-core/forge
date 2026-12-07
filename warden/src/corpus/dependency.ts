@@ -2,14 +2,14 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
-import { libraryPrefix, WARDEN_ROOT } from "../paths";
+import { deriveLibraryPrefix, WARDEN_ROOT } from "../paths";
 import type { SourceDoc } from "../types";
 
 /** Who a document is written for. Declared in its own frontmatter, never derived. @public */
 export type Audience = "consumer" | "internal";
 
 /** The audience a document declares, or `undefined` when it declares none. @public */
-export function audienceOf(source: string): Audience | undefined {
+export function readAudience(source: string): Audience | undefined {
   if (!source.startsWith("---\n")) return undefined;
   const end = source.indexOf("\n---", 4);
   if (end === -1) return undefined;
@@ -22,7 +22,7 @@ export function audienceOf(source: string): Audience | undefined {
 }
 
 /** The installed library's own root, or `undefined` when there is none to serve. @public */
-export function libraryRoot(repoRoot: string): string | undefined {
+export function resolveLibraryRoot(repoRoot: string): string | undefined {
   const root = resolve(WARDEN_ROOT, "..");
   try {
     // Compared through `realpath`: one side routinely arrives through a symlinked `node_modules` entry.
@@ -40,7 +40,7 @@ function cachedAudience(file: string): Audience | undefined {
   const stat = statSync(file) as { size: number; mtimeMs?: number };
   const key = `${file}:${stat.size}:${stat.mtimeMs ?? 0}`;
   if (AUDIENCES.has(key)) return AUDIENCES.get(key);
-  const audience = audienceOf(readFileSync(file, "utf-8"));
+  const audience = readAudience(readFileSync(file, "utf-8"));
   AUDIENCES.set(key, audience);
   return audience;
 }
@@ -49,8 +49,8 @@ function cachedAudience(file: string): Audience | undefined {
 const SOURCE_DIR = "src";
 
 /** The installed library's consumer-facing documents: its `docs/` and its namespace READMEs. @public */
-export function librarySources(root: string, docsDir = "docs"): SourceDoc[] {
-  const prefix = libraryPrefix(root);
+export function listLibrarySources(root: string, docsDir = "docs"): SourceDoc[] {
+  const prefix = deriveLibraryPrefix(root);
   // A bare filename collides with the canon on six names and `docs/` with the consuming
   // repository's own, so an id is spelled `<package>/<DOC>.md`.
   const docs = collectFiles(root, docsDir, (name) => name.endsWith(".md")).map((entry) => ({
@@ -74,14 +74,14 @@ export interface DependencyOptions {
 }
 
 /** The library root a caller's options resolve to, or `undefined` when none is asked for. @public */
-export function dependencyRootOf(options: DependencyOptions, repoRoot: string): string | undefined {
+export function resolveDependencyRoot(options: DependencyOptions, repoRoot: string): string | undefined {
   if (options.dependencyRoot !== undefined) return options.dependencyRoot;
-  return options.dependency === true ? libraryRoot(repoRoot) : undefined;
+  return options.dependency === true ? resolveLibraryRoot(repoRoot) : undefined;
 }
 
 /** The installed library's `docs/` as a citable directory, or `undefined` when there is no library. @public */
-export function libraryDocsDir(repoRoot: string, docsDir = "docs"): { dir: string; as: string } | undefined {
-  const library = dependencyRootOf({ dependency: true }, repoRoot);
+export function resolveLibraryDocsDir(repoRoot: string, docsDir = "docs"): { dir: string; as: string } | undefined {
+  const library = resolveDependencyRoot({ dependency: true }, repoRoot);
   if (library === undefined) return undefined;
-  return { dir: relative(repoRoot, resolve(library, docsDir)), as: libraryPrefix(library) };
+  return { dir: relative(repoRoot, resolve(library, docsDir)), as: deriveLibraryPrefix(library) };
 }

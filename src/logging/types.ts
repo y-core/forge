@@ -8,7 +8,7 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
 /** Returns true when `level` is at or above `min` in the `debug < info < warn < error` ordering. @public */
-export function levelAtLeast(level: LogLevel, min: LogLevel): boolean {
+export function isLevelAtLeast(level: LogLevel, min: LogLevel): boolean {
   return LEVEL_ORDER[level] >= LEVEL_ORDER[min];
 }
 

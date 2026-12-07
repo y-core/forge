@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing } from "../crypto/keyring/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
@@ -658,7 +658,7 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
 
 describe("createSubmissionPipeline — the rate-limit stage's place in the sequence", () => {
   const CSRF_HEX_KEY = "9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf";
-  const userIdVar = contextVar<string>("pipeline-test.userId");
+  const userIdVar = createContextVar<string>("pipeline-test.userId");
   type LimitedEnv = { SUBMISSIONS?: RateLimit };
 
   let ring: KeyRing;

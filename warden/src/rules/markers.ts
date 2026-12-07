@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { findRuleMarkers, findSplitRuleMarkers } from "../../../src/tooling/gate/checks/design-parse";
 import { parseSections, stripFences } from "../checks/docs";
-import { repoRelative } from "../corpus/source";
+import { deriveRepoRelativePath } from "../corpus/source";
 import type { SourceDoc } from "../types";
 import type { RuleMarkerScan, RuleMarkerSite, SplitRuleMarker } from "./types";
 
@@ -61,7 +61,7 @@ export function collectMarkers(root: string, docs: readonly SourceDoc[]): RuleMa
   const sites: RuleMarkerSite[] = [];
   const split: SplitRuleMarker[] = [];
   for (const doc of docs) {
-    const file = repoRelative(root, doc.file);
+    const file = deriveRepoRelativePath(root, doc.file);
     const unfenced = stripFences(readFileSync(doc.file, "utf-8"));
     const lines = blankCodeSpans(unfenced, " ");
     const judged = blankCodeSpans(unfenced, "x");

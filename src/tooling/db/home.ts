@@ -82,12 +82,12 @@ function standbyDatabase(config: DbConfig): { database: string; dir: string } {
 }
 
 /** The second local database, under `.forge/standby/`, which nothing it does can reach the live state from. @public */
-export function standbyHome(config: DbConfig, io: DbIo): Home {
+export function createStandbyHome(config: DbConfig, io: DbIo): Home {
   return synthesizeHome(config, io, { label: "standby", ...standbyDatabase(config) });
 }
 
 /** The directory a standby database's state is persisted under — what `wrangler --persist-to` takes to reach it. @public */
-export function standbyStatePath(config: DbConfig): string {
+export function deriveStandbyStatePath(config: DbConfig): string {
   return join(standbyDatabase(config).dir, ".wrangler", "state");
 }
 
@@ -98,7 +98,7 @@ export function scratchHome(config: DbConfig, io: DbIo, name: string, database: 
 
 /** The home a target resolves to: the app's for `local`, `remote` and `preview`, a generated one for `standby`. @internal */
 export function resolveHome(config: DbConfig, io: DbIo, auth: CfAuth | null): Home {
-  return config.target.place === "standby" ? standbyHome(config, io) : appHome(config, auth);
+  return config.target.place === "standby" ? createStandbyHome(config, io) : appHome(config, auth);
 }
 
 /** Removes a generated local home's miniflare state, so the next statement starts from an empty database; the app's own home and a deployed one are refused. @internal */

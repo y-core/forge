@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import { rasterizer } from "./peers";
 import type { RasterEntry } from "./types";
 
@@ -10,7 +10,7 @@ export async function buildRasters(rasters: RasterEntry[], publicDir: string): P
   if (rasters.length === 0) return;
   const sharp = await rasterizer("rasters");
   for (const entry of rasters) {
-    const dest = safeJoin(publicDir, entry.to);
+    const dest = joinWithinBase(publicDir, entry.to);
     mkdirSync(dirname(dest), { recursive: true });
     const resize = {
       ...(entry.width !== undefined ? { width: entry.width } : {}),

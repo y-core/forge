@@ -9,9 +9,9 @@ import { sync, syncPlan } from "../sync/sync";
 import { createCatalogueCommand } from "./catalogue";
 import { createCheckCommand } from "./check";
 import { ROOT_FLAG } from "./flags";
-import { DEFAULT_ARCH, placeNatives } from "./natives";
+import { DEFAULT_ARCH, installNativeBindings } from "./natives";
 import { createRulesCommand } from "./rules";
-import { show, SUBJECTS, type Subject } from "./show";
+import { printExample, SUBJECTS, type Subject } from "./show";
 
 /** Builds the `warden` command tree. @public */
 export function createWardenCommands(): CommandBase {
@@ -68,7 +68,7 @@ export function createWardenCommands(): CommandBase {
       description: "Place the editor architecture's prebuilt native bindings into node_modules",
       flags: { arch: { type: "string", description: `Platform-arch to fetch (default: ${DEFAULT_ARCH})` }, root: ROOT_FLAG },
       run: async (_args, flags) => {
-        await placeNatives(resolveRepoRoot(flags.root), flags.arch ?? DEFAULT_ARCH);
+        await installNativeBindings(resolveRepoRoot(flags.root), flags.arch ?? DEFAULT_ARCH);
       },
     }),
   );
@@ -85,7 +85,7 @@ export function createWardenCommands(): CommandBase {
         if (named.length !== 1 || only === undefined) {
           throw new CliError("invalid-args", `name exactly one subject — ${(Object.keys(SUBJECTS) as Subject[]).map((n) => `--${n}`).join(", ")}`);
         }
-        show(only);
+        printExample(only);
       },
     }),
   );

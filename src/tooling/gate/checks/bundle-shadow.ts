@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { blankSourceComments, collectFiles, lineAt, resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { maskSourceComments, collectFiles, findLineAtIndex, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { BundleShadowCheckConfig } from "./types";
 
 const RELATIVE_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'`$]*)\1/g;
@@ -30,14 +30,14 @@ export function validateBundleShadows(
   const shadowOf = (match: RegExpMatchArray) => shadowCandidates(file, match[2] ?? "").find(exists);
   if (![...source.matchAll(RELATIVE_SPECIFIER)].some((match) => shadowOf(match) !== undefined)) return [];
   const findings: Finding[] = [];
-  for (const match of blankSourceComments(source).matchAll(RELATIVE_SPECIFIER)) {
+  for (const match of maskSourceComments(source).matchAll(RELATIVE_SPECIFIER)) {
     const specifier = match[2] ?? "";
     const shadow = shadowOf(match);
     if (shadow === undefined) continue;
     findings.push(
-      fail(`\`${specifier}\` resolves to \`${shadow}\` under Bun, not to the \`.ts\` source beside it`, {
+      createFailure(`\`${specifier}\` resolves to \`${shadow}\` under Bun, not to the \`.ts\` source beside it`, {
         file,
-        line: lineAt(source, match.index),
+        line: findLineAtIndex(source, match.index),
         detail: [
           "Bun loads a `.mjs`, `.js` or `.cjs` ahead of the `.ts` for an extensionless import inside `node_modules`, so the module runs twice with separate state",
           `rename it \`${posix.basename(shadow, posix.extname(shadow))}.node${posix.extname(shadow)}\`, which no extensionless specifier can reach`,
@@ -67,7 +67,7 @@ export function checkBundleShadows(config: BundleShadowCheckConfig): CheckResult
   const unresolved = unresolvedSourceEntries(config.root, config.sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
   const files = resolveSources(config.root, config.sources, (name) => name.endsWith(".ts") || name.endsWith(".tsx"));
-  if (files.length === 0) return scannedNothing(`\`${config.sources.join("`, `")}\` matched no \`.ts\` or \`.tsx\` file`, "bundle-shadow");
+  if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no \`.ts\` or \`.tsx\` file`, "bundle-shadow");
 
   const exists = shadowingFiles(config.root);
   const findings = files.flatMap((file) => validateBundleShadows(config.root, file, readFileSync(resolve(config.root, file), "utf-8"), exists));

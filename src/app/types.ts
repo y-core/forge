@@ -293,7 +293,7 @@ export interface PageMeta {
   readonly extra?: readonly MetaTag[];
 }
 
-/** What `metaTags` needs from the request. @public */
+/** What `renderMetaTags` needs from the request. @public */
 export interface MetaOptions {
   /** This request's CSP nonce, from `getNonce(c)`; without it `jsonLd` renders no script. */
   readonly nonce?: string;

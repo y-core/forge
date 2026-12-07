@@ -1,7 +1,7 @@
 import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
-import { safeRedirectPath } from "../../http/redirect-path";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { announce } from "../../ui/client/announce";
-import { ownerWindow } from "../../ui/client/dom";
+import { readOwnerWindow } from "../../ui/client/dom";
 import {
   PASSKEY,
   PASSKEY_CSRF_HEADER_ATTR,
@@ -157,7 +157,7 @@ export function passkeyPrfOutput(credential: PublicKeyCredential): Uint8Array<Ar
 }
 
 /** Hands the page each verified ceremony's PRF output before it navigates; the last handler registered wins. @public */
-export function onPasskeyPrf(handler: PasskeyPrfHandler): () => void {
+export function registerPasskeyPrfHandler(handler: PasskeyPrfHandler): () => void {
   prfHandler = handler;
   return () => {
     if (prfHandler === handler) prfHandler = null;
@@ -263,7 +263,7 @@ export async function runPasskeyCeremony(
   // The target reached the controller on a server-rendered attribute, which is not a trust boundary:
   // the value may have been assembled from a query parameter on the way out.
   signal?.throwIfAborted();
-  realm.navigate(safeRedirectPath(ceremony.redirect, PASSKEY_REDIRECT_FALLBACK));
+  realm.navigate(sanitizeRedirectPath(ceremony.redirect, PASSKEY_REDIRECT_FALLBACK));
   return { mode };
 }
 
@@ -296,7 +296,7 @@ export function mountPasskey(root: HTMLElement): () => void {
   const status = findRef(root, PASSKEY.status);
   const unsupported = findRef(root, PASSKEY.unsupported);
   const nickname = findRef(root, PASSKEY.nickname) as HTMLInputElement | null;
-  const realm = realmOf(ownerWindow(root));
+  const realm = realmOf(readOwnerWindow(root));
 
   const report = (outcome: PasskeyOutcomeDetail) => {
     const failed = outcome.reason !== undefined;

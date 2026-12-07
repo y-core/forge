@@ -19,7 +19,7 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
-import { fakeAuthD1 } from "../../testing/auth-fakes";
+import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { mapHandler } from "../../testing/route";
 import type { FakeAuthFactor } from "../../testing/types";
 import { AuthStoreError } from "../errors";
@@ -1606,9 +1606,9 @@ interface Stored {
   readonly refuseListing?: boolean;
 }
 
-/** Options over the real factor and credential stores on one `fakeAuthD1` account holding `held`, each factor listing its rows through them and the recovery-code one counting four codes in memory. */
+/** Options over the real factor and credential stores on one `createFakeAuthD1` account holding `held`, each factor listing its rows through them and the recovery-code one counting four codes in memory. */
 function storedOptions(held: readonly FakeAuthFactor[], { offered = ["totp-app"], refuseListing = false }: Stored = {}) {
-  const db = fakeAuthD1([{ id: STORED_USER, email: "grace@example.com", factors: held }]);
+  const db = createFakeAuthD1([{ id: STORED_USER, email: "grace@example.com", factors: held }]);
   const client = createD1Client(db as never);
   const enrolments = createFactorStore(client);
   const listing = <kind extends AuthSecondFactorKind | "recovery-code">(kind: kind): EnrollableFactorService<kind> =>

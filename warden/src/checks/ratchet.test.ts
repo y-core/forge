@@ -6,8 +6,8 @@ import { join, resolve } from "node:path";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import type { CheckResult } from "../../../src/tooling/gate/types";
 import type { RegisteredRule, RuleDetector } from "../rules/types";
-import { ratchetStep } from "../steps";
-import { checkRatchet, type RatchetBaseline, tightenRatchet } from "./ratchet";
+import { createRatchetStep } from "../steps";
+import { checkRatchet, type RatchetBaseline, computeRatchetBaseline } from "./ratchet";
 
 const REPO = resolve(import.meta.dir, "../../..");
 
@@ -86,7 +86,7 @@ describe("checkRatchet()", () => {
   });
 
   it("tightens to the counted rules, guidance excluded", () => {
-    const tightened = tightenRatchet(BASELINE, [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" })]);
+    const tightened = computeRatchetBaseline(BASELINE, [LINTED, REVIEWED, rule("forge-c", { kind: "guidance" })]);
 
     expect(tightened.ok && tightened.data.rules).toEqual({ total: 2, reviewOnly: 1 });
   });
@@ -98,38 +98,38 @@ describe("checkRatchet()", () => {
   });
 });
 
-describe("tightenRatchet()", () => {
+describe("computeRatchetBaseline()", () => {
   it("writes the rule counts alone", () => {
-    expect(tightenRatchet(BASELINE, [LINTED, REVIEWED])).toEqual({ ok: true, data: { rules: { total: 2, reviewOnly: 1 } } });
+    expect(computeRatchetBaseline(BASELINE, [LINTED, REVIEWED])).toEqual({ ok: true, data: { rules: { total: 2, reviewOnly: 1 } } });
   });
 
   it("records the rule counts where the share fell", () => {
-    const tightened = tightenRatchet(BASELINE, [LINTED, LINTED, REVIEWED]);
+    const tightened = computeRatchetBaseline(BASELINE, [LINTED, LINTED, REVIEWED]);
 
     expect(tightened.ok && tightened.data.rules).toEqual({ total: 3, reviewOnly: 1 });
   });
 
   it("errs where the share rose, recording nothing", () => {
-    const tightened = tightenRatchet(BASELINE, [REVIEWED]);
+    const tightened = computeRatchetBaseline(BASELINE, [REVIEWED]);
 
     expect(tightened.ok).toBe(false);
     expect(!tightened.ok && tightened.error).toContain("only tightens");
   });
 
   it("seeds a baseline from the current counts where there is none", () => {
-    expect(tightenRatchet(undefined, [REVIEWED])).toEqual({ ok: true, data: { rules: { total: 1, reviewOnly: 1 } } });
+    expect(computeRatchetBaseline(undefined, [REVIEWED])).toEqual({ ok: true, data: { rules: { total: 1, reviewOnly: 1 } } });
   });
 });
 
-describe("ratchetStep()", () => {
+describe("createRatchetStep()", () => {
   const files = {
     "canon/shared/AGENT_GUIDE.md": "Canon prose.\n",
     "docs/RULES.md": ["## 1. Rules", "", "<!-- rule:forge-a --> Because tokens theme.", ""].join("\n"),
     "config/rules.config.ts": `export default [{ id: "forge-a", statement: "Never do a.", detectors: [{ kind: "review" }] }];\n`,
   };
 
-  function step(root: string): ReturnType<typeof ratchetStep> {
-    return ratchetStep({
+  function step(root: string): ReturnType<typeof createRatchetStep> {
+    return createRatchetStep({
       root,
       kind: "libs",
       trees: ["shared", "libs", "apps"],

@@ -1,13 +1,13 @@
 import { posix, relative, resolve } from "node:path";
 
 import { loadConfig } from "../../assets/config";
-import { iconTarget } from "../../assets/icons";
+import { resolveIconTarget } from "../../assets/icons";
 import { deployRoot } from "../../assets/paths";
 import { SERVICE_WORKER_FILE } from "../../assets/service-worker";
 import { SITE_OUTPUTS } from "../../assets/types";
 import { listDeployments } from "../../cf/config/environment";
 import type { WranglerAssetsConfig } from "../../cf/types";
-import { checkResult, fail, warn } from "../finding";
+import { checkResult, createFailure, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { AssetRootCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -44,7 +44,7 @@ function judgeAssets(
   };
 
   const icons = resolved.icons;
-  if (icons) for (const output of icons.outputs) record(iconTarget(icons, output).dir, output.file, "icons.outputs");
+  if (icons) for (const output of icons.outputs) record(resolveIconTarget(icons, output).dir, output.file, "icons.outputs");
   for (const file of resolved.site ? SITE_OUTPUTS : []) record(resolved.site?.outDir ?? "", file, "site");
   if (resolved.js.serviceWorker !== null) record(deployRoot(root, resolved.paths.publicDir), SERVICE_WORKER_FILE, "js.serviceWorker");
 
@@ -61,7 +61,7 @@ function judgeAssets(
     const dir = posix.dirname(path);
     const rule = dir === "/" ? path : `${dir}/*`;
     findings.push(
-      fail(`\`${path}\` is written to the asset tree by \`${step}\` but \`${key}\` does not exclude it`, {
+      createFailure(`\`${path}\` is written to the asset tree by \`${step}\` but \`${key}\` does not exclude it`, {
         file: workerConfig,
         detail: [`add "!${rule}" to ${prefix}assets.run_worker_first`],
       }),
@@ -71,7 +71,7 @@ function judgeAssets(
   for (const rule of [...excluded].sort()) {
     if (rule.endsWith("*") || emitted.has(rule)) continue;
     findings.push(
-      warn(`\`!${rule}\` excludes a path no build step writes to the asset root`, {
+      createWarning(`\`!${rule}\` excludes a path no build step writes to the asset root`, {
         file: workerConfig,
         detail: ["remove it, or leave it if a hand-authored file lives there"],
       }),

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
 import { ESC } from "./ansi";
-import { ansi256To16, COLOR_NAMES, createAnsiCodes, hexToRgb, rgbToAnsi256, STYLE_NAMES } from "./codes";
+import { convertAnsi256To16, COLOR_NAMES, createAnsiCodes, convertHexToRgb, convertRgbToAnsi256, STYLE_NAMES } from "./codes";
 import type { AnsiColor } from "./types";
 
 const NONE = { open: "", close: "" };
 const code = (open: string | number, close: number) => ({ open: `${ESC}[${open}m`, close: `${ESC}[${close}m` });
 
-describe("hexToRgb", () => {
+describe("convertHexToRgb", () => {
   for (const [input, expected] of [
     ["#ff0000", [255, 0, 0]],
     ["ff0000", [255, 0, 0]],
@@ -19,18 +19,18 @@ describe("hexToRgb", () => {
     ["#ffffff", [255, 255, 255]],
   ] as const) {
     it(`reads ${input} as ${expected.join(",")}`, () => {
-      expect(hexToRgb(input)).toEqual([...expected]);
+      expect(convertHexToRgb(input)).toEqual([...expected]);
     });
   }
 
   for (const input of ["", "#", "#ff00", "#gggggg", "#1234567", "rebeccapurple", "  #ff0000  "]) {
     it(`falls back to black on ${JSON.stringify(input)}`, () => {
-      expect(hexToRgb(input)).toEqual([0, 0, 0]);
+      expect(convertHexToRgb(input)).toEqual([0, 0, 0]);
     });
   }
 });
 
-describe("rgbToAnsi256", () => {
+describe("convertRgbToAnsi256", () => {
   for (const [r, g, b, expected] of [
     [0, 0, 0, 16],
     [7, 7, 7, 16],
@@ -44,12 +44,12 @@ describe("rgbToAnsi256", () => {
     [0, 0, 255, 21],
   ] as const) {
     it(`maps rgb(${r}, ${g}, ${b}) to ${expected}`, () => {
-      expect(rgbToAnsi256(r, g, b)).toBe(expected);
+      expect(convertRgbToAnsi256(r, g, b)).toBe(expected);
     });
   }
 });
 
-describe("ansi256To16", () => {
+describe("convertAnsi256To16", () => {
   for (const [input, expected] of [
     [0, 30],
     [7, 37],
@@ -63,7 +63,7 @@ describe("ansi256To16", () => {
     [255, 37],
   ] as const) {
     it(`maps palette entry ${input} to ${expected}`, () => {
-      expect(ansi256To16(input)).toBe(expected);
+      expect(convertAnsi256To16(input)).toBe(expected);
     });
   }
 });

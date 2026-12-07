@@ -1,7 +1,7 @@
-import { checkResult, scannedNothing, warn } from "../../../src/tooling/gate/finding";
+import { checkResult, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
-import { type DependencyOptions, dependencyRootOf } from "../corpus/dependency";
-import { fnv1a } from "../corpus/hash";
+import { type DependencyOptions, resolveDependencyRoot } from "../corpus/dependency";
+import { hashFnv1a } from "../corpus/hash";
 import { discover } from "../corpus/source";
 import { load } from "../index/build";
 import { ruleStatements } from "../rules/render";
@@ -58,8 +58,8 @@ export interface DuplicatePair {
 }
 
 /** Every pair at or above the threshold, classified and ordered exactly as the check reports them. @public */
-export function duplicatePairs(config: DuplicateCheckConfig): DuplicatePair[] {
-  const dependencyRoot = dependencyRootOf(config, config.root);
+export function findDuplicatePairs(config: DuplicateCheckConfig): DuplicatePair[] {
+  const dependencyRoot = resolveDependencyRoot(config, config.root);
   const sources = discover(config.root, config.kind, {
     ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
     ...(config.canonRoot === undefined ? {} : { canonRoot: config.canonRoot }),
@@ -76,7 +76,7 @@ export function duplicatePairs(config: DuplicateCheckConfig): DuplicatePair[] {
 /** Reports two sections that say the same thing, which the single-home rule forbids. @public */
 export function checkDuplicates(config: DuplicateCheckConfig): CheckResult {
   const threshold = config.threshold ?? THRESHOLD;
-  const dependencyRoot = dependencyRootOf(config, config.root);
+  const dependencyRoot = resolveDependencyRoot(config, config.root);
   const sources = discover(config.root, config.kind, {
     ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
     ...(config.canonRoot === undefined ? {} : { canonRoot: config.canonRoot }),
@@ -84,7 +84,7 @@ export function checkDuplicates(config: DuplicateCheckConfig): CheckResult {
   });
 
   if (sources.length === 0) {
-    return scannedNothing("discovery found no document to compare — the corpus roots are wrong", "warden:duplicates", "read");
+    return createEmptyScanResult("discovery found no document to compare — the corpus roots are wrong", "warden:duplicates", "read");
   }
 
   const statements = ruleStatements({ root: config.root, kind: config.kind, ...(dependencyRoot === undefined ? {} : { dependencyRoot }) });
@@ -96,9 +96,10 @@ export function checkDuplicates(config: DuplicateCheckConfig): CheckResult {
   const findings: Finding[] = pairs
     .slice(0, CAP)
     .map((pair) =>
-      warn(`\`${pair.a.id}\` and \`${pair.b.id}\` overlap ${pair.score.toFixed(3)} — one of them should narrow the other, not restate it`, {
-        file: pair.a.path,
-      }),
+      createWarning(
+        `\`${pair.a.id}\` and \`${pair.b.id}\` overlap ${pair.score.toFixed(3)} — one of them should narrow the other, not restate it`,
+        { file: pair.a.path },
+      ),
     );
 
   const suppressed = pairs.length - findings.length;
@@ -117,7 +118,7 @@ function shingle(sources: Parameters<typeof load>[0], statements: ReadonlyMap<st
       const words = chunk.searchBody.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
       const shingles = new Set<number>();
       for (let i = 0; i + WIDTH <= words.length; i++) {
-        shingles.add(Number.parseInt(fnv1a(words.slice(i, i + WIDTH).join(" ")), 16));
+        shingles.add(Number.parseInt(hashFnv1a(words.slice(i, i + WIDTH).join(" ")), 16));
       }
       if (shingles.size >= FLOOR) sections.push({ id: chunk.id, path: entry.doc.path, corpus: entry.doc.corpus, shingles });
     }

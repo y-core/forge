@@ -1,6 +1,6 @@
 import { defineRules } from "../../define";
 
-const RESPONSE_BUILDER = String.raw`\bnew Response\(|\bResponse\.(?:json|redirect|error)\(|\b(?:html|fragment|json|problem|pdf|createRedirect|rebuild)Response\(`;
+const RESPONSE_BUILDER = String.raw`\bnew Response\(|\bResponse\.(?:json|redirect|error)\(|\b(?:create(?:Html|Fragment|Json|Pdf|Redirect)|problem|rebuild)Response\(`;
 
 export default defineRules([
   {
@@ -82,8 +82,8 @@ export default defineRules([
         level: "warn",
         triage: "A stack handed to a logger is fine; one that reaches a response body, a rendered view or a header is the defect.",
         examples: {
-          hits: [["src/app/handlers.ts", "return htmlResponse(renderError(error.stack), 500);"]],
-          passes: [["src/app/handlers.ts", 'return htmlResponse(renderError("Something went wrong."), 500);']],
+          hits: [["src/app/handlers.ts", "return createHtmlResponse(renderError(error.stack), 500);"]],
+          passes: [["src/app/handlers.ts", 'return createHtmlResponse(renderError("Something went wrong."), 500);']],
         },
       },
     ],
@@ -100,7 +100,7 @@ export default defineRules([
         triage:
           "A service whose contract is to hand back an upstream body, such as a cache wrapper returning the stored `Response`, is fine; one that builds the response the user sees is the defect.",
         examples: {
-          hits: [["src/services/mail.ts", 'if (!sent.ok) return fragmentResponse(renderError("Try again later."), 503);']],
+          hits: [["src/services/mail.ts", 'if (!sent.ok) return createFragmentResponse(renderError("Try again later."), 503);']],
           passes: [["src/services/mail.ts", "if (!sent.ok) return err(sent.error);"]],
         },
       },
@@ -119,7 +119,7 @@ export default defineRules([
           "A status a view prints as text, such as an error page's heading, is fine; a view that builds the `Response` or sets its status is the defect.",
         examples: {
           hits: [
-            ["src/views/error.tsx", "return htmlResponse(<ErrorPage message={message} />, 404);"],
+            ["src/views/error.tsx", "return createHtmlResponse(<ErrorPage message={message} />, 404);"],
             ["src/views/error.tsx", "return { body: markup, status: 422 };"],
           ],
           passes: [["src/views/error.tsx", "return <ErrorPage message={message} />;"]],
@@ -139,8 +139,8 @@ export default defineRules([
         triage:
           "A `500` that is no status, such as a length limit or a price, is fine; a caught service failure answered with `500` is the defect.",
         examples: {
-          hits: [["src/controllers/contact.ts", 'return fragmentResponse(renderError("Please try again later."), 500);']],
-          passes: [["src/controllers/contact.ts", 'return fragmentResponse(renderError("Please try again later."), 503);']],
+          hits: [["src/controllers/contact.ts", 'return createFragmentResponse(renderError("Please try again later."), 500);']],
+          passes: [["src/controllers/contact.ts", 'return createFragmentResponse(renderError("Please try again later."), 503);']],
         },
       },
     ],

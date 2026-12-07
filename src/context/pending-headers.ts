@@ -1,8 +1,8 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "./accessor";
+import { createContextVar } from "./accessor";
 
-const pendingHeadersCtx = contextVar<Headers>("__pendingResponseHeaders");
+const pendingHeadersCtx = createContextVar<Headers>("__pendingResponseHeaders");
 
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 function pendingHeaders(context: RequestContext<any, any>): Headers {
@@ -46,6 +46,26 @@ export function replacePendingCookie(context: RequestContext<any, any>, setCooki
   headers.append("set-cookie", setCookie);
 }
 
+function varyTokens(value: string | null): string[] {
+  if (value === null) return [];
+  return value
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token !== "");
+}
+
+/** Appends each queued `Vary` token not already named, compared case-insensitively. */
+function appendVaryTokens(headers: Headers, queued: string): void {
+  const tokens = varyTokens(headers.get("vary"));
+  const named = new Set(tokens.map((token) => token.toLowerCase()));
+  for (const token of varyTokens(queued)) {
+    if (named.has(token.toLowerCase())) continue;
+    named.add(token.toLowerCase());
+    tokens.push(token);
+  }
+  if (tokens.length > 0) headers.set("vary", tokens.join(", "));
+}
+
 /** The response's headers with this request's queued ones folded in, or `null` when none are queued. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant
 export function mergePendingHeaders(context: RequestContext<any, any>, response: Response): Headers | null {
@@ -59,7 +79,7 @@ export function mergePendingHeaders(context: RequestContext<any, any>, response:
   for (const [name, value] of pending.entries()) {
     if (name === "set-cookie") continue;
     if (name === "vary") {
-      headers.append(name, value);
+      appendVaryTokens(headers, value);
       continue;
     }
     const own = name === "content-security-policy" ? response.headers.get(name) : null;

@@ -5,9 +5,9 @@ description: "The design consequences of swapping fragments: what a partial upda
 
 # HTMX surfaces
 
-This page states the _design_ consequences of swapping fragments, for an author who designs a swap target. The API — `hxAttrs`, `hxHeaders`, the
-pattern helpers, `isPartial` for choosing between a page and a fragment, the trust posture on selector-valued attributes — belongs to
-[`HTMX.md`][h] and `src/render/htmx/README.md`, and is not restated here.
+This page states the _design_ consequences of swapping fragments, for an author who designs a swap target. The API — `createHxAttrs`,
+`createHxHeaders`, the pattern helpers, `isPartial` for choosing between a page and a fragment, the trust posture on selector-valued attributes —
+belongs to [`HTMX.md`][h] and `src/render/htmx/README.md`, and is not restated here.
 
 The one idea everything below follows from: **a swapped region is a surface, not a hole.** It is rendered by its own handler, it can be requested
 directly, and it arrives in a page that was laid out before its content was known. Each of those facts is a design obligation.
@@ -54,18 +54,18 @@ Which placeholder a wait takes, and that it occupies the box the result will, ar
 and a reader who is clicking on something below it hits the wrong target. The placeholder gives the region a height before any request goes out.
 
 ```tsx
-import { liveSearch } from "@y-core/forge/render/htmx";
+import { createLiveSearchAttrs } from "@y-core/forge/render/htmx";
 import { Input, Skeleton } from "@y-core/forge/ui/core";
 
 // Wrong — the target empties on request, so the page jumps twice per search keystroke.
-<Input name="q" {...liveSearch({ get: "/search", target: "#results" })} />;
+<Input name="q" {...createLiveSearchAttrs({ get: "/search", target: "#results" })} />;
 <div id="results" />;
 
 // Costs: every debounced keystroke reflows the page below the results, and a reader who cannot see
 // the spinner has no signal at all.
 
 // Right — the box is held open at the shape of what is coming, and the wait is announced once.
-<Input name="q" {...liveSearch({ get: "/search", target: "#results" })} />;
+<Input name="q" {...createLiveSearchAttrs({ get: "/search", target: "#results" })} />;
 <div id="results" class="min-h-48 space-y-2" aria-busy="false">
   <Skeleton class="h-16 w-full" />
   <Skeleton class="h-16 w-full" />
@@ -80,15 +80,15 @@ import { Input, Skeleton } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-htmx-indicator-on-control --> The reader looks at the control they clicked. A spinner two hundred pixels away, in a region they
 are not looking at, does not reach them.
 
-<!-- rule:forge-ui-htmx-disable-inflight --> `formSubmit` defaults `disable` to `"this"`, so an HTMX form built with it already blocks a double
-submit. A form built by hand without `disable` is the common cause of two records from one submit.
+<!-- rule:forge-ui-htmx-disable-inflight --> `createFormSubmitAttrs` defaults `disable` to `"this"`, so an HTMX form built with it already blocks a
+double submit. A form built by hand without `disable` is the common cause of two records from one submit.
 
 | The wait is for… | Indicator goes on | Placeholder |
 | --- | --- | --- |
 | A form submission | the submitting `Button` (`disable: "this"`) | none — the control's own state is the signal |
 | A region of content loading | the region | `Skeleton` at the incoming shape |
 | A live search | the search `Input`'s row | `Skeleton` rows in the reserved result box |
-| An appended page (`infiniteScroll`) | the sentinel at the list's end | `Skeleton` row where the next item lands |
+| An appended page (`createInfiniteScrollAttrs`) | the sentinel at the list's end | `Skeleton` row where the next item lands |
 | A background action with no visible target | nothing on the page | `FlashOob` on completion |
 
 ---
@@ -108,9 +108,9 @@ target as it was ([`UI_CLIENT_RUNTIME.md`][ucr-4a] §4a), so a refusal the reade
 <!-- rule:forge-ui-htmx-oob-scoped --> An out-of-band selector picks its target in the browser. Handlers that write the same id therefore create
 an undeclared order dependency.
 
-<!-- rule:forge-ui-htmx-append-not-replace --> `infiniteScroll` defaults to a `beforeend` swap, so the next page adds rows after the ones on screen.
-A re-render of the whole collection rebuilds the rows that the reader already has, and their scroll position and focus go with them. A changed
-sort or filter moves every row, so there the whole list is the region that changed.
+<!-- rule:forge-ui-htmx-append-not-replace --> `createInfiniteScrollAttrs` defaults to a `beforeend` swap, so the next page adds rows after the ones
+on screen. A re-render of the whole collection rebuilds the rows that the reader already has, and their scroll position and focus go with them. A
+changed sort or filter moves every row, so there the whole list is the region that changed.
 
 ---
 
@@ -125,11 +125,11 @@ loses its position. This design defect is prevented at layout time; a patch afte
 field, or target the row's content, not the row.
 
 ```tsx
-import { formSubmit, SWAP } from "@y-core/forge/render/htmx";
+import { createFormSubmitAttrs, SWAP } from "@y-core/forge/render/htmx";
 import { Button, Form, Input } from "@y-core/forge/ui/core";
 
 // Wrong — outerHTML on the form replaces the submit button the reader just pressed.
-<Form {...formSubmit({ post: "/subscribe", target: "#subscribe-form" })} id="subscribe-form">
+<Form {...createFormSubmitAttrs({ post: "/subscribe", target: "#subscribe-form" })} id="subscribe-form">
   <Input name="email" type="email" />
   <Button type="submit">Subscribe</Button>
 </Form>;
@@ -138,7 +138,7 @@ import { Button, Form, Input } from "@y-core/forge/ui/core";
 // back through the whole page to reach the error message about their own email address.
 
 // Right — the form stays; only the region that reports on it is swapped.
-<Form {...formSubmit({ post: "/subscribe", target: "#subscribe-result", swap: SWAP.innerHtml })}>
+<Form {...createFormSubmitAttrs({ post: "/subscribe", target: "#subscribe-result", swap: SWAP.innerHtml })}>
   <Input name="email" type="email" />
   <Button type="submit">Subscribe</Button>
 </Form>;

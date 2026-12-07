@@ -1,4 +1,4 @@
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Step } from "../types";
 
 const BUILDS = /^(esbuild|tsc|tsup|rollup|vite|webpack)$|^build(:|$)/;
@@ -10,7 +10,7 @@ export function checkNoBuild(steps: readonly Step[]): CheckResult {
     return tool === undefined
       ? []
       : [
-          fail(`row \`${step.label}\` runs \`${tool}\` — the library is consumed as raw TypeScript, so no gate step builds it`, {
+          createFailure(`row \`${step.label}\` runs \`${tool}\` — the library is consumed as raw TypeScript, so no gate step builds it`, {
             rule: "forge-gate-no-build-step",
           }),
         ];

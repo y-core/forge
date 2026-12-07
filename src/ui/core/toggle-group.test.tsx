@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import type { Size } from "../contracts/types";
 import { ToggleGroup } from "./toggle-group";
@@ -23,7 +23,7 @@ describe("ToggleGroup", () => {
   });
 
   it("root is a fieldset carrying the scope its roving focus resumes from", async () => {
-    expect(attrsOf(await render(<ToggleGroup label='Projection' data-ref='projection-group' />))).toEqual({
+    expect(readAttributes(await render(<ToggleGroup label='Projection' data-ref='projection-group' />))).toEqual({
       "data-slot": "toggle-group",
       "data-scope": "toggle-group",
       "data-orientation": "horizontal",
@@ -33,18 +33,18 @@ describe("ToggleGroup", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<ToggleGroup label='Alignment' class='extra-root' />)).at(-1)).toBe("extra-root");
+    expect(readClasses(await render(<ToggleGroup label='Alignment' class='extra-root' />)).at(-1)).toBe("extra-root");
   });
 
   it("stacks a vertical group rather than laying a second axis over the horizontal one", async () => {
     expect(
-      variantClasses(await render(<ToggleGroup label='Alignment' orientation='vertical' />), await render(<ToggleGroup label='Alignment' />)),
+      diffClasses(await render(<ToggleGroup label='Alignment' orientation='vertical' />), await render(<ToggleGroup label='Alignment' />)),
     ).toEqual({ added: ["flex-col"], dropped: [] });
   });
 
   it("gives the group neither a role nor an aria-orientation, on either axis", async () => {
     for (const orientation of ["horizontal", "vertical"] as const) {
-      expect(attrsOf(await render(<ToggleGroup orientation={orientation} label='Projection' />))).toEqual({
+      expect(readAttributes(await render(<ToggleGroup orientation={orientation} label='Projection' />))).toEqual({
         "data-slot": "toggle-group",
         "data-scope": "toggle-group",
         "data-orientation": orientation,
@@ -54,7 +54,7 @@ describe("ToggleGroup", () => {
   });
 
   it("type=multiple marks the group, which is what makes its items checkboxes and mounts roving focus", async () => {
-    expect(attrsOf(await render(<ToggleGroup label='Alignment' type='multiple' />))).toEqual({
+    expect(readAttributes(await render(<ToggleGroup label='Alignment' type='multiple' />))).toEqual({
       "aria-label": "Alignment",
       "data-slot": "toggle-group",
       "data-scope": "toggle-group",
@@ -85,12 +85,12 @@ describe("ToggleGroup.Item", () => {
   it("wraps a real radio the label hides, so a bare group submits with no script", async () => {
     const html = await item({ name: "view", value: "perspective", children: "Label" });
 
-    expect(attrsOf(html, ITEM_INPUT)).toEqual({ "data-slot": "toggle-group-input", type: "radio", name: "view", value: "perspective" });
-    expect(classesOf(html, ITEM_INPUT)).toEqual(["sr-only"]);
+    expect(readAttributes(html, ITEM_INPUT)).toEqual({ "data-slot": "toggle-group-input", type: "radio", name: "view", value: "perspective" });
+    expect(readClasses(html, ITEM_INPUT)).toEqual(["sr-only"]);
   });
 
   it("type=multiple renders a checkbox instead, so several items can be chosen at once", async () => {
-    expect(attrsOf(await item({ name: "overlay", value: "grid", type: "multiple", pressed: true, children: "Grid" }), ITEM_INPUT)).toEqual({
+    expect(readAttributes(await item({ name: "overlay", value: "grid", type: "multiple", pressed: true, children: "Grid" }), ITEM_INPUT)).toEqual({
       "data-slot": "toggle-group-input",
       type: "checkbox",
       name: "overlay",
@@ -105,22 +105,22 @@ describe("ToggleGroup.Item", () => {
     const pressed = await item({ name: "n", value: "v", pressed: true, children: "X" });
     const unpressed = await item({ name: "n", value: "v", children: "X" });
 
-    expect(attrsOf(pressed, ITEM_INPUT)).toEqual({ ...attrsOf(unpressed, ITEM_INPUT), checked: "" });
-    expect(attrsOf(pressed)).toEqual(attrsOf(unpressed));
-    expect(classesOf(pressed)).toEqual(classesOf(unpressed));
+    expect(readAttributes(pressed, ITEM_INPUT)).toEqual({ ...readAttributes(unpressed, ITEM_INPUT), checked: "" });
+    expect(readAttributes(pressed)).toEqual(readAttributes(unpressed));
+    expect(readClasses(pressed)).toEqual(readClasses(unpressed));
   });
 
   it("takes core/Button's box at the size the caller names, swapping the sm default out rather than layering on it", async () => {
     const small = await item({ name: "n", value: "v", children: "X" });
 
     for (const { size, added, dropped } of ITEM_SIZES) {
-      expect(variantClasses(await item({ name: "n", value: "v", size, children: "X" }), small)).toEqual({ added, dropped });
+      expect(diffClasses(await item({ name: "n", value: "v", size, children: "X" }), small)).toEqual({ added, dropped });
     }
   });
 
   it("spreads delegation and test attributes onto the input, where a controller reads them", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await item({ name: "n", value: "v", "data-on-click": "cameraMode", "data-ref": "cam-perspective", title: "Perspective", children: "P" }),
         ITEM_INPUT,
       ),
@@ -138,8 +138,8 @@ describe("ToggleGroup.Item", () => {
   it("keeps its own slot token ahead of one handed down through props", async () => {
     const html = await item({ name: "n", value: "v", "data-slot": "rail-tool" });
 
-    expect(attrOf(html, "data-slot")).toBe("toggle-group-item");
-    expect(attrOf(html, "data-slot", 'type="radio"')).toBe("toggle-group-input rail-tool");
+    expect(readAttribute(html, "data-slot")).toBe("toggle-group-item");
+    expect(readAttribute(html, "data-slot", 'type="radio"')).toBe("toggle-group-input rail-tool");
   });
 
   it("renders a whole group in one tree, the shared name binding its items into one choice", async () => {
@@ -154,7 +154,7 @@ describe("ToggleGroup.Item", () => {
       </ToggleGroup>,
     );
 
-    expect([...html.matchAll(/<input[^>]*>/g)].map((match) => attrsOf(match[0] as string))).toEqual([
+    expect([...html.matchAll(/<input[^>]*>/g)].map((match) => readAttributes(match[0] as string))).toEqual([
       { "data-slot": "toggle-group-input", type: "radio", name: "view", value: "perspective", checked: "" },
       { "data-slot": "toggle-group-input", type: "radio", name: "view", value: "parallel" },
     ]);
@@ -162,7 +162,7 @@ describe("ToggleGroup.Item", () => {
 });
 
 describe("ToggleGroup — the root's type reaches its items", () => {
-  const inputTypes = (html: string) => [...html.matchAll(/<input[^>]*>/g)].map((match) => attrOf(match[0] as string, "type"));
+  const inputTypes = (html: string) => [...html.matchAll(/<input[^>]*>/g)].map((match) => readAttribute(match[0] as string, "type"));
 
   it("renders checkboxes under type=multiple without each item repeating it", async () => {
     const html = await render(

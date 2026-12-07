@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { bumpSemVer, compareSemVer, formatSemVer, isGreaterThan, parseSemVer } from "./semver";
+import { incrementSemVer, compareSemVer, formatSemVer, isGreaterThan, parseSemVer } from "./semver";
 
 describe("parseSemVer()", () => {
   it("parses a plain three-part version", () => {
@@ -86,16 +86,16 @@ describe("isGreaterThan()", () => {
   });
 });
 
-describe("bumpSemVer()", () => {
+describe("incrementSemVer()", () => {
   it("bumps patch and keeps major/minor", () => {
-    expect(bumpSemVer({ major: 1, minor: 2, patch: 3 }, "patch")).toEqual({ major: 1, minor: 2, patch: 4 });
+    expect(incrementSemVer({ major: 1, minor: 2, patch: 3 }, "patch")).toEqual({ major: 1, minor: 2, patch: 4 });
   });
 
   it("bumps minor and resets patch", () => {
-    expect(bumpSemVer({ major: 1, minor: 2, patch: 3 }, "minor")).toEqual({ major: 1, minor: 3, patch: 0 });
+    expect(incrementSemVer({ major: 1, minor: 2, patch: 3 }, "minor")).toEqual({ major: 1, minor: 3, patch: 0 });
   });
 
   it("bumps major and resets minor and patch", () => {
-    expect(bumpSemVer({ major: 1, minor: 2, patch: 3 }, "major")).toEqual({ major: 2, minor: 0, patch: 0 });
+    expect(incrementSemVer({ major: 1, minor: 2, patch: 3 }, "major")).toEqual({ major: 2, minor: 0, patch: 0 });
   });
 });

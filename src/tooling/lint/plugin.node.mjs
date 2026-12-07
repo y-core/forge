@@ -258,7 +258,7 @@ var MODERN_CSS_CITED_RULES = {
   }
 };
 var REPORTED = { ...MODERN_CSS_RULES, ...MODERN_CSS_CITED_RULES };
-function modernCssRule(id) {
+function getModernCssRule(id) {
   return REPORTED[id];
 }
 
@@ -283,7 +283,7 @@ var PRESENCE_ATTRS = new Set(PRESENCE_STATES.map((state) => `data-${state}`));
 var a11yAriaBesideData = defineLintRule("forge-ui-a11y-aria-beside-data", {
   meta: {
     type: "problem",
-    docs: { description: "A state hook is emitted through `stateAttrs`, so its `aria-*` counterpart is never written alone." }
+    docs: { description: "A state hook is emitted through `createStateAttrs`, so its `aria-*` counterpart is never written alone." }
   },
   create(_context, report) {
     return {
@@ -291,7 +291,7 @@ var a11yAriaBesideData = defineLintRule("forge-ui-a11y-aria-beside-data", {
         const name = node.name?.name ?? "";
         if (!PRESENCE_ATTRS.has(name)) return;
         report(
-          `hand-written \`${name}\` \u2014 emit it through \`stateAttrs\`, beside its \`aria-${name.slice("data-".length)}\` counterpart`,
+          `hand-written \`${name}\` \u2014 emit it through \`createStateAttrs\`, beside its \`aria-${name.slice("data-".length)}\` counterpart`,
           node.loc
         );
       }
@@ -703,7 +703,7 @@ var catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-unbound-in
     }
   },
   create(context, report) {
-    const fieldAttrNames = /* @__PURE__ */ new Set(["fieldAttr"]);
+    const fieldAttrNames = /* @__PURE__ */ new Set(["createFieldAttr"]);
     const namespaces = /* @__PURE__ */ new Set();
     const shadowed = /* @__PURE__ */ new Map();
     const inControls = CONTROLS_SOURCE.test((context.filename ?? "").replaceAll("\\", "/"));
@@ -715,7 +715,7 @@ var catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-unbound-in
         const specifiers = declaration.specifiers ?? [];
         for (const specifier of specifiers) {
           const local = specifier.local?.name;
-          if (local !== void 0 && importedName(specifier) === "fieldAttr") fieldAttrNames.add(local);
+          if (local !== void 0 && importedName(specifier) === "createFieldAttr") fieldAttrNames.add(local);
         }
         if (barrelOf(source) !== "ui/core" || inControls && source.startsWith("../core/")) return;
         for (const specifier of specifiers) {
@@ -1408,7 +1408,7 @@ var dataSlotBeforeSpread = defineLintRule("forge-data-slot-before-spread", {
 var SEED_RENDERER = /^render(?:[A-Z]\w*)?$/;
 var SUBSTRING_MATCHERS = /* @__PURE__ */ new Set(["toContain", "toMatch"]);
 var LIST_METHODS = /* @__PURE__ */ new Set(["split", "map", "filter", "flatMap", "concat", "matchAll"]);
-var LIST_HELPERS = ["classesOf", "tagsOf", "elementsOf", "attrValuesOf"];
+var LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
 var nameOf = (node) => node?.type === "Identifier" ? node.name : void 0;
 function memberName(node) {
   if (node?.type !== "MemberExpression" || node.computed === true) return void 0;
@@ -2513,18 +2513,18 @@ var vouchedMessageEnvKey = defineLintRule("forge-vouched-message-env-key", {
   meta: {
     type: "problem",
     docs: {
-      description: "A `safeCheck` message names the requirement, not the env key that supplies the value: which key that is belongs to the consuming app, and the `<field>:` prefix already locates it."
+      description: "A `createVouchedCheck` message names the requirement, not the env key that supplies the value: which key that is belongs to the consuming app, and the `<field>:` prefix already locates it."
     }
   },
   create(_context, report) {
     return {
       CallExpression(node) {
         const { callee, arguments: args } = node;
-        if (callee?.type !== "Identifier" || callee.name !== "safeCheck") return;
+        if (callee?.type !== "Identifier" || callee.name !== "createVouchedCheck") return;
         const key = ENV_KEY.exec(literalText(args?.[1]) ?? "")?.[0];
         if (key === void 0) return;
         report(
-          `\`safeCheck\` message names \`${key}\`, an env key \u2014 name the requirement, since the consuming app picks the key and the \`<field>:\` prefix already locates it`,
+          `\`createVouchedCheck\` message names \`${key}\`, an env key \u2014 name the requirement, since the consuming app picks the key and the \`<field>:\` prefix already locates it`,
           node.loc
         );
       }
@@ -2582,6 +2582,6 @@ export {
   MODERN_CSS_CITED_RULES,
   MODERN_CSS_RULES,
   plugin_default as default,
-  lintPlugin,
-  modernCssRule
+  getModernCssRule,
+  lintPlugin
 };

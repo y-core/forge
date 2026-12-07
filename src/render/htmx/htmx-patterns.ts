@@ -1,4 +1,4 @@
-import { hxAttrs } from "./htmx-attrs";
+import { createHxAttrs } from "./htmx-attrs";
 import type { HxAttrs } from "./types";
 
 /** Named `hx-swap` strategy constants (`innerHTML`, `outerHTML`, `beforeend`, …). @public */
@@ -52,8 +52,8 @@ interface LiveSearchProps {
 }
 
 /** Builds `hx-*` attributes for a debounced live-search input. @public */
-export function liveSearch(p: LiveSearchProps): HxAttrs {
-  return hxAttrs({
+export function createLiveSearchAttrs(p: LiveSearchProps): HxAttrs {
+  return createHxAttrs({
     get: p.get,
     target: p.target,
     swap: p.swap ?? SWAP.innerHtml,
@@ -72,7 +72,7 @@ interface InlineValidationProps {
 
 /** Builds `hx-*` attributes for inline field validation on change/blur. @public */
 export function inlineValidation(p: InlineValidationProps): HxAttrs {
-  return hxAttrs({
+  return createHxAttrs({
     get: p.get,
     target: p.target,
     swap: p.swap ?? SWAP.outerHtml,
@@ -91,10 +91,10 @@ interface PaginatedTableProps {
 }
 
 /** Builds `hx-*` attributes for a pagination link, appending `?page=N` and preserving existing query. @public */
-export function paginatedTableLink(p: PaginatedTableProps): HxAttrs {
+export function createPaginatedTableLinkAttrs(p: PaginatedTableProps): HxAttrs {
   const pageParam = p.pageParam ?? "page";
   const url = withQueryParam(p.get, pageParam, String(p.page), p.query);
-  return hxAttrs({ get: url, target: p.target, swap: p.swap ?? SWAP.outerHtml });
+  return createHxAttrs({ get: url, target: p.target, swap: p.swap ?? SWAP.outerHtml });
 }
 
 interface AsyncDialogTriggerProps {
@@ -105,9 +105,9 @@ interface AsyncDialogTriggerProps {
 }
 
 /** Builds `hx-*` plus `show-modal` invoker and ARIA attributes for a `<button type="button">` that opens and loads a dialog. @public */
-export function asyncDialogTrigger(p: AsyncDialogTriggerProps): HxAttrs {
+export function createAsyncDialogTriggerAttrs(p: AsyncDialogTriggerProps): HxAttrs {
   return {
-    ...hxAttrs({ get: p.get, target: p.target, swap: p.swap ?? SWAP.innerHtml }),
+    ...createHxAttrs({ get: p.get, target: p.target, swap: p.swap ?? SWAP.innerHtml }),
     command: "show-modal",
     commandfor: p.dialogId,
     "aria-haspopup": "dialog",
@@ -123,8 +123,8 @@ interface DependentSelectProps {
 }
 
 /** Builds `hx-*` attributes for a dependent `<select>` that reloads on change. @public */
-export function dependentSelect(p: DependentSelectProps): HxAttrs {
-  return hxAttrs({ get: p.get, target: p.target, swap: p.swap ?? SWAP.outerHtml, trigger: p.trigger ?? "change" });
+export function createDependentSelectAttrs(p: DependentSelectProps): HxAttrs {
+  return createHxAttrs({ get: p.get, target: p.target, swap: p.swap ?? SWAP.outerHtml, trigger: p.trigger ?? "change" });
 }
 
 interface InfiniteScrollProps {
@@ -135,8 +135,8 @@ interface InfiniteScrollProps {
 }
 
 /** Builds `hx-*` attributes for reveal-triggered infinite scroll. @public */
-export function infiniteScroll(p: InfiniteScrollProps): HxAttrs {
-  return hxAttrs({
+export function createInfiniteScrollAttrs(p: InfiniteScrollProps): HxAttrs {
+  return createHxAttrs({
     get: p.get,
     target: p.target,
     swap: p.swap ?? SWAP.beforeEnd,
@@ -155,8 +155,8 @@ interface FormSubmitProps {
 }
 
 /** Builds `hx-*` attributes for an HTMX form submission that disables its trigger while inflight. @public */
-export function formSubmit(p: FormSubmitProps): HxAttrs {
-  return hxAttrs({
+export function createFormSubmitAttrs(p: FormSubmitProps): HxAttrs {
+  return createHxAttrs({
     post: p.post,
     target: p.target,
     swap: p.swap ?? SWAP.outerHtml,
@@ -172,7 +172,7 @@ interface OobSwapProps {
 }
 
 /** Builds an `hx-swap-oob` attribute for an out-of-band swap, optionally scoped to a CSS selector. @public */
-export function oobSwap(p: OobSwapProps): HxAttrs {
+export function createOobSwapAttrs(p: OobSwapProps): HxAttrs {
   let value = p.strategy ?? "true";
   if (p.selector) {
     if (value === "true") value = "outerHTML";
@@ -182,6 +182,6 @@ export function oobSwap(p: OobSwapProps): HxAttrs {
 }
 
 /** Builds an `hx-swap-oob` attribute that appends to the selector's target. @public */
-export function oobAppend(selector: string): HxAttrs {
-  return oobSwap({ strategy: "beforeend", selector });
+export function createOobAppendAttrs(selector: string): HxAttrs {
+  return createOobSwapAttrs({ strategy: "beforeend", selector });
 }

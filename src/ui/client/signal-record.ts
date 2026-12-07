@@ -2,7 +2,7 @@ import { createSignal } from "./signal";
 import type { SignalRecord } from "./types";
 
 /** Builds one independent signal per key of `initial`, preserving each value's type. @public */
-export function signalRecord<T extends Record<string, unknown>>(initial: T): SignalRecord<T> {
+export function createSignalRecord<T extends Record<string, unknown>>(initial: T): SignalRecord<T> {
   const out = {} as SignalRecord<T>;
   for (const key of Object.keys(initial) as Array<keyof T>) {
     out[key] = createSignal(initial[key]);

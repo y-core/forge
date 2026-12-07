@@ -1,6 +1,6 @@
 import { STATE_ATTRS } from "../contracts/state-attrs";
 import { TOOLTIP_MOUNTED_ATTR } from "../contracts/toggle-contract";
-import { ownerWindow } from "./dom";
+import { readOwnerWindow } from "./dom";
 import type { TooltipOptions } from "./types";
 
 const WARM_MS = 300;
@@ -35,7 +35,7 @@ export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): (
   const content = root.querySelector<HTMLElement>("[data-slot~='tooltip-content']");
   if (!trigger || !content) return () => {};
 
-  const win = ownerWindow(root);
+  const win = readOwnerWindow(root);
   const showDelay = options.showDelayMs ?? 400;
   const hideDelay = options.hideDelayMs ?? 100;
   let timer = 0;

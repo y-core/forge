@@ -2,8 +2,8 @@ import { join } from "node:path";
 
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
-import { timeTravelInfo } from "../bookmark";
-import { confirmPrinter } from "../context";
+import { captureTimeTravelBookmark } from "../bookmark";
+import { resolveConfirmPrinter } from "../context";
 import { executeSql, queryRowsIfTable } from "../d1";
 import { declaredPath, declaredSeeds } from "../declared";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
@@ -73,7 +73,7 @@ async function confirmSeed(run: DbRunContext, plan: SeedPlan): Promise<void> {
     detail: plan.apply.map(seedName).join(", "),
     consequence: "Seeds are ordinary SQL against a deployed database; the undo is `forge db bookmark restore`.",
     yes: run.yes,
-    print: confirmPrinter(run),
+    print: resolveConfirmPrinter(run),
     cancelMessage: "Seed cancelled; the database is unchanged.",
   });
 }
@@ -112,7 +112,7 @@ export async function runSeedApply(
   try {
     await ensureCompanionTables(run.io, run.home);
     if (remote && plan.apply.length > 0 && options.bookmark) {
-      bookmark = await timeTravelInfo(run.io, run.home, undefined, run.config);
+      bookmark = await captureTimeTravelBookmark(run.io, run.home, undefined, run.config);
       say(`undo: ${bookmark.restoreCommand}`);
     }
 

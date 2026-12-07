@@ -96,7 +96,7 @@ function reachOf(
 }
 
 /** Resolves which rows of a resolved table to run at `tier` and how each runs: the tier's own order, filtered by `--only` and by the paths `changed` touches, at `runtime` left untouched when the `pending` changes miss a row whose home tier is `runtime` and `--only` does not name it, and refused when a nested glob matches none of `files`. @public */
-export function selectSteps(
+export function selectStepRuns(
   table: ResolvedTiers,
   opts: {
     tier: GateTier;

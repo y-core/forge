@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { formDigits } from "./form-digits";
-import { formText } from "./form-text";
+import { createFormDigits } from "./form-digits";
+import { createFormText } from "./form-text";
 import { v } from "./validation";
 
 /** The parsed output of a digit schema, or a thrown failure — so a value case never narrows the union itself. */
@@ -18,7 +18,7 @@ function issuesFor(schema: v.GenericSchema<string, string>, input: unknown): v.B
   return [...result.issues];
 }
 
-/** A prototype-less body bag, which is what `formToObject` hands a schema. */
+/** A prototype-less body bag, which is what `convertFormToObject` hands a schema. */
 function body(entries: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const bag: Record<string, unknown> = Object.create(null);
   for (const key of Object.keys(entries)) bag[key] = entries[key];
@@ -53,10 +53,10 @@ const CASES: { name: string; input: string; expected: string }[] = [
   { name: "collapses a separators-only value to the empty string", input: "( ) -", expected: "" },
 ];
 
-describe("formDigits", () => {
+describe("createFormDigits", () => {
   for (const c of CASES) {
     it(c.name, () => {
-      expect(parsed(formDigits(), c.input)).toBe(c.expected);
+      expect(parsed(createFormDigits(), c.input)).toBe(c.expected);
     });
   }
 
@@ -72,20 +72,20 @@ describe("formDigits", () => {
 
   for (const c of RENDERINGS) {
     it(`reduces the ${c.name} rendering of one number to the same digits`, () => {
-      expect(parsed(formDigits(), c.input)).toBe("5551234567");
+      expect(parsed(createFormDigits(), c.input)).toBe("5551234567");
     });
   }
 
   for (const c of CASES) {
     it(`is idempotent for the case that ${c.name}`, () => {
-      const once = parsed(formDigits(), c.input);
-      expect(parsed(formDigits(), once)).toBe(once);
+      const once = parsed(createFormDigits(), c.input);
+      expect(parsed(createFormDigits(), once)).toBe(once);
     });
   }
 
   it("makes a composed minLength refuse a separators-only value, which is the required-field bypass", () => {
-    const RequiredCard = v.pipe(formDigits(), v.minLength(1));
-    expect(parsed(formDigits(), "( ) -")).toBe("");
+    const RequiredCard = v.pipe(createFormDigits(), v.minLength(1));
+    expect(parsed(createFormDigits(), "( ) -")).toBe("");
     const issues = issuesFor(RequiredCard, "( ) -");
     expect(issues.map((issue) => issue.type)).toEqual(["min_length"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid length: Expected >=1 but received 0"]);
@@ -93,15 +93,15 @@ describe("formDigits", () => {
   });
 
   it("accepts a value that carries one digit among separators under the same composed minLength", () => {
-    expect(parsed(v.pipe(formDigits(), v.minLength(1)), "( 5 ) -")).toBe("5");
+    expect(parsed(v.pipe(createFormDigits(), v.minLength(1)), "( 5 ) -")).toBe("5");
   });
 
   it("lets a composed maxLength count only the digits, not the separators", () => {
-    expect(parsed(v.pipe(formDigits(), v.maxLength(10)), "(555) 123-4567")).toBe("5551234567");
+    expect(parsed(v.pipe(createFormDigits(), v.maxLength(10)), "(555) 123-4567")).toBe("5551234567");
   });
 
-  it("refuses the same input under the separator-preserving formText at the same maxLength", () => {
-    const issues = issuesFor(v.pipe(formText(), v.maxLength(10)), "(555) 123-4567");
+  it("refuses the same input under the separator-preserving createFormText at the same maxLength", () => {
+    const issues = issuesFor(v.pipe(createFormText(), v.maxLength(10)), "(555) 123-4567");
     expect(issues.map((issue) => issue.type)).toEqual(["max_length"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid length: Expected <=10 but received 14"]);
     expect(issues.map((issue) => issue.received)).toEqual(["14"]);
@@ -109,16 +109,16 @@ describe("formDigits", () => {
 
   for (const c of NON_STRINGS) {
     it(`refuses ${c.name} as a type issue`, () => {
-      const issues = issuesFor(formDigits(), c.input);
+      const issues = issuesFor(createFormDigits(), c.input);
       expect(issues.map((issue) => issue.type)).toEqual(["string"]);
       expect(issues.map((issue) => issue.message)).toEqual([c.message]);
     });
   }
 });
 
-describe("formDigits — composition", () => {
+describe("createFormDigits — composition", () => {
   it("parses a v.strictObject of the digit primitive to a plain string", () => {
-    const PaymentSchema = v.strictObject({ card: v.pipe(formDigits(), v.length(16)) });
+    const PaymentSchema = v.strictObject({ card: v.pipe(createFormDigits(), v.length(16)) });
     const result = v.safeParse(PaymentSchema, body({ card: "4111 1111 1111 1111" }));
     if (!result.success) throw new Error("expected the payment schema to accept this body");
     const card: string = result.output.card;
@@ -126,7 +126,7 @@ describe("formDigits — composition", () => {
   });
 
   it("reports the failing field by name when a v.strictObject field refuses its value", () => {
-    const PaymentSchema = v.strictObject({ card: formDigits() });
+    const PaymentSchema = v.strictObject({ card: createFormDigits() });
     const issues = issuesFor(PaymentSchema.entries.card, 42);
     expect(issues.map((issue) => issue.type)).toEqual(["string"]);
     const nested = v.safeParse(PaymentSchema, body({ card: 42 }));
@@ -135,7 +135,7 @@ describe("formDigits — composition", () => {
   });
 
   it("strips through v.optional when the value is present", () => {
-    expect(v.safeParse(v.optional(formDigits()), "(555) 123-4567")).toEqual({
+    expect(v.safeParse(v.optional(createFormDigits()), "(555) 123-4567")).toEqual({
       typed: true,
       success: true,
       output: "5551234567",
@@ -144,11 +144,11 @@ describe("formDigits — composition", () => {
   });
 
   it("passes undefined through v.optional untouched", () => {
-    expect(v.safeParse(v.optional(formDigits()), undefined)).toEqual({ typed: true, success: true, output: undefined, issues: undefined });
+    expect(v.safeParse(v.optional(createFormDigits()), undefined)).toEqual({ typed: true, success: true, output: undefined, issues: undefined });
   });
 
   it("leaves an absent optional field absent", () => {
-    const PhoneSchema = v.strictObject({ phone: v.optional(formDigits()) });
+    const PhoneSchema = v.strictObject({ phone: v.optional(createFormDigits()) });
     const result = v.safeParse(PhoneSchema, body({}));
     expect(result.success).toBe(true);
     expect(result.success && Object.hasOwn(result.output, "phone")).toBe(false);
@@ -156,7 +156,7 @@ describe("formDigits — composition", () => {
   });
 
   it("strips every element through v.array, including one that collapses to empty", () => {
-    expect(v.safeParse(v.array(formDigits()), ["555-1234", " 99 ", "( ) -"])).toEqual({
+    expect(v.safeParse(v.array(createFormDigits()), ["555-1234", " 99 ", "( ) -"])).toEqual({
       typed: true,
       success: true,
       output: ["5551234", "99", ""],

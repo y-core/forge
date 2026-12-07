@@ -1,5 +1,5 @@
-import { formDigits } from "../../validation/form-digits";
-import { formText } from "../../validation/form-text";
+import { createFormDigits } from "../../validation/form-digits";
+import { createFormText } from "../../validation/form-text";
 import { v } from "../../validation/validation";
 import { AUTH_OTP_DIGITS } from "../config";
 import type { AuthFactorKind } from "../types";
@@ -31,39 +31,39 @@ const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 function emailField() {
   // Aborted early so `rfcEmail` and the domain guard refuse as one issue: a form names a field once.
-  return v.config(v.pipe(formText(), v.maxLength(EMAIL_MAX), v.rfcEmail(), v.regex(DELIVERABLE_DOMAIN)), { abortPipeEarly: true });
+  return v.config(v.pipe(createFormText(), v.maxLength(EMAIL_MAX), v.rfcEmail(), v.regex(DELIVERABLE_DOMAIN)), { abortPipeEarly: true });
 }
 
 /** The sign-in form: the address a primary-factor challenge is sent to. @public */
-export function authSigninSchema() {
+export function createAuthSigninSchema() {
   return v.strictObject({ email: emailField() });
 }
 
 /** The sign-up form, which carries the same single field as sign-in and is a separate schema so it can diverge. @public */
-export function authSignupSchema() {
+export function createAuthSignupSchema() {
   return v.strictObject({ email: emailField() });
 }
 
 // The width is the presented factor's own, never a constant: `createEmailOtpFactor({ digits: 8 })`
 // is a supported configuration, and a page refusing every correct code of that width is the defect.
 /** The verify form: the code `factor` asks for — its digits with separators stripped, or a recovery code as typed. @public */
-export function authVerifySchema(factor: AuthFactorKind = "email-otp", digits: number = AUTH_OTP_DIGITS) {
+export function createAuthVerifySchema(factor: AuthFactorKind = "email-otp", digits: number = AUTH_OTP_DIGITS) {
   if (factor === "recovery-code") return v.strictObject({ code: v.pipe(v.string(), v.trim(), v.maxLength(RECOVERY_CODE_MAX)) });
-  return v.strictObject({ code: v.pipe(formDigits(), v.length(digits)) });
+  return v.strictObject({ code: v.pipe(createFormDigits(), v.length(digits)) });
 }
 
 /** The email-change form: the address the change is requested to. @public */
-export function authEmailChangeSchema() {
+export function createAuthEmailChangeSchema() {
   return v.strictObject({ email: emailField() });
 }
 
-// `formText` trims, so a field holding only spaces arrives as `""`. The domain models an unnamed
+// `createFormText` trims, so a field holding only spaces arrives as `""`. The domain models an unnamed
 // credential as `null`, and folding them keeps clearing a name from writing a third state.
 /** The passkey naming form, used both at enrolment and when renaming a registered credential. @public */
-export function authPasskeyLabelSchema() {
+export function createAuthPasskeyLabelSchema() {
   return v.strictObject({
     label: v.pipe(
-      formText(),
+      createFormText(),
       v.maxLength(LABEL_MAX),
       v.transform((label): string | null => (label === "" ? null : label)),
     ),
@@ -71,34 +71,34 @@ export function authPasskeyLabelSchema() {
 }
 
 /** The authenticator-app enrolment form: the code proving the shown secret was stored. @public */
-export function authTotpEnrolSchema() {
-  return v.strictObject({ code: v.pipe(formDigits(), v.minLength(TOTP_MIN), v.maxLength(TOTP_MAX)) });
+export function createAuthTotpEnrolSchema() {
+  return v.strictObject({ code: v.pipe(createFormDigits(), v.minLength(TOTP_MIN), v.maxLength(TOTP_MAX)) });
 }
 
 /** The admin user-edit form: the role and the account status, each a closed choice rather than a checkbox. @public */
-export function authAdminUserSchema() {
+export function createAuthAdminUserSchema() {
   return v.strictObject({ role: v.picklist(["admin", "member"]), status: v.picklist(["active", "deactivated"]) });
 }
 
 /** The first-admin elevation form, whose only field is the explicit confirmation. @public */
-export function authAdminElevateSchema() {
+export function createAuthAdminElevateSchema() {
   return v.strictObject({ confirm: v.literal("yes") });
 }
 
 /** The administrator approval prompt: the code the deployment was configured with. @public */
-export function approvalSchema() {
-  return v.strictObject({ code: v.pipe(formText(), v.maxLength(APPROVAL_CODE_MAX)) });
+export function createApprovalSchema() {
+  return v.strictObject({ code: v.pipe(createFormText(), v.maxLength(APPROVAL_CODE_MAX)) });
 }
 
 /** The admin user-list query: a search term and a page cursor, both optional. @public */
-export function authAdminSearchSchema() {
+export function createAuthAdminSearchSchema() {
   return v.strictObject({
-    q: v.optional(v.pipe(formText(), v.maxLength(SEARCH_MAX))),
-    after: v.optional(v.pipe(formText(), v.regex(CANONICAL_UUID))),
+    q: v.optional(v.pipe(createFormText(), v.maxLength(SEARCH_MAX))),
+    after: v.optional(v.pipe(createFormText(), v.regex(CANONICAL_UUID))),
   });
 }
 
 /** The session sign-out form: the public id of the session to end, which travels as a field so one token serves every row. @public */
-export function authSessionRevokeSchema() {
-  return v.strictObject({ session: v.pipe(formText(), v.regex(CANONICAL_UUID)) });
+export function createAuthSessionRevokeSchema() {
+  return v.strictObject({ session: v.pipe(createFormText(), v.regex(CANONICAL_UUID)) });
 }

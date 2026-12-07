@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, scannedNothing } from "../finding";
+import { checkResult, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseMarkdown, renderMarkdown, validateMarkdown } from "./markdown-parse";
-import { excludedBy, resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { isExcludedBy, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { MarkdownCheckConfig } from "./types";
 
 const MARKDOWN = (name: string): boolean => name.endsWith(".md");
@@ -12,13 +12,13 @@ const MARKDOWN = (name: string): boolean => name.endsWith(".md");
 /** Every markdown file the config points at, repo-relative, deduped and sorted. @public */
 export function resolveMarkdownFiles(config: MarkdownCheckConfig): string[] {
   const sources = config.sources ?? ["src"];
-  return resolveSources(config.root, sources, MARKDOWN).filter((file) => !excludedBy(file, config.exclude ?? []));
+  return resolveSources(config.root, sources, MARKDOWN).filter((file) => !isExcludedBy(file, config.exclude ?? []));
 }
 
 /** Hold every markdown file to the house conventions. Reports; writes nothing. @public */
 export function checkMarkdown(config: MarkdownCheckConfig): CheckResult {
   const files = resolveMarkdownFiles(config);
-  if (files.length === 0) return scannedNothing(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no markdown file`, "markdown");
+  if (files.length === 0) return createEmptyScanResult(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no markdown file`, "markdown");
   const unresolved = unresolvedSourceEntries(config.root, config.sources ?? ["src"], "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -32,7 +32,7 @@ export function checkMarkdown(config: MarkdownCheckConfig): CheckResult {
 }
 
 /** Apply the mechanical rules in place, writing only the files whose bytes changed. @public */
-export function fixMarkdown(config: MarkdownCheckConfig): void {
+export function repairMarkdown(config: MarkdownCheckConfig): void {
   for (const file of resolveMarkdownFiles(config)) {
     const path = resolve(config.root, file);
     const source = readFileSync(path, "utf-8");

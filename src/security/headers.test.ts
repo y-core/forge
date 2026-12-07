@@ -5,7 +5,7 @@ import { setPendingHeader } from "../context/pending-headers";
 import { mapHandler } from "../testing/route";
 import {
   applySecurityHeaders,
-  assetSecurityHeaders,
+  listAssetSecurityHeaders,
   createRouteSecurityHeaders,
   createSecurityHeaders,
   getNonce,
@@ -1084,13 +1084,13 @@ describe("createRouteSecurityHeaders", () => {
   });
 });
 
-describe("assetSecurityHeaders", () => {
-  const assetHeaders = (options?: SecurityHeadersOptions) => new Headers(assetSecurityHeaders(options).map(([name, value]) => [name, value]));
+describe("listAssetSecurityHeaders", () => {
+  const assetHeaders = (options?: SecurityHeadersOptions) => new Headers(listAssetSecurityHeaders(options).map(([name, value]) => [name, value]));
 
   const ASSET_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
   it("carries HSTS, nosniff, same-origin CORP and a script-free CSP by default", () => {
-    expect(assetSecurityHeaders()).toEqual([
+    expect(listAssetSecurityHeaders()).toEqual([
       ["strict-transport-security", "max-age=63072000; includeSubDomains; preload"],
       ["x-content-type-options", "nosniff"],
       ["cross-origin-resource-policy", "same-origin"],
@@ -1099,7 +1099,7 @@ describe("assetSecurityHeaders", () => {
   });
 
   it("omits HSTS under hsts: false", () => {
-    expect(assetSecurityHeaders({ hsts: false }).map(([name]) => name)).toEqual([
+    expect(listAssetSecurityHeaders({ hsts: false }).map(([name]) => name)).toEqual([
       "x-content-type-options",
       "cross-origin-resource-policy",
       "content-security-policy",
@@ -1112,7 +1112,7 @@ describe("assetSecurityHeaders", () => {
   });
 
   it("refuses an hsts maxAge that is not a non-negative integer", () => {
-    expect(() => assetSecurityHeaders({ hsts: { maxAge: -1 } })).toThrow(
+    expect(() => listAssetSecurityHeaders({ hsts: { maxAge: -1 } })).toThrow(
       "Invalid HSTS maxAge -1: must be a non-negative integer number of seconds",
     );
   });
@@ -1124,13 +1124,13 @@ describe("assetSecurityHeaders", () => {
 
   it("refuses a newline-bearing crossOriginResourcePolicy, which would add a _headers rule for every path", () => {
     const injected = "same-origin\n/*\n  Access-Control-Allow-Origin: *";
-    expect(() => assetSecurityHeaders({ crossOriginResourcePolicy: injected as "same-origin" })).toThrow(
+    expect(() => listAssetSecurityHeaders({ crossOriginResourcePolicy: injected as "same-origin" })).toThrow(
       `Invalid crossOriginResourcePolicy ${JSON.stringify(injected)}: must be one of same-origin, same-site, cross-origin`,
     );
   });
 
   it("refuses a crossOriginResourcePolicy outside its literal set", () => {
-    expect(() => assetSecurityHeaders({ crossOriginResourcePolicy: "same-host" as "same-origin" })).toThrow(
+    expect(() => listAssetSecurityHeaders({ crossOriginResourcePolicy: "same-host" as "same-origin" })).toThrow(
       'Invalid crossOriginResourcePolicy "same-host"',
     );
   });
@@ -1157,7 +1157,7 @@ describe("assetSecurityHeaders", () => {
   it("matches the middleware's value for every header the two share", async () => {
     const options: SecurityHeadersOptions = { hsts: { maxAge: 600, includeSubDomains: false }, crossOriginResourcePolicy: "same-site" };
     const page = await headersFor(createSecurityHeaders(options));
-    for (const [name, value] of assetSecurityHeaders(options)) {
+    for (const [name, value] of listAssetSecurityHeaders(options)) {
       if (name !== "content-security-policy") expect(page.get(name)).toBe(value);
     }
   });

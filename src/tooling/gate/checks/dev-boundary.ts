@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 
 import { listDeployments } from "../../cf/config/environment";
 import { DEV_CONDITION, isDevModule } from "../../cf/dev/conditions";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports, resolveSpecifier } from "./namespace-graph-parse";
 import { deployTarget, importsCondition, readPackageImports } from "./package-imports";
@@ -34,7 +34,7 @@ export function manifestPath(root: string, packageName: string): string | null {
 }
 
 /** The specifiers a dependency's `forge.devOnly` declaration forbids, as a consumer would spell them. @public */
-export function devOnlySpecifiers(root: string, packageName: string): readonly string[] | null {
+export function readDevOnlySpecifiers(root: string, packageName: string): readonly string[] | null {
   const path = manifestPath(root, packageName);
   if (path === null) return null;
   try {
@@ -67,7 +67,7 @@ function judgeMain(config: DevBoundaryCheckConfig): Finding[] {
     const main = effective.main;
     if (main === undefined) {
       return [
-        fail(`\`${prefix}main\` is unstated, and an unstated entry point is one no check can hold to the production/development split`, {
+        createFailure(`\`${prefix}main\` is unstated, and an unstated entry point is one no check can hold to the production/development split`, {
           file: workerConfig,
           detail: ['state "main" as the production entry point'],
         }),
@@ -77,7 +77,7 @@ function judgeMain(config: DevBoundaryCheckConfig): Finding[] {
     const normalized = main.startsWith("./") ? main.slice(2) : main;
     if (!isDevModule(normalized)) return [];
     return [
-      fail(`\`${prefix}main\` names the development entry \`${normalized}\``, {
+      createFailure(`\`${prefix}main\` names the development entry \`${normalized}\``, {
         file: workerConfig,
         detail: [
           "a development entry holds code production must not run, so deploying one puts it in the deployed bundle",
@@ -94,7 +94,7 @@ function judgeImportsMap(imports: PackageImports): Finding[] {
     const target = deployTarget(imports, key);
     if (target === null || !isDevModule(target)) return [];
     return [
-      fail(`\`imports\` entry \`${key}\` deploys the development module \`${target}\``, {
+      createFailure(`\`imports\` entry \`${key}\` deploys the development module \`${target}\``, {
         file: "package.json",
         detail: [
           "the condition the deployed bundle resolves `imports` under picks a `*.dev.ts` module, so every importer of the entry deploys it",
@@ -110,7 +110,7 @@ function judgeRelaxAlias(imports: PackageImports, alias: string): Finding[] {
   return Object.keys(imports).flatMap((key) => {
     if (key === alias || !importsCondition(imports, key, DEV_CONDITION)) return [];
     return [
-      fail(`\`imports\` entry \`${key}\` routes \`${DEV_CONDITION}\` through a second relaxation alias`, {
+      createFailure(`\`imports\` entry \`${key}\` routes \`${DEV_CONDITION}\` through a second relaxation alias`, {
         file: "package.json",
         detail: [
           "the app has one relaxation alias, so what a development build loosens is auditable in one file pair",
@@ -133,7 +133,7 @@ function judgeDevModuleImport(
   if (module === null) return null;
   const target = resolveModuleFile(config.root, module) ?? module;
   if (!isDevModule(target)) return null;
-  return fail(`development module imported — \`${specifier}\` resolves to \`${target}\``, {
+  return createFailure(`development module imported — \`${specifier}\` resolves to \`${target}\``, {
     file,
     line,
     detail: [
@@ -163,7 +163,7 @@ function judgeDevOnlyImport(
         : null;
   if (crossing === null) return null;
 
-  return fail(`dev-only module imported — \`${specifier}\` resolves to \`${crossing}\``, {
+  return createFailure(`dev-only module imported — \`${specifier}\` resolves to \`${crossing}\``, {
     file,
     line,
     detail: [
@@ -177,7 +177,7 @@ function judgeDevOnlyImport(
 export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "dev-boundary");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "dev-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -191,10 +191,10 @@ export function checkDevBoundary(config: DevBoundaryCheckConfig): CheckResult {
   ];
 
   const forbidden = (config.packages ?? []).flatMap((packageName) => {
-    const declared = devOnlySpecifiers(config.root, packageName);
+    const declared = readDevOnlySpecifiers(config.root, packageName);
     if (declared !== null) return declared;
     findings.push(
-      fail(`\`${packageName}\` declares no \`forge.devOnly\` subpaths`, {
+      createFailure(`\`${packageName}\` declares no \`forge.devOnly\` subpaths`, {
         detail: [
           "the check reads the forbidden list from the installed dependency's manifest, so an unreadable one silently forbids nothing",
           `install \`${packageName}\`, or drop it from \`packages\``,

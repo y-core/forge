@@ -5,13 +5,13 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { Heading } from "./form";
 import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
-import { pdfContentBox, resolvePdfPage } from "./page";
+import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginate } from "./paginate";
 import type { PdfBox, PdfElement, PdfEmbeddedFont, PdfEmbeddedMetrics, PdfNode } from "./types";
 import { resolveTypesetting } from "./typesetting";
 
 const PAPER = resolvePdfPage();
-const CONTENT = pdfContentBox(PAPER);
+const CONTENT = computePdfContentBox(PAPER);
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: CONTENT.bottom - CONTENT.top };
 
 function nodesOf(element: PdfElement, box: PdfBox = MEASURE): PdfNode[] {

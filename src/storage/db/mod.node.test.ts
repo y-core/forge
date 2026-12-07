@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { AppContext } from "../../context/types";
 import { createLogger } from "../../logging/logger";
 import { createTestContext } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { resolveD1Client, validateD1Binding } from "./bindings";
 import { createD1Client } from "./client";
 import { createSchemaHealthMonitor } from "./health";
@@ -38,7 +38,7 @@ const next = async () => new Response("next");
 const binding = (c: AppContext<Env>) => c.env.DB;
 
 async function settle(run: (c: AppContext<Env>) => Promise<unknown>): Promise<string | { name: string; message: string }> {
-  const context = createTestContext<Env>(new Request("http://localhost/"), { env: { DB: fakeD1(() => [{ id: 1 }]) } });
+  const context = createTestContext<Env>(new Request("http://localhost/"), { env: { DB: createFakeD1(() => [{ id: 1 }]) } });
   try {
     await run(context);
     return "served";
@@ -96,7 +96,7 @@ describe("the node bundle of storage/db, with no request", () => {
   it("batches a createRowLoader's loads into one statement and answers each key as the source's loader does", async () => {
     async function loaded(db: Db) {
       const statements: string[] = [];
-      const fake = fakeD1((text) => {
+      const fake = createFakeD1((text) => {
         statements.push(text);
         return [
           { id: 2, name: "b" },

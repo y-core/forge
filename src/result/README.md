@@ -10,7 +10,7 @@ When your operation can fail predictably, you return its failure as a value inst
 value and the functions that build it. It uses no platform API, so it behaves the same in a Worker, a test or a build script.
 
 ```ts
-import { err, ok, result, toError, type GuardResult, type Result, type ValidationResult } from "@y-core/forge/result";
+import { err, ok, captureResult, convertToError, type GuardResult, type Result, type ValidationResult } from "@y-core/forge/result";
 ```
 
 [`FORGE_ERRORS.md`][fe-1a] §1a owns the contract, and §1c owns the aliases.
@@ -19,13 +19,13 @@ import { err, ok, result, toError, type GuardResult, type Result, type Validatio
 
 ## Getting started
 
-`result()` runs your function and returns the outcome as a value. One `if (!r.ok)` guard narrows the union, so no cast is needed after it.
+`captureResult()` runs your function and returns the outcome as a value. One `if (!r.ok)` guard narrows the union, so no cast is needed after it.
 
 ```ts
-import { result } from "@y-core/forge/result";
+import { captureResult } from "@y-core/forge/result";
 
 function readUrl(input: string) {
-  const parsed = result(() => new URL(input));
+  const parsed = captureResult(() => new URL(input));
   if (!parsed.ok) {
     return new Response(parsed.error.message, { status: 400 });
   }
@@ -33,29 +33,29 @@ function readUrl(input: string) {
 }
 ```
 
-If you pass an async function or a promise, `result()` returns a promise. Put `await` in front of the call; nothing else changes.
+If you pass an async function or a promise, `captureResult()` returns a promise. Put `await` in front of the call; nothing else changes.
 
 ```ts
-import { result } from "@y-core/forge/result";
+import { captureResult } from "@y-core/forge/result";
 
 async function load(id: string) {
-  const remote = await result(async () => fetchRemote(id));
+  const remote = await captureResult(async () => fetchRemote(id));
   if (!remote.ok) return new Response("Upstream unavailable", { status: 502 });
 
-  const response = await result(fetch("https://example.com"));
+  const response = await captureResult(fetch("https://example.com"));
 }
 ```
 
-`result()` converts any thrown or rejected value to an `Error` on `error`. In a hand-written `catch`, the caught value has the type `unknown`;
-`toError()` applies the same conversion there.
+`captureResult()` converts any thrown or rejected value to an `Error` on `error`. In a hand-written `catch`, the caught value has the type
+`unknown`; `convertToError()` applies the same conversion there.
 
 ```ts
-import { toError } from "@y-core/forge/result";
+import { convertToError } from "@y-core/forge/result";
 
 try {
   doRiskyThing();
 } catch (thrown) {
-  log.error(toError(thrown).message);
+  log.error(convertToError(thrown).message);
 }
 ```
 
@@ -82,10 +82,10 @@ If a caller cannot handle a failure, return the failure unchanged. When every st
 does not nest.
 
 ```ts
-import { ok, result } from "@y-core/forge/result";
+import { ok, captureResult } from "@y-core/forge/result";
 
 function readContact(raw: string) {
-  const parsed = result(() => JSON.parse(raw));
+  const parsed = captureResult(() => JSON.parse(raw));
   if (!parsed.ok) return parsed;
 
   const validated = validateContact(parsed.data);
@@ -128,12 +128,12 @@ one. Its `error` is a `readonly string[]` of formatted field messages, so a UI c
 `renderValidationErrors()` from `@y-core/forge/render/htmx` accepts that list directly.
 
 ```ts
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderValidationErrors } from "@y-core/forge/render/htmx";
 
 function submit(form: FormData) {
   const contact = validateContact(form);
-  if (!contact.ok) return fragmentResponse(renderValidationErrors(contact.error), 422);
+  if (!contact.ok) return createFragmentResponse(renderValidationErrors(contact.error), 422);
 }
 ```
 
@@ -141,14 +141,14 @@ function submit(form: FormData) {
 
 ## Gotchas
 
-**Only a throw or a rejection produces a failure.** `result()` returns `0`, `""`, `false`, `null` and `undefined` as successes on `data`. It
+**Only a throw or a rejection produces a failure.** `captureResult()` returns `0`, `""`, `false`, `null` and `undefined` as successes on `data`. It
 does not test truthiness.
 
-**A sync function gives a sync result.** For a function that returns a plain value, `result(() => …)` returns the `Result` itself, not a
+**A sync function gives a sync result.** For a function that returns a plain value, `captureResult(() => …)` returns the `Result` itself, not a
 promise. An `await` on it is harmless. If you leave out the `await` on an async call, `r` is a promise and `r.ok` is a type error. The
 return type shows which one you have.
 
-**`toError()` converts any value that is not an `Error` with `String()`.** An `Error` passes through unchanged. Any other value becomes
+**`convertToError()` converts any value that is not an `Error` with `String()`.** An `Error` passes through unchanged. Any other value becomes
 `new Error(String(thrown))`, so a thrown plain object gives the message `[object Object]`. To keep the message, throw an `Error`.
 
 ---

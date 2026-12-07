@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Field } from "./field-stack";
 import { createIcon } from "./icon";
@@ -28,29 +28,29 @@ describe("Field (layout)", () => {
   });
 
   it("stands its caption above the control unless told otherwise, and says which on the attribute", async () => {
-    expect(attrsOf(await render(<Field label='X' />))).toEqual({ "data-slot": "field-stack", "data-orientation": "vertical" });
+    expect(readAttributes(await render(<Field label='X' />))).toEqual({ "data-slot": "field-stack", "data-orientation": "vertical" });
   });
 
   it("names the horizontal orientation it was given, so a stylesheet keys on it rather than on a class", async () => {
-    expect(attrsOf(await render(<Field label='X' orientation='horizontal' />))).toEqual({
+    expect(readAttributes(await render(<Field label='X' orientation='horizontal' />))).toEqual({
       "data-slot": "field-stack",
       "data-orientation": "horizontal",
     });
   });
 
   it("lays the caption alongside the control when horizontal rather than keeping both layouts", async () => {
-    expect(variantClasses(await render(<Field label='X' orientation='horizontal' />), await render(<Field label='X' />))).toEqual({
+    expect(diffClasses(await render(<Field label='X' orientation='horizontal' />), await render(<Field label='X' />))).toEqual({
       added: ["items-center", "gap-2"],
       dropped: ["flex-col", "gap-1"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Field label='X' class='extra-class' />)).at(-1)).toBe("extra-class");
+    expect(readClasses(await render(<Field label='X' class='extra-class' />)).at(-1)).toBe("extra-class");
   });
 
   it("spreads an attribute it does not know onto the wrapper, so a caller can hook the stack itself", async () => {
-    expect(attrsOf(await render(<Field label='X' data-ref='fov-field' />))).toEqual({
+    expect(readAttributes(await render(<Field label='X' data-ref='fov-field' />))).toEqual({
       "data-slot": "field-stack",
       "data-orientation": "vertical",
       "data-ref": "fov-field",
@@ -68,11 +68,11 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrOf(html, "id", CAPTION), attrOf(html, "aria-labelledby", 'data-slot="select"'), attrOf(html, "id", 'data-slot="select"')]).toEqual([
-      "field-theme-label",
-      "field-theme-label",
-      "field-theme",
-    ]);
+    expect([
+      readAttribute(html, "id", CAPTION),
+      readAttribute(html, "aria-labelledby", 'data-slot="select"'),
+      readAttribute(html, "id", 'data-slot="select"'),
+    ]).toEqual(["field-theme-label", "field-theme-label", "field-theme"]);
   });
 
   it("links a Slider's caption through the control's own id", async () => {
@@ -82,7 +82,10 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrOf(html, "id", CAPTION), attrOf(html, "aria-labelledby", 'data-slot="slider"')]).toEqual(["volume-label", "volume-label"]);
+    expect([readAttribute(html, "id", CAPTION), readAttribute(html, "aria-labelledby", 'data-slot="slider"')]).toEqual([
+      "volume-label",
+      "volume-label",
+    ]);
   });
 
   it("links a bare Switch's caption to the switch input, the element that takes the role", async () => {
@@ -92,7 +95,7 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrOf(html, "id", CAPTION), attrOf(html, "aria-labelledby", 'data-slot="switch-input"')]).toEqual([
+    expect([readAttribute(html, "id", CAPTION), readAttribute(html, "aria-labelledby", 'data-slot="switch-input"')]).toEqual([
       "field-alerts-label",
       "field-alerts-label",
     ]);
@@ -105,7 +108,7 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrsOf(html, CAPTION), attrsOf(html, 'data-slot="slider"')]).toEqual([
+    expect([readAttributes(html, CAPTION), readAttributes(html, 'data-slot="slider"')]).toEqual([
       { "data-slot": "field-stack-label" },
       { "data-slot": "slider", type: "range", "data-size": "md", id: "volume", "aria-label": "Volume" },
     ]);
@@ -118,7 +121,7 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrsOf(html, CAPTION), attrsOf(html, 'data-slot="slider"')]).toEqual([
+    expect([readAttributes(html, CAPTION), readAttributes(html, 'data-slot="slider"')]).toEqual([
       { "data-slot": "field-stack-label" },
       { "data-slot": "slider", type: "range", "data-size": "md", id: "volume", "aria-labelledby": "mine" },
     ]);
@@ -131,7 +134,7 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrsOf(html, CAPTION), attrsOf(html, 'data-slot="switch-input"')]).toEqual([
+    expect([readAttributes(html, CAPTION), readAttributes(html, 'data-slot="switch-input"')]).toEqual([
       { "data-slot": "field-stack-label" },
       { "data-slot": "switch-input", type: "checkbox", role: "switch", name: "first name" },
     ]);
@@ -145,6 +148,6 @@ describe("Field — the caption names the one control it wraps", () => {
       </Field>,
     );
 
-    expect([attrsOf(html, CAPTION), [...html.matchAll(/\saria-labelledby=/g)].length]).toEqual([{ "data-slot": "field-stack-label" }, 0]);
+    expect([readAttributes(html, CAPTION), [...html.matchAll(/\saria-labelledby=/g)].length]).toEqual([{ "data-slot": "field-stack-label" }, 0]);
   });
 });

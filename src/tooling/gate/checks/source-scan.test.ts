@@ -4,23 +4,23 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
-  balancedSpan,
-  blankComments,
-  blankSourceComments,
+  findClosingBracket,
+  maskComments,
+  maskSourceComments,
   blankSourceLiterals,
   collectFiles,
   collectSource,
   endOfCssString,
   endOfRegex,
   endOfString,
-  excludedBy,
+  isExcludedBy,
   findStylesheetComments,
   isTestSource,
   listDirectories,
   listFiles,
   resolveModuleFile,
   resolveSources,
-  stringLiterals,
+  extractStringLiterals,
   unresolvedSourceEntries,
 } from "./source-scan";
 
@@ -30,7 +30,7 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-describe("balancedSpan() — the bracket it closes", () => {
+describe("findClosingBracket() — the bracket it closes", () => {
   const balanced: { source: string; label: string }[] = [
     { source: "cn(a)", label: "a flat call" },
     { source: "cn(f(g()))", label: "nested calls" },
@@ -46,7 +46,7 @@ describe("balancedSpan() — the bracket it closes", () => {
 
   for (const { source, label } of balanced) {
     it(`closes ${label}: ${source}`, () => {
-      expect(balancedSpan(source, source.indexOf(source.startsWith("{") ? "{" : "("))).toBe(source.length - 1);
+      expect(findClosingBracket(source, source.indexOf(source.startsWith("{") ? "{" : "("))).toBe(source.length - 1);
     });
   }
 
@@ -59,12 +59,12 @@ describe("balancedSpan() — the bracket it closes", () => {
 
   for (const { source, open, label } of unbalanced) {
     it(`returns -1 for ${label}: ${source}`, () => {
-      expect(balancedSpan(source, open)).toBe(-1);
+      expect(findClosingBracket(source, open)).toBe(-1);
     });
   }
 
   it("returns -1 when the index names no opening bracket", () => {
-    expect(balancedSpan("cn(a)", 0)).toBe(-1);
+    expect(findClosingBracket("cn(a)", 0)).toBe(-1);
   });
 });
 
@@ -121,25 +121,25 @@ describe("endOfRegex() — the index just past a regex literal and its flags", (
   });
 });
 
-describe("blankComments() — block comments only", () => {
+describe("maskComments() — block comments only", () => {
   it("replaces the comment body with spaces and keeps the length", () => {
-    expect(blankComments("a /* hi */ b")).toBe("a          b");
+    expect(maskComments("a /* hi */ b")).toBe("a          b");
   });
 
   it("keeps the newlines inside a multi-line comment", () => {
-    expect(blankComments("a\n/* one\ntwo */\nb").split("\n")).toEqual(["a", "      ", "      ", "b"]);
+    expect(maskComments("a\n/* one\ntwo */\nb").split("\n")).toEqual(["a", "      ", "      ", "b"]);
   });
 
   it("leaves a // alone, which is not a comment in CSS", () => {
-    expect(blankComments('.a { background: url("//cdn.test/x.png"); }')).toBe('.a { background: url("//cdn.test/x.png"); }');
+    expect(maskComments('.a { background: url("//cdn.test/x.png"); }')).toBe('.a { background: url("//cdn.test/x.png"); }');
   });
 
   it("leaves a /* inside a CSS string alone", () => {
-    expect(blankComments('.a::after { content: "/*"; color: red; }')).toBe('.a::after { content: "/*"; color: red; }');
+    expect(maskComments('.a::after { content: "/*"; color: red; }')).toBe('.a::after { content: "/*"; color: red; }');
   });
 
   it('keeps the code after a `"` string a newline ended, blanking only the real comment', () => {
-    expect(blankComments('.a { content: "x /* y\n}\n/* real */\n')).toBe(`.a { content: "x /* y\n}\n${" ".repeat(10)}\n`);
+    expect(maskComments('.a { content: "x /* y\n}\n/* real */\n')).toBe(`.a { content: "x /* y\n}\n${" ".repeat(10)}\n`);
   });
 });
 
@@ -172,58 +172,58 @@ describe("findStylesheetComments() — block comments only", () => {
   });
 });
 
-describe("blankSourceComments() — what it blanks", () => {
+describe("maskSourceComments() — what it blanks", () => {
   it("blanks a block comment", () => {
-    expect(blankSourceComments('const a = /* cn("x") */ 1;')).toBe(`const a = ${" ".repeat(13)} 1;`);
+    expect(maskSourceComments('const a = /* cn("x") */ 1;')).toBe(`const a = ${" ".repeat(13)} 1;`);
   });
 
   it("blanks a whole-line // comment, indent kept", () => {
-    expect(blankSourceComments('  // cn("x")\nconst a = 1;')).toBe("            \nconst a = 1;");
+    expect(maskSourceComments('  // cn("x")\nconst a = 1;')).toBe("            \nconst a = 1;");
   });
 
   it("leaves a // inside a string alone", () => {
-    expect(blankSourceComments('const u = "https://example.com";')).toBe('const u = "https://example.com";');
+    expect(maskSourceComments('const u = "https://example.com";')).toBe('const u = "https://example.com";');
   });
 
   it("blanks a trailing // comment, the code before it kept", () => {
-    expect(blankSourceComments("const a = 1; // a note")).toBe(`const a = 1; ${" ".repeat(9)}`);
+    expect(maskSourceComments("const a = 1; // a note")).toBe(`const a = 1; ${" ".repeat(9)}`);
   });
 
   it("blanks a trailing comment holding an apostrophe", () => {
-    expect(blankSourceComments(`const a = 1; // don't\nconst b = 2;`)).toBe(`const a = 1; ${" ".repeat(8)}\nconst b = 2;`);
+    expect(maskSourceComments(`const a = 1; // don't\nconst b = 2;`)).toBe(`const a = 1; ${" ".repeat(8)}\nconst b = 2;`);
   });
 
   it("blanks a trailing comment holding a URL, its :// included", () => {
-    expect(blankSourceComments("const a = 1; // see https://x.test/y")).toBe(`const a = 1; ${" ".repeat(23)}`);
+    expect(maskSourceComments("const a = 1; // see https://x.test/y")).toBe(`const a = 1; ${" ".repeat(23)}`);
   });
 
   it("leaves a URL string alone on a line that also carries a trailing comment", () => {
-    expect(blankSourceComments('const u = "https://example.com"; // a note')).toBe(`const u = "https://example.com"; ${" ".repeat(9)}`);
+    expect(maskSourceComments('const u = "https://example.com"; // a note')).toBe(`const u = "https://example.com"; ${" ".repeat(9)}`);
   });
 
   it("reads an apostrophe in JSX text as data, so the comment after it still blanks", () => {
-    expect(blankSourceComments("<p>don't</p> // a note")).toBe(`<p>don't</p> ${" ".repeat(9)}`);
+    expect(maskSourceComments("<p>don't</p> // a note")).toBe(`<p>don't</p> ${" ".repeat(9)}`);
   });
 
   it("leaves a /* inside a string alone, so the code after it survives", () => {
     const source = 'const a = "/* opener";\nconst b = "closer */";\nconst c = 1;';
 
-    expect(blankSourceComments(source)).toBe(source);
+    expect(maskSourceComments(source)).toBe(source);
   });
 
   it("blanks the real comment that follows a /*-bearing string literal", () => {
     const source = 'const a = "/* opener";\n/* gone */\nconst c = 1;';
 
-    expect(blankSourceComments(source)).toBe(`const a = "/* opener";\n${" ".repeat(10)}\nconst c = 1;`);
+    expect(maskSourceComments(source)).toBe(`const a = "/* opener";\n${" ".repeat(10)}\nconst c = 1;`);
   });
 
   it("blanks an unterminated block comment to the end", () => {
-    expect(blankSourceComments("const a = 1;\n/* never closed")).toBe(`const a = 1;\n${" ".repeat(15)}`);
+    expect(maskSourceComments("const a = 1;\n/* never closed")).toBe(`const a = 1;\n${" ".repeat(15)}`);
   });
 
   it("preserves every byte offset and the line count", () => {
     const source = 'const a = 1;\n  // a comment\n/* two\n   lines */\nconst b = "x";\n';
-    const blanked = blankSourceComments(source);
+    const blanked = maskSourceComments(source);
 
     expect(blanked.length).toBe(source.length);
     expect(blanked.split("\n").length).toBe(source.split("\n").length);
@@ -244,7 +244,7 @@ describe("blankSourceLiterals() — what it blanks beyond comments", () => {
     expect(blankSourceLiterals("const re = /[(]/g;")).toBe("const re = /   /g;");
   });
 
-  it("blanks comments as blankSourceComments does", () => {
+  it("blanks comments as maskSourceComments does", () => {
     expect(blankSourceLiterals("const a = 1; // ( note")).toBe(`const a = 1; ${" ".repeat(9)}`);
   });
 
@@ -260,79 +260,79 @@ describe("blankSourceLiterals() — what it blanks beyond comments", () => {
   });
 });
 
-describe("stringLiterals() — the literals a class check reads", () => {
+describe("extractStringLiterals() — the literals a class check reads", () => {
   it("reads a quoted literal with the line it opens on", () => {
-    expect(stringLiterals('const a = 1;\nconst BASE = "flex gap-2";')).toEqual([{ line: 2, text: "flex gap-2" }]);
+    expect(extractStringLiterals('const a = 1;\nconst BASE = "flex gap-2";')).toEqual([{ line: 2, text: "flex gap-2" }]);
   });
 
   it("reads both single and double quotes", () => {
-    expect(stringLiterals(`const a = 'flex'; const b = "gap-2";`)).toEqual([
+    expect(extractStringLiterals(`const a = 'flex'; const b = "gap-2";`)).toEqual([
       { line: 1, text: "flex" },
       { line: 1, text: "gap-2" },
     ]);
   });
 
   it("cuts a template's interpolation out and keeps the chunks either side", () => {
-    expect(stringLiterals("const a = `flex ${cls} gap-2`;")).toEqual([
+    expect(extractStringLiterals("const a = `flex ${cls} gap-2`;")).toEqual([
       { line: 1, text: "flex " },
       { line: 1, text: " gap-2" },
     ]);
   });
 
   it("reads nothing out of a comment", () => {
-    expect(stringLiterals('// const BASE = "flex gap-2";')).toEqual([]);
-    expect(stringLiterals('/* const BASE = "flex gap-2"; */')).toEqual([]);
+    expect(extractStringLiterals('// const BASE = "flex gap-2";')).toEqual([]);
+    expect(extractStringLiterals('/* const BASE = "flex gap-2"; */')).toEqual([]);
   });
 
   it("keeps an apostrophe in prose from swallowing the rest of the file", () => {
-    expect(stringLiterals(`// don't\nconst BASE = "flex";`)).toEqual([{ line: 2, text: "flex" }]);
+    expect(extractStringLiterals(`// don't\nconst BASE = "flex";`)).toEqual([{ line: 2, text: "flex" }]);
   });
 
   it("opens no template on a backtick inside a regex, so the literals after it are still read", () => {
-    expect(stringLiterals('const re = /`/;\nconst BASE = "flex gap-2";\nconst a = `px-2`;')).toEqual([
+    expect(extractStringLiterals('const re = /`/;\nconst BASE = "flex gap-2";\nconst a = `px-2`;')).toEqual([
       { line: 2, text: "flex gap-2" },
       { line: 3, text: "px-2" },
     ]);
   });
 
   it("opens no string on a quote inside a regex, so the literal after it is still read", () => {
-    expect(stringLiterals('const re = /"/; const BASE = "flex gap-2";')).toEqual([{ line: 1, text: "flex gap-2" }]);
-    expect(stringLiterals("const re = /'/; const BASE = 'flex gap-2';")).toEqual([{ line: 1, text: "flex gap-2" }]);
+    expect(extractStringLiterals('const re = /"/; const BASE = "flex gap-2";')).toEqual([{ line: 1, text: "flex gap-2" }]);
+    expect(extractStringLiterals("const re = /'/; const BASE = 'flex gap-2';")).toEqual([{ line: 1, text: "flex gap-2" }]);
   });
 
   it("returns no regex body as a literal", () => {
-    expect(stringLiterals("const re = /flex/;")).toEqual([]);
+    expect(extractStringLiterals("const re = /flex/;")).toEqual([]);
   });
 
   it("reads the literals inside an interpolation, and a nested template does not end the outer one", () => {
     const source = 'const a = `btn ${on ? `bg-primary ${x}` : "bg-muted"} px-2`;';
-    expect(stringLiterals(source).map((literal) => literal.text)).toEqual(["btn ", "bg-primary ", "", "bg-muted", " px-2"]);
+    expect(extractStringLiterals(source).map((literal) => literal.text)).toEqual(["btn ", "bg-primary ", "", "bg-muted", " px-2"]);
   });
 
   it("keeps a `}` inside a regex in an interpolation from closing it", () => {
     const source = 'const a = `a ${s.replace(/}/g, "")} b`; const c = "gap-2";';
-    expect(stringLiterals(source).map((literal) => literal.text)).toEqual(["a ", "", " b", "gap-2"]);
+    expect(extractStringLiterals(source).map((literal) => literal.text)).toEqual(["a ", "", " b", "gap-2"]);
   });
 
   it("reads a regex opening an interpolation as a regex, backtick and all", () => {
     const source = 'const a = `${/`/.test(s) ? "x" : "y"} z`;';
-    expect(stringLiterals(source).map((literal) => literal.text)).toEqual(["", "x", "y", " z"]);
+    expect(extractStringLiterals(source).map((literal) => literal.text)).toEqual(["", "x", "y", " z"]);
   });
 
   it("keeps a `}` inside a string in an interpolation from closing it", () => {
-    expect(stringLiterals('const a = `a ${"}"} b`;').map((literal) => literal.text)).toEqual(["a ", "}", " b"]);
+    expect(extractStringLiterals('const a = `a ${"}"} b`;').map((literal) => literal.text)).toEqual(["a ", "}", " b"]);
   });
 
   it("closes an interpolation on its own `}`, not on one closing an object inside it", () => {
-    expect(stringLiterals("const a = `a ${f({ k: { j: 1 } })} b`;").map((literal) => literal.text)).toEqual(["a ", " b"]);
+    expect(extractStringLiterals("const a = `a ${f({ k: { j: 1 } })} b`;").map((literal) => literal.text)).toEqual(["a ", " b"]);
   });
 
   it("keeps an escaped backtick inside the template", () => {
-    expect(stringLiterals("const a = `x\\`y`;")).toEqual([{ line: 1, text: "x\\`y" }]);
+    expect(extractStringLiterals("const a = `x\\`y`;")).toEqual([{ line: 1, text: "x\\`y" }]);
   });
 
   it("reports a literal inside an interpolation on the line it opens on", () => {
-    expect(stringLiterals('const a = `${on\n  ? "flex"\n  : "grid"}`;').filter((literal) => literal.text !== "")).toEqual([
+    expect(extractStringLiterals('const a = `${on\n  ? "flex"\n  : "grid"}`;').filter((literal) => literal.text !== "")).toEqual([
       { line: 2, text: "flex" },
       { line: 3, text: "grid" },
     ]);
@@ -370,25 +370,25 @@ describe("collectFiles() — the order and spelling a finding inherits", () => {
   });
 });
 
-describe("excludedBy() — the prefix boundary", () => {
+describe("isExcludedBy() — the prefix boundary", () => {
   it("excludes the prefix itself and what sits beneath it", () => {
-    expect(excludedBy("src/ui/design", ["src/ui/design"])).toBe(true);
-    expect(excludedBy("src/ui/design/catalog.md", ["src/ui/design"])).toBe(true);
+    expect(isExcludedBy("src/ui/design", ["src/ui/design"])).toBe(true);
+    expect(isExcludedBy("src/ui/design/catalog.md", ["src/ui/design"])).toBe(true);
   });
 
   it("does not exclude a sibling whose name merely starts with the prefix", () => {
-    expect(excludedBy("src/ui/designer/index.ts", ["src/ui/design"])).toBe(false);
+    expect(isExcludedBy("src/ui/designer/index.ts", ["src/ui/design"])).toBe(false);
   });
 
   it("excludes nothing when no prefix is given", () => {
-    expect(excludedBy("src/ui/design", [])).toBe(false);
+    expect(isExcludedBy("src/ui/design", [])).toBe(false);
   });
 
   it("matches a `**`-led prefix at any depth, on whole segments only", () => {
-    expect(excludedBy(".wrangler/tmp/a.ts", ["**/.wrangler"])).toBe(true);
-    expect(excludedBy("tests/fixtures/db-schema/.wrangler/tmp/a.ts", ["**/.wrangler"])).toBe(true);
-    expect(excludedBy("tests/fixtures/db-schema/.wranglerrc/a.ts", ["**/.wrangler"])).toBe(false);
-    expect(excludedBy("tests/fixtures/not.wrangler/a.ts", ["**/.wrangler"])).toBe(false);
+    expect(isExcludedBy(".wrangler/tmp/a.ts", ["**/.wrangler"])).toBe(true);
+    expect(isExcludedBy("tests/fixtures/db-schema/.wrangler/tmp/a.ts", ["**/.wrangler"])).toBe(true);
+    expect(isExcludedBy("tests/fixtures/db-schema/.wranglerrc/a.ts", ["**/.wrangler"])).toBe(false);
+    expect(isExcludedBy("tests/fixtures/not.wrangler/a.ts", ["**/.wrangler"])).toBe(false);
   });
 });
 

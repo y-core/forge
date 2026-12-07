@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, variantClasses } from "../../testing/markup";
+import { readAttributes, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Stat } from "./stat";
 
@@ -14,11 +14,11 @@ describe("Stat", () => {
   });
 
   it("names the surface with a slot and nothing else, leaving every attribute to the caller", async () => {
-    expect(attrsOf(await render(<Stat>1</Stat>))).toEqual({ "data-slot": "stat" });
+    expect(readAttributes(await render(<Stat>1</Stat>))).toEqual({ "data-slot": "stat" });
   });
 
   it("lets a caller's padding evict the default rather than emit two", async () => {
-    expect(variantClasses(await render(<Stat class='p-8' />), await render(<Stat />))).toEqual({ added: ["p-8"], dropped: ["p-4"] });
+    expect(diffClasses(await render(<Stat class='p-8' />), await render(<Stat />))).toEqual({ added: ["p-8"], dropped: ["p-4"] });
   });
 
   it("nests every compound inside the surface in the order it was given, each under its own slot", async () => {

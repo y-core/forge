@@ -1,5 +1,5 @@
 import { PLAIN } from "../term/color";
-import { definitionList } from "../term/grid";
+import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_WIDTH } from "../term/terminal";
 import type { DefinitionEntry } from "../term/types";
 import { collectFlags } from "./parse";
@@ -57,7 +57,7 @@ export function formatHelp(command: CommandBase, options: HelpOptions = {}): str
     lines.push(style.bold("Available Commands:"));
     const sorted = [...command.commands].sort((a, b) => a.name.localeCompare(b.name));
     lines.push(
-      ...definitionList(
+      ...renderDefinitionList(
         sorted.map((sub) => ({ term: sub.name, description: sub.description })),
         { indent: 2, width },
       ),
@@ -74,7 +74,7 @@ export function formatHelp(command: CommandBase, options: HelpOptions = {}): str
     description: flagDescription(def),
   }));
   entries.push({ term: "-h, --help", description: "Show help for this command" });
-  lines.push(...definitionList(entries, { indent: 2, width }));
+  lines.push(...renderDefinitionList(entries, { indent: 2, width }));
 
   if (command.commands.length > 0) {
     lines.push("");

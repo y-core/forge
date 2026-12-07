@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   findForgeDeploy,
   isWranglerUpload,
-  judgeDeployCommand,
+  assessDeployCommand,
   listForgeVerbFlags,
   readPackageScripts,
   refusedForgeArguments,
@@ -298,10 +298,10 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
   ],
 ];
 
-describe("judgeDeployCommand", () => {
+describe("assessDeployCommand", () => {
   for (const [name, command, scripts, verdict, scope] of cases) {
     it(`judges ${name} in the ${scope} scope`, () => {
-      expect(judgeDeployCommand(command, scripts, scope)).toEqual(verdict);
+      expect(assessDeployCommand(command, scripts, scope)).toEqual(verdict);
     });
   }
 });

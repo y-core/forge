@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, posix, relative, resolve, sep } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import type { CommentSpan, SourceLiteral } from "./types";
 
@@ -57,7 +57,7 @@ export function unresolvedSourceEntries(
       return !(stat.isDirectory() || (admits === "file or directory" && stat.isFile()));
     })
     .map((entry) =>
-      fail(`\`sources\` entry \`${entry}\` names no ${admits} under the root`, {
+      createFailure(`\`sources\` entry \`${entry}\` names no ${admits} under the root`, {
         detail: ["every `sources` entry must exist, or the tree it declares is never scanned while the rest pass green"],
       }),
     );
@@ -92,7 +92,7 @@ export function collectSource(root: string, source: string, accept: (name: strin
 }
 
 /** Whether `file` is `prefix` or sits beneath it, where a prefix led by a `**` segment matches the rest at any depth. @public */
-export function excludedBy(file: string, prefixes: readonly string[]): boolean {
+export function isExcludedBy(file: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) =>
     prefix.startsWith("**/") ? `/${file}/`.includes(`/${prefix.slice(3)}/`) : file === prefix || file.startsWith(`${prefix}/`),
   );
@@ -102,16 +102,16 @@ export function excludedBy(file: string, prefixes: readonly string[]): boolean {
 export function resolveSources(root: string, sources: readonly string[], accept: (name: string) => boolean): string[] {
   const excluded = sources.filter((source) => source.startsWith("!")).map((source) => source.slice(1));
   const collected = sources.filter((source) => !source.startsWith("!")).flatMap((source) => collectSource(root, source, accept));
-  return [...new Set(collected)].filter((file) => !excludedBy(file, excluded)).sort();
+  return [...new Set(collected)].filter((file) => !isExcludedBy(file, excluded)).sort();
 }
 
 /** The 1-indexed line `index` falls on. @public */
-export function lineAt(source: string, index: number): number {
+export function findLineAtIndex(source: string, index: number): number {
   return source.slice(0, index).split("\n").length;
 }
 
 /** A suppression reader for one marker word — a `/* <marker>: <rule> — <reason> *​/` comment on the line or the one above it. @public */
-export function suppressedBy(marker: string): (lines: readonly string[], line: number, ruleId: string) => boolean {
+export function createSuppressionReader(marker: string): (lines: readonly string[], line: number, ruleId: string) => boolean {
   return (lines, line, ruleId) => {
     const pattern = new RegExp(`/\\*\\s*${marker}:\\s*${ruleId}\\s+—\\s+(?!\\*/)\\S`);
     return [lines[line - 1], lines[line - 2]].some((candidate) => candidate !== undefined && pattern.test(candidate));
@@ -297,12 +297,12 @@ export function findStylesheetComments(source: string): CommentSpan[] {
 }
 
 /** Replaces every block-comment body with spaces, so offsets and line numbers survive the blanking. @public */
-export function blankComments(source: string): string {
+export function maskComments(source: string): string {
   return blank(source, false);
 }
 
 /** `source` with block and `//` comments blanked space-for-space. @public */
-export function blankSourceComments(source: string): string {
+export function maskSourceComments(source: string): string {
   return blank(source, true);
 }
 
@@ -312,10 +312,10 @@ export function blankSourceLiterals(source: string): string {
 }
 
 /** Every string literal and template chunk in `source`, each with its opening line — comments, regex bodies and `${…}` code excluded. @public */
-export function stringLiterals(source: string): SourceLiteral[] {
+export function extractStringLiterals(source: string): SourceLiteral[] {
   const out: SourceLiteral[] = [];
   scan(source, true, (start, end, opener) => {
-    if (opener !== "/") out.push({ line: lineAt(source, start), text: source.slice(start, end) });
+    if (opener !== "/") out.push({ line: findLineAtIndex(source, start), text: source.slice(start, end) });
   });
   return out;
 }
@@ -331,7 +331,7 @@ export function endOfString(source: string, start: number): number {
     }
     if (char === quote) return i + 1;
     if (quote === "`" && char === "$" && source[i + 1] === "{") {
-      const close = balancedSpan(source, i + 1);
+      const close = findClosingBracket(source, i + 1);
       if (close === -1) return -1;
       i = close;
     }
@@ -355,7 +355,7 @@ export function endOfCssString(source: string, start: number): number {
 }
 
 /** Index of the bracket closing the one at `open`, or -1 when the span is unbalanced. @public */
-export function balancedSpan(source: string, open: number): number {
+export function findClosingBracket(source: string, open: number): number {
   const opener = source[open];
   if (opener !== "(" && opener !== "{") return -1;
   const closer = opener === "(" ? ")" : "}";

@@ -11,5 +11,5 @@ import { mountSiteData } from "./site-data";
 // resume it, and an unsupported browser must be told so before the button is pressed, not after.
 registerScope(PASSKEY_SCOPE, { eager: true, setup: ({ root }) => mountPasskey(root) });
 registerScope(SITE_DATA_SCOPE, { eager: true, setup: ({ root }) => mountSiteData(root) });
-export { onPasskeyPrf } from "./passkey";
+export { registerPasskeyPrfHandler } from "./passkey";
 export type { PasskeyPrfHandler, PasskeyPrfResult } from "./types";

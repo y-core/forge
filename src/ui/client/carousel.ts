@@ -1,4 +1,4 @@
-import { applyStateAttrs, STATE_ATTRS } from "../contracts/state-attrs";
+import { applyStateToElement, STATE_ATTRS } from "../contracts/state-attrs";
 import { mountFragmentObserver } from "./fragment-observer";
 import type { FragmentEntry } from "./types";
 import type { CarouselDotsOptions } from "./types";
@@ -54,7 +54,7 @@ export function mountCarouselDots(options: CarouselDotsOptions): () => void {
         const cls = current ? on : off;
         if (current) entry.link.setAttribute(CURRENT_ATTR, CURRENT_VALUE);
         else entry.link.removeAttribute(CURRENT_ATTR);
-        applyStateAttrs(entry.link, { selected: current });
+        applyStateToElement(entry.link, { selected: current });
         // A single-slide carousel has no unselected dot to lift `off` from, and nothing to clear either.
         if (cls !== null && cls !== undefined) entry.link.setAttribute("class", cls);
       };

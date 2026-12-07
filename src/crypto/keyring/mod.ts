@@ -11,5 +11,5 @@ export type {
 export { derivePseudonym } from "./pseudonym";
 export { createKeyRingResolver } from "./resolver";
 export { importKeyRing } from "./ring";
-export { atRestKeyId, openAtRest, sealAtRest } from "./seal";
+export { deriveAtRestKeyId, openAtRest, sealAtRest } from "./seal";
 export { signKeyRingValue, verifyKeyRingValue } from "./signature";

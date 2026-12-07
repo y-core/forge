@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { NUMBER_FIELD_SCOPE } from "../contracts/number-field-contract";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
 import { fieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
@@ -47,7 +47,7 @@ const NumberFieldInput: FC<NumberFieldInputProps> = ({
   <input
     type='number'
     data-slot={slotToken("number-field-input", inherited)}
-    {...presentationAttrs({ size })}
+    {...createPresentationAttrs({ size })}
     class={cn("state-busy state-disabled field-chrome w-20 text-end tabular-nums focus-ring", "state-invalid", FIELD_SIZE[size], cls)}
     {...rest}
     {...fieldStateProps(invalid, busy)}

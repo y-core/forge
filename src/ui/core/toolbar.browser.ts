@@ -4,8 +4,8 @@ import type { Page } from "@playwright/test";
 import { jsx } from "../../render/jsx/jsx-runtime";
 import { render } from "../../testing/render";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
-import { scopeAttrs } from "../contracts/scope-attrs";
-import { contrastRatio } from "../contracts/theme/color";
+import { createScopeAttrs } from "../contracts/scope-attrs";
+import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
 import { Resumable } from "../server/resumable";
 import { Toolbar } from "./toolbar";
@@ -123,7 +123,7 @@ test.describe("Toolbar — an aria-disabled item is focusable but inert", () => 
       label: "Formatting",
       children: [
         Toolbar.Button({ id: "bold", children: "Bold" }),
-        Toolbar.Button({ id: "paste", "aria-disabled": "true", ...scopeAttrs({ onClick: "act" }), children: "Paste" }),
+        Toolbar.Button({ id: "paste", "aria-disabled": "true", ...createScopeAttrs({ onClick: "act" }), children: "Paste" }),
       ],
     });
     await mount(page, await render(Resumable({ name: "editor", children: toolbar })), EXPOSE);
@@ -279,7 +279,7 @@ test.describe("Toolbar — a pressed item's cue is not color alone", { tag: "@cr
           ["page", read.page],
         ] as const) {
           const behind = await paintedHex(page, value);
-          const ratio = Number(contrastRatio(painted, behind).toFixed(2));
+          const ratio = Number(computeContrastRatio(painted, behind).toFixed(2));
           if (ratio < CRITERION["1.4.11"].floor) failing.push(`bar ${painted} on ${against} ${behind} = ${ratio}`);
         }
       }

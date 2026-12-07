@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { secretBindingNames } from "../../../config/secrets";
+import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { listDeployments } from "../config/environment";
 import type { WranglerConfig } from "../types";
@@ -41,7 +41,7 @@ function envFileStrays(file: string, definitions: SecretDefinitions, secrets: Re
 
 /** Every file beside a wrangler config that is a second source of secret values — `.dev.vars*` and `.secrets.local.json` outright, a `.env*` per declared or `vars` key, each name matched in any letter case; a symlink counts as the file it resolves to, and a dangling one fails closed — naming keys, never values. @public */
 export function detectStraySecretFiles(configDir: string, definitions: SecretDefinitions, config: WranglerConfig): StraySecretFile[] {
-  const secrets = new Set(secretBindingNames(definitions).required);
+  const secrets = new Set(listSecretBindingNames(definitions).required);
   const vars = varNames(config);
   const kinds = new Map(readdirSync(configDir, { withFileTypes: true }).map((entry) => [entry.name, entryKind(configDir, entry)]));
   const names = [...kinds.keys()].filter((name) => kinds.get(name) !== "other").sort();

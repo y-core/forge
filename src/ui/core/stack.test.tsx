@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Stack } from "./stack";
 
@@ -32,25 +32,25 @@ describe("Stack", () => {
       </Stack>,
     );
 
-    expect(classesOf(html).at(0)).toBe("grid");
-    expect(classesOf(html).filter((token) => token.startsWith("[&amp;&gt;*]"))).toEqual(["[&amp;&gt;*]:w-full", "[&amp;&gt;*]:[grid-area:1/1]"]);
+    expect(readClasses(html).at(0)).toBe("grid");
+    expect(readClasses(html).filter((token) => token.startsWith("[&amp;&gt;*]"))).toEqual(["[&amp;&gt;*]:w-full", "[&amp;&gt;*]:[grid-area:1/1]"]);
     expect(html).toEndWith("<span>a</span><span>b</span></div>");
   });
 
   it("names the direction it fans in, so a variant is readable without reading a class list", async () => {
-    expect(attrsOf(await pile())).toEqual({ "data-slot": "stack", "data-placement": "bottom" });
-    expect(attrsOf(await pile({ placement: "top" }))).toEqual({ "data-slot": "stack", "data-placement": "top" });
+    expect(readAttributes(await pile())).toEqual({ "data-slot": "stack", "data-placement": "bottom" });
+    expect(readAttributes(await pile({ placement: "top" }))).toEqual({ "data-slot": "stack", "data-placement": "top" });
   });
 
   it("fans the layers upwards rather than adding a second offset to the downward one", async () => {
-    expect(variantClasses(await pile({ placement: "top" }), await pile())).toEqual({
+    expect(diffClasses(await pile({ placement: "top" }), await pile())).toEqual({
       added: ["[&amp;&gt;*:nth-child(2)]:-translate-y-2", "[&amp;&gt;*:nth-child(3)]:-translate-y-4"],
       dropped: ["[&amp;&gt;*:nth-child(2)]:translate-y-2", "[&amp;&gt;*:nth-child(3)]:translate-y-4"],
     });
   });
 
   it("fans towards the inline start and mirrors itself under rtl, where start is the other side", async () => {
-    expect(variantClasses(await pile({ placement: "start" }), await pile())).toEqual({
+    expect(diffClasses(await pile({ placement: "start" }), await pile())).toEqual({
       added: [
         "[&amp;&gt;*:nth-child(2)]:-translate-x-2",
         "[&amp;&gt;*:nth-child(3)]:-translate-x-4",
@@ -62,7 +62,7 @@ describe("Stack", () => {
   });
 
   it("fans towards the inline end and mirrors itself under rtl, where end is the other side", async () => {
-    expect(variantClasses(await pile({ placement: "end" }), await pile())).toEqual({
+    expect(diffClasses(await pile({ placement: "end" }), await pile())).toEqual({
       added: [
         "[&amp;&gt;*:nth-child(2)]:translate-x-2",
         "[&amp;&gt;*:nth-child(3)]:translate-x-4",
@@ -76,7 +76,7 @@ describe("Stack", () => {
   it("lets a caller relabel data-placement for its own styling without moving the fan", async () => {
     const html = await pile({ "data-placement": "custom" });
 
-    expect(attrOf(html, "data-placement")).toBe("custom");
-    expect(variantClasses(html, await pile())).toEqual({ added: [], dropped: [] });
+    expect(readAttribute(html, "data-placement")).toBe("custom");
+    expect(diffClasses(html, await pile())).toEqual({ added: [], dropped: [] });
   });
 });

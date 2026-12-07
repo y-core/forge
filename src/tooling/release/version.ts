@@ -1,4 +1,4 @@
-import { bumpSemVer, formatSemVer, isGreaterThan, parseSemVer } from "../gate/semver";
+import { incrementSemVer, formatSemVer, isGreaterThan, parseSemVer } from "../gate/semver";
 import type { BumpKind } from "../gate/types";
 import { getCommitsSinceTag, getLatestTag } from "./git";
 import { readPackageVersion } from "./pkg-json";
@@ -73,6 +73,6 @@ export function resolveVersion(
   }
 
   const { kind, evidence } = highestBump(commits);
-  const bumped = bumpSemVer(prev, kind);
+  const bumped = incrementSemVer(prev, kind);
   return { version: formatSemVer(bumped), reason: `auto-${kind}`, previous: latestTag, evidence };
 }

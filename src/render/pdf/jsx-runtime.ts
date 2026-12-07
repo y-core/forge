@@ -5,7 +5,7 @@ export { Fragment, jsx, jsxs } from "../jsx/jsx-runtime";
 // Named `JSX` because the transform resolves the namespace by name, and separate from `jsx`'s own
 // because widening that one to admit a `PdfElement` would admit one into `renderToString` too.
 export declare namespace JSX {
-  /** What a JSX expression evaluates to here: the descriptor `jsx()` builds, which `toPdfElements` lowers. */
+  /** What a JSX expression evaluates to here: the descriptor `jsx()` builds, which `convertToPdfElements` lowers. */
   interface Element {
     type: unknown;
     props: Record<string, unknown>;

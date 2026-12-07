@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { RadioGroup } from "./radio-group";
 
@@ -37,7 +37,7 @@ describe("RadioGroup", () => {
 describe("RadioGroup — aria-describedby names only what renders", () => {
   it("a group with no description emits no aria-describedby at all", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <RadioGroup name='plan'>
             <RadioGroup.Item name='plan' value='free'>
@@ -56,8 +56,8 @@ describe("RadioGroup — aria-describedby names only what renders", () => {
       </RadioGroup>,
     );
 
-    expect(attrsOf(html)).toEqual({ ...ROOT, "aria-describedby": "field-plan-description" });
-    expect(attrsOf(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-plan-description" });
+    expect(readAttributes(html)).toEqual({ ...ROOT, "aria-describedby": "field-plan-description" });
+    expect(readAttributes(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-plan-description" });
   });
 
   it("an invalid group with no description names the error alone, and the error claims no live-region role", async () => {
@@ -67,8 +67,8 @@ describe("RadioGroup — aria-describedby names only what renders", () => {
       </RadioGroup>,
     );
 
-    expect(attrsOf(html)).toEqual({ ...ROOT, "aria-describedby": "field-plan-error", "data-invalid": "", "aria-invalid": "true" });
-    expect(attrsOf(html, ERROR)).toEqual({ "data-slot": "field-error", id: "field-plan-error" });
+    expect(readAttributes(html)).toEqual({ ...ROOT, "aria-describedby": "field-plan-error", "data-invalid": "", "aria-invalid": "true" });
+    expect(readAttributes(html, ERROR)).toEqual({ "data-slot": "field-error", id: "field-plan-error" });
   });
 
   it("an invalid group with a description names both, description first", async () => {
@@ -79,7 +79,7 @@ describe("RadioGroup — aria-describedby names only what renders", () => {
       </RadioGroup>,
     );
 
-    expect(attrOf(html, "aria-describedby")).toBe("field-plan-description field-plan-error");
+    expect(readAttribute(html, "aria-describedby")).toBe("field-plan-description field-plan-error");
     expect(idsAndRefs(html)).toEqual(["field-plan-description", "field-plan-error", "field-plan-description", "field-plan-error"]);
   });
 });
@@ -87,7 +87,7 @@ describe("RadioGroup — aria-describedby names only what renders", () => {
 describe("RadioGroup — a name must be a single id token", () => {
   it("an item value containing a space declares no id, while the value itself passes through verbatim", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <RadioGroup name='pets'>
             <RadioGroup.Item name='pets' value='a b'>
@@ -109,7 +109,7 @@ describe("RadioGroup — a name must be a single id token", () => {
       </RadioGroup>,
     );
 
-    expect(attrsOf(html, INPUT)).toEqual({ ...ITEM, name: "fav pet", value: "cat" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...ITEM, name: "fav pet", value: "cat" });
     expect(idsAndRefs(html)).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe("RadioGroup — a name must be a single id token", () => {
       </RadioGroup>,
     );
 
-    expect(attrsOf(html, INPUT)).toEqual({ ...ITEM, name: "plan", value: "free" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...ITEM, name: "plan", value: "free" });
     expect(idsAndRefs(html)).toEqual([]);
   });
 
@@ -148,8 +148,8 @@ describe("RadioGroup — a name must be a single id token", () => {
       </RadioGroup>,
     );
 
-    expect(attrsOf(html)).toEqual(ROOT);
-    expect(attrsOf(html, DESCRIPTION)).toEqual({ "data-slot": "field-description" });
+    expect(readAttributes(html)).toEqual(ROOT);
+    expect(readAttributes(html, DESCRIPTION)).toEqual({ "data-slot": "field-description" });
   });
 });
 
@@ -206,14 +206,14 @@ describe("RadioGroup — two same-named groups on one page", () => {
 describe("RadioGroup — size, invalid and busy", () => {
   it("names the size it was given on the attribute a stylesheet and a reader both key on", async () => {
     expect([
-      attrsOf(await render(<RadioGroup name='r' />)),
-      attrsOf(await render(<RadioGroup name='r' size='sm' />)),
-      attrsOf(await render(<RadioGroup name='r' size='lg' />)),
+      readAttributes(await render(<RadioGroup name='r' />)),
+      readAttributes(await render(<RadioGroup name='r' size='sm' />)),
+      readAttributes(await render(<RadioGroup name='r' size='lg' />)),
     ]).toEqual([ROOT, { ...ROOT, "data-size": "sm" }, { ...ROOT, "data-size": "lg" }]);
   });
 
   it("marks invalidity for a stylesheet and for assistive technology, since the radiogroup role supports aria-invalid", async () => {
-    expect(attrsOf(await render(<RadioGroup name='r' error='Required' />))).toEqual({
+    expect(readAttributes(await render(<RadioGroup name='r' error='Required' />))).toEqual({
       ...ROOT,
       "aria-describedby": "field-r-error",
       "data-invalid": "",
@@ -222,11 +222,11 @@ describe("RadioGroup — size, invalid and busy", () => {
   });
 
   it("marks busyness for a stylesheet and for assistive technology, since aria-busy is a global state", async () => {
-    expect(attrsOf(await render(<RadioGroup name='r' busy />))).toEqual({ ...ROOT, "data-busy": "", "aria-busy": "true" });
+    expect(readAttributes(await render(<RadioGroup name='r' busy />))).toEqual({ ...ROOT, "data-busy": "", "aria-busy": "true" });
   });
 
   it("a caller's own aria attribute survives the state spread", async () => {
-    expect(attrsOf(await render(<RadioGroup name='r' error='Required' aria-label='Plan' />))).toEqual({
+    expect(readAttributes(await render(<RadioGroup name='r' error='Required' aria-label='Plan' />))).toEqual({
       ...ROOT,
       "aria-describedby": "field-r-error",
       "data-invalid": "",
@@ -237,12 +237,12 @@ describe("RadioGroup — size, invalid and busy", () => {
 
   it("an Item sizes its own box rather than inheriting the group's", async () => {
     expect(
-      variantClasses(await render(<RadioGroup.Item name='r' value='a' size='lg' />), await render(<RadioGroup.Item name='r' value='a' />), INPUT),
+      diffClasses(await render(<RadioGroup.Item name='r' value='a' size='lg' />), await render(<RadioGroup.Item name='r' value='a' />), INPUT),
     ).toEqual({ added: ["size-5"], dropped: ["size-4"] });
   });
 
   it("an Item carries its own invalid and busy state, where the role does allow the aria", async () => {
-    expect(attrsOf(await render(<RadioGroup.Item name='r' value='a' invalid busy />), INPUT)).toEqual({
+    expect(readAttributes(await render(<RadioGroup.Item name='r' value='a' invalid busy />), INPUT)).toEqual({
       ...ITEM,
       id: "field-r-a",
       name: "r",
@@ -280,7 +280,7 @@ describe("RadioGroup — an item value never takes a group message's id", () => 
   });
 
   it("gives the items valued 'error' and 'description' no id, and the other item its derived one", async () => {
-    const items = [...(await levels()).matchAll(/<input[^>]*>/g)].map((match) => attrsOf(match[0]));
+    const items = [...(await levels()).matchAll(/<input[^>]*>/g)].map((match) => readAttributes(match[0]));
 
     expect(items).toEqual([
       { ...ITEM, name: "level", value: "error" },
@@ -293,14 +293,14 @@ describe("RadioGroup — an item value never takes a group message's id", () => 
     const html = await levels();
     const holders = [...html.matchAll(/<(\w+)[^>]*\sid="field-level-error"/g)].map((match) => match[1]);
 
-    expect([holders, attrOf(html, "id", ERROR)]).toEqual([["p"], "field-level-error"]);
+    expect([holders, readAttribute(html, "id", ERROR)]).toEqual([["p"], "field-level-error"]);
   });
 });
 
 describe("RadioGroup — a caller's aria-describedby joins the derived ids rather than replacing them", () => {
   it("lists the caller's id ahead of the description and the error", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <RadioGroup name='plan' description error='x' aria-describedby='hint'>
             <RadioGroup.Description name='plan'>Help</RadioGroup.Description>
@@ -314,7 +314,7 @@ describe("RadioGroup — a caller's aria-describedby joins the derived ids rathe
 
   it("names a derived id the caller already wrote once, in the caller's position", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <RadioGroup name='plan' description error='x' aria-describedby='field-plan-error'>
             <RadioGroup.Description name='plan'>Help</RadioGroup.Description>
@@ -327,7 +327,7 @@ describe("RadioGroup — a caller's aria-describedby joins the derived ids rathe
   });
 
   it("emits no aria-describedby for an empty caller value when nothing derived renders", async () => {
-    expect(attrsOf(await render(<RadioGroup name='plan' aria-describedby='' />))).toEqual(ROOT);
+    expect(readAttributes(await render(<RadioGroup name='plan' aria-describedby='' />))).toEqual(ROOT);
   });
 });
 
@@ -340,6 +340,6 @@ describe("RadioGroup — the root's size reaches its items", () => {
       </RadioGroup>,
     );
 
-    expect([classesOf(html, 'value="a"').at(-1), classesOf(html, 'value="b"').at(-1)]).toEqual(["size-5", "size-3.5"]);
+    expect([readClasses(html, 'value="a"').at(-1), readClasses(html, 'value="b"').at(-1)]).toEqual(["size-5", "size-3.5"]);
   });
 });

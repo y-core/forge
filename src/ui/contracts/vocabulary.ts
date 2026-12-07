@@ -16,7 +16,7 @@ export const PRESENTATION_ATTRS = {
 } as const;
 
 /** Builds the presentational attributes for an SSR element, to be spread onto it. @public */
-export function presentationAttrs(presentation: PresentationAttrsProps): Record<string, string> {
+export function createPresentationAttrs(presentation: PresentationAttrsProps): Record<string, string> {
   // Literal keys, never `PRESENTATION_ATTRS.tone`: a runtime reference would retain the whole table
   // in every bundle that spreads one of these — the technique `state-attrs.ts` documents.
   return {

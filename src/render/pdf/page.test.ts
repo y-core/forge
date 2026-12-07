@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Field } from "./form";
 import { MARGIN, PAGE_HEIGHT, PAGE_WIDTH } from "./geometry";
-import { pdfContentBox, PDF_PAGE_SIZES, resolvePdfPage } from "./page";
+import { computePdfContentBox, PDF_PAGE_SIZES, resolvePdfPage } from "./page";
 import { createPdfRenderer } from "./renderer";
 import type { PdfDocument } from "./types";
 
@@ -44,7 +44,7 @@ describe("page geometry is data, not a branch inside the engine", () => {
   });
 
   test("leaves the content the room its margins do not take", () => {
-    const box = pdfContentBox(resolvePdfPage({ size: "a4", margin: { top: 10, right: 20, bottom: 30, left: 40 } }));
+    const box = computePdfContentBox(resolvePdfPage({ size: "a4", margin: { top: 10, right: 20, bottom: 30, left: 40 } }));
     expect(box).toEqual({ x: 40, width: PAGE_WIDTH - 60, top: 10, bottom: PAGE_HEIGHT - 30 });
   });
 });

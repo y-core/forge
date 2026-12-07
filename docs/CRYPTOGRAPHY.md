@@ -168,7 +168,7 @@ under one purpose share a key they have no reason to share, and two purposes giv
 joined against an analytics key. Sealing, pseudonyms and signatures derive under labels of their own, and no purpose an app chooses, `csrf`
 included, reaches a subkey that forge signs its CSRF tokens, cookies or signed URLs under.
 
-**The ring an app seals under is imported from the `APP_KEY` root, never from `AUTH_KEY`.** `authKeysRetirable` counts only TOTP factors, so it
+**The ring an app seals under is imported from the `APP_KEY` root, never from `AUTH_KEY`.** `checkAuthKeysRetirable` counts only TOTP factors, so it
 answers true while the app's rows are still sealed under an auth key, and overwriting that key on its word destroys them. Each keyring function
 refuses the auth key ring, but none can tell that the hex given to `importKeyRing` is an auth key.
 
@@ -240,8 +240,8 @@ and reports each row that answers `unopenable`. Clearing those is a separate dec
 it too, so bytes that came back with it are never re-signed. A signature crosses a retirement only when the app re-signs the value its own store
 holds, before the next rotation overwrites the old key.
 
-**`atRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else, so it counts rows and never decides whether one is
-genuine.
+**`deriveAtRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else, so it counts rows and never decides whether
+one is genuine.
 
 [am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [auth-readme]: ../src/auth/README.md

@@ -21,15 +21,15 @@ audience: consumer
 ## 0. Quick Reference
 
 - §1 Predictable failures return a `Result`: the single failure channel and its constructors
-- §1a One `Result` primitive and its helpers: `Result<T,E>`, `ok`/`err`, `result`, `toError`
+- §1a One `Result` primitive and its helpers: `Result<T,E>`, `ok`/`err`, `captureResult`, `convertToError`
 - §1c `GuardResult` and `ValidationResult` domain aliases: domain shapes that narrow only `E`
 - §2 Fragment Renderers: `SafeHtml` in, status on the response
 - §2a `renderError` — error fragment: a single-message failure
 - §2b `renderSuccess` — success fragment: the success banner and its status
 - §2c `renderValidationErrors` — validation error fragment: the per-field message list
 - §2d Fragment options and escaping: presentation only; option values are escaped
-- §3 htmlResponse, html Tag, and escapeHtml: full-page and raw-string render paths
-- §3a `htmlResponse` for a full page: full-page render with a fixed content-type
+- §3 createHtmlResponse, html Tag, and escapeHtml: full-page and raw-string render paths
+- §3a `createHtmlResponse` for a full page: full-page render with a fixed content-type
 - §3b `html` tagged template: `SafeHtml` from a raw string fragment
 - §3c `escapeHtml` where nothing auto-escapes: manual escaping outside the auto-escaping render paths
 - §3d Guards in plain text, handlers in markup: who answers in what medium
@@ -73,7 +73,7 @@ sent to a client** ([`ERROR_HANDLING.md`][eh-3b] §3b).
 Each renders HTMX-compatible partial HTML — never a full `<html>` document — and returns `SafeHtml`, not a `Response`. Import from
 `@y-core/forge/render/htmx`.
 
-**Set the status on `fragmentResponse`, not on the renderer.** It owns the `content-type`, and throws on one passed in rather than ignore it.
+**Set the status on `createFragmentResponse`, not on the renderer.** It owns the `content-type`, and throws on one passed in rather than ignore it.
 
 ### 2a. `renderError` — error fragment
 
@@ -89,7 +89,7 @@ page's banner (§5b) is marked for the announcer too, so it is spoken when the p
 
 ### 2b. `renderSuccess` — success fragment
 
-Success uses the `fragmentResponse` default status `200` so HTMX swaps the target instead of triggering error handling.
+Success uses the `createFragmentResponse` default status `200` so HTMX swaps the target instead of triggering error handling.
 
 ### 2c. `renderValidationErrors` — validation error fragment
 
@@ -109,28 +109,28 @@ the HTML identifier form, so it bounds the name's shape and nothing about where 
 
 ---
 
-## 3. `htmlResponse`, `html` tag, and `escapeHtml`
+## 3. `createHtmlResponse`, `html` tag, and `escapeHtml`
 
-`htmlResponse` is `@y-core/forge/http`'s; the `html` tag, `rawHtml`, `isSafeHtml` and `escapeHtml` are `@y-core/forge/html`'s.
+`createHtmlResponse` is `@y-core/forge/http`'s; the `html` tag, `markSafeHtml`, `isSafeHtml` and `escapeHtml` are `@y-core/forge/html`'s.
 
-### 3a. `htmlResponse` for a full page
+### 3a. `createHtmlResponse` for a full page
 
-`htmlResponse` is the full-page return: it adds the `<!DOCTYPE html>` and, like `fragmentResponse`, owns the `content-type`. **A partial uses
-`fragmentResponse` (§2), which adds no DOCTYPE.**
+`createHtmlResponse` is the full-page return: it adds the `<!DOCTYPE html>` and, like `createFragmentResponse`, owns the `content-type`. **A partial
+uses `createFragmentResponse` (§2), which adds no DOCTYPE.**
 
 ### 3b. `html` tagged template
 
-`html` escapes interpolated strings; `rawHtml(...)` opts a pre-trusted fragment out.
+`html` escapes interpolated strings; `markSafeHtml(...)` opts a pre-trusted fragment out.
 
 <!-- rule:forge-jsx-over-html-tag --> **A component's props and children are type-checked, and a template's markup is not.** The tag checks only
 what it escapes, so a misspelt attribute or an unclosed element in its literal text ships as written.
 
 ### 3c. `escapeHtml` where nothing auto-escapes
 
-<!-- rule:forge-rawhtml-escaped --> The JSX runtime and the `html` tag auto-escape, so a string on those paths needs no `escapeHtml`; `rawHtml` and
-raw concatenation skip that pass, so the escape is the caller's.
+<!-- rule:forge-rawhtml-escaped --> The JSX runtime and the `html` tag auto-escape, so a string on those paths needs no `escapeHtml`; `markSafeHtml`
+and raw concatenation skip that pass, so the escape is the caller's.
 
-**For URL attribute values use `safeUrl`, not `escapeHtml`** — see [`SECURITY_HARDENING.md`][sh-2d] §2d.
+**For URL attribute values use `sanitizeUrl`, not `escapeHtml`** — see [`SECURITY_HARDENING.md`][sh-2d] §2d.
 
 Rendered HTML holds the encoded form, so a test assertion against it matches that form — [`TEST_RUNNERS.md`][tr-3a] §3a owns the encoding map.
 
@@ -186,12 +186,12 @@ body above.
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 
 applyMiddlewareChain(app, {
   securityHeaders,
   onRefuse: (_c, refusal) =>
-    refusal.guard === "csrf" || refusal.guard === "origin" ? htmlResponse(refusedPage(refusal.status), refusal.status) : undefined,
+    refusal.guard === "csrf" || refusal.guard === "origin" ? createHtmlResponse(refusedPage(refusal.status), refusal.status) : undefined,
 });
 ```
 

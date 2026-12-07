@@ -7,7 +7,7 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import { parseImports } from "../tooling/gate/checks/namespace-graph-parse";
 import { v } from "../validation/validation";
 import { createConfig } from "./config";
-import { checkSecretFixtures, defineSecrets, resolveSecret, SECRET_ROOT_MAX_AGE_MS, secretBindingNames, secretValueStates } from "./secrets";
+import { checkSecretFixtures, defineSecrets, resolveSecret, SECRET_ROOT_MAX_AGE_MS, listSecretBindingNames, assessSecretValues } from "./secrets";
 import type { SecretDefinitions, SecretFixtures } from "./types";
 
 // Each is 32 bytes over eight distinct byte values, so `importKeyRing` takes it as a CSPRNG key.
@@ -63,9 +63,9 @@ async function authFingerprint(key: string): Promise<string> {
   return (await importAuthKeyRing([key])).activeKeyId;
 }
 
-describe("secretBindingNames", () => {
+describe("listSecretBindingNames", () => {
   it("lists both slots of a root and each provided name in declaration order, and each root's selector", () => {
-    expect(secretBindingNames(declared.definitions)).toEqual({
+    expect(listSecretBindingNames(declared.definitions)).toEqual({
       required: ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B", "TURNSTILE_SECRET_KEY", "ACCOUNT_ID"],
       selectors: ["APP_KEY_ACTIVE", "AUTH_KEY_ACTIVE"],
     });
@@ -73,7 +73,7 @@ describe("secretBindingNames", () => {
 
   it("lists no selector for a declaration holding provided secrets alone", () => {
     const { definitions } = defineSecrets({ API_TOKEN: { kind: "provided", source: "the dashboard", schema: v.string() } });
-    expect(secretBindingNames(definitions)).toEqual({ required: ["API_TOKEN"], selectors: [] });
+    expect(listSecretBindingNames(definitions)).toEqual({ required: ["API_TOKEN"], selectors: [] });
   });
 });
 
@@ -584,7 +584,7 @@ describe("defineSecrets — a provided secret's host", () => {
   });
 });
 
-describe("secretValueStates", () => {
+describe("assessSecretValues", () => {
   const ROOT_AND_PROVIDED: SecretDefinitions = {
     APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
     ACCOUNT_ID: { kind: "provided", source: "the provider's account page", schema: v.pipe(v.string(), v.regex(/^\d+$/)) },
@@ -685,7 +685,7 @@ describe("secretValueStates", () => {
 
   for (const { name, values, expected } of cases) {
     it(`judges ${name}`, () => {
-      expect([...secretValueStates(ROOT_AND_PROVIDED, values)]).toEqual(expected);
+      expect([...assessSecretValues(ROOT_AND_PROVIDED, values)]).toEqual(expected);
     });
   }
 
@@ -694,7 +694,7 @@ describe("secretValueStates", () => {
       AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "at-rest" }] },
       APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] },
     };
-    expect([...secretValueStates(definitions, { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B, AUTH_KEY_A: KEY_A, AUTH_KEY_B: KEY_B })]).toEqual([
+    expect([...assessSecretValues(definitions, { APP_KEY_A: KEY_A, APP_KEY_B: KEY_B, AUTH_KEY_A: KEY_A, AUTH_KEY_B: KEY_B })]).toEqual([
       ["AUTH_KEY_A", "ok"],
       ["AUTH_KEY_B", "ok"],
       ["APP_KEY_A", "ok"],
@@ -703,7 +703,11 @@ describe("secretValueStates", () => {
   });
 
   it("judges no key the declaration does not hold, selectors included", () => {
-    expect([...secretValueStates(ROOT_AND_PROVIDED, { APP_KEY_ACTIVE: "A", OTHER: "x" }).keys()]).toEqual(["APP_KEY_A", "APP_KEY_B", "ACCOUNT_ID"]);
+    expect([...assessSecretValues(ROOT_AND_PROVIDED, { APP_KEY_ACTIVE: "A", OTHER: "x" }).keys()]).toEqual([
+      "APP_KEY_A",
+      "APP_KEY_B",
+      "ACCOUNT_ID",
+    ]);
   });
 });
 

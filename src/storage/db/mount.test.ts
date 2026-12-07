@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test"
 import { Forge } from "../../app/forge-app";
 import { createHealthChecks, HEALTH_RESULT_HOLD_MS, createHealthCheck } from "../../app/health";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
-import { bindingSetSchema } from "../../context/env-validation";
+import { createBindingSetSchema } from "../../context/env-validation";
 import { createLogger } from "../../logging/logger";
 import type { LogChannel, Logger, LogRecord, RequestLoggerOptions } from "../../logging/types";
 import { requestIdCtx } from "../../security/request-id";
-import { fakeD1 } from "../../testing/fakes";
-import { captureLogs, quietChannel } from "../../testing/logs";
+import { createFakeD1 } from "../../testing/fakes";
+import { captureLogs, createQuietChannel } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import { createD1Client } from "./client";
 import type * as DbModule from "./mod";
@@ -22,7 +22,7 @@ const EMPTY_FINGERPRINT = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca4959
 
 function database(fingerprint: () => string | null | "no-table") {
   const reads: string[] = [];
-  const db = fakeD1(
+  const db = createFakeD1(
     (text) => {
       reads.push(text);
       if (text === RECORDED_FINGERPRINT_SELECT) {
@@ -51,7 +51,7 @@ function mounted(options: { now?: () => number; recheckMs?: number } = {}) {
   });
   const db = defineD1Binding({ name: "DB", logger, ...options });
   const app = new Forge();
-  applyMiddlewareChain(app, { securityHeaders: {}, requestId: false, bindings: bindingSetSchema([db.spec]), globals: db.globals });
+  applyMiddlewareChain(app, { securityHeaders: {}, requestId: false, bindings: createBindingSetSchema([db.spec]), globals: db.globals });
   mapHandler(app, "GET", "/health", createHealthCheck({ ...db.health }, { access: "allow-unauthenticated" }));
   let pinged = false;
   mapHandler(app, "GET", "/ping", () => {
@@ -76,7 +76,7 @@ async function elevenRuns(db: ReturnType<typeof defineD1Binding>) {
     for (let id = 0; id < 11; id += 1) await client.query(sql`SELECT * FROM users WHERE id = ${id}`);
     return new Response("ok");
   });
-  await app.request("/users", {}, { DB: fakeD1(() => [{ id: 1 }]) });
+  await app.request("/users", {}, { DB: createFakeD1(() => [{ id: 1 }]) });
 }
 
 function logged(db: ReturnType<typeof defineD1Binding>) {
@@ -400,7 +400,7 @@ describe("defineD1Binding()", () => {
 
 describe("defineD1Binding() declared with no logger, under the chain's request logger", () => {
   it("lands d1.schema.health.failed on the request's channels with its requestId when the schema read throws", async () => {
-    const failing = fakeD1(() => [{ id: 1 }], {
+    const failing = createFakeD1(() => [{ id: 1 }], {
       failOn: (text) => (text === RECORDED_FINGERPRINT_SELECT ? new Error("D1_ERROR: database is locked") : null),
     });
     const { app, records } = capturedChain([{ db: defineD1Binding({ name: "DB" }), statement: users }]);
@@ -414,9 +414,9 @@ describe("defineD1Binding() declared with no logger, under the chain's request l
     expect((failed[0]?.data?.thrown as { detail?: unknown } | undefined)?.detail).toBe("D1_ERROR: database is locked");
   });
 
-  it("prints nothing to any console method for a whole request when the chain's channels are quietChannel()", async () => {
+  it("prints nothing to any console method for a whole request when the chain's channels are createQuietChannel()", async () => {
     const db = defineD1Binding({ name: "DB" });
-    const app = chained([{ db, statement: users }], { channels: () => [quietChannel()] });
+    const app = chained([{ db, statement: users }], { channels: () => [createQuietChannel()] });
     const { result: status, lines } = await quietConsole(
       async () => (await app.request("/users", {}, { DB: database(() => EMPTY_FINGERPRINT) })).status,
     );
@@ -561,7 +561,7 @@ describe("defineD1Binding() declared with no logger, under the chain's request l
 describe("the node bundle of storage/db, with no request", () => {
   it("answers a query built by its own sql as the source's client does", async () => {
     const bundled = await nodeBundle();
-    const rows = () => fakeD1((text) => (text.startsWith("SELECT id FROM users WHERE id = ?") ? [{ id: 7 }] : []));
+    const rows = () => createFakeD1((text) => (text.startsWith("SELECT id FROM users WHERE id = ?") ? [{ id: 7 }] : []));
     const fromBundle = await bundled.createD1Client(rows()).queryOne(bundled.sql`SELECT id FROM users WHERE id = ${7}`);
     const fromSource = await createD1Client(rows()).queryOne(sql`SELECT id FROM users WHERE id = ${7}`);
     expect([fromBundle.ok && fromBundle.data, fromSource.ok && fromSource.data]).toEqual([{ id: 7 }, { id: 7 }]);

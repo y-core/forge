@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { checkCommentBudget, isBudgetedSource } from "./comment-budget";
 import { gateFixtureRoot } from "./gate.fixture";
 
@@ -110,7 +110,9 @@ describe("checkCommentBudget() — the vacuity refusal", () => {
     const result = checkCommentBudget({ root: fixtureRoot(), sources: ["src"] });
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src` matched no source — refusing to report a green comment-budget gate that scanned nothing")]);
+    expect(result.findings).toEqual([
+      createFailure("`src` matched no source — refusing to report a green comment-budget gate that scanned nothing"),
+    ]);
     expect(result.summary).toBe("");
   });
 

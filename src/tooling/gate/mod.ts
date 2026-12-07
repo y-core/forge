@@ -1,60 +1,60 @@
 export type { ChangelogDocument, ChangelogParse, PromoteOptions, UnreleasedSection, VersionHeading } from "./types";
-export { changelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased } from "./changelog";
-export { bumpSemVer, compareSemVer, formatSemVer, isGreaterThan, parseSemVer } from "./semver";
+export { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased } from "./changelog";
+export { incrementSemVer, compareSemVer, formatSemVer, isGreaterThan, parseSemVer } from "./semver";
 export type { BumpKind, SemVer } from "./types";
 export type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
 export {
-  assetManifestStep,
-  assetRootStep,
-  browserStep,
-  bundleShadowStep,
-  bundleStep,
-  classGroupsStep,
-  classOrderStep,
-  classTokensStep,
-  coLocationStep,
-  commentBudgetStep,
-  compatibilityStep,
-  configFileStep,
-  consumerCssSourcesStep,
-  contrastStep,
-  crossEngineStep,
-  crossEngineTagsStep,
-  cssCoverageStep,
-  cssSourcesStep,
-  cssTokensStep,
-  declaredImportsStep,
-  designScaleStep,
-  deployUnarmedStep,
-  devBoundaryStep,
-  devBundleStep,
-  exportsStep,
-  exposureStep,
-  fadedTextStep,
-  formatStep,
-  jsxStep,
-  menuNamingStep,
-  nodeExportsStep,
-  iccProfileStep,
-  importBoundaryStep,
-  lintStep,
-  markdownStep,
-  modernCssStep,
-  namespaceGraphStep,
-  noBuildStep,
-  packagingStep,
-  secretsBoundaryStep,
-  secretsConfigStep,
-  serviceWorkerStep,
-  ssrBoundaryStep,
-  straySecretFilesStep,
-  stubGlobalsStep,
-  testStep,
-  typeAwareLintStep,
-  checkStep,
-  dbSteps,
-  typecheckStep,
-  workerdStep,
+  createAssetManifestStep,
+  createAssetRootStep,
+  createBrowserStep,
+  createBundleShadowStep,
+  createBundleStep,
+  createClassGroupsStep,
+  createClassOrderStep,
+  createClassTokensStep,
+  createCoLocationStep,
+  createCommentBudgetStep,
+  createCompatibilityStep,
+  createConfigFileStep,
+  createConsumerCssSourcesStep,
+  createContrastStep,
+  createCrossEngineStep,
+  createCrossEngineTagsStep,
+  createCssCoverageStep,
+  createCssSourcesStep,
+  createCssTokensStep,
+  createDeclaredImportsStep,
+  createDesignScaleStep,
+  createDeployUnarmedStep,
+  createDevBoundaryStep,
+  createDevBundleStep,
+  createExportsStep,
+  createExposureStep,
+  createFadedTextStep,
+  createFormatStep,
+  createJsxStep,
+  createMenuNamingStep,
+  createNodeExportsStep,
+  createIccProfileStep,
+  createImportBoundaryStep,
+  createLintStep,
+  createMarkdownStep,
+  createModernCssStep,
+  createNamespaceGraphStep,
+  createNoBuildStep,
+  createPackagingStep,
+  createSecretsBoundaryStep,
+  createSecretsConfigStep,
+  createServiceWorkerStep,
+  createSsrBoundaryStep,
+  createStraySecretFilesStep,
+  createStubGlobalsStep,
+  createTestStep,
+  createTypeAwareLintStep,
+  createCheckStep,
+  createDbSteps,
+  createTypecheckStep,
+  createWorkerdStep,
 } from "./builders";
 export {
   exportNamesFromLine,
@@ -75,39 +75,46 @@ export type { ConsumerCssSourcesCheckConfig } from "./checks/types";
 export { checkConsumerCssSources } from "./checks/consumer-css-sources";
 export { hasWorkerd } from "./checks/workerd";
 export type { ImportBoundaryCheckConfig } from "./checks/types";
-export { checkImportBoundary, guardedSubpaths, isGuarded } from "./checks/import-boundary";
+export { checkImportBoundary, listGuardedSubpaths, isGuarded } from "./checks/import-boundary";
 export type { ClassGroupsCheckConfig } from "./checks/types";
 export { checkClassGroups, compareClassGroups, deriveTable, FORGE_STATE_RECIPES, writeClassGroups } from "./checks/class-groups";
 export type { ClassGroupTable, RootRow } from "./checks/types";
-export { deriveClassGroups, reach, renderClassGroups, SHORTHAND_CLOSURE, signature } from "./checks/class-groups-parse";
+export {
+  deriveClassGroups,
+  expandGroupProperties,
+  renderClassGroups,
+  SHORTHAND_CLOSURE,
+  deriveUtilitySignature,
+} from "./checks/class-groups-parse";
 export type { CssNode, DesignSystem } from "./checks/types";
-export { canonical, fileURLToPathish, hasTailwind, loadDesignSystem } from "./checks/design-system";
+export { canonicalizeModuleSource, convertFileUrlToPath, hasTailwind, loadDesignSystem } from "./checks/design-system";
 export type { ClassOrderCheckConfig } from "./checks/types";
-export { checkClassOrder, droppedToken, validateClassOrder } from "./checks/class-order";
+export { checkClassOrder, findDroppedToken, validateClassOrder } from "./checks/class-order";
 export type { ClassTokensCheckConfig, SourceLiteral } from "./checks/types";
-export { checkClassTokens, danglingVariants, unknownTokens } from "./checks/class-tokens";
-export { checkCoLocation, declaredByName, testCandidates } from "./checks/co-location";
+export { checkClassTokens, findDanglingVariants, findUnknownTokens } from "./checks/class-tokens";
+export { checkCoLocation, isDeclaredByName, testCandidates } from "./checks/co-location";
 export type { CoLocationCheckConfig } from "./checks/types";
 export { checkCommentBudget } from "./checks/comment-budget";
 export { isToolingDirective, validateCommentBudget } from "./checks/comment-budget-parse";
 export type { CommentBudgetCheckConfig, CommentSpan } from "./checks/types";
 export { checkNoBuild } from "./checks/no-build";
-export { checkPackaging, fixtureName, moduleImports } from "./checks/packaging";
+export { checkPackaging, deriveFixtureName, listModuleImports } from "./checks/packaging";
 export type { PackagingCheckConfig } from "./checks/types";
-export { compositeOver, contrastRatio, oklchToPaintedHex, parseOklch, relativeLuminance } from "./checks/color";
+export { computeCompositeColor, convertOklchToPaintedHex, parseOklch } from "./checks/color";
+export { computeContrastRatio, computeRelativeLuminance } from "../../ui/contracts/theme/color";
 export type { ContrastCheckConfig, ContrastCriterion, ContrastPairInput, Measurement, Unresolved } from "./checks/types";
 export { checkContrast, measurePairs, parsePalette, resolveColor } from "./checks/contrast";
 export type { FadedTextCheckConfig } from "./checks/types";
-export { checkFadedText, fadedText } from "./checks/faded-text";
+export { checkFadedText, findFadedText } from "./checks/faded-text";
 export type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./checks/types";
 export {
   checkAccepted,
-  checkDarkHoldsOnlySteps,
+  checkDarkModeDeclarations,
   isRoleStep,
   MODE_LABEL,
   mergeThemes,
   parseThemeDeclarations,
-  resolveStep,
+  resolveRoleStepDeclaration,
 } from "./checks/contrast-parse";
 export type { ClassDeclaration } from "./checks/types";
 export { findClassDeclarations, findSourceDirectives, isClassAnchor } from "./checks/css-parse";
@@ -116,7 +123,7 @@ export { checkCssCoverage } from "./checks/css-coverage";
 export type { CssSourcesCheckConfig } from "./checks/types";
 export { checkCssSources } from "./checks/css-sources";
 export type { CssTokensCheckConfig } from "./checks/types";
-export { checkCssTokens, findThemeTokens, overloadedRoots, scanCssTokens } from "./checks/css-tokens";
+export { checkCssTokens, findThemeTokens, findOverloadedRoots, scanCssTokens } from "./checks/css-tokens";
 export type { DesignScaleCheckConfig } from "./checks/types";
 export { checkDesignScale, compareDesignScale, deriveScale, writeDesignScale } from "./checks/design-scale";
 export type { DesignScale } from "./checks/types";
@@ -134,7 +141,7 @@ export {
   parseDeclaredCustomProperties,
 } from "./checks/design-parse";
 export type { DevBoundaryCheckConfig } from "./checks/types";
-export { checkDevBoundary, devOnlySpecifiers } from "./checks/dev-boundary";
+export { checkDevBoundary, readDevOnlySpecifiers } from "./checks/dev-boundary";
 export type { BundleMetafile, DevBundleCheckConfig, WorkerBundler } from "./checks/types";
 export { bundleWorker, checkDevBundle } from "./checks/dev-bundle";
 export type { SecretsBoundaryCheckConfig, SecretsCheckConfig } from "./checks/types";
@@ -153,7 +160,7 @@ export type { JsxCheckConfig } from "./checks/types";
 export { checkJsx, resolveJsxSources, validateJsxSource } from "./checks/jsx";
 
 export type { MenuNamingCheckConfig } from "./checks/types";
-export { checkMenuNaming, triggeredPopupIds, triggerTargets, validateMenuNaming } from "./checks/menu-naming";
+export { checkMenuNaming, findTriggeredPopupIds, findTriggerTargets, validateMenuNaming } from "./checks/menu-naming";
 export type { CrossEngineTagsCheckConfig, CrossEngineUnit } from "./checks/types";
 export {
   checkCrossEngineTags,
@@ -165,14 +172,14 @@ export {
 export type { StubGlobalsCheckConfig } from "./checks/types";
 export type { DeclaredImportsCheckConfig } from "./checks/types";
 export { checkDeclaredImports } from "./checks/declared-imports";
-export { checkStubGlobals, declaredStubGlobals, findStubGlobalReferences } from "./checks/stub-globals";
+export { checkStubGlobals, findDeclaredStubGlobals, findStubGlobalReferences } from "./checks/stub-globals";
 export type { BundleCheckConfig, IccProfileCheckConfig, NodeBundle, NodeExportsCheckConfig, NodeManifest } from "./checks/types";
-export { bundleSource, checkBundle, checkNodeExports, hasEsbuild, nodeBundles, writeBundle } from "./checks/bundle";
+export { bundleSource, checkBundle, checkNodeExports, hasEsbuild, listNodeBundles, writeBundle } from "./checks/bundle";
 export type { BundleShadowCheckConfig } from "./checks/types";
 export { checkBundleShadows, validateBundleShadows } from "./checks/bundle-shadow";
 export { checkIccProfile, renderIccModule } from "./checks/icc-profile";
 export type { MarkdownCheckConfig } from "./checks/types";
-export { checkMarkdown, fixMarkdown, resolveMarkdownFiles } from "./checks/markdown";
+export { checkMarkdown, repairMarkdown, resolveMarkdownFiles } from "./checks/markdown";
 export type {
   BlockSpan,
   EmphasisRule,
@@ -193,7 +200,7 @@ export type { TrailingWhitespaceRule } from "./checks/types";
 export {
   DEFAULT_MARKDOWN_RULES,
   flattenListItems,
-  githubSlug,
+  deriveGithubSlug,
   parseMarkdown,
   renderMarkdown,
   renderTableRow,
@@ -238,40 +245,40 @@ export {
   diffEdgeModules,
   diffGraph,
   findEnumerations,
-  namespaceOf,
+  resolveOwningNamespace,
   parseImports,
   resolveSpecifier,
 } from "./checks/namespace-graph-parse";
 export {
-  balancedSpan,
-  blankComments,
-  blankSourceComments,
+  findClosingBracket,
+  maskComments,
+  maskSourceComments,
   collectFiles,
   collectSource,
-  excludedBy,
+  isExcludedBy,
   findComments,
   findStylesheetComments,
   isTestSource,
-  lineAt,
+  findLineAtIndex,
   listDirectories,
   listFiles,
   resolveSources,
-  stringLiterals,
-  suppressedBy,
+  extractStringLiterals,
+  createSuppressionReader,
 } from "./checks/source-scan";
-export { boundaryViolation, checkSsrBoundary, clientSubpaths, validateSsrBoundary } from "./checks/ssr-boundary";
+export { explainBoundaryViolation, checkSsrBoundary, listClientSubpaths, validateSsrBoundary } from "./checks/ssr-boundary";
 export type { SsrBoundaryCheckConfig } from "./checks/types";
 export type { GateCommandConfig } from "./types";
 export { createGateBinCommand, createGateCommand, DEFAULT_STEPS_CONFIG } from "./command";
 export type { CheckResult, Finding, FindingLevel } from "./types";
-export { checkResult, fail, formatCheckResult, formatFinding, reportCheck, scannedNothing, warn } from "./finding";
+export { checkResult, createFailure, formatCheckResult, formatFinding, reportCheck, createEmptyScanResult, createWarning } from "./finding";
 export type { AppContrastOptions, CloudflareWorkerDesignOptions, CloudflareWorkerStepOptions, GatePackage, LibraryStepOptions } from "./types";
-export { appContrast, cloudflareWorkerSteps, forgeChecks } from "./presets";
-export { workerMainClosure } from "./closure";
+export { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps } from "./presets";
+export { resolveWorkerMainClosure } from "./closure";
 export type { CheckStep, CommandStep, GateTier, Selection, Step, StepBase, StepReach, StepRequirement, StepResults } from "./types";
 export type { GateFailure, GateRunReport, StepReport, StepStatus, TestFailure } from "./types";
-export { DEFAULT_GATE_INPUTS, isCheckStep, selectSteps } from "./steps";
-export { declaredSteps, defineSteps, isStepsConfig, mergeTiers, resolveTiers, tier } from "./tiers";
+export { DEFAULT_GATE_INPUTS, isCheckStep, selectStepRuns } from "./steps";
+export { flattenStepTiers, defineStepsConfig, isStepsConfig, mergeTiers, resolveTiers, createTierRef } from "./tiers";
 export type { ResolvedTier, ResolvedTiers, StepsConfig, StepTiers, TierEntry, TierRef } from "./types";
 export type { ConfigFileCheckConfig } from "./checks/types";
 export { CONFIG_STATE_DIRS, CONFIG_STATE_FILES, checkConfigBaseline, checkConfigFiles, OXLINT_BASE, TSCONFIG_BASE } from "./checks/config-files";

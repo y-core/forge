@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { findSubpathCitations, quickReference } from "./docs-parse";
+import { findSubpathCitations, parseQuickReference } from "./docs-parse";
 
 const PKG = "@y-core/forge";
 
@@ -100,7 +100,31 @@ describe("findSubpathCitations() — what the citation is doing", () => {
   });
 });
 
-describe("quickReference()", () => {
+describe("parseQuickReference()", () => {
+  it("keys each Quick Reference line by the section it names", () => {
+    const lines = [
+      "## 0. Quick Reference",
+      "",
+      "- §1 Zero Global State: why an isolate makes it unsafe",
+      "- §1a No Module-Level Mutable Variables: the rule itself",
+      "- §2 Explicit Errors: return failures",
+      "",
+      "## 1. Zero Global State",
+    ];
+
+    expect(parseQuickReference(lines)).toEqual(
+      new Map([
+        ["1", "Zero Global State: why an isolate makes it unsafe"],
+        ["1a", "No Module-Level Mutable Variables: the rule itself"],
+        ["2", "Explicit Errors: return failures"],
+      ]),
+    );
+  });
+
+  it("returns nothing for a document with no Quick Reference", () => {
+    expect(parseQuickReference(["## 1. One", "Body."])).toEqual(new Map());
+  });
+
   it("joins an entry's indented continuation lines, so a wrapped gloss reaches the index whole", () => {
     const lines = [
       "## 0. Quick Reference",
@@ -113,7 +137,7 @@ describe("quickReference()", () => {
       "## 1. One",
     ];
 
-    expect(quickReference(lines)).toEqual(
+    expect(parseQuickReference(lines)).toEqual(
       new Map([
         ["1a", "Rule: what it decides, and what it leaves to the caller"],
         ["1b", "Next: the second"],
@@ -135,7 +159,7 @@ describe("quickReference()", () => {
       "## 1. One",
     ];
 
-    expect(quickReference(lines)).toEqual(
+    expect(parseQuickReference(lines)).toEqual(
       new Map([
         ["1a", "Rule: what it decides"],
         ["1b", "Next: the second"],

@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { JSXNode } from "../../render/jsx/types";
-import { currentAttrs } from "../contracts/state-attrs";
+import { createCurrentAttrs } from "../contracts/state-attrs";
 import { Menu } from "../core/menu";
 import { Popover } from "../core/popover";
 import { slotToken } from "../core/utils/as-child";
@@ -111,7 +111,7 @@ function renderInlineItem(item: NavItem, ctx: NavRenderCtx): JSXNode {
     <a
       href={ctx.resolveHref(item.href)}
       data-slot={slotToken("navbar-link")}
-      {...currentAttrs(item.current ?? false)}
+      {...createCurrentAttrs(item.current ?? false)}
       class={BAR_LINK}
       {...filterAttrs(item, ctx.activeFilters)}>
       {item.label}
@@ -209,14 +209,14 @@ function renderItem(item: NavItem, depth: number, ctx: NavRenderCtx): JSXNode {
   const href = ctx.resolveHref(item.href);
   if (depth > 0) {
     return (
-      <Menu.LinkItem href={href} {...currentAttrs(item.current ?? false)} {...fattrs}>
+      <Menu.LinkItem href={href} {...createCurrentAttrs(item.current ?? false)} {...fattrs}>
         {item.label}
       </Menu.LinkItem>
     );
   }
 
   return (
-    <a href={href} data-slot={slotToken("navbar-link")} {...currentAttrs(item.current ?? false)} class={BAR_LINK} {...fattrs}>
+    <a href={href} data-slot={slotToken("navbar-link")} {...createCurrentAttrs(item.current ?? false)} class={BAR_LINK} {...fattrs}>
       {item.label}
     </a>
   );

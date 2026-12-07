@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
-import { uuidv7Bytes } from "../../storage/db/uuid";
+import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { authLimit } from "../limits";
 import type { AuthSessionRotation, AuthSessionStepUp, AuthSessionStore, AuthStoreResult, AuthWriteOrigin } from "../types";
@@ -88,7 +88,7 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
       const outcome = await db.batch([
         ...(replaces ? [sql`DELETE FROM auth_sessions WHERE token_hash = ${replaces}`] : []),
         sql`INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device)
-            VALUES (${input.tokenHash}, ${owner}, ${input.signedInAt}, ${input.signedInAt + absoluteLifetimeMs}, ${input.stepUp?.at ?? null}, ${uuidv7Bytes()}, ${input.stepUp?.kind ?? null}, ${input.signedInAt}, ${input.device ?? null})`,
+            VALUES (${input.tokenHash}, ${owner}, ${input.signedInAt}, ${input.signedInAt + absoluteLifetimeMs}, ${input.stepUp?.at ?? null}, ${generateUuidv7Bytes()}, ${input.stepUp?.kind ?? null}, ${input.signedInAt}, ${input.device ?? null})`,
         authSecurityEventStatement({
           userKey: owner,
           type: "signed-in",

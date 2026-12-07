@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { isSecretsBoundaryTarget, secretsStoreLines } from "./dev-bundle";
 import { parseImports, publishedSubpaths, resolveSpecifier } from "./namespace-graph-parse";
 import { importTargets, readPackageImports, readPackageSelf } from "./package-imports";
-import { blankSourceComments, isTestSource, lineAt, resolveSources } from "./source-scan";
+import { maskSourceComments, isTestSource, findLineAtIndex, resolveSources } from "./source-scan";
 import { pathAliasTargets, readTsconfigPaths } from "./tsconfig-paths";
 import type { ImportRef, PackageImports, SecretsBoundaryCheckConfig, TsconfigPaths } from "./types";
 
@@ -25,8 +25,8 @@ interface BoundaryContext {
 }
 
 function requireSites(source: string): ImportRef[] {
-  const code = blankSourceComments(source);
-  return [...code.matchAll(REQUIRE_CALL)].map((match) => ({ line: lineAt(code, match.index), specifier: match[2] ?? "", kind: "value" }));
+  const code = maskSourceComments(source);
+  return [...code.matchAll(REQUIRE_CALL)].map((match) => ({ line: findLineAtIndex(code, match.index), specifier: match[2] ?? "", kind: "value" }));
 }
 
 function reachesBoundary(file: string, specifier: string, context: BoundaryContext): boolean {
@@ -47,7 +47,7 @@ function judgeSource(file: string, source: string, context: BoundaryContext): Fi
     .sort((a, b) => a.line - b.line)
     .filter((ref) => ref.kind !== "type" && reachesBoundary(file, ref.specifier, context))
     .map((ref) =>
-      fail(`\`${file}\` imports \`${ref.specifier}\`, which Worker code may never reach`, {
+      createFailure(`\`${file}\` imports \`${ref.specifier}\`, which Worker code may never reach`, {
         file,
         line: ref.line,
         rule: RULE,
@@ -55,7 +55,7 @@ function judgeSource(file: string, source: string, context: BoundaryContext): Fi
       }),
     );
   const named = secretsStoreLines(source).map((line) =>
-    fail(`\`${file}\` names \`.forge/secrets\`, the dev secrets store`, {
+    createFailure(`\`${file}\` names \`.forge/secrets\`, the dev secrets store`, {
       file,
       line,
       rule: RULE,
@@ -69,12 +69,12 @@ function judgeSource(file: string, source: string, context: BoundaryContext): Fi
 export function checkSecretsBoundary(config: SecretsBoundaryCheckConfig): CheckResult {
   const sources = config.sources ?? ["src", "!src/tooling"];
   const files = resolveSources(config.root, sources, SCANNED);
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "secrets-boundary");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "secrets-boundary");
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok) {
     return checkResult(
       [
-        fail(aliases.error, {
+        createFailure(aliases.error, {
           file: "tsconfig.json",
           rule: RULE,
           detail: ["an alias the gate cannot read may reach a secret fixture or tooling unseen"],

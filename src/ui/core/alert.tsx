@@ -3,13 +3,13 @@
 import type { FC, JSX } from "../../render/jsx/types";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import type { Tone } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { PanelAppearance } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { toneSurface } from "./utils/tone";
+import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type AlertProps = JSX.IntrinsicElements["div"] & {
   tone?: Tone | undefined;
@@ -31,11 +31,11 @@ const AlertRoot: FC<AlertProps> = ({
 }) => (
   <div
     data-slot={slotToken("alert", inherited)}
-    {...presentationAttrs({ tone, appearance })}
+    {...createPresentationAttrs({ tone, appearance })}
     {...(dismissible ? { "data-scope": ALERT_SCOPE } : {})}
     class={cn(
       "relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm",
-      toneSurface({ tone, appearance }),
+      resolveToneSurfaceClasses({ tone, appearance }),
       dismissible && "pe-10",
       cls,
     )}
@@ -46,7 +46,7 @@ const AlertRoot: FC<AlertProps> = ({
         type='button'
         data-slot='alert-dismiss'
         aria-label={dismissLabel}
-        {...scopeAttrs<"dismiss">({ onClick: "dismiss" })}
+        {...createScopeAttrs<"dismiss">({ onClick: "dismiss" })}
         class='absolute end-2 top-2 inline-flex size-8 items-center justify-center rounded-sm focus-ring hover:outline-1 hover:-outline-offset-1 hover:outline-current hover:outline-solid'>
         <span aria-hidden='true' class='text-base leading-none'>
           ×

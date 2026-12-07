@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { ANNOUNCER_REGION_SLOTS } from "../contracts/announcer-contract";
-import { fieldAttr } from "../server/field-attr";
+import { createFieldAttr } from "../server/field-attr";
 import { Announcer } from "./announcer";
 import { Slider, sanitizeRangeValue } from "./slider";
 
@@ -19,7 +19,7 @@ const LIVE_ROLES = new Set(["alert", "status", "log"]);
 function liveRegionSlotsOf(html: string): string[] {
   const slots: string[] = [];
   for (const [tag, name] of html.matchAll(/<([a-z][a-z0-9-]*)(?:\s[^>]*)?>/g)) {
-    const attrs = attrsOf(tag);
+    const attrs = readAttributes(tag);
     const live = attrs["aria-live"];
     const role = attrs["role"];
     const isLive = live !== undefined ? live !== "off" : role !== undefined ? LIVE_ROLES.has(role) : name === "output";
@@ -40,12 +40,12 @@ describe("Slider", () => {
   it("is a bare range input until something asks for more, carrying no wrapper and no readout", async () => {
     const html = await render(<Slider />);
 
-    expect(attrsOf(html)).toEqual(BARE);
+    expect(readAttributes(html)).toEqual(BARE);
     expect(readoutOf(html)).toBe("");
   });
 
   it("spreads delegation attributes onto the input, which is the element the browser fires on", async () => {
-    expect(attrsOf(await render(<Slider data-on-input='setOpacity' data-setting='opacity' data-ref='opacity-slider' />))).toEqual({
+    expect(readAttributes(await render(<Slider data-on-input='setOpacity' data-setting='opacity' data-ref='opacity-slider' />))).toEqual({
       ...BARE,
       "data-on-input": "setOpacity",
       "data-setting": "opacity",
@@ -54,19 +54,19 @@ describe("Slider", () => {
   });
 
   it("passes disabled through as the boolean attribute, so the browser refuses the drag itself", async () => {
-    expect(attrsOf(await render(<Slider disabled />))).toEqual({ ...BARE, disabled: "" });
+    expect(readAttributes(await render(<Slider disabled />))).toEqual({ ...BARE, disabled: "" });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Slider class='extra-class' />)).at(-1)).toBe("extra-class");
+    expect(readClasses(await render(<Slider class='extra-class' />)).at(-1)).toBe("extra-class");
   });
 
   it("wires the field's id and name onto the control, so a label and a form post both find it", async () => {
-    expect(attrsOf(await render(<Slider field={{ name: "opacity" }} />))).toEqual({ ...BARE, id: "field-opacity", name: "opacity" });
+    expect(readAttributes(await render(<Slider field={{ name: "opacity" }} />))).toEqual({ ...BARE, id: "field-opacity", name: "opacity" });
   });
 
   it("points an invalid field's control at the error that explains it", async () => {
-    expect(attrsOf(await render(<Slider field={{ name: "opacity", error: "Required" }} />))).toEqual({
+    expect(readAttributes(await render(<Slider field={{ name: "opacity", error: "Required" }} />))).toEqual({
       ...BARE,
       id: "field-opacity",
       name: "opacity",
@@ -76,7 +76,7 @@ describe("Slider", () => {
   });
 
   it("turns the track on its side rather than layering a second orientation over it", async () => {
-    expect(variantClasses(await render(<Slider orientation='vertical' />), await render(<Slider />))).toEqual({
+    expect(diffClasses(await render(<Slider orientation='vertical' />), await render(<Slider />))).toEqual({
       added: ["[writing-mode:vertical-lr]", "[direction:rtl]", "h-22", "w-8"],
       dropped: ["w-full", "h-control-md"],
     });
@@ -85,8 +85,8 @@ describe("Slider", () => {
   // A touch-AT user told the control is horizontal swipes across the axis it actually moves on, so
   // the axis is published for a reader as well as painted — and only where it is not the default.
   it("announces the vertical axis beside the class that turns it, and says nothing on a horizontal one", async () => {
-    const vertical = attrsOf(await render(<Slider orientation='vertical' />));
-    const horizontal = attrsOf(await render(<Slider />));
+    const vertical = readAttributes(await render(<Slider orientation='vertical' />));
+    const horizontal = readAttributes(await render(<Slider />));
 
     expect({ aria: vertical["aria-orientation"], data: vertical["data-orientation"] }).toEqual({ aria: "vertical", data: "vertical" });
     expect(horizontal).not.toHaveProperty("aria-orientation");
@@ -96,19 +96,19 @@ describe("Slider", () => {
   it("carries the axis on the control itself when a readout wraps it, not on the wrapper", async () => {
     const html = await render(<Slider orientation='vertical' output />);
 
-    expect(attrOf(html, "aria-orientation", 'data-slot="slider"')).toBe("vertical");
+    expect(readAttribute(html, "aria-orientation", 'data-slot="slider"')).toBe("vertical");
   });
 
   it("pairs the control with a scoped wrapper and a readout seeded to the value the browser settles on", async () => {
     const html = await render(<Slider min={0} max={10} value={4} output />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "slider-wrapper", "data-scope": "slider" });
-    expect(attrOf(html, "data-on-input", INPUT)).toBe("sync");
+    expect(readAttributes(html)).toEqual({ "data-slot": "slider-wrapper", "data-scope": "slider" });
+    expect(readAttribute(html, "data-on-input", INPUT)).toBe("sync");
     expect(readoutOf(html)).toBe("4");
   });
 
   it("stacks the readout under a vertical track instead of beside it", async () => {
-    expect(variantClasses(await render(<Slider orientation='vertical' output />), await render(<Slider output />))).toEqual({
+    expect(diffClasses(await render(<Slider orientation='vertical' output />), await render(<Slider output />))).toEqual({
       added: ["flex-col"],
       dropped: [],
     });
@@ -118,24 +118,24 @@ describe("Slider", () => {
     const html = await render(<Slider min={0} max={100} value={150} output />);
 
     expect(readoutOf(html)).toBe("100");
-    expect(attrOf(html, "value", INPUT)).toBe("150");
+    expect(readAttribute(html, "value", INPUT)).toBe("150");
   });
 
   it("reads out the range default for a value the browser cannot parse, rather than echoing it", async () => {
     const html = await render(<Slider value={["a", "b"]} output />);
 
     expect(readoutOf(html)).toBe("50");
-    expect(attrOf(html, "value", INPUT)).toBe("a,b");
+    expect(readAttribute(html, "value", INPUT)).toBe("a,b");
   });
 
   it("leaves an out-of-range value untouched when no readout is asked for", async () => {
-    expect(attrsOf(await render(<Slider min={0} max={100} value={150} />))).toEqual({ ...BARE, min: "0", max: "100", value: "150" });
+    expect(readAttributes(await render(<Slider min={0} max={100} value={150} />))).toEqual({ ...BARE, min: "0", max: "100", value: "150" });
   });
 
   it("composes field wiring with a sanitized readout, neither displacing the other", async () => {
     const html = await render(<Slider field={{ name: "opacity" }} min={0} max={100} value={150} output />);
 
-    expect(attrsOf(html, INPUT)).toEqual({
+    expect(readAttributes(html, INPUT)).toEqual({
       ...BARE,
       "data-on-input": "sync",
       min: "0",
@@ -148,7 +148,7 @@ describe("Slider", () => {
   });
 
   it("names the bound field on the readout as well as the control, so a signal write repaints both", async () => {
-    expect(await render(<Slider output min={1} max={120} value={60} {...fieldAttr("fov")} />)).toBe(
+    expect(await render(<Slider output min={1} max={120} value={60} {...createFieldAttr("fov")} />)).toBe(
       '<div data-slot="slider-wrapper" class="flex gap-2 items-center"><input data-slot="slider" type="range" data-size="md"' +
         ' class="state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm"' +
         ' min="1" max="120" value="60" data-field="fov"><output data-slot="slider-output" aria-live="off" data-field="fov"' +
@@ -157,13 +157,13 @@ describe("Slider", () => {
   });
 
   it("a bound readout stamps no data-on-input and no scope, leaving the readout to bindControls", async () => {
-    const html = await render(<Slider output {...fieldAttr("fov")} />);
+    const html = await render(<Slider output {...createFieldAttr("fov")} />);
 
-    expect([attrsOf(html), attrsOf(html, INPUT)]).toEqual([{ "data-slot": "slider-wrapper" }, { ...BARE, "data-field": "fov" }]);
+    expect([readAttributes(html), readAttributes(html, INPUT)]).toEqual([{ "data-slot": "slider-wrapper" }, { ...BARE, "data-field": "fov" }]);
   });
 
   it("the readout is not a live region, so the range input alone carries the value", async () => {
-    expect(attrOf(await render(<Slider output />), "aria-live", 'data-slot="slider-output"')).toBe("off");
+    expect(readAttribute(await render(<Slider output />), "aria-live", 'data-slot="slider-output"')).toBe("off");
   });
 
   it("a page with a readout Slider and the Announcer holds only the Announcer's live region", async () => {
@@ -178,7 +178,10 @@ describe("Slider", () => {
   });
 
   it("leaves an unbound readout unnamed", async () => {
-    expect(attrsOf(await render(<Slider output />), 'data-slot="slider-output"')).toEqual({ "data-slot": "slider-output", "aria-live": "off" });
+    expect(readAttributes(await render(<Slider output />), 'data-slot="slider-output"')).toEqual({
+      "data-slot": "slider-output",
+      "aria-live": "off",
+    });
   });
 });
 
@@ -317,7 +320,7 @@ describe("sanitizeRangeValue", () => {
 
 describe("Slider — size, invalid and busy", () => {
   it("names the size it was given on the attribute a stylesheet and a reader both key on", async () => {
-    expect([attrsOf(await render(<Slider size='sm' />)), attrsOf(await render(<Slider size='lg' />))]).toEqual([
+    expect([readAttributes(await render(<Slider size='sm' />)), readAttributes(await render(<Slider size='lg' />))]).toEqual([
       { ...BARE, "data-size": "sm" },
       { ...BARE, "data-size": "lg" },
     ]);
@@ -325,8 +328,8 @@ describe("Slider — size, invalid and busy", () => {
 
   it("swaps the control height for the size rather than painting two of them", async () => {
     expect([
-      variantClasses(await render(<Slider size='sm' />), await render(<Slider />)),
-      variantClasses(await render(<Slider size='lg' />), await render(<Slider />)),
+      diffClasses(await render(<Slider size='sm' />), await render(<Slider />)),
+      diffClasses(await render(<Slider size='lg' />), await render(<Slider />)),
     ]).toEqual([
       { added: ["h-control-sm"], dropped: ["h-control-md"] },
       { added: ["h-control-lg", "text-base"], dropped: ["h-control-md", "text-sm"] },
@@ -334,10 +337,10 @@ describe("Slider — size, invalid and busy", () => {
   });
 
   it("stamps invalidity for a stylesheet and announces it for a screen reader, in that one pass", async () => {
-    expect(attrsOf(await render(<Slider invalid />))).toEqual({ ...BARE, "data-invalid": "", "aria-invalid": "true" });
+    expect(readAttributes(await render(<Slider invalid />))).toEqual({ ...BARE, "data-invalid": "", "aria-invalid": "true" });
   });
 
   it("stamps busyness for a stylesheet and announces it for a screen reader, in that one pass", async () => {
-    expect(attrsOf(await render(<Slider busy />))).toEqual({ ...BARE, "data-busy": "", "aria-busy": "true" });
+    expect(readAttributes(await render(<Slider busy />))).toEqual({ ...BARE, "data-busy": "", "aria-busy": "true" });
   });
 });

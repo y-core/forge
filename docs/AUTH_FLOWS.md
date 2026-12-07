@@ -247,9 +247,9 @@ signs out every session, the acting one included, is §7.
 A passkey factor given `prf` salts asks the authenticator to evaluate its PRF during the ceremony. The result is a 32-byte secret an app uses to
 derive a key its server never holds.
 
-**The output is handed to the page and nowhere else.** The controller gives it to the handler `onPasskeyPrf` registered, after the server has
-verified the ceremony and before the page navigates. It never reaches the server, nor `PASSKEY_OUTCOME_EVENT`, whose DOM event bubbles to every
-listener on the page.
+**The output is handed to the page and nowhere else.** The controller gives it to the handler `registerPasskeyPrfHandler` registered, after the
+server has verified the ceremony and before the page navigates. It never reaches the server, nor `PASSKEY_OUTCOME_EVENT`, whose DOM event bubbles to
+every listener on the page.
 
 <!-- rule:forge-auth-prf-by-output --> `prf.enabled` and `getClientCapabilities()` both misreport: an authenticator can claim PRF and return
 nothing. So the handler is called whenever the options asked for PRF, with `output` set to `null` when no 32-byte result arrived. That lets a page

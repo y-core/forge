@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { formToObject } from "./to-object";
+import { convertFormToObject } from "./to-object";
 import type { ReadonlyFormData } from "./types";
 
 /** A `ReadonlyFormData` over a fixed entry list, which unlike Bun's `FormData` yields the very `File` instance it was seeded with. */
@@ -21,9 +21,9 @@ function fakeFormData(entries: readonly [string, FormDataEntryValue][]): Readonl
   return fake;
 }
 
-describe("formToObject", () => {
+describe("convertFormToObject", () => {
   it("carries every entry the caller sent", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["name", "Jane"],
         ["email", "jane@example.com"],
@@ -33,12 +33,12 @@ describe("formToObject", () => {
   });
 
   it("returns an empty bag for an empty form", () => {
-    const body = formToObject(fakeFormData([]));
+    const body = convertFormToObject(fakeFormData([]));
     expect(Object.keys(body)).toEqual([]);
   });
 
   it("leaves an absent field absent rather than writing an empty string", () => {
-    const body = formToObject(fakeFormData([["name", "Jane"]]));
+    const body = convertFormToObject(fakeFormData([["name", "Jane"]]));
     expect(Object.keys(body)).toEqual(["name"]);
     expect(Object.hasOwn(body, "phone")).toBe(false);
     expect("phone" in body).toBe(false);
@@ -46,7 +46,7 @@ describe("formToObject", () => {
   });
 
   it("keeps a field submitted empty distinguishable from one not submitted at all", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["name", "Jane"],
         ["phone", ""],
@@ -57,7 +57,7 @@ describe("formToObject", () => {
   });
 
   it("collects a repeated key into an array in submission order", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["tag", "a"],
         ["tag", "b"],
@@ -67,7 +67,7 @@ describe("formToObject", () => {
   });
 
   it("keeps appending to the array for a key repeated more than twice", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["tag", "a"],
         ["tag", "b"],
@@ -79,21 +79,21 @@ describe("formToObject", () => {
   });
 
   it("leaves a single occurrence as a scalar rather than a one-element array", () => {
-    const body = formToObject(fakeFormData([["tag", "a"]]));
+    const body = convertFormToObject(fakeFormData([["tag", "a"]]));
     expect(body.tag).toBe("a");
     expect(Array.isArray(body.tag)).toBe(false);
   });
 
   it("passes a File through as the same instance, uncoerced", () => {
     const file = new File(["hello"], "a.txt", { type: "text/plain" });
-    const body = formToObject(fakeFormData([["doc", file]]));
+    const body = convertFormToObject(fakeFormData([["doc", file]]));
     expect(body.doc).toBe(file);
   });
 
   it("collects repeated File entries into an array of the same instances", () => {
     const first = new File(["one"], "1.txt");
     const second = new File(["two"], "2.txt");
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["doc", first],
         ["doc", second],
@@ -107,7 +107,7 @@ describe("formToObject", () => {
   it("preserves a File's name, size and bytes through a real FormData", async () => {
     const formData = new FormData();
     formData.append("doc", new File(["hello"], "a.txt", { type: "text/plain" }));
-    const body = formToObject(formData);
+    const body = convertFormToObject(formData);
 
     expect(body.doc instanceof File).toBe(true);
     const doc = body.doc as File;
@@ -117,16 +117,16 @@ describe("formToObject", () => {
   });
 
   it("returns a bag with no prototype at all", () => {
-    const body = formToObject(fakeFormData([["name", "Jane"]]));
+    const body = convertFormToObject(fakeFormData([["name", "Jane"]]));
     expect(Object.getPrototypeOf(body)).toBe(null);
   });
 
   it("keeps the bag prototype-less even when the form is empty", () => {
-    expect(Object.getPrototypeOf(formToObject(fakeFormData([])))).toBe(null);
+    expect(Object.getPrototypeOf(convertFormToObject(fakeFormData([])))).toBe(null);
   });
 
   it("gives a caller-sent __proto__ an own key instead of mutating a prototype", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["name", "Jane"],
         ["__proto__", "polluted"],
@@ -141,7 +141,7 @@ describe("formToObject", () => {
   });
 
   it("reports a field named after an Object.prototype member as absent when it was not sent", () => {
-    const body = formToObject(fakeFormData([["name", "Jane"]]));
+    const body = convertFormToObject(fakeFormData([["name", "Jane"]]));
     for (const inherited of ["constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"]) {
       expect(body[inherited]).toBeUndefined();
       expect(inherited in body).toBe(false);
@@ -149,12 +149,12 @@ describe("formToObject", () => {
   });
 
   it("carries a submitted field named after an Object.prototype member as the submitted value", () => {
-    const body = formToObject(fakeFormData([["constructor", "Acme Builders"]]));
+    const body = convertFormToObject(fakeFormData([["constructor", "Acme Builders"]]));
     expect(body.constructor).toBe("Acme Builders");
   });
 
   it("omits every name in the drop set", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["_csrf", "tok"],
         ["name", "Jane"],
@@ -166,7 +166,7 @@ describe("formToObject", () => {
   });
 
   it("drops every occurrence of a repeated dropped key", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["_csrf", "a"],
         ["_csrf", "b"],
@@ -178,12 +178,12 @@ describe("formToObject", () => {
   });
 
   it("treats a drop set naming a field nobody sent as a no-op", () => {
-    const body = formToObject(fakeFormData([["name", "Jane"]]), { drop: new Set(["cf-turnstile-response"]) });
+    const body = convertFormToObject(fakeFormData([["name", "Jane"]]), { drop: new Set(["cf-turnstile-response"]) });
     expect(body).toEqual({ name: "Jane" });
   });
 
   it("keeps every entry when no drop set is supplied", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["_csrf", "tok"],
         ["name", "Jane"],
@@ -193,7 +193,7 @@ describe("formToObject", () => {
   });
 
   it("keeps every entry when the drop set is empty", () => {
-    const body = formToObject(
+    const body = convertFormToObject(
       fakeFormData([
         ["_csrf", "tok"],
         ["name", "Jane"],

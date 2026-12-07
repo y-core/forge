@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { capture, captureStreams, hasTool, insertPath, probeOk, requireTools, run, runUnchecked, shellQuote } from "./proc";
+import { capture, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked, shellQuote } from "./proc";
 import type { SpawnOptions, SpawnOutcome, SpawnSync } from "./types";
 
 // The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
@@ -312,7 +312,7 @@ describe("timeoutMs on the spawning helpers", () => {
   }
 });
 
-describe("probeOk()", () => {
+describe("isCommandRunnable()", () => {
   type SpawnCallOpts = { stdio?: string };
   afterEach(() => {
     mockSpawnSync.mockReturnValue({ status: 0 });
@@ -320,24 +320,24 @@ describe("probeOk()", () => {
 
   it("returns true when the probe exits 0", () => {
     mockSpawnSync.mockReturnValue({ status: 0 });
-    expect(probeOk("docker", ["compose", "ps", "--quiet"], mockSpawnSync)).toBe(true);
+    expect(isCommandRunnable("docker", ["compose", "ps", "--quiet"], mockSpawnSync)).toBe(true);
   });
 
   it("returns false when the probe exits non-zero", () => {
     mockSpawnSync.mockReturnValue({ status: 1 });
-    expect(probeOk("docker", ["compose", "ps", "--quiet"], mockSpawnSync)).toBe(false);
+    expect(isCommandRunnable("docker", ["compose", "ps", "--quiet"], mockSpawnSync)).toBe(false);
   });
 
   it("returns false when the probe never started at all (spawn error, null status)", () => {
     mockSpawnSync.mockReturnValue({ status: null, error: new Error("spawnSync forge-no-such-binary ENOENT") });
-    expect(probeOk("forge-no-such-binary", ["--version"], mockSpawnSync)).toBe(false);
+    expect(isCommandRunnable("forge-no-such-binary", ["--version"], mockSpawnSync)).toBe(false);
   });
 
   it("spawns exactly the command and arguments it was given, with all output discarded", () => {
     mockSpawnSync.mockClear();
     mockSpawnSync.mockReturnValue({ status: 0 });
 
-    probeOk("docker", ["compose", "ps", "--quiet"], mockSpawnSync);
+    isCommandRunnable("docker", ["compose", "ps", "--quiet"], mockSpawnSync);
 
     expect(mockSpawnSync.mock.calls).toHaveLength(1);
     expect(mockSpawnSync.mock.calls[0]![0]).toBe("docker");
@@ -350,7 +350,7 @@ describe("probeOk()", () => {
     mockSpawnSync.mockReturnValue({ status: 0 });
     const declared = ["compose", "ps", "--quiet"];
 
-    probeOk("docker", declared, mockSpawnSync);
+    isCommandRunnable("docker", declared, mockSpawnSync);
 
     expect(mockSpawnSync.mock.calls[0]![1]).toEqual(declared);
     expect(mockSpawnSync.mock.calls[0]![1]).not.toBe(declared);
@@ -453,19 +453,19 @@ describe("insertPath()", () => {
 
 // No seam passed: these reach the real `spawnSync`, which is what the default argument resolves to.
 // Reaching it needed a child process while this file mocked the module for the whole process.
-describe("probeOk() and hasTool() — against real processes", () => {
+describe("isCommandRunnable() and hasTool() — against real processes", () => {
   const MISSING = "forge-no-such-binary-9f3a";
 
   it("returns true for a command that really exits zero", () => {
-    expect(probeOk("node", ["--version"])).toBe(true);
+    expect(isCommandRunnable("node", ["--version"])).toBe(true);
   });
 
   it("returns false for a command that really exits non-zero", () => {
-    expect(probeOk("node", ["--no-such-flag-9f3a"])).toBe(false);
+    expect(isCommandRunnable("node", ["--no-such-flag-9f3a"])).toBe(false);
   });
 
   it("returns false, without throwing, for a command that does not exist", () => {
-    expect(probeOk(MISSING, ["--version"])).toBe(false);
+    expect(isCommandRunnable(MISSING, ["--version"])).toBe(false);
   });
 
   it("keeps hasTool answering true for a tool that is present", () => {

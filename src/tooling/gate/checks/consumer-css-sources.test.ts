@@ -3,9 +3,9 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import pkg from "../../../../package.json" with { type: "json" };
-import { cloudflareWorkerSteps } from "../presets";
+import { createCloudflareWorkerSteps } from "../presets";
 import { isCheckStep } from "../steps";
-import { declaredSteps } from "../tiers";
+import { flattenStepTiers } from "../tiers";
 import type { Finding } from "../types";
 import { checkConsumerCssSources, markupNamespacesReached, sourceEntry, sourcesDirectories } from "./consumer-css-sources";
 import { gateFixtureRoot } from "./gate.fixture";
@@ -190,8 +190,8 @@ describe("checkConsumerCssSources", () => {
       ["app/assets/main.css"],
       SHIPPED,
     );
-    const row = declaredSteps(
-      cloudflareWorkerSteps({ root, assetConfig: "config/assets.config.ts", consumerCssSources: { sources: ["app"] } }),
+    const row = flattenStepTiers(
+      createCloudflareWorkerSteps({ root, assetConfig: "config/assets.config.ts", consumerCssSources: { sources: ["app"] } }),
     ).find((step) => step.label === "validate-consumer-css-sources");
     if (row === undefined || !isCheckStep(row)) throw new Error("no validate-consumer-css-sources row");
     const result = await row.run("static");

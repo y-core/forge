@@ -1,7 +1,7 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
-import { bindingSetSchema, validateBindings } from "../context/env-validation";
+import { createContextVar } from "../context/accessor";
+import { createBindingSetSchema, validateBindings } from "../context/env-validation";
 import { refuseHookCtx } from "../context/refusal";
 import type { AppContext, BindingSpec, RefuseHook } from "../context/types";
 import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfVerifyStage } from "../form/csrf";
@@ -71,7 +71,7 @@ function groupVerifies<Bindings>(group: MiddlewareGuardGroup<Bindings>): boolean
 
 /** The refusal hook of the last-registered verifying group whose pre stages ran on this request, answering its CSRF refusal. */
 // oxlint-disable-next-line typescript/no-explicit-any -- groups of every bindings shape publish here
-const csrfRefuseHookCtx = contextVar<RefuseHook<any>>("csrfRefuseHook");
+const csrfRefuseHookCtx = createContextVar<RefuseHook<any>>("csrfRefuseHook");
 
 /** Builds a group's shape, origin and rate-limit stages: every stage that runs ahead of CSRF verification. */
 function guardPreStages<Bindings extends object>(group: MiddlewareGuardGroup<Bindings>): Middleware[] {
@@ -358,7 +358,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   app.use("*", createSecurityHeaders(options.securityHeaders));
   if (options.logging) app.use("*", createRequestLogger<Bindings>(options.logging));
   if (options.bindings) app.use("*", validateBindings(options.bindings));
-  if (specs.length > 0) app.use("*", validateBindings(bindingSetSchema(specs)));
+  if (specs.length > 0) app.use("*", validateBindings(createBindingSetSchema(specs)));
   if (upgradeStage) app.use("*", upgradeStage);
   if (session) app.use("*", session, assertSessionSet);
   if (mint) app.use(mint.paths, ...mint.stages);

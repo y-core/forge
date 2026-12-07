@@ -1,11 +1,11 @@
 import { hasAnsi, RESET, SGR_PATTERN } from "./ansi";
 import type { WidthOptions } from "./types";
 import type { Align } from "./types";
-import { stringWidth, truncate } from "./width";
+import { measureStringWidth, truncate } from "./width";
 
-/** Pads `input` out to `width` columns as `stringWidth` measures it, putting the slack where `align` says. @public */
+/** Pads `input` out to `width` columns as `measureStringWidth` measures it, putting the slack where `align` says. @public */
 export function padAlign(input: string, width: number, align: Align = "left", options?: WidthOptions): string {
-  const slack = Math.max(0, width - stringWidth(input, options));
+  const slack = Math.max(0, width - measureStringWidth(input, options));
   if (slack === 0) return input;
   if (align === "right") return " ".repeat(slack) + input;
   if (align === "center") {
@@ -18,7 +18,7 @@ export function padAlign(input: string, width: number, align: Align = "left", op
 /** Breaks one over-long word across as many lines as it needs, cutting on column boundaries. */
 function hardBreak(word: string, width: number, options: WidthOptions | undefined, out: string[]): string {
   let rest = word;
-  while (stringWidth(rest, options) > width) {
+  while (measureStringWidth(rest, options) > width) {
     const head = truncate(rest, width, { ...options, ellipsis: "" });
     // A zero-width head would loop forever — it means `width` cannot hold even one cell, and the
     // caller gets the remainder whole rather than an empty line per character.
@@ -76,12 +76,12 @@ export function wrapLines(input: string, width: number, options?: WidthOptions):
     let current = "";
     for (const word of paragraph.split(" ")) {
       const candidate = current === "" ? word : `${current} ${word}`;
-      if (stringWidth(candidate, options) <= width) {
+      if (measureStringWidth(candidate, options) <= width) {
         current = candidate;
         continue;
       }
       if (current !== "") lines.push(current);
-      current = stringWidth(word, options) > width ? hardBreak(word, width, options, lines) : word;
+      current = measureStringWidth(word, options) > width ? hardBreak(word, width, options, lines) : word;
     }
     lines.push(current);
   }

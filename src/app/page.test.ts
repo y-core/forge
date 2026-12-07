@@ -12,7 +12,7 @@ import { ok } from "../result/result";
 import { get, post, put, Route } from "../router/mod";
 import { createRateLimiter } from "../security/rate-limit";
 import type { RateLimit } from "../security/types";
-import { mockExecutionContext } from "../testing/context";
+import { createMockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import type { CapturedLogs, TestAction } from "../testing/types";
@@ -1203,7 +1203,7 @@ describe("definePage — the query schema", () => {
     expect(loader.mock.calls[0]?.[2]).toBeUndefined();
   });
 
-  describe("reads the query string with formToObject's semantics", () => {
+  describe("reads the query string with convertFormToObject's semantics", () => {
     const TagsQuery = v.strictObject({ tag: v.array(v.string()) });
 
     const cases = [
@@ -1484,7 +1484,7 @@ describe("definePage — a client that disconnects", () => {
       capture,
     );
 
-    const res = await app.fetch(new Request("http://localhost/test", { signal: AbortSignal.abort() }), {}, mockExecutionContext());
+    const res = await app.fetch(new Request("http://localhost/test", { signal: AbortSignal.abort() }), {}, createMockExecutionContext());
 
     expect(res.status).toBe(499);
     expect(capture.records).toEqual([]);

@@ -33,7 +33,7 @@ audience: consumer
 - §2d Changelog promotion — the unreleased contract: what release does to `CHANGELOG.md`
 - §2e Changelog gate invariants: what is checked before a release, and what deliberately is not
 - §2f createGateCommand — the published verification gate: one runner, one table per project
-- §2g cloudflareWorkerSteps — the fleet preset: a step-table factory, not new machinery
+- §2g createCloudflareWorkerSteps — the fleet preset: a step-table factory, not new machinery
 - §2h Roots are stated or derived, never discovered: no function walks the disk to find the project
 - §2i Checks are functions, not scripts: the verb vocabulary, the empty-scan guard and what a drift check compares
 - §2j The checkout and the amend floor: one checkout on `main`, the settings deny list, and the tag floor `forge release` enforces
@@ -199,28 +199,29 @@ version contiguity, and a trailing newline (§2d).
 
 **One runner, one table per project.** The runner is published; each repository keeps its own table as its source of truth, forge's in
 `config/steps.config.ts` ([`TESTING.md`][t-6e] §6e). `forge verify` resolves that module (or `--config`), refuses one whose default is not a
-`defineSteps` table, and delegates to `createGateCommand`; the factory stays published for a table built at run time or a gate inside a larger CLI.
+`defineStepsConfig` table, and delegates to `createGateCommand`; the factory stays published for a table built at run time or a gate inside a larger
+CLI.
 
 **The tiers are [`TESTING.md`][t-6a] §6a's, and a dependency's absence is answered by the tier, not the table.**
 
-A table declares each tier as a key, and `tier()` includes a lower tier's resolved rows in place. `GateTier` derives from the ordered `GATE_TIERS`,
-and an entry of tier `K` may reference only a tier below `K`, so a self or upward reference is a type error. `resolveTiers` refuses the same at run
-time, plus an undeclared tier and a duplicate label, and resolves every tier before any runs.
+A table declares each tier as a key, and `createTierRef()` includes a lower tier's resolved rows in place. `GateTier` derives from the ordered
+`GATE_TIERS`, and an entry of tier `K` may reference only a tier below `K`, so a self or upward reference is a type error. `resolveTiers` refuses
+the same at run time, plus an undeclared tier and a duplicate label, and resolves every tier before any runs.
 
 Nothing sorts a tier, so each preset tier above `static` leads with its reference ([`TESTING.md`][t-6c] §6c). **At `runtime`, a row narrows only in
-the tier that declares it**; a row reached through `tier("unit")` runs whole. **`binDir` defaults to `${cwd}/node_modules/.bin`.** **The formatters
-in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide; **`selectSteps` is published** because it is pure.
-There are no step sets, streaming mode or preconditions phase; the flags are [`TESTING.md`][t-6e] §6e's.
+the tier that declares it**; a row reached through `createTierRef("unit")` runs whole. **`binDir` defaults to `${cwd}/node_modules/.bin`.** **The
+formatters in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide; **`selectStepRuns` is published** because it
+is pure. There are no step sets, streaming mode or preconditions phase; the flags are [`TESTING.md`][t-6e] §6e's.
 
 **The `--reuse` receipt lives in the git directory (`git rev-parse --git-path`)**, because in the working tree it would need every consumer's
 `.gitignore` and would change the tree hash it records. A `--reuse` run answers only from a receipt recorded for the bytes it runs on
 ([`TESTING.md`][t-6d] §6d), so a reviewer's baseline rests on the gate's record, never an author's report ([`CODE_REVIEW.md`][cr-1a] §1a).
 
-### 2g. cloudflareWorkerSteps — the fleet preset
+### 2g. createCloudflareWorkerSteps — the fleet preset
 
 **A preset is a factory returning an ordinary `StepTiers` table**, used whole or merged with an app's rows by `mergeTiers`. **A complete preset
-declares every tier in `GATE_TIERS`, each above `static` leading with `tier()` naming the one below.** `wardenAppSteps` declares rows only and is
-merged onto a complete preset; merging two complete presets duplicates labels, which the resolver refuses.
+declares every tier in `GATE_TIERS`, each above `static` leading with `createTierRef()` naming the one below.** `createWardenAppSteps` declares rows
+only and is merged onto a complete preset; merging two complete presets duplicates labels, which the resolver refuses.
 
 **Generation leads judgment.** The `wrangler types` step and the asset-types emitter precede `typecheck`, so stale output surfaces as a type error.
 `validate-service-worker` follows `validate-asset-manifest` and fails a built `sw.js` behind its inputs ([`ASSET_PIPELINE.md`][ap-4d] §4d). **The
@@ -266,7 +267,7 @@ the other.
 **No function in `tooling/gate` or `tooling/release` walks the disk to find the project.** A root arrives one of exactly two ways:
 
 - **Stated.** The caller passes it; forge's own bindings use `ROOT` in `config/paths.ts`, from `import.meta.url`.
-- **Derived.** `installedAppRoot()` returns everything before the first `node_modules` segment of this module's path, reading no directory.
+- **Derived.** `findInstalledAppRoot()` returns everything before the first `node_modules` segment of this module's path, reading no directory.
 
 `resolveAppRoot(explicit?)` is the one entry point: stated wins, derived is the fallback, and with neither **it throws**. **Not `process.cwd()` and
 not a walk-up**: either can land on the wrong tree, and a check walking it reports the same green as one that found nothing wrong. The first
@@ -295,9 +296,9 @@ report-only.
 <!-- rule:forge-check-ok-derived --> `checkResult(findings, summary)` computes `ok`, so a check that reports a failure and forgets to flip a flag is
 not expressible.
 
-**`summary` always carries a count, and an empty scan set fails through `scannedNothing`**, read from the raw walk before exclusions and findings; a
-check that legitimately reaches zero says so at that branch. **A level is `fail` or `warn`**, and only `fail` fails. **A drift check over a
-generated module compares content, not layout**: both sides pass through `bun fmt` and drop the formatter's trailing comma.
+**`summary` always carries a count, and an empty scan set fails through `createEmptyScanResult`**, read from the raw walk before exclusions and
+findings; a check that legitimately reaches zero says so at that branch. **A level is `fail` or `warn`**, and only `fail` fails. **A drift check
+over a generated module compares content, not layout**: both sides pass through `bun fmt` and drop the formatter's trailing comma.
 
 **Every check takes an explicit `root` (§2h) and every forge-specific allowlist as config**, in the consumer's `config/steps.config.ts`, or a data
 module such as `config/exemptions.ts` ([`CONFIG_BASELINE.md`][cb-6] §6). **Where the tree states a fact, the check derives it and config
@@ -355,18 +356,19 @@ with `types` naming the `.ts` entry. Node does not strip types under `node_modul
 <!-- rule:forge-node-bundle-generated --> `bun run gen:bundles` derives each bundle from its `.ts` entry, and a drift step per bundle rebuilds it on
 every gate run and fails on any difference, so a hand edit never outlives the next gate run.
 
-**Everything else derives from that list.** `nodeBundles` turns each entry into a `validate-<subpath>-bundle` drift row, which `gen:bundles` also
-writes. `validate-node-exports` fails a listed subpath whose export does not point `import` at a `.mjs`, and an unlisted `.mjs` export.
+**Everything else derives from that list.** `listNodeBundles` turns each entry into a `validate-<subpath>-bundle` drift row, which `gen:bundles`
+also writes. `validate-node-exports` fails a listed subpath whose export does not point `import` at a `.mjs`, and an unlisted `.mjs` export.
 `tests/workerd/harness-consumer.workerd.ts` loads every listed subpath under Node from the packed tarball. An unlisted export still passes: the
 declaration is the claim.
 
 <!-- rule:forge-bundle-no-extensionless-shadow --> Inside `node_modules`, Bun resolves `../validation/mod` to a `mod.mjs`, `mod.js` or `mod.cjs`
-ahead of `mod.ts`, so forge's own modules would load the bundle while their siblings load the source, splitting module state such as `safeCheck`'s
-registry in two. `bundle-shadow.test.ts` installs forge as `dev:forge` does and checks a `safeCheck` message survives `createConfig` under bun.
+ahead of `mod.ts`, so forge's own modules would load the bundle while their siblings load the source, splitting module state such as
+`createVouchedCheck`'s registry in two. `bundle-shadow.test.ts` installs forge as `dev:forge` does and checks a `createVouchedCheck` message
+survives `createConfig` under bun.
 
 **A bundle is request-free by build condition.** `bundleSource` passes esbuild `forge-node-bundle`, under which `#request-scope` resolves to
 `src/context/request-scope.node.ts`, which throws `RequestFreeBundleError` on any request-context read or write. The one split left is
-`validation`'s `safeCheck` registry, which fails closed ([`TEST_RUNNERS.md`][tr-7f] §7f).
+`validation`'s `createVouchedCheck` registry, which fails closed ([`TEST_RUNNERS.md`][tr-7f] §7f).
 
 <!-- rule:forge-lint-plugin-ts-extensions --> **The lint plugin's source is also loaded by Node unbundled.** Forge's own `.oxlintrc.json` points
 `jsPlugins` at `src/tooling/lint/mod.ts`, and oxlint loads a plugin through Node's ESM resolver, which does not resolve an extensionless specifier.
@@ -392,8 +394,8 @@ unstated set, a non-list value, an omitted flag and a contradiction are each rep
 set.
 
 **Every Worker config an app holds is judged, in the one `validate-compatibility` row**: `config.workerConfigs` lists them, and
-`cloudflareWorkerSteps()` adds `compatibility.extraWorkerConfigs` to `workerConfig`. An isolate loaded through a `worker_loaders` binding takes its
-flags from source, which this check cannot see.
+`createCloudflareWorkerSteps()` adds `compatibility.extraWorkerConfigs` to `workerConfig`. An isolate loaded through a `worker_loaders` binding
+takes its flags from source, which this check cannot see.
 
 ---
 
@@ -549,7 +551,7 @@ file sits outside `.forge/secrets/`, with no mode or git guard, and a var name t
 **`--tests` serves the committed fixtures instead.** The values come from the `secrets.fixtures.ts` beside the declaration, through the same
 delivery, under the same build condition and define, and nothing under `.forge/secrets/` is read or written. It serves on its own port, on a state
 directory cleared at start. An app's browser set and `observe` boot this way, so a clean checkout runs them with no setup. A launcher that does not
-go through `forge cf dev` takes the same values from `fixtureEnv`.
+go through `forge cf dev` takes the same values from `loadFixtureEnv`.
 
 <!-- rule:forge-cf-dev-refuses-unready-secrets --> **Wrangler only warns on a missing required secret and boots with it undefined**, so forge
 checks first. Drift in the served environment's `secrets.required`, selectors or `vars` is refused naming each key, with `forge cf sync --commit`
@@ -691,7 +693,7 @@ credential; a consumer whose does may add a deny in `settings.local.json`.
 An app's environment configuration has two layers with different owners. [`src/config/README.md`][config-readme] teaches the calls.
 
 **Bindings and vars are generated from `wrangler.jsonc`, never written by hand.** `forge cf gen env` emits the env schema (§4h), `validateBindings`
-enforces it on the first request, and an `env()` name it does not declare fails the type check.
+enforces it on the first request, and an `createEnvRef()` name it does not declare fails the type check.
 
 **App config (site settings, feature flags, service groups) is written through a `config` store** over vars the first layer validated. **A store
 resolves once per distinct `env` object, and a schema failure throws.** The cache is keyed on `env`'s identity, so no first `env` wins. A malformed
@@ -700,9 +702,9 @@ goes on the app's `#app/relax` pair, never a switch in `config` (§8a).
 
 ### 9a. A guard's configuration is a required group
 
-**A group whose absence removes a guard is a `requiredGroup`; only a group whose absence removes a feature is an `optionalGroup`.** A bot check, a
-signing key and a webhook secret are guards. An optional group gating to `null` registers a route with no guard and no report; a required group
-throws on every request and names the missing key. **A blank value (`""`) is an absent one**; `0` and `false` are values.
+**A group whose absence removes a guard is a `createRequiredGroup`; only a group whose absence removes a feature is an `createOptionalGroup`.** A
+bot check, a signing key and a webhook secret are guards. An optional group gating to `null` registers a route with no guard and no report; a
+required group throws on every request and names the missing key. **A blank value (`""`) is an absent one**; `0` and `false` are values.
 
 ---
 

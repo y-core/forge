@@ -1,4 +1,4 @@
-import { blankSourceComments } from "./source-scan";
+import { maskSourceComments } from "./source-scan";
 import type { ClassDeclaration } from "./types";
 
 const BARE = new Set(["flex", "grid", "hidden", "absolute", "relative", "static", "sticky", "fixed"]);
@@ -17,7 +17,7 @@ export function isClassAnchor(token: string): boolean {
 
 /** Every string literal in `source` that declares utility classes. @public */
 export function findClassDeclarations(source: string): ClassDeclaration[] {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
   const out: ClassDeclaration[] = [];
   for (const match of stripped.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g)) {
     const literal = match[1] ?? match[2] ?? match[3] ?? "";

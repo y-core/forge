@@ -4,7 +4,7 @@ import { isAbsolute, posix, resolve } from "node:path";
 import { CliError } from "../../cli/errors";
 import { featureGraph } from "../../curate/graph";
 import type { FeatureGraph, FeatureManifest } from "../../curate/types";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports, publishedSubpaths, resolveSpecifier } from "./namespace-graph-parse";
 import { importTargets, readPackageImports } from "./package-imports";
@@ -22,7 +22,7 @@ export function isGuarded(file: string, guarded: readonly string[]): boolean {
 }
 
 /** Every published subpath whose target is a guarded module, as a consumer would spell it. @public */
-export function guardedSubpaths(config: Pick<ImportBoundaryCheckConfig, "packageName" | "exports" | "guarded">): Map<string, string> {
+export function listGuardedSubpaths(config: Pick<ImportBoundaryCheckConfig, "packageName" | "exports" | "guarded">): Map<string, string> {
   return new Map([...publishedSubpaths(config.packageName, config.exports)].filter(([, target]) => isGuarded(target, config.guarded)));
 }
 
@@ -32,14 +32,14 @@ function isCanonicalDir(dir: string): boolean {
 
 function checkGuardedEntry(root: string, entry: string): Finding | null {
   if (!isCanonicalDir(entry)) {
-    return fail(`guarded \`${entry}\` is not spelled as the walk reports it`, {
+    return createFailure(`guarded \`${entry}\` is not spelled as the walk reports it`, {
       detail: ["a guarded path must be root-relative, spelled as the walk reports it — no leading `./`, no trailing `/`, no `..`"],
     });
   }
   const full = resolve(root, entry);
   const stat = existsSync(full) ? statSync(full) : null;
   if (stat?.isDirectory() || (stat?.isFile() && SCANNED(entry))) return null;
-  return fail(`guarded \`${entry}\` names no directory or source file under the root`, {
+  return createFailure(`guarded \`${entry}\` names no directory or source file under the root`, {
     detail: ["a guarded directory or source file must exist, or the boundary it declares holds nothing"],
   });
 }
@@ -98,7 +98,7 @@ function judgeSliceSource(
       const reached = owningFeature(dirs, target);
       if (reached === undefined || reached === feature || required.has(reached)) return [];
       return [
-        fail(
+        createFailure(
           `slice boundary crossed — \`${ref.specifier}\` resolves to \`${target}\`, inside feature \`${reached}\`, which \`${feature}\` does not require`,
           {
             file,
@@ -119,7 +119,7 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
   const sources = config.sources ?? ["src"];
   const crossings = config.crossings ?? [];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "import-boundary");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "import-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -128,7 +128,7 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
     graph = config.features === undefined ? undefined : featureGraph(config.features);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
-    return checkResult([fail(error.message)], "");
+    return checkResult([createFailure(error.message)], "");
   }
   const slices = config.features === undefined ? [] : featureDirs(config.features, sources);
   const guarded = [...new Set([...config.guarded, ...slices.map(({ dir }) => dir)])];
@@ -136,7 +136,7 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
   const misconfigured =
     guarded.length === 0
       ? [
-          fail("`guarded` names no path", {
+          createFailure("`guarded` names no path", {
             detail: ["an import boundary that guards nothing holds nothing, so an empty list fails rather than passing"],
           }),
         ]
@@ -145,13 +145,13 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok)
     return checkResult(
-      [fail(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may cross a guarded tree unseen"] })],
+      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may cross a guarded tree unseen"] })],
       "",
     );
 
   const scope: CrossingScope = {
     guarded,
-    published: guardedSubpaths({ ...config, guarded }),
+    published: listGuardedSubpaths({ ...config, guarded }),
     imports: readPackageImports(config.root),
     aliases: aliases.data,
   };
@@ -177,7 +177,7 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
       if (ref.kind === "type") continue;
       for (const target of crossingTargets(config.root, scope, file, ref.specifier)) {
         findings.push(
-          fail(`import boundary crossed — \`${ref.specifier}\` resolves to \`${target}\``, {
+          createFailure(`import boundary crossed — \`${ref.specifier}\` resolves to \`${target}\``, {
             file,
             line: ref.line,
             detail: [
@@ -193,7 +193,7 @@ export function checkImportBoundary(config: ImportBoundaryCheckConfig): CheckRes
   for (const crossing of crossings) {
     if (judgedFiles.has(crossing)) continue;
     findings.push(
-      fail(`crossing \`${crossing}\` names no source the walk judges`, {
+      createFailure(`crossing \`${crossing}\` names no source the walk judges`, {
         detail: [
           "a crossing must be a scanned file outside every guarded path, spelled as the walk reports it — root-relative, with its extension",
         ],

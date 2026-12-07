@@ -2,18 +2,18 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { createIdentityLinkStore } from "./identity-links";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => []): [D1Client, FakeDb] {
-  const db = fakeD1(rows);
+  const db = createFakeD1(rows);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -43,6 +43,6 @@ describe("createIdentityLinkStore", () => {
     const [client, db] = clientOf(() => []);
     await createIdentityLinkStore(client).unlink(OTHER_ID, USER_ID);
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe("DELETE FROM auth_identity_links WHERE id = ? AND user_id = ?");
-    expect(db.calls[0]?.params).toEqual([uuidToBytes(OTHER_ID), uuidToBytes(USER_ID)]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID)]);
   });
 });

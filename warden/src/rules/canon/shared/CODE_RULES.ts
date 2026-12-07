@@ -157,7 +157,7 @@ export default defineRules([
           hits: [["src/http/respond.ts", "export default function respond(body: string): Response {"]],
           passes: [
             ["src/http/respond.ts", "export function respond(body: string): Response {"],
-            ["config/steps.config.ts", "export default defineSteps({"],
+            ["config/steps.config.ts", "export default defineStepsConfig({"],
           ],
         },
       },

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { WARDEN_ROOT } from "../paths";
-import { audienceOf, dependencyRootOf, libraryRoot, librarySources } from "./dependency";
+import { readAudience, resolveDependencyRoot, resolveLibraryRoot, listLibrarySources } from "./dependency";
 import { discover } from "./source";
 
 const roots: string[] = [];
@@ -38,29 +38,29 @@ const LIBRARY = {
   "src/tooling/gate/README.md": doc(undefined),
 };
 
-describe("audienceOf()", () => {
+describe("readAudience()", () => {
   it("reads a declared audience", () => {
-    expect(audienceOf(doc("consumer"))).toBe("consumer");
-    expect(audienceOf(doc("internal"))).toBe("internal");
+    expect(readAudience(doc("consumer"))).toBe("consumer");
+    expect(readAudience(doc("internal"))).toBe("internal");
   });
 
   // A new document must fail closed rather than default into a consuming repository's answers.
   it("answers for nothing it was not given", () => {
-    expect(audienceOf(doc(undefined))).toBeUndefined();
-    expect(audienceOf(doc("consumers"))).toBeUndefined();
-    expect(audienceOf("# No frontmatter\n")).toBeUndefined();
+    expect(readAudience(doc(undefined))).toBeUndefined();
+    expect(readAudience(doc("consumers"))).toBeUndefined();
+    expect(readAudience("# No frontmatter\n")).toBeUndefined();
   });
 });
 
-describe("librarySources()", () => {
+describe("listLibrarySources()", () => {
   it("serves the consumer-facing documents and READMEs, and nothing else", () => {
-    expect(librarySources(tree(LIBRARY)).map((source) => source.path)).toEqual(["forge/UI_CLASS_COMPOSITION.md", "forge/src/ui/README.md"]);
+    expect(listLibrarySources(tree(LIBRARY)).map((source) => source.path)).toEqual(["forge/UI_CLASS_COMPOSITION.md", "forge/src/ui/README.md"]);
   });
 
   // A bare filename collides with the canon on six names; `docs/` collides with the consuming
   // repository's own. This spelling collides with neither and makes `--path forge` a usable scope.
   it("spells a path under the package's own last segment, never as `docs/`", () => {
-    const [only] = librarySources(tree(LIBRARY));
+    const [only] = listLibrarySources(tree(LIBRARY));
 
     expect(only?.path).toBe("forge/UI_CLASS_COMPOSITION.md");
     expect(only?.corpus).toBe("dependency");
@@ -70,7 +70,7 @@ describe("librarySources()", () => {
   // The real on-disk path under `node_modules/@y-core/forge/`, so every path warden prints names a
   // file the reader can open and `--path forge/src` stays a usable scope.
   it("keeps a README's own directory, and carries the same shape as a docs entry", () => {
-    const readme = librarySources(tree(LIBRARY)).find((source) => source.path.endsWith("README.md"));
+    const readme = listLibrarySources(tree(LIBRARY)).find((source) => source.path.endsWith("README.md"));
 
     expect(readme?.path).toBe("forge/src/ui/README.md");
     expect(readme?.corpus).toBe("dependency");
@@ -78,30 +78,30 @@ describe("librarySources()", () => {
   });
 });
 
-describe("libraryRoot()", () => {
+describe("resolveLibraryRoot()", () => {
   // Indexing the library from inside the library puts every consumer-facing document in twice, and
   // surfaces not as a duplicate but as an unrelated-looking catalogue-drift failure.
   it("returns nothing when the library is the repository being indexed", () => {
-    expect(libraryRoot(resolve(WARDEN_ROOT, ".."))).toBeUndefined();
+    expect(resolveLibraryRoot(resolve(WARDEN_ROOT, ".."))).toBeUndefined();
   });
 
   it("returns the installed library's own root for any other repository", () => {
-    expect(libraryRoot(tree(LIBRARY))).toBe(resolve(WARDEN_ROOT, ".."));
+    expect(resolveLibraryRoot(tree(LIBRARY))).toBe(resolve(WARDEN_ROOT, ".."));
   });
 
   it("answers nothing for a root that is not on disk", () => {
-    expect(libraryRoot(join(tmpdir(), "warden-dependency-absent-nothing-here"))).toBeUndefined();
+    expect(resolveLibraryRoot(join(tmpdir(), "warden-dependency-absent-nothing-here"))).toBeUndefined();
   });
 });
 
-describe("dependencyRootOf()", () => {
+describe("resolveDependencyRoot()", () => {
   it("is off unless asked, which is the default every config shares", () => {
-    expect(dependencyRootOf({}, "/repo")).toBeUndefined();
-    expect(dependencyRootOf({ dependency: false }, "/repo")).toBeUndefined();
+    expect(resolveDependencyRoot({}, "/repo")).toBeUndefined();
+    expect(resolveDependencyRoot({ dependency: false }, "/repo")).toBeUndefined();
   });
 
   it("takes a stated root over a derived one, so a test and an odd install shape both work", () => {
-    expect(dependencyRootOf({ dependencyRoot: "/lib" }, "/repo")).toBe("/lib");
+    expect(resolveDependencyRoot({ dependencyRoot: "/lib" }, "/repo")).toBe("/lib");
   });
 });
 

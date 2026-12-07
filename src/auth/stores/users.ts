@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
-import { uuidv7Bytes } from "../../storage/db/uuid";
+import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { UserStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { readMaybe, readUser, storeError, uuidKey } from "./rows";
@@ -29,7 +29,7 @@ export function createUserStore(db: D1Client): UserStore {
     },
 
     async create(input, at) {
-      const idBytes = uuidv7Bytes();
+      const idBytes = generateUuidv7Bytes();
       const row: UserRow = {
         id: idBytes,
         email: input.email,

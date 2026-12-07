@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canonical, fileURLToPathish, hasTailwind, loadDesignSystem } from "./design-system";
+import { canonicalizeModuleSource, convertFileUrlToPath, hasTailwind, loadDesignSystem } from "./design-system";
 
 const roots: string[] = [];
 
@@ -34,35 +34,35 @@ describe("hasTailwind()", () => {
   });
 });
 
-describe("fileURLToPathish()", () => {
+describe("convertFileUrlToPath()", () => {
   it("takes the path out of a file URL", () => {
-    expect(fileURLToPathish("file:///tmp/node_modules/tailwindcss/index.css")).toBe("/tmp/node_modules/tailwindcss/index.css");
+    expect(convertFileUrlToPath("file:///tmp/node_modules/tailwindcss/index.css")).toBe("/tmp/node_modules/tailwindcss/index.css");
   });
 
   it("leaves a plain absolute path alone", () => {
-    expect(fileURLToPathish("/tmp/node_modules/tailwindcss/index.css")).toBe("/tmp/node_modules/tailwindcss/index.css");
+    expect(convertFileUrlToPath("/tmp/node_modules/tailwindcss/index.css")).toBe("/tmp/node_modules/tailwindcss/index.css");
   });
 
   it("leaves a path that merely contains the scheme alone, matching on the prefix only", () => {
-    expect(fileURLToPathish("/tmp/file://weird/index.css")).toBe("/tmp/file://weird/index.css");
+    expect(convertFileUrlToPath("/tmp/file://weird/index.css")).toBe("/tmp/file://weird/index.css");
   });
 
   it("returns a percent-encoded path for a URL whose directory holds a space", () => {
-    expect(fileURLToPathish("file:///tmp/my dir/index.css")).toBe("/tmp/my%20dir/index.css");
+    expect(convertFileUrlToPath("file:///tmp/my dir/index.css")).toBe("/tmp/my%20dir/index.css");
   });
 });
 
-describe("canonical()", () => {
+describe("canonicalizeModuleSource()", () => {
   it("strips the layout a formatter chose, keeping the content", () => {
-    expect(canonical("export const A = [\n  1,\n  2,\n];\n")).toBe("exportconstA=[1,2];");
+    expect(canonicalizeModuleSource("export const A = [\n  1,\n  2,\n];\n")).toBe("exportconstA=[1,2];");
   });
 
   it("drops the trailing comma before a closing bracket or brace, which is layout too", () => {
-    expect(canonical("{ a: [1,], b: 2, }")).toBe("{a:[1],b:2}");
+    expect(canonicalizeModuleSource("{ a: [1,], b: 2, }")).toBe("{a:[1],b:2}");
   });
 
   it("leaves a source with neither to strip untouched", () => {
-    expect(canonical("exportconstA=[1,2];")).toBe("exportconstA=[1,2];");
+    expect(canonicalizeModuleSource("exportconstA=[1,2];")).toBe("exportconstA=[1,2];");
   });
 });
 

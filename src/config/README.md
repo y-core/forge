@@ -11,7 +11,7 @@ validates it and caches it, so a malformed environment fails at the edge with a 
 inside a handler. Use it when a value comes from the environment and the rest of your code should see it typed.
 
 ```ts
-import { createConfig, defineSecrets, env, optionalGroup, registerConfig, requiredGroup, resolveConfig, retrieveConfig } from "@y-core/forge/config";
+import { createConfig, defineSecrets, createEnvRef, createOptionalGroup, registerConfig, createRequiredGroup, resolveConfig, retrieveConfig } from "@y-core/forge/config";
 ```
 
 ---
@@ -21,11 +21,11 @@ import { createConfig, defineSecrets, env, optionalGroup, registerConfig, requir
 Define a config once at module scope: an **env mapping** on the left, a schema on the right. Read it inside a handler from the Workers `env`.
 
 ```ts
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
 export const emailConfig = createConfig(
-  { apiKey: env("RESEND_API_KEY"), fromAddress: env("EMAIL_FROM") },
+  { apiKey: createEnvRef("RESEND_API_KEY"), fromAddress: createEnvRef("EMAIL_FROM") },
   v.object({ apiKey: v.string(), fromAddress: v.pipe(v.string(), v.email()) }),
 );
 
@@ -33,8 +33,8 @@ export const emailConfig = createConfig(
 const { apiKey, fromAddress } = emailConfig.get(c.env);
 ```
 
-`env("RESEND_API_KEY")` is a reference, not a read: it resolves to `rawEnv.RESEND_API_KEY` when `get` runs. A bare string in the mapping is used
-verbatim, so a literal default can sit beside a binding.
+`createEnvRef("RESEND_API_KEY")` is a reference, not a read: it resolves to `rawEnv.RESEND_API_KEY` when `get` runs. A bare string in the mapping is
+used verbatim, so a literal default can sit beside a binding.
 
 ---
 
@@ -57,26 +57,26 @@ export default defineEnvConfig({
 
 The `Config` stores below then read vars that are already validated.
 
-### Catching a mistyped `env()` name
+### Catching a mistyped `createEnvRef()` name
 
-**Once the generated module is in the program, every `env("…")` name is checked against its `Env`.** The module merges `Env` into this
+**Once the generated module is in the program, every `createEnvRef("…")` name is checked against its `Env`.** The module merges `Env` into this
 namespace. A name that is not a declared var or secret then fails the type check at the `createConfig` call, and the error names it:
 
 ```ts
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
-createConfig({ origin: env("SITE_ORIGN") }, v.object({ origin: v.string() }));
+createConfig({ origin: createEnvRef("SITE_ORIGN") }, v.object({ origin: v.string() }));
 // error TS2322: Type 'EnvRef<"SITE_ORIGN">' is not assignable to type 'EnvMapping<"ANALYTICS_ID" | "SITE_ORIGIN">'.
 ```
 
-A binding name such as a KV namespace is refused the same way: `env()` reads a string, and a binding is not one. Until the generated module is
-part of the program, any name is accepted.
+A binding name such as a KV namespace is refused the same way: `createEnvRef()` reads a string, and a binding is not one. Until the generated module
+is part of the program, any name is accepted.
 
 ### Reading a var set only in the dashboard
 
 Keep a var that an operator sets in the Cloudflare dashboard out of `wrangler.jsonc`: its top-level `vars` overwrite that var on every deploy.
-Declare the name in `optional` instead and regenerate, and `env()` then accepts it. `forge cf gen env` refuses a name that is in both:
+Declare the name in `optional` instead and regenerate, and `createEnvRef()` then accepts it. `forge cf gen env` refuses a name that is in both:
 
 ```ts
 // config/env.config.ts
@@ -86,14 +86,14 @@ export default defineEnvConfig({ optional: new Set(["ANALYTICS_ID"]) });
 ```
 
 ```ts
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
-const analyticsConfig = createConfig({ siteId: env("ANALYTICS_ID") }, v.object({ siteId: v.optional(v.string()) }));
+const analyticsConfig = createConfig({ siteId: createEnvRef("ANALYTICS_ID") }, v.object({ siteId: v.optional(v.string()) }));
 ```
 
 The generated `Env` types it as an optional string. Write the schema so that it allows the value to be absent, or wrap it in
-[`optionalGroup`][optional-group].
+[`createOptionalGroup`][optional-group].
 
 ---
 
@@ -102,11 +102,11 @@ The generated `Env` types it as an optional string. Write the schema so that it 
 Mappings nest, so a config can carry structure the environment does not.
 
 ```ts
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
 const siteConfig = createConfig(
-  { site: { name: env("SITE_NAME"), debug: env("DEBUG") }, email: { from: env("EMAIL_FROM") } },
+  { site: { name: createEnvRef("SITE_NAME"), debug: createEnvRef("DEBUG") }, email: { from: createEnvRef("EMAIL_FROM") } },
   v.object({
     site: v.object({ name: v.string(), debug: v.pipe(v.string(), v.transform((s) => s === "true")) }),
     email: v.object({ from: v.pipe(v.string(), v.email()) }),
@@ -120,15 +120,15 @@ const { site, email } = siteConfig.get(c.env);
 
 ## Turning an integration off until configured
 
-An analytics or email integration that is half-configured is worse than one that is off. `optionalGroup` collapses a whole block to `null` when a
-required key is absent. The calling code then branches once on `null` instead of checking each field.
+An analytics or email integration that is half-configured is worse than one that is off. `createOptionalGroup` collapses a whole block to `null`
+when a required key is absent. The calling code then branches once on `null` instead of checking each field.
 
 ```ts
-import { optionalGroup } from "@y-core/forge/config";
+import { createOptionalGroup } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
 const schema = v.object({
-  analytics: optionalGroup({ siteId: v.string(), host: v.string() }, { required: ["siteId"], defaults: { host: "analytics.example.com" } }),
+  analytics: createOptionalGroup({ siteId: v.string(), host: v.string() }, { required: ["siteId"], defaults: { host: "analytics.example.com" } }),
 });
 
 // SITE_ID set    → { siteId, host: "analytics.example.com" }
@@ -146,31 +146,31 @@ validated against its entry schema like a value from the env, so a default that 
 
 ## Insisting an integration is configured
 
-Use `requiredGroup` when the absence of the group removes a guard instead of a feature: a bot check, a signing key or a webhook secret
+Use `createRequiredGroup` when the absence of the group removes a guard instead of a feature: a bot check, a signing key or a webhook secret
 ([`BUILD_TOOLING.md`][bt-9a] §9a). If you write `...(config.turnstile ? { turnstile: … } : {})` against an optional group instead, a missing
 key registers the route with no bot guard.
 
 ```ts
-import { requiredGroup } from "@y-core/forge/config";
+import { createRequiredGroup } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
 const schema = v.object({
-  turnstile: requiredGroup({ secretKey: v.string(), siteKey: v.string() }),
+  turnstile: createRequiredGroup({ secretKey: v.string(), siteKey: v.string() }),
 });
 
 // TURNSTILE_SECRET_KEY absent → throws `Invalid environment: turnstile.secretKey: missing`
 ```
 
 The error names the key, not only the group. It surfaces through the app's error boundary as a 500 on the **first** request and on every request
-after it. `defaults` works as it does on `optionalGroup`. There is no `required` option, because every key is required.
+after it. `defaults` works as it does on `createOptionalGroup`. There is no `required` option, because every key is required.
 
 Absence is defined the same way: a key that holds `""` is reported `missing`, and a `defaults` entry fills it:
 
 ```ts
-import { requiredGroup } from "@y-core/forge/config";
+import { createRequiredGroup } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 
-const turnstile = requiredGroup(
+const turnstile = createRequiredGroup(
   { secretKey: v.pipe(v.string(), v.minLength(32)), siteKey: v.string() },
   { defaults: { siteKey: "1x00000000000000000000AA" } },
 );
@@ -283,7 +283,7 @@ characters carrying at least eight distinct byte values, a value equal to a comm
 
 ### Giving tests a value for each secret
 
-Keep test values in a committed `secrets.fixtures.ts` beside the declaration. `serveWorker`, `fixtureEnv` and `forge cf dev --tests` serve
+Keep test values in a committed `secrets.fixtures.ts` beside the declaration. `serveWorker`, `loadFixtureEnv` and `forge cf dev --tests` serve
 them, so a test never reads a local value. Type the file from the declaration, so a missing name fails the type check:
 
 ```ts
@@ -340,11 +340,11 @@ export const patchConfig: typeof strictPatchConfig = whenArmed(isDevBuildArmed, 
 Then apply it as the last step of the schema:
 
 ```ts
-import { createConfig, env } from "@y-core/forge/config";
+import { createConfig, createEnvRef } from "@y-core/forge/config";
 import { v } from "@y-core/forge/validation";
 import { patchConfig } from "#app/relax";
 
-const config = createConfig({ apiUrl: env("API_URL") }, v.pipe(v.object({ apiUrl: v.string() }), v.transform(patchConfig)));
+const config = createConfig({ apiUrl: createEnvRef("API_URL") }, v.pipe(v.object({ apiUrl: v.string() }), v.transform(patchConfig)));
 ```
 
 ---
@@ -393,8 +393,8 @@ clear a `seed()`, or to force re-resolution for the same `env`.
 **Resolution is cached per distinct `env` object, not once per process** ([`BUILD_TOOLING.md`][bt-9] §9). The cache lives as long as the
 isolate, not as long as a request.
 
-**`optionalGroup` strips undeclared keys.** A group is projected out of an `env` carrying many unrelated bindings, so only keys named in `entries`
-reach the parsed config.
+**`createOptionalGroup` strips undeclared keys.** A group is projected out of an `env` carrying many unrelated bindings, so only keys named in
+`entries` reach the parsed config.
 
 **A schema failure throws; it does not return a `Result`** ([`FORGE_ERRORS.md`][fe-5e] §5e).
 
@@ -408,7 +408,7 @@ reach the parsed config.
 - [`docs/BUILD_TOOLING.md`][bt-9] §9 — the two layers, how a store resolves, and when a group is required
 
 [app-readme]: ../app/README.md
-[bt-2g]: ../../docs/BUILD_TOOLING.md#2g-cloudflareworkersteps--the-fleet-preset
+[bt-2g]: ../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
 [bt-8a]: ../../docs/BUILD_TOOLING.md#8a-one-alias-pair-holds-every-relaxation
 [bt-9]: ../../docs/BUILD_TOOLING.md#9-environment-configuration-in-two-layers
 [bt-9a]: ../../docs/BUILD_TOOLING.md#9a-a-guards-configuration-is-a-required-group

@@ -1,7 +1,7 @@
-import { escapeHtml, safeUrl } from "../../html/escape";
+import { escapeHtml, sanitizeUrl } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
-import { isSafeHtml, rawHtml } from "../../html/html";
-import { htmlResponse } from "../../http/response";
+import { isSafeHtml, markSafeHtml } from "../../html/html";
+import { createHtmlResponse } from "../../http/response";
 import { isBoundScriptUrl, isHandlerAttr } from "../../ui/contracts/bind-contract";
 import { Fragment, isValidElement } from "./element";
 import type { JSXElement, JSXNode } from "./types";
@@ -88,9 +88,9 @@ function animatesUrlAttr(lowerTag: string, props: Record<string, unknown>): bool
   return targets.length === 0 || targets.some((target) => ANIMATED_URL_ATTRS.has(target));
 }
 
-/** An animation value with `safeUrl` applied to each `;`-separated entry of a `values` list, or to the whole of `to`/`from`. */
+/** An animation value with `sanitizeUrl` applied to each `;`-separated entry of a `values` list, or to the whole of `to`/`from`. */
 function safeAnimationValue(lowerName: string, raw: string): string {
-  return lowerName === "values" ? raw.split(";").map(safeUrl).join(";") : safeUrl(raw);
+  return lowerName === "values" ? raw.split(";").map(sanitizeUrl).join(";") : sanitizeUrl(raw);
 }
 
 const VALID_ATTR_NAME = /^[A-Za-z_:][\w.:-]*$/;
@@ -160,7 +160,7 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
     if (isBoundScriptUrl(attrName, raw)) continue;
 
     let out = raw;
-    if (URL_ATTRS.has(lowerName)) out = safeUrl(raw);
+    if (URL_ATTRS.has(lowerName)) out = sanitizeUrl(raw);
     else if (animatesUrl && ANIMATION_VALUE_ATTRS.has(lowerName)) out = safeAnimationValue(lowerName, raw);
     attrs += ` ${attrName}="${escapeHtml(out)}"`;
   }
@@ -226,10 +226,10 @@ function renderNodeSync(node: unknown): string | Promise<string> {
 
 /** Renders a JSX tree produced by the forge runtime to a `SafeHtml` value. @public */
 export async function renderToString(node: unknown): Promise<SafeHtml> {
-  return rawHtml(await renderNodeSync(node));
+  return markSafeHtml(await renderNodeSync(node));
 }
 
 /** Renders a JSX tree to a full-page HTML `Response`, prepending the HTML5 doctype. @public */
 export async function renderPage(node: JSXNode, init?: { status?: number; headers?: Record<string, string> }): Promise<Response> {
-  return htmlResponse(`<!DOCTYPE html>${await renderToString(node)}`, init?.status ?? 200, init?.headers);
+  return createHtmlResponse(`<!DOCTYPE html>${await renderToString(node)}`, init?.status ?? 200, init?.headers);
 }

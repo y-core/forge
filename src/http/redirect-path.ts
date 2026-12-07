@@ -4,7 +4,7 @@ import { URL_NOISE } from "../html/escape";
 const PARSE_BASE = "https://redirect.invalid";
 
 /** Reduces an untrusted return-to candidate to a same-origin path, falling back when it is not one. @public */
-export function safeRedirectPath(candidate: string | null | undefined, fallback: string): string {
+export function sanitizeRedirectPath(candidate: string | null | undefined, fallback: string): string {
   if (typeof candidate !== "string") return fallback;
   const stripped = candidate.replace(URL_NOISE, "");
 

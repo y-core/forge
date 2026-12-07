@@ -12,7 +12,7 @@ import {
 import { parseMarkdown } from "../../../src/tooling/gate/checks/markdown-parse";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
-import { checkResult, fail, scannedNothing } from "../../../src/tooling/gate/finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { findCodeFences } from "./docs";
 import { findSubpathCitations } from "./docs-parse";
@@ -77,7 +77,7 @@ function checkFences(
   for (const file of config.fencedDocs ?? []) {
     const path = resolve(root, file);
     if (!existsSync(path)) {
-      findings.push(fail("is listed in `fencedDocs` but does not exist", { file }));
+      findings.push(createFailure("is listed in `fencedDocs` but does not exist", { file }));
       continue;
     }
     documents.set(file, readFileSync(path, "utf-8"));
@@ -117,11 +117,11 @@ function checkFences(
   };
   const report = (diagnostic: FenceDiagnostic, compiled: readonly FenceSource[]): void => {
     const lang = compiled[diagnostic.fence]?.lang ?? "tsx";
-    findings.push(fail(describe(diagnostic, lang), { file: diagnostic.file, line: diagnostic.line }));
+    findings.push(createFailure(describe(diagnostic, lang), { file: diagnostic.file, line: diagnostic.line }));
   };
 
   const notCompiled = (error: string): { findings: Finding[]; clean: number; skipped: number } => ({
-    findings: [...findings, fail(`no ${named} fence was compiled — ${error}`, { file: tsconfig })],
+    findings: [...findings, createFailure(`no ${named} fence was compiled — ${error}`, { file: tsconfig })],
     clean: 0,
     skipped,
   });
@@ -179,7 +179,7 @@ export interface DocFencesCheckConfig {
 /** Compiles every documentation fence against the exports, skipping one marked `nocheck` and passing app modules and runtime globals as app context. @public */
 export function checkDocFences(config: DocFencesCheckConfig): CheckResult {
   const langs = config.langs ?? ["ts"];
-  if (config.fencedDocs.length === 0) return scannedNothing("`fencedDocs` names no markdown", "doc-fences");
+  if (config.fencedDocs.length === 0) return createEmptyScanResult("`fencedDocs` names no markdown", "doc-fences");
   const { findings, clean, skipped } = checkFences(config, new Map(), { langs, docs: true, untypedSubpaths: config.untypedSubpaths ?? [] });
   return checkResult(
     findings,
@@ -196,7 +196,7 @@ function openingFinding(file: string, source: string): Finding | undefined {
     const kind = kinds[i] ?? "blank";
     if (kind === "blank") continue;
     if (kind === "paragraph" || (kind === "html" && (lines[i] ?? "").startsWith("<!-- rule:"))) return undefined;
-    return fail(
+    return createFailure(
       `opens with a ${kind === "fence-marker" ? "fence" : kind.replace("-", " ")} after its H1 — a corpus file opens with its purpose paragraph`,
       { file, line: i + 1 },
     );
@@ -213,7 +213,7 @@ function misfiledFloorFindings(sources: ReadonlyMap<string, string>, floorPath: 
       const statement = statements.get(id);
       if (statement === undefined || statement.startsWith("Default:")) continue;
       findings.push(
-        fail(
+        createFailure(
           `rule marker \`${id}\` is a Floor rule outside \`${floorPath}\` — move it into the Floor's Verify or Refuse half and cite its id here, or open its statement \`Default:\` with an \`unless …\` clause`,
           { file, line },
         ),
@@ -258,7 +258,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   };
 
   const corpusFiles = collectFiles(root, designDir, (name) => name.endsWith(".md"));
-  if (corpusFiles.length === 0) return scannedNothing(`\`${designDir}\` matched no markdown`, "design");
+  if (corpusFiles.length === 0) return createEmptyScanResult(`\`${designDir}\` matched no markdown`, "design");
 
   // `*.test.tsx` files assert on rendered HTML, so a class-literal check on them would flag every
   // deliberate arbitrary value the assertion itself requires — hence the exclusion below.
@@ -267,7 +267,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
     sourceDir,
     (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx") && !/\.browser\.tsx?$/.test(name),
   );
-  if (srcSources.length === 0) return scannedNothing(`\`${sourceDir}\` matched no \`.tsx\` source`, "design");
+  if (srcSources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no \`.tsx\` source`, "design");
 
   const sources = new Map<string, string>();
   for (const file of corpusFiles) sources.set(file, readFileSync(resolve(root, file), "utf-8"));
@@ -289,7 +289,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
 
     for (const { line, raw, subpath } of findSubpathCitations(source, packageName, { strict: true })) {
       if (!isExportSubpath(subpath)) {
-        findings.push(fail(`\`${packageName}${raw}\` is not reachable through package.json exports`, { file, line }));
+        findings.push(createFailure(`\`${packageName}${raw}\` is not reachable through package.json exports`, { file, line }));
       }
     }
 
@@ -302,7 +302,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
       const missing = symbols.filter((symbol) => !exported.has(symbol));
       if (missing.length > 0) {
         findings.push(
-          fail(`\`${packageName}${subpath.slice(1)}\` does not export ${missing.map((name) => `\`${name}\``).join(", ")}`, { file, line }),
+          createFailure(`\`${packageName}${subpath.slice(1)}\` does not export ${missing.map((name) => `\`${name}\``).join(", ")}`, { file, line }),
         );
       }
     }
@@ -310,14 +310,14 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
     for (const { line, property, family } of findCustomPropertyCitations(source)) {
       if (family) {
         if ([...declared].some((name) => name.startsWith(`${property}-`))) continue;
-        findings.push(fail(`\`${property}-*\` matches no property declared in ${cssDir}/`, { file, line }));
+        findings.push(createFailure(`\`${property}-*\` matches no property declared in ${cssDir}/`, { file, line }));
         continue;
       }
-      if (!declared.has(property)) findings.push(fail(`\`${property}\` is declared by no stylesheet in ${cssDir}/`, { file, line }));
+      if (!declared.has(property)) findings.push(createFailure(`\`${property}\` is declared by no stylesheet in ${cssDir}/`, { file, line }));
     }
 
     for (const { line, id } of findRuleCitations(source)) {
-      if (!defined.has(id)) findings.push(fail(`cites rule \`${id}\`, which no corpus file defines`, { file, line }));
+      if (!defined.has(id)) findings.push(createFailure(`cites rule \`${id}\`, which no corpus file defines`, { file, line }));
     }
   }
 

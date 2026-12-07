@@ -20,7 +20,7 @@ Which subpath you reach for is decided by what you are building:
 | --- | --- |
 | `@y-core/forge/auth` | calling the domain — key rings, stores, factors, flows. It builds no `Response`, touches no `Session`, renders nothing |
 | `@y-core/forge/auth/web` | mounting pages, guarding routes, or replacing forge's markup |
-| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony or of `signoutClearsSiteData` — a side-effect import, and `onPasskeyPrf` for a page that derives a key from a passkey |
+| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony or of `signoutClearsSiteData` — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey |
 
 `auth/web` imports `auth`, never the other way round ([`NAMESPACES.md`][n-5h] §5h). The order you mount in, the route groups and the
 seams you supply are [`AUTH_MOUNTING.md`][am] §1 to §3, and what each flow then does is [`AUTH_FLOWS.md`][af].
@@ -101,7 +101,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 import {
   defineAccountRoutes,
   defineAdminRoutes,
-  authEnrolmentPaths,
+  listAuthEnrolmentPaths,
   createAuthPaths,
   defineAuthRoutes,
   createAuthGuards,
@@ -132,7 +132,7 @@ applyMiddlewareChain<Env>(app, {
       auth: { services: resolveServices, signinPath: paths.auth.signin() },
       enrolment: {
         factors: async (c) => (await resolveServices(c)).factors,
-        enrolmentPaths: authEnrolmentPaths(paths.auth),
+        enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
         stepUpPath: paths.auth.verify.show(),
         settledPath: paths.account.passkeys(),
       },
@@ -338,7 +338,7 @@ Forge mounts every auth route except this one: the confirmation URL is yours, so
 ```tsx
 import { AuthStoreError } from "@y-core/forge/auth";
 import { EmailChangeConfirmView } from "@y-core/forge/auth/web";
-import { mintCsrf, parseFormData } from "@y-core/forge/form";
+import { issueCsrfToken, parseFormData } from "@y-core/forge/form";
 
 // GET /email/confirm?t=…
 async function showConfirm() {
@@ -346,7 +346,7 @@ async function showConfirm() {
   const link = await services.emailChange.inspect(token, Date.now());
   if (!link.ok) return refusalPage(link.error);
   return confirmPage(
-    <EmailChangeConfirmView {...link.data} token={token} submitPath='/email/confirm' csrfToken={await mintCsrf(c, "/email/confirm")} />,
+    <EmailChangeConfirmView {...link.data} token={token} submitPath='/email/confirm' csrfToken={await issueCsrfToken(c, "/email/confirm")} />,
   );
 }
 
@@ -480,9 +480,9 @@ route, hand it to the guard:
 
 ```ts
 import { requireAdmin } from "@y-core/forge/auth/web";
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 
-requireAdmin({ onRefuse: (c, refusal) => htmlResponse(renderAdminOnlyPage(c), refusal.status) });
+requireAdmin({ onRefuse: (c, refusal) => createHtmlResponse(renderAdminOnlyPage(c), refusal.status) });
 ```
 
 On a mount, pass it as `onRefuse` to `createAuthGuards`, answer the `admin` refusal, and return `undefined` for the rest. Which refusals
@@ -490,11 +490,11 @@ reach that hook, and where a declined one goes, is [`AUTH_MOUNTING.md`][am-1] §
 
 ```ts
 import { createAuthGuards } from "@y-core/forge/auth/web";
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 
 createAuthGuards({
   ...guardOptions,
-  onRefuse: (c, refusal) => (refusal.guard === "admin" ? htmlResponse(renderAdminOnlyPage(c), refusal.status) : undefined),
+  onRefuse: (c, refusal) => (refusal.guard === "admin" ? createHtmlResponse(renderAdminOnlyPage(c), refusal.status) : undefined),
 });
 ```
 
@@ -631,14 +631,14 @@ recomputing the CRC over all but the checksum, without ever calling you.
 
 ## Showing a navbar that knows the viewer
 
-`authNav` answers what a per-request navbar needs — the filter tokens this viewer holds, and a sign-out control carrying a token minted
-through the app's CSRF policy (`mintCsrf`) — as a `NavState` (`@y-core/forge/ui/chrome`), shaped to spread straight onto `Navbar`:
+`renderAuthNav` answers what a per-request navbar needs — the filter tokens this viewer holds, and a sign-out control carrying a token minted
+through the app's CSRF policy (`issueCsrfToken`) — as a `NavState` (`@y-core/forge/ui/chrome`), shaped to spread straight onto `Navbar`:
 
 ```tsx
-import { authNav } from "@y-core/forge/auth/web";
+import { renderAuthNav } from "@y-core/forge/auth/web";
 import { Navbar } from "@y-core/forge/ui/chrome";
 
-const nav = authNav({ signoutPath: paths.auth.signout() });
+const nav = renderAuthNav({ signoutPath: paths.auth.signout() });
 // …per request, in the layout:
 <Navbar config={primaryNav} resolveHref={resolveNavHref} icon={AppIcon} {...(await nav(context))} />;
 ```
@@ -650,11 +650,11 @@ item marked for members does not vanish for them. Which items carry which tokens
 **Marking an item does not gate the route.** `filters` only decides what the bar paints — the item's `href` is in the delivered HTML whatever the
 viewer holds. The destination still needs its own guard (`requireAuth`, `requireAdmin`).
 
-`authNav` returns a **factory**, so call it at module scope and reuse the resolver it hands back per request. On a request the app's CSRF policy
-does not cover — one under its `exclude`, or outside narrowed `paths` — a signed-in viewer's slot is a link to the sign-out confirm page, which
-mints the token, in place of the form. **Keep the policy's default `paths: ["*"]`** so sign-out takes one step: it already covers every page the
-bar renders on, the 404 page included, where a list of the bound auth targets leaves pages uncovered. Under it a mutation to a URL no route matches
-answers `403` before the `404`, which is deliberate ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e). It reads the identity off `authCtx`, so
+`renderAuthNav` returns a **factory**, so call it at module scope and reuse the resolver it hands back per request. On a request the app's CSRF
+policy does not cover — one under its `exclude`, or outside narrowed `paths` — a signed-in viewer's slot is a link to the sign-out confirm page,
+which mints the token, in place of the form. **Keep the policy's default `paths: ["*"]`** so sign-out takes one step: it already covers every page
+the bar renders on, the 404 page included, where a list of the bound auth targets leaves pages uncovered. Under it a mutation to a URL no route
+matches answers `403` before the `404`, which is deliberate ([`ROUTING_AND_MIDDLEWARE.md`][ram-1e] §1e). It reads the identity off `authCtx`, so
 `resolveAuth` or a `requireAuth` shall run before the layout renders. An anonymous request gets `activeFilters` and an empty slot map. On a bar
 composed with `createPrimaryNav`, export the resolver as the `state` of a contribution in the list the app root passes it, and spread
 `resolveNavState(nav, c)` instead, which merges it with every other contribution's state.
@@ -859,9 +859,9 @@ credential id, and an id you leave out is asked for nothing. A salt is any non-e
 Take the output in the page, before the ceremony navigates:
 
 ```ts
-import { onPasskeyPrf } from "@y-core/forge/auth/client";
+import { registerPasskeyPrfHandler } from "@y-core/forge/auth/client";
 
-onPasskeyPrf(async ({ credentialId, output }) => {
+registerPasskeyPrfHandler(async ({ credentialId, output }) => {
   if (output === null) return; // this passkey returned no PRF result — fall back
   await unlockWith(credentialId, output);
 });
@@ -870,8 +870,8 @@ onPasskeyPrf(async ({ credentialId, output }) => {
 **Test `output` for `null`**, the one signal [`AUTH_FLOWS.md`][af-3d] §3d trusts, which also says why the output never reaches your server. A
 registration already returns the bytes a later step-up with the same salt will, so you can wrap a key at once.
 
-A handler that throws does not stop the ceremony succeeding or navigating. Only the last handler registered is called, and `onPasskeyPrf`
-returns the function that removes it.
+A handler that throws does not stop the ceremony succeeding or navigating. Only the last handler registered is called, and
+`registerPasskeyPrfHandler` returns the function that removes it.
 
 ---
 
@@ -886,14 +886,14 @@ branching, never for a client.
 **A token's first byte is a version that marks its frame layout, and the tag covers it.** `decodeAuthToken` refuses any other version as
 `unsupported-version`. The byte names no algorithm: the key id after it does, as every key id on a ring does
 ([`CRYPTOGRAPHY.md`][c-7b] §7b). The test `src/auth/keys/token.test.ts` "the auth token known answer" pins a
-token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "authKeyId — the known answer" pins the key id.
+token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "deriveAuthKeyId — the known answer" pins the key id.
 
 **`AuthTokenPurpose` is `"identity" | "verify"`, both are taken, and `identity` in particular is not a spare** — it is the email-change
 purpose. A new use needs a purpose of its own, which is a change to this namespace rather than a call you can make. The ring's other subkeys,
-`totpWrap` for sealed TOTP secrets and `nonce` for `authNonceKey`, are forge's own: `encodeAuthToken` and `decodeAuthToken` throw on either,
+`totpWrap` for sealed TOTP secrets and `nonce` for `deriveAuthNonceKey`, are forge's own: `encodeAuthToken` and `decodeAuthToken` throw on either,
 so no key bytes serve two uses.
 
-`authNonceKey(ring, token)` derives the key to spend a token against a `NonceStore`.
+`deriveAuthNonceKey(ring, token)` derives the key to spend a token against a `NonceStore`.
 
 A value you store rather than send belongs in [`@y-core/forge/crypto/keyring`][keyring-readme], not in a token with a long TTL.
 
@@ -902,13 +902,13 @@ A value you store rather than send belongs in [`@y-core/forge/crypto/keyring`][k
 ## Applying the auth schema to your database
 
 `src/auth/schema.sql` is the **desired state**. **This library ships no SQL that runs**, and nothing is generated beside it. Your app names the
-file in its own host config with `forgeSchema`, alongside its own:
+file in its own host config with `deriveForgeSchemaSpecifier`, alongside its own:
 
 ```ts
 // config/db.config.ts
-import { defineDbConfig, forgeSchema } from "@y-core/forge/tooling/db/host";
+import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";
 
-export default defineDbConfig({ schemas: [forgeSchema("auth"), "config/db/schema.sql"] });
+export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });
 ```
 
 Then compose the migration from every file named there, and apply it:
@@ -967,10 +967,10 @@ A rotation writes a fresh key into the inactive slot and flips `AUTH_KEY_ACTIVE`
 everything already sealed under that key — the bound, the failure mode and the cadence to hold to are [`AUTH_MOUNTING.md`][am-7] §7.
 
 Tokens minted under the old key keep opening for as long as it stays in its slot, so rotate again no sooner than the longest TTL a token of yours
-carries. A key that ever wrapped a TOTP secret stays until `authKeysRetirable` says otherwise, which is why the root lists an `at-rest` guard beside
-its `ttl` one; what dropping it early costs is [`AUTH_MOUNTING.md`][am-7] §7. Once `authKeysRetirable` answers true in a deployed Worker, record
-that instant as the guard's `swept`, keyed by the Worker's script name; `purgeStaleTotpSecrets` bounds the wait. A token consumed before a rotation
-stays consumed after one, because its nonce key is derived from the **token's own** key id.
+carries. A key that ever wrapped a TOTP secret stays until `checkAuthKeysRetirable` says otherwise, which is why the root lists an `at-rest` guard
+beside its `ttl` one; what dropping it early costs is [`AUTH_MOUNTING.md`][am-7] §7. Once `checkAuthKeysRetirable` answers true in a deployed
+Worker, record that instant as the guard's `swept`, keyed by the Worker's script name; `purgeStaleTotpSecrets` bounds the wait. A token consumed
+before a rotation stays consumed after one, because its nonce key is derived from the **token's own** key id.
 
 **Each key is held to [`SECURITY_HARDENING.md`][sh-8] §8's strength rule**, which `importAuthKeyRing` applies and `resolveAuthServices`
 applies again to a ring built by hand. Generate each with `openssl rand -hex 32`, and source them from Worker secrets.
@@ -1138,7 +1138,7 @@ UPDATE auth_factors SET last_verified_at = <migration time>
 The `confirmed_at IS NOT NULL` half is what keeps the fallback doing its other job: an abandoned, never-confirmed ceremony stays purgeable on
 `created_at`, and without that nothing would ever let the retiring key go.
 
-Whether the key is droppable at all is `authKeysRetirable(factors, "totp-app", ring)`.
+Whether the key is droppable at all is `checkAuthKeysRetirable(factors, "totp-app", ring)`.
 
 ---
 
@@ -1158,25 +1158,25 @@ long.
 
 [`src/auth/web/mount.test.ts`](./web/mount.test.ts) is a working mount driven end to end, and reading it is the shortest way in.
 
-**Use `fakeAuthD1` for the durable side.** State an account in domain terms and the fake answers the user, factor and session stores' own
+**Use `createFakeAuthD1` for the durable side.** State an account in domain terms and the fake answers the user, factor and session stores' own
 statements, binding each id as its `BLOB` bytes, and holds the session rows a sign-in writes:
 
 ```ts
-import { fakeAuthD1 } from "@y-core/forge/testing";
+import { createFakeAuthD1 } from "@y-core/forge/testing";
 
-const env = { DB: fakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, factors: [{ kind: "passkey" }] }]) };
+const env = { DB: createFakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin: true, factors: [{ kind: "passkey" }] }]) };
 ```
 
 An enrollment is confirmed by default; `confirmedAt: null` gives the unconfirmed row that makes a user owe an enrollment, which is how the
 pending-enrollment and step-up paths are reached. A statement the fake does not model answers no rows, so a test needing a challenge to survive a
 round trip hands the ceremony a `ChallengeStore` of its own.
 
-**Build a UUID with `uuidToBytes` from [`@y-core/forge/storage/db`][db-readme], not from `crypto`.** `fakeAuthD1` converts for you, so you
-need it only when asserting against a bound parameter.
+**Build a UUID with `convertUuidToBytes` from [`@y-core/forge/storage/db`][db-readme], not from `crypto`.** `createFakeAuthD1` converts for you, so
+you need it only when asserting against a bound parameter.
 
 **A signed-in session is built, not faked.** Mount the same `createAnonymousSession` the app mounts, then sign the user in from a middleware
 ahead of the guards: call `establishAuthSession` on the session `sessionCtx` holds, with `await resolveServices.sessions(c)` — the store the
-guards read, over that `fakeAuthD1` — and `markAuthStepUp` after it for a session that has already stepped up. For an anonymous
+guards read, over that `createFakeAuthD1` — and `markAuthStepUp` after it for a session that has already stepped up. For an anonymous
 mutation, seed nothing: carry the cookie from the page `GET` to the `POST` as a browser does, and the id the CSRF token was minted under is the
 id the `POST` is verified against.
 

@@ -6,7 +6,7 @@ import type { CfApiClientError, CfD1Database } from "../../api/types";
 import { listDeployments } from "../../config/environment";
 import type { D1DatabaseConfig, SyncResult, WranglerConfig, WranglerEnvironmentConfig } from "../../types";
 import { previewName } from "./naming";
-import { failureRows } from "./rows";
+import { createFailureRows } from "./rows";
 import type { ConfigPass, HandlerContext } from "./types";
 
 const TYPE = "d1_databases" as const;
@@ -83,7 +83,7 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
   if (top.length === 0 && !scopedAny) return { config, results: [] };
 
   const listed = await listD1(ctx);
-  if (!listed.ok) return { config, results: failureRows(TYPE, [{ binding: "env.*" }], listed.error, ctx) };
+  if (!listed.ok) return { config, results: createFailureRows(TYPE, [{ binding: "env.*" }], listed.error, ctx) };
 
   const results: SyncResult[] = [];
   // The top level's own ids are the D1 handler's; only its preview ids are held here.

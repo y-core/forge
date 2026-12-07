@@ -18,7 +18,7 @@ export const SUBJECTS = {
 export type Subject = keyof typeof SUBJECTS;
 
 /** Writes one shipped example to stdout, leaving every caveat on stderr. @public */
-export function show(subject: Subject): void {
+export function printExample(subject: Subject): void {
   const { file, destination } = SUBJECTS[subject];
   const source = join(WARDEN_ROOT, file);
   if (!existsSync(source)) throw new CliError("invalid-args", `the installed warden directory has no ${file}`);

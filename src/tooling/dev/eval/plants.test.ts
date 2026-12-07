@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { sweepRules } from "../../../../warden/src/rules/check";
+import { matchRulePatterns } from "../../../../warden/src/rules/check";
 import { loadRegister } from "../../../../warden/src/rules/load";
 import { stripJsonc } from "../../cli/jsonc";
 
@@ -92,7 +92,7 @@ describe("each eval plant a detector now holds", () => {
       if (by === "rg") {
         const entry = rules.find((candidate) => candidate.id === rule);
         expect(entry?.detectors.some((detector) => detector.kind === "rg")).toBe(true);
-        const swept = sweepRules({ root: tree, rules: entry === undefined ? [] : [entry], files: [...added.keys()] });
+        const swept = matchRulePatterns({ root: tree, rules: entry === undefined ? [] : [entry], files: [...added.keys()] });
         expect(swept.ok && swept.data.findings.length).toBeGreaterThan(0);
       } else {
         writeFileSync(join(tree, ".oxlintrc.json"), JSON.stringify(lintConfig(task)));

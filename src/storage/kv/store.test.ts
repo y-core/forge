@@ -3,8 +3,8 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import type { Result } from "../../result/types";
-import { fakeKV } from "../../testing/fakes";
-import { bytesCodec, textCodec } from "./codec";
+import { createFakeKV } from "../../testing/fakes";
+import { createBytesCodec, createTextCodec } from "./codec";
 import { createKVStore } from "./store";
 import type { KVListResult, KVNamespace, KVStore, KvCodec } from "./types";
 
@@ -137,16 +137,16 @@ describe("createKVStore — session use-case smoke test", () => {
 describe("createKVStore — log-sink write smoke test", () => {
   it("appends a log entry as a text-codec value", async () => {
     const stub = makeKVStub();
-    const store = createKVStore<string>(stub, { codec: textCodec() });
+    const store = createKVStore<string>(stub, { codec: createTextCodec() });
     await store.set("log:2026-01-01", "event happened");
     const res = await store.get("log:2026-01-01");
     expect(res).toEqual({ ok: true, data: "event happened" });
   });
 });
 
-describe("createKVStore — bytesCodec round-trip", () => {
+describe("createKVStore — createBytesCodec round-trip", () => {
   it("stores only the subarray window, not its backing buffer", async () => {
-    const store = createKVStore<Uint8Array>(fakeKV(), { codec: bytesCodec() });
+    const store = createKVStore<Uint8Array>(createFakeKV(), { codec: createBytesCodec() });
     await store.set("blob", new Uint8Array([1, 2, 3, 4, 5, 6]).subarray(2, 4));
     const res = await store.get("blob");
     expect(res.ok).toBe(true);
@@ -155,7 +155,7 @@ describe("createKVStore — bytesCodec round-trip", () => {
   });
 
   it("stores a whole-buffer Uint8Array unchanged", async () => {
-    const store = createKVStore<Uint8Array>(fakeKV(), { codec: bytesCodec() });
+    const store = createKVStore<Uint8Array>(createFakeKV(), { codec: createBytesCodec() });
     await store.set("blob", new Uint8Array([1, 2, 3, 4, 5, 6]));
     const res = await store.get("blob");
     expect(res.ok).toBe(true);
@@ -165,10 +165,10 @@ describe("createKVStore — bytesCodec round-trip", () => {
 
   for (const [label, makeNs] of [
     ["makeKVStub", makeKVStub],
-    ["fakeKV", fakeKV],
+    ["createFakeKV", createFakeKV],
   ] as const) {
     it(`${label}: mutating a retrieved value does not change what the next read returns`, async () => {
-      const store = createKVStore<Uint8Array>(makeNs(), { codec: bytesCodec() });
+      const store = createKVStore<Uint8Array>(makeNs(), { codec: createBytesCodec() });
       await store.set("blob", new Uint8Array([1, 2, 3]));
 
       const first = await store.get("blob");
@@ -303,7 +303,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   }
 
   it("refuses the prefix `a|` that would let store `a` read store `a|`'s key `x` back as its own `|x`", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const outer = createKVStore(kv, { prefix: "a" });
     expect(() => createKVStore(kv, { prefix: "a|" })).toThrow(badPrefix("a|"));
     await kv.put("a||x", '"secret"');
@@ -323,7 +323,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
 
   for (const { prefix, shape } of REFUSED_PREFIXES) {
     it(`refuses at construction a prefix that ${shape}: ${JSON.stringify(prefix)}`, () => {
-      expect(() => createKVStore(fakeKV(), { prefix })).toThrow(badPrefix(prefix));
+      expect(() => createKVStore(createFakeKV(), { prefix })).toThrow(badPrefix(prefix));
     });
   }
 
@@ -336,7 +336,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
 
   for (const { prefix, stored } of ADMITTED_PREFIXES) {
     it(`admits the prefix ${JSON.stringify(prefix)} and stores its key under ${JSON.stringify(stored)}`, async () => {
-      const kv = fakeKV();
+      const kv = createFakeKV();
       const store = createKVStore<string>(kv, { prefix });
       expect(await store.set("k", "v")).toEqual({ ok: true, data: undefined });
       expect(await storedNames(kv)).toEqual([stored]);
@@ -355,7 +355,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   for (const { op, run } of OPERATIONS) {
     for (const prefix of ["a", undefined]) {
       it(`${op} refuses a key starting with | ${prefix ? "under a prefix" : "with no prefix"}, and writes nothing`, async () => {
-        const kv = fakeKV({ "a||keep": '"kept"', keep: '"kept"' });
+        const kv = createFakeKV({ "a||keep": '"kept"', keep: '"kept"' });
         const res = await run(createKVStore<string>(kv, prefix ? { prefix } : undefined));
         expect(res.ok).toBe(false);
         if (res.ok) return;
@@ -367,7 +367,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
 
   it("getOrSet never runs the factory for a refused key", async () => {
     let calls = 0;
-    const res = await createKVStore<string>(fakeKV(), { prefix: "a" }).getOrSet("|x", () => {
+    const res = await createKVStore<string>(createFakeKV(), { prefix: "a" }).getOrSet("|x", () => {
       calls += 1;
       return "made";
     });
@@ -376,7 +376,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   });
 
   it("admits a key holding a single | that does not lead, and one ending with |", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const store = createKVStore<string>(kv, { prefix: "a" });
     await store.set("x|y", "1");
     await store.set("y|", "2");
@@ -394,7 +394,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   for (const { listPrefix, message } of REFUSED_LIST_PREFIXES) {
     for (const prefix of ["a", undefined]) {
       it(`list refuses the prefix ${JSON.stringify(listPrefix)} ${prefix ? "under a store prefix" : "with no store prefix"}`, async () => {
-        const kv = fakeKV({ "a||x": '"1"', "a|||x": '"2"' });
+        const kv = createFakeKV({ "a||x": '"1"', "a|||x": '"2"' });
         const res = await createKVStore(kv, prefix ? { prefix } : undefined).list({ prefix: listPrefix });
         expect(res.ok).toBe(false);
         if (res.ok) return;
@@ -404,7 +404,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   }
 
   it("list with prefix `|x` under store `a` no longer reaches a name another store wrote as `a|||x...`", async () => {
-    const kv = fakeKV({ "a|||xsecret": '"theirs"', "a||xmine": '"mine"' });
+    const kv = createFakeKV({ "a|||xsecret": '"theirs"', "a||xmine": '"mine"' });
     const store = createKVStore(kv, { prefix: "a" });
     expect((await store.list({ prefix: "|x" })).ok).toBe(false);
     const mine = await store.list({ prefix: "x" });
@@ -412,7 +412,7 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
   });
 
   it("list admits an ordinary prefix, and one ending with | since a key may end with one", async () => {
-    const kv = fakeKV();
+    const kv = createFakeKV();
     const store = createKVStore<string>(kv, { prefix: "a" });
     await store.set("y|", "1");
     await store.set("y|z", "2");

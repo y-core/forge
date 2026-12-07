@@ -2,21 +2,21 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import { createAccessTokenStore } from "./access-tokens";
 
-const USER_ID = uuidv7();
-const TOKEN_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const TOKEN_ID = generateUuidv7();
 const HASH = new Uint8Array(32).fill(7);
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -34,8 +34,8 @@ function normalized(sql: string | undefined): string {
 
 function tokenRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: uuidToBytes(TOKEN_ID),
-    user_id: uuidToBytes(USER_ID),
+    id: convertUuidToBytes(TOKEN_ID),
+    user_id: convertUuidToBytes(USER_ID),
     label: "CLI",
     scopes: '["notes:read","notes:write"]',
     expires_at: 9_000,
@@ -53,7 +53,7 @@ describe("createAccessTokenStore — create", () => {
     const [client, db] = writerOf(() => 1);
     const created = await createAccessTokenStore(client).create(INPUT, 7_000);
     const params = db.calls[0]?.params ?? [];
-    expect(params.slice(1)).toEqual([uuidToBytes(USER_ID), HASH, "CLI", '["notes:read"]', 9_000, null, null, 7_000]);
+    expect(params.slice(1)).toEqual([convertUuidToBytes(USER_ID), HASH, "CLI", '["notes:read"]', 9_000, null, null, 7_000]);
     expect(created.ok && { ...created.data, id: typeof created.data.id }).toEqual({
       id: "string",
       userId: USER_ID,
@@ -129,7 +129,7 @@ describe("createAccessTokenStore — recordUse", () => {
     expect(normalized(db.calls[0]?.sql)).toBe(
       "UPDATE auth_access_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)",
     );
-    expect(db.calls[0]?.params).toEqual([100_000, uuidToBytes(TOKEN_ID), 40_000]);
+    expect(db.calls[0]?.params).toEqual([100_000, convertUuidToBytes(TOKEN_ID), 40_000]);
   });
 
   it("reports a throttled stamp as false", async () => {
@@ -149,7 +149,7 @@ describe("createAccessTokenStore — revoke", () => {
     const [client, db] = writerOf(() => 1);
     expect(await createAccessTokenStore(client).revoke(TOKEN_ID, USER_ID, 5_000)).toEqual({ ok: true, data: true });
     expect(normalized(db.calls[0]?.sql)).toBe("UPDATE auth_access_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL");
-    expect(db.calls[0]?.params).toEqual([5_000, uuidToBytes(TOKEN_ID), uuidToBytes(USER_ID)]);
+    expect(db.calls[0]?.params).toEqual([5_000, convertUuidToBytes(TOKEN_ID), convertUuidToBytes(USER_ID)]);
   });
 
   it("answers false for a malformed id or owner and binds nothing", async () => {

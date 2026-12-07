@@ -4,9 +4,9 @@ import { base64urlEncode } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_PASSKEY_TTL_MIN_SECONDS, AUTH_PASSKEY_TTL_SECONDS } from "../config";
 import { AuthStoreError } from "../errors";
 import { PASSKEY_FLAG, createPasskeyKeyPair, fakePasskeyAssertion, fakePasskeyRegistration } from "../passkey/passkey.fixture";
@@ -31,7 +31,7 @@ import type { PasskeyFactorOptions, PasskeyPrfSalts } from "./types";
 const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const SESSION_ID = "session-1";
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const CREDENTIAL_ID = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]) as Uint8Array<ArrayBuffer>;
 const HANDLE = new Uint8Array(64).fill(0x33) as Uint8Array<ArrayBuffer>;
 const AT = 1_700_000_000_000;
@@ -68,7 +68,7 @@ function fakeCredentials(seed: readonly AuthCredential[] = []) {
     create: (input: AuthCredentialInput, at, origin) => {
       origins.push(origin.keep);
       const row: AuthCredential = {
-        id: uuidv7(),
+        id: generateUuidv7(),
         userId: input.userId,
         credentialId: input.credentialId,
         publicKey: input.publicKey,
@@ -103,7 +103,7 @@ function fakeFactors() {
       ),
     enrol: (input, at) => {
       const row: AuthFactor = {
-        id: uuidv7(),
+        id: generateUuidv7(),
         userId: input.userId,
         kind: input.kind,
         secret: input.secret ?? null,
@@ -417,7 +417,7 @@ describe("createPasskeyFactor — verification", () => {
       credentialId,
       signCount: 1,
     });
-    expect(await build(scene).verifyChallenge(uuidv7(), JSON.stringify(assertion), AT, fakeFactorCaller())).toEqual({
+    expect(await build(scene).verifyChallenge(generateUuidv7(), JSON.stringify(assertion), AT, fakeFactorCaller())).toEqual({
       ok: false,
       error: "unrecognised",
     });
@@ -563,7 +563,7 @@ describe("createPasskeyFactor — PRF salts", () => {
 
   function credentialRow(credentialId: string): AuthCredential {
     return {
-      id: uuidv7(),
+      id: generateUuidv7(),
       userId: USER_ID,
       credentialId,
       publicKey: new Uint8Array(1) as Uint8Array<ArrayBuffer>,
@@ -737,8 +737,8 @@ describe("createPasskeyFactor — the event one enrolment records", () => {
   it("records one `factor-added` for an enrolment that also confirms a leftover unconfirmed factor row", async () => {
     // Real credential and factor stores over a fake D1 that answers `changes()` from the write before it, as SQLite does.
     const leftover = {
-      id: uuidToBytes(uuidv7()),
-      user_id: uuidToBytes(USER_ID),
+      id: convertUuidToBytes(generateUuidv7()),
+      user_id: convertUuidToBytes(USER_ID),
       kind: "passkey",
       secret: null,
       last_counter: null,
@@ -750,7 +750,7 @@ describe("createPasskeyFactor — the event one enrolment records", () => {
     };
     let changed = 0;
     const recorded: unknown[] = [];
-    const db = fakeD1((sql) => (sql.startsWith("SELECT * FROM auth_factors") ? [leftover] : []), {
+    const db = createFakeD1((sql) => (sql.startsWith("SELECT * FROM auth_factors") ? [leftover] : []), {
       rowsWritten: (sql, params) => {
         const flat = sql.replace(/\s+/g, " ");
         if (!flat.startsWith("INSERT INTO auth_security_events")) return (changed = 1);

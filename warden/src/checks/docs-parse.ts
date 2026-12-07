@@ -18,7 +18,7 @@ const QUICK_REFERENCE_ENTRY = /^\s*[-*]\s*§([0-9][A-Za-z0-9]*)\s+(.*)$/;
 const QUICK_REFERENCE_CONTINUATION = /^ {2,}(?![-*]\s)(\S.*)$/;
 
 /** The `## 0. Quick Reference` block as a map from section number to the entry describing it, wrapped lines joined. @public */
-export function quickReference(lines: readonly string[]): Map<string, string> {
+export function parseQuickReference(lines: readonly string[]): Map<string, string> {
   const entries = new Map<string, string>();
   const start = lines.findIndex((line) => QUICK_REFERENCE_HEADING.test(line));
   if (start === -1) return entries;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { openBunD1 } from "./bun";
 import type * as D1Module from "./mod";
-import { explainPlan, scansTable, usesIndex } from "./mod";
+import { explainPlan, hasTableScan, hasIndexLookup } from "./mod";
 import type { TestD1 } from "./types";
 
 let root: string;
@@ -36,7 +36,7 @@ describe("the node bundle of testing/d1", () => {
     const verdicts = async (explain: typeof explainPlan) => {
       const keyed = await explain(db, "SELECT id FROM posts WHERE user_id = ?", [7]);
       const unkeyed = await explain(db, "SELECT id FROM posts WHERE title = ?", ["a"]);
-      return { keyed: usesIndex(keyed, "posts_user"), unkeyed: scansTable(unkeyed, "posts"), plans: [keyed, unkeyed] };
+      return { keyed: hasIndexLookup(keyed, "posts_user"), unkeyed: hasTableScan(unkeyed, "posts"), plans: [keyed, unkeyed] };
     };
     const fromSource = await verdicts(explainPlan);
     const fromBundle = await verdicts(node.explainPlan);

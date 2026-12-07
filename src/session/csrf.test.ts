@@ -5,7 +5,7 @@ import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 import { Forge } from "../app/forge-app";
 import { applyMiddlewareChain } from "../app/middleware-chain";
 import { importKeyRing } from "../crypto/keyring/ring";
-import { mintCsrf } from "../form/csrf";
+import { issueCsrfToken } from "../form/csrf";
 import { mapHandler } from "../testing/route";
 import { createAnonymousSession } from "./anonymous";
 import { createSignedCookie } from "./cookie";
@@ -51,7 +51,7 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
       session: createSessionMiddleware(createCookieSessionStorage(), sessionCookie),
       csrf: { ring: () => ring, subject: "session" },
     });
-    mapHandler(app, "GET", "/signup", async (c) => new Response(await mintCsrf(c, "/signup")));
+    mapHandler(app, "GET", "/signup", async (c) => new Response(await issueCsrfToken(c, "/signup")));
     mapHandler(app, "POST", "/signup", () => new Response("created"));
 
     const page = await app.request("/signup");
@@ -89,7 +89,7 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
       session: createSessionMiddleware(createCookieSessionStorage(), sessionCookie),
       csrf: { ring: () => ring, subject: "session" },
     });
-    mapHandler(app, "GET", "/signup", async (c) => new Response(await mintCsrf(c, "/signup")));
+    mapHandler(app, "GET", "/signup", async (c) => new Response(await issueCsrfToken(c, "/signup")));
 
     const res = await app.request("/signup");
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__session="))).toBe(true);
@@ -125,7 +125,7 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
         csrf: { ring: () => ring, subject: "session" },
       });
       mapHandler(app, "GET", "/id", (c) => new Response(sessionCtx.get(c).id));
-      mapHandler(app, "GET", "/signup", async (c) => new Response(await mintCsrf(c, "/signup")));
+      mapHandler(app, "GET", "/signup", async (c) => new Response(await issueCsrfToken(c, "/signup")));
       mapHandler(app, "POST", "/signup", () => new Response("created"));
       return app;
     };
@@ -159,7 +159,7 @@ describe("createSessionMiddleware composed with a CSRF mint stage", () => {
       session: createAnonymousSession<Env>({ ring: () => sessionRing, kv: (bindings) => bindings.KV }),
       csrf: { ring: () => ring, subject: "session" },
     });
-    mapHandler(app, "GET", "/signup", async (c) => new Response(await mintCsrf(c, "/signup")));
+    mapHandler(app, "GET", "/signup", async (c) => new Response(await issueCsrfToken(c, "/signup")));
     mapHandler(app, "POST", "/signup", () => new Response("created"));
 
     const page = await app.request("/signup", {}, env);
@@ -184,8 +184,8 @@ describe("a KV-backed anonymous session under a CSRF mint stage", () => {
       session: createAnonymousSession<Env>({ ring: () => sessionRing, kv: (bindings) => bindings.KV, prefix: "visitor" }),
       csrf: { ring: () => ring, subject: "session" },
     });
-    mapHandler(app, "GET", "/signin", async (c) => new Response(await mintCsrf(c, "/signin")));
-    mapHandler(app, "GET", "/remember", async (c) => new Response(await mintCsrf(c, "/remember")));
+    mapHandler(app, "GET", "/signin", async (c) => new Response(await issueCsrfToken(c, "/signin")));
+    mapHandler(app, "GET", "/remember", async (c) => new Response(await issueCsrfToken(c, "/remember")));
     mapHandler(app, "GET", "/about", () => new Response("about"));
     mapHandler(app, "GET", "/id", (c) => new Response(sessionCtx.get(c).id));
     mapHandler(app, "POST", "/signin", () => new Response("signed in"));

@@ -1,6 +1,6 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import type { Refusal } from "../context/types";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../crypto/keyring/resolver";
 import { signWithKeyRing, verifyWithKeyRing } from "../crypto/keyring/sign";
@@ -19,7 +19,7 @@ const CSRF_PURPOSE = "csrf";
 const CSRF_MINTER_KEY = "csrf";
 
 /** Typed accessor for the per-request CSRF minter function `createCsrfMintStage` sets. @public */
-export const csrfMinterCtx = contextVar<(path: string) => Promise<string>>(CSRF_MINTER_KEY);
+export const csrfMinterCtx = createContextVar<(path: string) => Promise<string>>(CSRF_MINTER_KEY);
 
 /** Creates a signed CSRF token embedding the ring's active kid, path, optional subject, timestamp, and 16 random bytes. @public */
 export async function createCsrfToken(ring: KeyRing, path: string, options: CsrfTokenOptions = {}): Promise<string> {
@@ -86,13 +86,13 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
 
 /** Mints a CSRF token bound to `path` using the minter the app's CSRF policy set. @public */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for csrf minting
-export async function mintCsrf(context: RequestContext<any, any>, path?: string): Promise<string> {
+export async function issueCsrfToken(context: RequestContext<any, any>, path?: string): Promise<string> {
   if (!path) {
-    throw new Error("mintCsrf: a non-empty action path is required to mint a CSRF token");
+    throw new Error("issueCsrfToken: a non-empty action path is required to mint a CSRF token");
   }
   const mint = csrfMinterCtx.get(
     context,
-    "mintCsrf: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
+    "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
   );
   return mint(path);
 }
@@ -119,7 +119,7 @@ interface CsrfRequest {
 
 type CsrfPolicyRefusal = Extract<Refusal, { guard: "csrf" }>;
 
-const csrfArmedCtx = contextVar<(() => Promise<CsrfPolicyRefusal | null>) | null>("csrfArmed");
+const csrfArmedCtx = createContextVar<(() => Promise<CsrfPolicyRefusal | null>) | null>("csrfArmed");
 
 // Narrower than RFC 9110's safe set (`isSafeHttpMethod`): an app can route OPTIONS or TRACE to a handler of its own, so only GET,
 // HEAD and a CORS preflight, which a browser sends without a token, skip the verify; any other OPTIONS is held to one.

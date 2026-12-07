@@ -1,5 +1,5 @@
 import { applyFormat, INPUT_FORMAT_ATTR } from "../contracts/input-format-contract";
-import { asElement, contains, eventTarget } from "./dom";
+import { convertToElement, hasDescendant, readEventTarget } from "./dom";
 
 const mountedFormats = new WeakMap<HTMLElement, () => void>();
 
@@ -30,8 +30,8 @@ export function mountInputFormat(root: HTMLElement): () => void {
   // `focusout`, never `blur`: only the former bubbles, and it fires at the element itself too, so a
   // bare `<input>` root and a wrapper root are the same case.
   const onFocusOut = (event: Event) => {
-    const el = asElement(eventTarget(event)) as (HTMLInputElement & Partial<HTMLElement>) | null;
-    if (!el || !contains(root, el)) return;
+    const el = convertToElement(readEventTarget(event)) as (HTMLInputElement & Partial<HTMLElement>) | null;
+    if (!el || !hasDescendant(root, el)) return;
     if (typeof el.value !== "string") return;
 
     const next = applyFormat(template, el.value);

@@ -35,7 +35,7 @@ audience: consumer
 - §2m `announce` — the page's one voice: channels, the settle, the cancel, and which channels belong to forge
 - §3 Signals and lazy loading: client state without a framework
 - §3a Signals — reactive state: the settled-value guarantee and the rules that hold it up
-- §3b `lazy` loads a module on intersection: the deferred import, and the failure that shall not be silent
+- §3b `registerLazyImport` loads a module on intersection: the deferred import, and the failure that shall not be silent
 - §3c `resume()` hydrates registered scopes only: `registerScope` and `resume`, how a swapped-out scope is disposed, and the inert-click guard
 - §4 htmx bundle import: the side-effect entry point, the `forge-htmx` extension, and why htmx's indicator sheet is removed
 - §4a Which responses swap: HTML 4xx and marked 5xx: why a rendered refusal or a marked fragment lands in its target, and nothing else does
@@ -133,11 +133,12 @@ runs every disposer collected during that resume, so the two halves fit without 
 **It is a contract, not a convenience**: an undisposable controller leaks a listener — often an observer and a timer too — on every re-resume, one
 set per htmx swap, and nothing warns.
 
-**The runtime owns the effects and computeds a `setup` creates and the `signal` it is handed; the author owns everything else.** Every `effect` and
-`computed` created while a scope's `setup` runs is collected and disposed with the scope, and the context's `signal` is aborted when the scope is
-disposed — so a `setup` hands it to `fetch` and to `addEventListener` rather than tracking a flag of its own. What a `setup` _returns_ is for what
-neither reaches: observers, timers, controller handles, a listener added without the signal. It runs **after** the scope's effects are disposed and
-its `signal` is aborted, so no reactive computation is alive while an author's teardown mutates the DOM those effects write to.
+**The runtime owns the effects and computeds a `setup` creates and the `signal` it is handed; the author owns everything else.** Every
+`createEffect` and `createComputed` created while a scope's `setup` runs is collected and disposed with the scope, and the context's `signal` is
+aborted when the scope is disposed — so a `setup` hands it to `fetch` and to `addEventListener` rather than tracking a flag of its own. What a
+`setup` _returns_ is for what neither reaches: observers, timers, controller handles, a listener added without the signal. It runs **after** the
+scope's effects are disposed and its `signal` is aborted, so no reactive computation is alive while an author's teardown mutates the DOM those
+effects write to.
 
 **Ownership is the window in which `setup` runs, and nothing wider**: an effect created in an `on` handler or a later `.then()` is owned by nothing
 and is disposed by whoever created it, since an action's effect is normally meant to outlive the action.
@@ -156,7 +157,7 @@ These consequences follow, each the rule rather than a special case:
 
 - **The script loads eagerly by default, and each widget may defer it.** The script loads at mount, so a challenge is solved before the reader
   reaches submit. `load="focus"` defers to the first `focusin` within the form, for a form incidental to its page. **There is no third,
-  app-triggered mode**: `"lazy"` would collide with `ui/client`'s `lazy()`, which means an IntersectionObserver.
+  app-triggered mode**: `"lazy"` would collide with `ui/client`'s `registerLazyImport()`, which means an IntersectionObserver.
 - <!-- rule:forge-turnstile-no-ready --> `turnstile.ready()` throws under an async load.
 - **The post-render focus guard is armed unconditionally; the restore acts only on a focus the reader held.** Turnstile steals focus a beat after
   `render` returns, by which time an eagerly rendered page's reader has clicked the first field — so arming on a held focus alone would leave that
@@ -372,30 +373,30 @@ over a third-party graph; swapping the implementation behind them is the whole m
 **By the time a write returns, every dependent has observed the settled value.** The flush is synchronous rather than deferred to a microtask,
 because a scope action writes a signal and the painted DOM shall be in place before the handler returns.
 
-**A `computed` is lazy and pull-based**, so a read answers from its sources' _current_ values and nothing can observe a derived value assembled
-before one of its sources moved — the torn read an eager, push-based derivation produces. An effect whose sources moved under an unchanged value is
-dropped without running. **There is deliberately no dirty flag**: an "already dirty, so stop propagating" short-circuit cannot coexist with the
-throw-clears-the-queue rule below, because a flush abandoned by a thrower would leave the computed marked dirty and wedge its queued reader for
-good. **Disposing a `computed`'s owner unsubscribes it from every source and freezes it at its last value** (§2d), so a swapped-out island leaves no
-subscription behind on a signal that outlives it.
+**A `createComputed` is lazy and pull-based**, so a read answers from its sources' _current_ values and nothing can observe a derived value
+assembled before one of its sources moved — the torn read an eager, push-based derivation produces. An effect whose sources moved under an unchanged
+value is dropped without running. **There is deliberately no dirty flag**: an "already dirty, so stop propagating" short-circuit cannot coexist with
+the throw-clears-the-queue rule below, because a flush abandoned by a thrower would leave the computed marked dirty and wedge its queued reader for
+good. **Disposing a `createComputed`'s owner unsubscribes it from every source and freezes it at its last value** (§2d), so a swapped-out island
+leaves no subscription behind on a signal that outlives it.
 
-**An effect runs exactly once per settled state, and that is a guarantee.** It rests on one rule: **writing a signal during an `effect` or
-`computed` run throws.** With no writes in effects there is no effect-to-effect edge, so a double run cannot be constructed at all. Ordering is not
-an alternative route to the same guarantee: the edge that causes a double run is the _write_, which the read graph cannot see and which is not
-knowable until it happens.
+**An effect runs exactly once per settled state, and that is a guarantee.** It rests on one rule: **writing a signal during an `createEffect` or
+`createComputed` run throws.** With no writes in effects there is no effect-to-effect edge, so a double run cannot be constructed at all. Ordering
+is not an alternative route to the same guarantee: the edge that causes a double run is the _write_, which the read graph cannot see and which is
+not knowable until it happens.
 
 **Effects paint; commands belong in the handler that caused them.** The island model already separates the roles (§3c): `on` handlers command,
-`computed` derives, `effect` paints. The replacements need no new API — `computed` for derivation, an `on` handler for a command, and
-`queueMicrotask` for a genuinely deferred one, which runs with no active node and so writes after the flush has settled.
+`createComputed` derives, `createEffect` paints. The replacements need no new API — `createComputed` for derivation, an `on` handler for a command,
+and `queueMicrotask` for a genuinely deferred one, which runs with no active node and so writes after the flush has settled.
 
 **A throwing effect clears the queue.** The throw reaches whoever performed the write, and the effects queued behind the thrower are skipped until
 the next write — carrying them forward would run them on an unrelated caller's stack. **A cycle throws past a per-node run cap**, a backstop rather
 than the first line: an effect that writes the signal it reads is refused by the write rule before the cap could count.
 
-### 3b. `lazy` loads a module on intersection
+### 3b. `registerLazyImport` loads a module on intersection
 
-`lazy` defers a dynamic import until the element carrying its `data-ref` **intersects the viewport** — an IntersectionObserver, not an idle
-callback.
+`registerLazyImport` defers a dynamic import until the element carrying its `data-ref` **intersects the viewport** — an IntersectionObserver, not
+an idle callback.
 
 **A missing anchor and a missing IntersectionObserver both report.** Either leaves the module never loaded, which is indistinguishable from never
 having been scheduled unless it is said out loud.

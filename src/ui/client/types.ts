@@ -186,7 +186,7 @@ export interface Signal<T> {
   set value(v: T);
 }
 
-/** A signal exposing only its read side, as returned by `computed`. @public */
+/** A signal exposing only its read side, as returned by `createComputed`. @public */
 export interface ReadonlySignal<T> {
   get value(): T;
 }

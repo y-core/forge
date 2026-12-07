@@ -1,9 +1,9 @@
 import { disclosedErrorMessage } from "#relax/error-page";
 
 import type { AppContext } from "../context/types";
-import { escapeHtml, safeUrl } from "../html/escape";
+import { escapeHtml, sanitizeUrl } from "../html/escape";
 import { html } from "../html/html";
-import { htmlResponse } from "../http/response";
+import { createHtmlResponse } from "../http/response";
 import { renderError } from "../render/htmx/fragment";
 import { requestIdCtx } from "../security/request-id";
 import type { ErrorPageOptions, RelaxErrorDisclosure } from "./types";
@@ -42,17 +42,17 @@ export function createErrorPageWith<Bindings = Record<string, unknown>>(
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>${title}</title>
-        ${stylesheetHref ? html`<link rel="stylesheet" href="${safeUrl(stylesheetHref)}" />` : ""}
+        ${stylesheetHref ? html`<link rel="stylesheet" href="${sanitizeUrl(stylesheetHref)}" />` : ""}
       </head>
       <body>
         <main class="error-page mx-auto max-w-xl p-8">
           <h1 class="mb-4 text-xl font-semibold">${title}</h1>
           ${renderError(message)} ${reference ? html`<p class="mt-4 text-sm">Reference: ${reference}</p>` : ""}
-          ${options.homeHref ? html`<p class="mt-4"><a href="${safeUrl(options.homeHref)}">Back to safety</a></p>` : ""}
+          ${options.homeHref ? html`<p class="mt-4"><a href="${sanitizeUrl(options.homeHref)}">Back to safety</a></p>` : ""}
         </main>
       </body>
     </html>`;
-    return htmlResponse(doc, 500);
+    return createHtmlResponse(doc, 500);
   };
 }
 

@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import { deriveDesignScale, renderDesignScale } from "./design-scale-parse";
-import { canonical, fileURLToPathish, loadDesignSystem } from "./design-system";
+import { canonicalizeModuleSource, convertFileUrlToPath, loadDesignSystem } from "./design-system";
 import type { DesignScale } from "./types";
 import type { DesignScaleCheckConfig } from "./types";
 
@@ -27,16 +27,16 @@ export function compareDesignScale(config: DesignScaleCheckConfig, scale: Design
   try {
     actual = readFileSync(path, "utf-8");
   } catch {
-    return checkResult([fail("the generated design scale is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })], "");
+    return checkResult([createFailure("the generated design scale is missing", { file: config.table, detail: [`run \`${config.fixer}\``] })], "");
   }
 
-  if (canonical(actual) === canonical(expected)) {
+  if (canonicalizeModuleSource(actual) === canonicalizeModuleSource(expected)) {
     return checkResult([], `${config.table} matches the scale \`${config.stylesheet}\` compiles to`);
   }
 
   return checkResult(
     [
-      fail("the committed design scale no longer matches the design system", {
+      createFailure("the committed design scale no longer matches the design system", {
         file: config.table,
         detail: [
           `\`${config.stylesheet}\` now compiles to a different scale — a \`tailwindcss\` release, a theme edit, or a hand edit to the generated file`,
@@ -54,7 +54,7 @@ export async function writeDesignScale(config: DesignScaleCheckConfig): Promise<
 }
 
 if (import.meta.main) {
-  const root = resolve(dirname(fileURLToPathish(import.meta.url)), "../../../..");
+  const root = resolve(dirname(convertFileUrlToPath(import.meta.url)), "../../../..");
   await writeDesignScale({
     root,
     stylesheet: "src/ui/assets/css/tailwind.css",

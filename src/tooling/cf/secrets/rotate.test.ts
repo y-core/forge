@@ -10,7 +10,7 @@ import type { CliContext, CliIO } from "../../cli/types";
 import { gitWorkTree } from "../../cli/worktree.fixture";
 import { PLAIN } from "../../term/color";
 import { createSecretCommand } from "./commands";
-import { judgeRootGuards, rootAge, runSecretRotate, selectorFlip } from "./rotate";
+import { assessRootGuards, computeRootAge, runSecretRotate, findSelectorFlip } from "./rotate";
 import type { SecretCommandDeps, SelectorFlip } from "./types";
 
 const SECRETS_SOURCE = join(import.meta.dir, "../../../config/secrets.ts");
@@ -561,15 +561,15 @@ describe("forge cf secret rotate --env — the at-rest and pseudonym guards", ()
         guard: `{ kind: "at-rest", swept: { "app": ${JSON.stringify(SWEPT_AFTER)} } }`,
         force,
         detail:
-          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker',
+          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker',
       },
       {
-        case: "an auth root's at-rest guard with nothing swept, naming authKeysRetirable and purgeStaleTotpSecrets",
+        case: "an auth root's at-rest guard with nothing swept, naming checkAuthKeysRetirable and purgeStaleTotpSecrets",
         guard: `{ kind: "at-rest" }`,
         domain: "auth",
         force,
         detail:
-          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once `authKeysRetirable` answers true in that Worker; `purgeStaleTotpSecrets` bounds the wait',
+          'at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once `checkAuthKeysRetirable` answers true in that Worker; `purgeStaleTotpSecrets` bounds the wait',
       },
       {
         case: "an at-rest guard swept before the deployed flip",
@@ -646,7 +646,7 @@ describe("forge cf secret rotate --env — the at-rest and pseudonym guards", ()
     const plain = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS);
     const forced = await rotateStaging(freshApp({ roots }), DEPLOYED_A, FLIP_MS + 30 * MINUTE_MS, ["--force"]);
     const atRest =
-      '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker';
+      '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker';
     const pseudonym =
       '  pseudonym: no reindexed instant recorded for app-staging; set `reindexed: { "app-staging": "<ISO instant>" }` once every pseudonym in that Worker\'s store is under the active key';
     expect([plain.err, forced.err, patches([...plain.sent, ...forced.sent])]).toEqual([
@@ -680,7 +680,7 @@ describe("forge cf secret rotate --env — reading the deployed flip from the hi
       [
         [
           "Error: APP_KEY cannot be rotated yet; nothing was written:",
-          '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `atRestKeyId` sweep finds no row under the inactive key in that Worker',
+          '  at-rest: no swept instant recorded for app-staging; set `swept: { "app-staging": "<ISO instant>" }` once the app\'s `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker',
           '  pseudonym: no reindexed instant recorded for app-staging; set `reindexed: { "app-staging": "<ISO instant>" }` once every pseudonym in that Worker\'s store is under the active key',
         ].join("\n"),
       ],
@@ -1511,8 +1511,8 @@ describe("forge cf secret rotate --check", () => {
   }
 });
 
-describe("selectorFlip", () => {
-  const cases: { case: string; samples: Parameters<typeof selectorFlip>[0]; expected: SelectorFlip }[] = [
+describe("findSelectorFlip", () => {
+  const cases: { case: string; samples: Parameters<typeof findSelectorFlip>[0]; expected: SelectorFlip }[] = [
     {
       case: "dates the flip at the oldest deployment of the newest unbroken run",
       samples: [
@@ -1559,13 +1559,13 @@ describe("selectorFlip", () => {
   ];
   for (const { case: name, samples, expected } of cases) {
     it(name, () => {
-      expect(selectorFlip(samples)).toEqual(expected);
+      expect(findSelectorFlip(samples)).toEqual(expected);
     });
   }
 });
 
-describe("rootAge", () => {
-  const cases: { case: string; flip: SelectorFlip; expected: ReturnType<typeof rootAge> }[] = [
+describe("computeRootAge", () => {
+  const cases: { case: string; flip: SelectorFlip; expected: ReturnType<typeof computeRootAge> }[] = [
     { case: "measures from a known flip", flip: { kind: "flipped", at: FLIP_AT }, expected: { ms: DAY_MS, lowerBound: false } },
     {
       case: "marks a never-flipped root's age from its oldest deployment as a lower bound, since the history may be cut short (bug-261206-09)",
@@ -1580,16 +1580,16 @@ describe("rootAge", () => {
   ];
   for (const { case: name, flip, expected } of cases) {
     it(name, () => {
-      expect(rootAge(flip, FLIP_MS + DAY_MS)).toEqual(expected);
+      expect(computeRootAge(flip, FLIP_MS + DAY_MS)).toEqual(expected);
     });
   }
 });
 
-describe("judgeRootGuards", () => {
+describe("assessRootGuards", () => {
   const FLIPPED: SelectorFlip = { kind: "flipped", at: FLIP_AT };
   const ttlRoot: RootSecretDefinition = { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [60_000, 3_600_000] }] };
   const judgeTtl = (now: number, force: boolean, flip: SelectorFlip = FLIPPED) =>
-    judgeRootGuards({ root: "APP_KEY", definition: ttlRoot, scriptName: "app", flip, now, force });
+    assessRootGuards({ root: "APP_KEY", definition: ttlRoot, scriptName: "app", flip, now, force });
 
   it("meets the ttl guard at exactly the longest TTL", () => {
     expect(judgeTtl(FLIP_MS + HOUR_MS, false)).toEqual([
@@ -1627,7 +1627,7 @@ describe("judgeRootGuards", () => {
         { kind: "at-rest", swept: { app: "2027-02-01T00:00:00Z" } },
       ],
     };
-    const verdicts = judgeRootGuards({ root: "APP_KEY", definition, scriptName: "app", flip: FLIPPED, now: SETTLED, force: true });
+    const verdicts = assessRootGuards({ root: "APP_KEY", definition, scriptName: "app", flip: FLIPPED, now: SETTLED, force: true });
     expect(verdicts.map((verdict) => [verdict.kind, verdict.met])).toEqual([
       ["pseudonym", false],
       ["at-rest", false],
@@ -1641,13 +1641,13 @@ describe("judgeRootGuards", () => {
       guards: [{ kind: "at-rest", swept: { "app-staging": "2027-03-05T00:00:00Z", app: "2027-02-01T00:00:00Z" } }],
     };
     const judge = (scriptName: string) =>
-      judgeRootGuards({ root: "APP_KEY", definition, scriptName, flip: FLIPPED, now: SETTLED, force: false })[0]?.met;
+      assessRootGuards({ root: "APP_KEY", definition, scriptName, flip: FLIPPED, now: SETTLED, force: false })[0]?.met;
     expect([judge("app-staging"), judge("app")]).toEqual([true, false]);
   });
 
   it("ignores an assertion reached only through the prototype", () => {
     const definition: RootSecretDefinition = { kind: "root", domain: "app", guards: [{ kind: "at-rest", swept: {} }] };
-    const verdict = judgeRootGuards({ root: "APP_KEY", definition, scriptName: "constructor", flip: FLIPPED, now: SETTLED, force: false })[0];
+    const verdict = assessRootGuards({ root: "APP_KEY", definition, scriptName: "constructor", flip: FLIPPED, now: SETTLED, force: false })[0];
     expect(verdict?.met).toBe(false);
   });
 });

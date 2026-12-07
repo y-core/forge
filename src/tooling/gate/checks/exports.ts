@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findPublicSymbols, parseBarrelExportNames, parseBarrelExports } from "./barrel-parse";
-import { blankSourceComments, collectFiles, listDirectories, listFiles } from "./source-scan";
+import { maskSourceComments, collectFiles, listDirectories, listFiles } from "./source-scan";
 import type { ExportsCheckConfig, ExportsMap } from "./types";
 
 interface PatternEntry {
@@ -25,7 +25,7 @@ function bare(path: string): string {
   return path.startsWith("./") ? path.slice(2) : path;
 }
 
-// The same convention `ssrBoundaryStep.entryPoints` relies on: a `client` segment is where the
+// The same convention `createSsrBoundaryStep.entryPoints` relies on: a `client` segment is where the
 // browser runtime lives, so a subpath under one reaches DOM globals at import time by construction.
 /** Whether a subpath is browser-only by its own name. @public */
 export function isBrowserSubpath(specifier: string): boolean {
@@ -48,7 +48,7 @@ export function parseSubpathPatterns(map: ExportsMap): { patterns: PatternEntry[
     const targetSuffix = targetRest[0];
 
     if (keyRest.length !== 1 || targetRest.length !== 1 || keySuffix === undefined || targetSuffix === undefined) {
-      findings.push(fail(`${specifier}: a subpath pattern may contain exactly one \`*\` in the key and one in the target`));
+      findings.push(createFailure(`${specifier}: a subpath pattern may contain exactly one \`*\` in the key and one in the target`));
       continue;
     }
     patterns.push({ specifier, keyPrefix, keySuffix, targetPrefix, targetSuffix });
@@ -110,7 +110,7 @@ function collectModFiles(root: string, dir: string): string[] {
 
 function reExportedFiles(barrelSource: string, barrelDir: string): Set<string> {
   const files = new Set<string>();
-  for (const [, specifier = ""] of blankSourceComments(barrelSource).matchAll(/\bexport\s+(?:type\s+)?\{[^}]*\}\s*from\s*["']([^"']+)["']/g)) {
+  for (const [, specifier = ""] of maskSourceComments(barrelSource).matchAll(/\bexport\s+(?:type\s+)?\{[^}]*\}\s*from\s*["']([^"']+)["']/g)) {
     if (specifier.startsWith(".")) files.add(resolve(barrelDir, specifier).replace(/\.tsx?$/, ""));
   }
   return files;
@@ -131,13 +131,13 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
   // an entry the convention already derives is redundant, and one naming no subpath is stale.
   for (const specifier of configuredBrowserOnly) {
     if (isBrowserSubpath(specifier)) {
-      findings.push(fail(`browserOnly: ${specifier} sits under a \`client\` segment, which is browser-only already — delete the entry`));
+      findings.push(createFailure(`browserOnly: ${specifier} sits under a \`client\` segment, which is browser-only already — delete the entry`));
     } else if (!(specifier in map)) {
-      findings.push(fail(`browserOnly: ${specifier} is not a subpath of the exports map — delete the entry`));
+      findings.push(createFailure(`browserOnly: ${specifier} is not a subpath of the exports map — delete the entry`));
     }
   }
   for (const specifier of sideEffectOnly) {
-    if (!(specifier in map)) findings.push(fail(`sideEffectOnly: ${specifier} is not a subpath of the exports map — delete the entry`));
+    if (!(specifier in map)) findings.push(createFailure(`sideEffectOnly: ${specifier} is not a subpath of the exports map — delete the entry`));
   }
 
   const barrelDirs = new Set<string>();
@@ -159,7 +159,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
   for (const [specifier, entry] of Object.entries(map)) {
     const rawPath = targetOf(entry);
     if (rawPath === undefined) {
-      findings.push(fail(`${specifier}: no import path in package.json`));
+      findings.push(createFailure(`${specifier}: no import path in package.json`));
       continue;
     }
 
@@ -167,23 +167,23 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
     if (pattern) {
       const members = expandPattern(root, pattern);
       if (members.length === 0) {
-        findings.push(fail(`${specifier}: pattern matches no file on disk — nothing is reachable under it`));
+        findings.push(createFailure(`${specifier}: pattern matches no file on disk — nothing is reachable under it`));
         continue;
       }
       for (const member of members) {
         if (/\.tsx?$/.test(member)) {
-          findings.push(fail(`${specifier}: expands to the module ${member} — patterns are for assets; give a module its own key`));
+          findings.push(createFailure(`${specifier}: expands to the module ${member} — patterns are for assets; give a module its own key`));
           continue;
         }
         if (!isPublished(`./${member}`, files)) {
-          findings.push(fail(`${specifier}: ${member} is not covered by package.json files`, { file: member }));
+          findings.push(createFailure(`${specifier}: ${member} is not covered by package.json files`, { file: member }));
           continue;
         }
         const consumerSpecifier = specifierForMember(pattern, member, packageName);
         try {
           import.meta.resolve(consumerSpecifier);
         } catch (err) {
-          findings.push(fail(`${specifier}: ${member} is published but unresolvable as ${consumerSpecifier} — ${err}`, { file: member }));
+          findings.push(createFailure(`${specifier}: ${member} is published but unresolvable as ${consumerSpecifier} — ${err}`, { file: member }));
         }
       }
       checked++;
@@ -192,11 +192,11 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
     const filePath = resolve(root, rawPath);
     if (!existsSync(filePath)) {
-      findings.push(fail(`${specifier}: barrel file not found at ${rawPath}`));
+      findings.push(createFailure(`${specifier}: barrel file not found at ${rawPath}`));
       continue;
     }
     if (!isPublished(rawPath, files)) {
-      findings.push(fail(`${specifier}: ${rawPath} is not covered by package.json files`));
+      findings.push(createFailure(`${specifier}: ${rawPath} is not covered by package.json files`));
       continue;
     }
 
@@ -212,7 +212,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
       try {
         import.meta.resolve(consumerSpecifier);
       } catch (err) {
-        findings.push(fail(`${specifier}: published but unresolvable as ${consumerSpecifier} — ${err}`));
+        findings.push(createFailure(`${specifier}: published but unresolvable as ${consumerSpecifier} — ${err}`));
       }
       checked++;
       continue;
@@ -222,7 +222,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
     if (hasExportStar) {
       findings.push(
-        fail(
+        createFailure(
           `${specifier}: contains a banned star re-export (\`export *\`, \`export * as ns\`, or \`export type *\`) — use explicit named exports`,
         ),
       );
@@ -231,7 +231,7 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
 
     if (values.length === 0) {
       if (!hasTypeExports && !isBrowserOnly(specifier) && !sideEffectOnly.has(specifier)) {
-        findings.push(fail(`${specifier}: no value exports found in barrel`));
+        findings.push(createFailure(`${specifier}: no value exports found in barrel`));
       }
       checked++;
       continue;
@@ -246,9 +246,9 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
       const consumerSpecifier = specifier === "." ? packageName : `${packageName}${specifier.slice(1)}`;
       const mod = (await import(consumerSpecifier)) as Record<string, unknown>;
       const missing = values.filter((name) => !(name in mod));
-      if (missing.length > 0) findings.push(fail(`${specifier}: missing from runtime: ${missing.join(", ")}`));
+      if (missing.length > 0) findings.push(createFailure(`${specifier}: missing from runtime: ${missing.join(", ")}`));
     } catch (err) {
-      findings.push(fail(`${specifier}: import failed — ${err}`));
+      findings.push(createFailure(`${specifier}: import failed — ${err}`));
     }
     checked++;
   }
@@ -270,30 +270,30 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
         if (!barrelNames.has(symbol)) missing.add(symbol);
       }
     }
-    if (missing.size > 0) findings.push(fail(`${specifier}: @public symbols missing from barrel: ${[...missing].sort().join(", ")}`));
+    if (missing.size > 0) findings.push(createFailure(`${specifier}: @public symbols missing from barrel: ${[...missing].sort().join(", ")}`));
   }
 
   const modFiles = collectModFiles(root, resolve(root, sourceDir));
   for (const modFile of modFiles) {
     if (exportedTargets.has(modFile) || patterns.some((p) => covers(p, modFile)) || sealedInternal.has(modFile)) continue;
-    findings.push(fail("barrel is not a package.json exports target and not on the sealed-internal allowlist", { file: modFile }));
+    findings.push(createFailure("barrel is not a package.json exports target and not on the sealed-internal allowlist", { file: modFile }));
   }
 
   const walkedMods = new Set(modFiles);
   for (const barrel of sealedInternal) {
-    if (exportedTargets.has(barrel)) findings.push(fail(`sealedInternal: ${barrel} is a published exports target — delete the entry`));
-    else if (!walkedMods.has(barrel)) findings.push(fail(`sealedInternal: ${barrel} is not a barrel this check walks — delete the entry`));
+    if (exportedTargets.has(barrel)) findings.push(createFailure(`sealedInternal: ${barrel} is a published exports target — delete the entry`));
+    else if (!walkedMods.has(barrel)) findings.push(createFailure(`sealedInternal: ${barrel} is not a barrel this check walks — delete the entry`));
   }
 
   for (const entry of files) {
     if (entry.startsWith("!")) continue;
-    if (!existsSync(resolve(root, entry))) findings.push(fail(`files[]: ${entry} does not exist on disk`));
+    if (!existsSync(resolve(root, entry))) findings.push(createFailure(`files[]: ${entry} does not exist on disk`));
   }
 
   for (const { dir, extension } of config.assetDirs ?? []) {
     const base = resolve(root, dir);
     if (!existsSync(base)) {
-      findings.push(fail(`assetDirs: ${dir} does not exist on disk`));
+      findings.push(createFailure(`assetDirs: ${dir} does not exist on disk`));
       continue;
     }
     for (const entry of listFiles(base, (name) => name.endsWith(extension))) {
@@ -312,18 +312,18 @@ export async function checkExports(config: ExportsCheckConfig): Promise<CheckRes
       }
 
       if (consumerSpecifier === undefined) {
-        findings.push(fail("no exports key or pattern covers it — consumers cannot import it", { file: relPath }));
+        findings.push(createFailure("no exports key or pattern covers it — consumers cannot import it", { file: relPath }));
         continue;
       }
       try {
         import.meta.resolve(consumerSpecifier);
       } catch (err) {
-        findings.push(fail(`covered by the exports map but unresolvable as ${consumerSpecifier} — ${err}`, { file: relPath }));
+        findings.push(createFailure(`covered by the exports map but unresolvable as ${consumerSpecifier} — ${err}`, { file: relPath }));
       }
     }
   }
 
-  if (checked === 0 && findings.length === 0) return scannedNothing(`\`${packageName}\` resolved no export subpath`, "exports", "verified");
+  if (checked === 0 && findings.length === 0) return createEmptyScanResult(`\`${packageName}\` resolved no export subpath`, "exports", "verified");
 
   return checkResult(findings, `${checked} export subpaths resolve, and every barrel, files[] entry and asset is reachable.`);
 }

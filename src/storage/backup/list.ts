@@ -49,6 +49,6 @@ export async function listD1Backups(bucket: BackupBucket, options: D1BackupListO
 }
 
 /** The newest dump of one database whose sidecar was written, or `null` when there is none. @public */
-export async function latestD1Backup(bucket: BackupBucket, options: D1BackupListOptions): Promise<D1BackupRecord | null> {
+export async function findLatestD1Backup(bucket: BackupBucket, options: D1BackupListOptions): Promise<D1BackupRecord | null> {
   return (await listD1Backups(bucket, options)).find((record) => record.complete) ?? null;
 }

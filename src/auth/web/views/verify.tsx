@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
@@ -120,7 +120,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
             action={submitPath}
             csrfToken={csrfToken}
             csrfHeader={csrfHeader}
-            {...hxAttrs({ post: submitPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}
+            {...createHxAttrs({ post: submitPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}
             class='flex flex-col gap-6'>
             {factor === "recovery-code" ? (
               <RecoveryCodeField fieldError={fieldError} icon={AppIcon} />
@@ -168,7 +168,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
               action={resendPath}
               csrfToken={resendToken}
               csrfHeader={csrfHeader}
-              {...hxAttrs({ post: resendPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}>
+              {...createHxAttrs({ post: resendPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}>
               {resendTurnstile === undefined ? null : (
                 <Turnstile siteKey={resendTurnstile.siteKey} action={resendTurnstile.action} challenge='submit' appearance='interaction-only' />
               )}

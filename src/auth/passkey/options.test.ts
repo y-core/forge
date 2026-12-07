@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { base64urlDecode } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import {
   AUTH_PASSKEY_CHALLENGE_MAX_BYTES,
   AUTH_PASSKEY_CHALLENGE_MIN_BYTES,
@@ -14,12 +14,12 @@ import type { AuthChallenge, AuthCredential, ChallengeStore, CredentialStore } f
 import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, passkeyChallengeKey } from "./options";
 import type { PasskeyCeremonyOptions } from "./types";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const SESSION = "sess-42";
 
 function credential(credentialId: string, transports: readonly string[] = []): AuthCredential {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     userId: USER_ID,
     credentialId,
     publicKey: new Uint8Array([1]),

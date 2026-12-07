@@ -26,7 +26,7 @@ var ANY_TAG = "[A-Za-z][A-Za-z0-9-]*";
 function openTagPattern(tag, selector) {
   return selector === "" ? `<${tag}(?:\\s[^>]*)?>` : `<${tag}(?=\\s)[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`;
 }
-function tagOf(html, selector = "") {
+function findTag(html, selector = "") {
   return new RegExp(openTagPattern(ANY_TAG, selector)).exec(html)?.[0] ?? "";
 }
 function closeFrom(html, tag, from) {
@@ -48,51 +48,51 @@ function wholeElement(html, tag, open) {
 function attrValue(tag, attr) {
   return new RegExp(`\\s${rx(attr)}="([^"]*)"`).exec(tag)?.[1];
 }
-function elementOf(html, tag, selector = "") {
+function findElement(html, tag, selector = "") {
   const open = new RegExp(openTagPattern(tag, selector)).exec(html);
   return open === null ? "" : wholeElement(html, tag, open);
 }
-function tagsOf(html, selector = "") {
+function findTags(html, selector = "") {
   return Array.from(html.matchAll(new RegExp(openTagPattern(ANY_TAG, selector), "g")), (open) => open[0]);
 }
-function elementsOf(html, tag, selector = "") {
+function findElements(html, tag, selector = "") {
   const opens = html.matchAll(new RegExp(openTagPattern(tag, selector), "g"));
   return Array.from(opens, (open) => wholeElement(html, tag, open)).filter(Boolean);
 }
-function attrValuesOf(html, attr, selector = "") {
-  return tagsOf(html, selector).flatMap((tag) => attrValue(tag, attr) ?? []);
+function readAttributeValues(html, attr, selector = "") {
+  return findTags(html, selector).flatMap((tag) => attrValue(tag, attr) ?? []);
 }
-function attrOf(html, attr, selector = "") {
-  return attrValue(tagOf(html, selector), attr) ?? "";
+function readAttribute(html, attr, selector = "") {
+  return attrValue(findTag(html, selector), attr) ?? "";
 }
-function attrsOf(html, selector = "") {
+function readAttributes(html, selector = "") {
   const attrs = {};
-  for (const match of tagOf(html, selector).matchAll(/\s([A-Za-z][A-Za-z0-9:_.-]*)(?:="([^"]*)")?/g)) {
+  for (const match of findTag(html, selector).matchAll(/\s([A-Za-z][A-Za-z0-9:_.-]*)(?:="([^"]*)")?/g)) {
     const name = match[1];
     if (name !== "class") attrs[name] = match[2] ?? "";
   }
   return attrs;
 }
-function classesOf(html, selector = "") {
-  return attrOf(html, "class", selector).split(" ").filter(Boolean);
+function readClasses(html, selector = "") {
+  return readAttribute(html, "class", selector).split(" ").filter(Boolean);
 }
-function variantClasses(html, baseline, selector = "") {
-  const now = classesOf(html, selector);
-  const before = classesOf(baseline, selector);
+function diffClasses(html, baseline, selector = "") {
+  const now = readClasses(html, selector);
+  const before = readClasses(baseline, selector);
   return { added: now.filter((token) => !before.includes(token)), dropped: before.filter((token) => !now.includes(token)) };
 }
-function innerOf(element) {
+function readInnerMarkup(element) {
   return element.replace(/^<[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?>/, "").replace(/<\/[A-Za-z][A-Za-z0-9-]*>$/, "");
 }
 export {
-  attrOf,
-  attrValuesOf,
-  attrsOf,
-  classesOf,
-  elementOf,
-  elementsOf,
-  innerOf,
-  tagOf,
-  tagsOf,
-  variantClasses
+  diffClasses,
+  findElement,
+  findElements,
+  findTag,
+  findTags,
+  readAttribute,
+  readAttributeValues,
+  readAttributes,
+  readClasses,
+  readInnerMarkup
 };

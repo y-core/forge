@@ -1,4 +1,4 @@
-import { closestAcross, eventTarget } from "./dom";
+import { findClosestAcross, readEventTarget } from "./dom";
 
 const RESET_SELECTOR = "[data-slot~='filter-reset']";
 const INPUT_SELECTOR = "[data-slot~='filter-input']";
@@ -6,7 +6,7 @@ const INPUT_SELECTOR = "[data-slot~='filter-input']";
 /** Turns the Filter's reset into a clear of its chips and returns a disposer. */
 export function mountFilter(root: HTMLElement): () => void {
   const onClick = (event: Event) => {
-    const reset = closestAcross(eventTarget(event) as Node | null, RESET_SELECTOR);
+    const reset = findClosestAcross(readEventTarget(event) as Node | null, RESET_SELECTOR);
     if (!reset || !root.contains(reset)) return;
     event.preventDefault();
 

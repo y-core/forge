@@ -103,16 +103,16 @@ changed option is a fleet change, made in the base.
 
 ## 3. Wiring the gate from the preset
 
-**`cloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` default-exports `defineSteps({ tiers })` with the preset's
-tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][t-6a] §6a puts it in.
+**`createCloudflareWorkerSteps()` is the table.** A repository's `config/steps.config.ts` default-exports `defineStepsConfig({ tiers })` with the
+preset's tiers. Rows of its own are merged in with `mergeTiers`, each into the tier [`TESTING.md`][t-6a] §6a puts it in.
 
-**The setup a table needs comes from the library too**: `appContrast()` builds the `contrast` option and `wardenAppSteps()` addresses the installed
-canon, and their option types own what each takes. Resolving forge's stylesheet directory or the canon's path by hand restates what the library
-knows.
+**The setup a table needs comes from the library too**: `createAppContrastConfig()` builds the `contrast` option and `createWardenAppSteps()`
+addresses the installed canon, and their option types own what each takes. Resolving forge's stylesheet directory or the canon's path by hand
+restates what the library knows.
 
-**`wardenAppSteps()` is the table's second half, merged onto the preset rather than hand-assembled.** Its rows cannot come from the preset, because
-the preset's source may not import warden. Writing them out again gives each row's tier and `dependency` flag a place to drift. Its TSDoc and source
-own the rows.
+**`createWardenAppSteps()` is the table's second half, merged onto the preset rather than hand-assembled.** Its rows cannot come from the preset,
+because the preset's source may not import warden. Writing them out again gives each row's tier and `dependency` flag a place to drift. Its TSDoc
+and source own the rows.
 
 **The preset emits `lint:types` in its `static` tier.**
 
@@ -122,8 +122,8 @@ addition, and is deleted when the repository takes the preset.
 <!-- rule:config-baseline-type-aware-linter-pinned --> The preset's `lint:types` row runs that package: without it the type-aware rules in §2a
 are a config nothing executes, and at a version `oxlint` was not released against the two run as a pair nobody tested.
 
-**Ordering is never a reason to decline an opt-in.** Each preset tier above `static` leads with `tier()` naming the tier below. A merged `unit` row
-therefore runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][t-6a] §6a).
+**Ordering is never a reason to decline an opt-in.** Each preset tier above `static` leads with `createTierRef()` naming the tier below. A merged
+`unit` row therefore runs after the preset's `unit` rows and ahead of every `runtime` one ([`TESTING.md`][t-6a] §6a).
 
 **An opt-in is a statement about the application, not about the shape of its gate:**
 
@@ -138,7 +138,7 @@ therefore runs after the preset's `unit` rows and ahead of every `runtime` one (
 
 The `markdown` opt-in also requires ignoring markdown in `.oxfmtrc.json`, so that the formatter and the check do not own the same bytes.
 
-**Firefox and WebKit are not a preset option.** An application that runs them merges `crossEngineStep()` into its `scheduled` tier
+**Firefox and WebKit are not a preset option.** An application that runs them merges `createCrossEngineStep()` into its `scheduled` tier
 ([`TESTING.md`][t-6e] §6e).
 
 ---
@@ -216,7 +216,7 @@ belongs beside what it serves.
 
 **A third-party tool's config keeps the name and place its tool reads**: `playwright.config.ts`, `wrangler.jsonc`, `.oxlintrc.json`.
 
-**`validate-config-files` holds the convention**, and `cloudflareWorkerSteps()` emits it in `static`. `checkConfigFiles`'s TSDoc owns what it
+**`validate-config-files` holds the convention**, and `createCloudflareWorkerSteps()` emits it in `static`. `checkConfigFiles`'s TSDoc owns what it
 fails, and `CONFIG_STATE_FILES` and `CONFIG_STATE_DIRS` own the default state that `config/` may hold. A `config/` with no `*.config.ts` fails too,
 because it leaves nothing for a tool to read.
 

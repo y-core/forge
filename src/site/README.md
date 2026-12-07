@@ -21,7 +21,7 @@ import { buildAllowRule, defineSiteConfig, renderRobotsTxt, renderSitemapXml } f
 Write `config/site.config.ts`, where `forge cf sync zone` reads it. Take the page list from the router, never from a literal.
 
 ```ts
-import { routePaths } from "@y-core/forge/router";
+import { listRoutePaths } from "@y-core/forge/router";
 import { defineSiteConfig } from "@y-core/forge/site";
 import { routes } from "../src/routes";
 
@@ -29,11 +29,11 @@ export default defineSiteConfig({
   // A build-time artifact is generated once and uploaded, so the production origin is the correct
   // constant — a sitemap advertising a dev host would be wrong everywhere that matters.
   origin: "https://example.com",
-  pages: routePaths(routes, { method: "GET" }),
+  pages: listRoutePaths(routes, { method: "GET" }),
   robots: { rules: [{ userAgent: "*", allow: ["/"], disallow: ["/api/"] }], sitemap: true },
   sitemap: { exclude: ["/api/*"], entries: { "/": { changefreq: "monthly", priority: 1.0 } } },
   zone: {
-    allow: { action: "managed_challenge", paths: routePaths(routes), prefixes: ["/assets/"], files: ["/favicon.ico"] }, // every method, not `pages`
+    allow: { action: "managed_challenge", paths: listRoutePaths(routes), prefixes: ["/assets/"], files: ["/favicon.ico"] }, // every method, not `pages`
   },
 });
 ```
@@ -70,13 +70,13 @@ configured `changefreq`, `priority` and `lastmod`.
 `buildAllowRule` turns the served surface into a Cloudflare custom rule that actions everything the surface does _not_ account for.
 
 ```ts
-import { routePaths } from "@y-core/forge/router";
+import { listRoutePaths } from "@y-core/forge/router";
 import { buildAllowRule, buildRedirectRule } from "@y-core/forge/site";
 
 const rule = buildAllowRule(
   {
     apex: "example.com", // in a config, omit `zone.apex` — it defaults to the origin's hostname
-    paths: routePaths(routes), // every method — a POST endpoint must not be filtered by a GET-only view
+    paths: listRoutePaths(routes), // every method — a POST endpoint must not be filtered by a GET-only view
     prefixes: ["/assets/"],
     files: ["/favicon.ico", "/robots.txt", "/sitemap.xml"],
   },
@@ -122,7 +122,7 @@ rules that each scope to one path prefix.
 
 ## See also
 
-- [`src/router/README.md`][router-readme] — `routePaths`, the source of every path list here
+- [`src/router/README.md`][router-readme] — `listRoutePaths`, the source of every path list here
 - [`src/tooling/assets/README.md`][assets-readme] — the pipeline step that emits both files for you
 - [`docs/ROUTING_AND_MIDDLEWARE.md`][ram-7] §7 — why the surface is derived, the deploy order, and the apex rules
 - [`src/tooling/cf/README.md`][cf-readme] — `forge cf sync zone`, which writes these rules to your zone

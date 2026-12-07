@@ -3,7 +3,7 @@
 
 import { renderShell } from "../../app/shell";
 import type { AppContext } from "../../context/types";
-import { fragmentResponse } from "../../http/response";
+import { createFragmentResponse } from "../../http/response";
 import { isPartial } from "../../render/htmx/htmx-headers";
 import { renderToString } from "../../render/jsx/render-to-string";
 import { v } from "../../validation/mod";
@@ -91,17 +91,17 @@ async function renderLogFragment(data: LogViewerLoaderData): Promise<Response> {
       more={!data.complete && data.cursor !== undefined}
     />,
   );
-  return fragmentResponse(body);
+  return createFragmentResponse(body);
 }
 
 /** Renders the next page of rows plus the load-more row carrying the new cursor out of band. @internal */
 async function renderLogAppendFragment(data: LogViewerLoaderData): Promise<Response> {
   const body = await renderToString(<LogAppendFragment data={data} />);
-  return fragmentResponse(body);
+  return createFragmentResponse(body);
 }
 
 /** Renders the expanded detail `<tr>` HTMX partial for one stored record. @internal */
 async function renderLogDetailFragment(record: LogRecord | null, rowKey: string): Promise<Response> {
   const body = await renderToString(<LogDetailRow record={record} rowKey={rowKey} />);
-  return fragmentResponse(body);
+  return createFragmentResponse(body);
 }

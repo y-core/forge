@@ -28,6 +28,6 @@ export {
   Vary,
 } from "./headers";
 export { joinPath } from "./path";
-export { safeRedirectPath } from "./redirect-path";
-export { createRedirectResponse, fragmentResponse, htmlResponse, jsonResponse, pdfResponse } from "./response";
+export { sanitizeRedirectPath } from "./redirect-path";
+export { createRedirectResponse, createFragmentResponse, createHtmlResponse, createJsonResponse, createPdfResponse } from "./response";
 export { isWebSocketUpgrade } from "./upgrade";

@@ -16,7 +16,7 @@ The subpath also exports the modern-CSS catalog: plain data on each platform rul
 data.
 
 ```ts
-import { lintPlugin, modernCssRule } from "@y-core/forge/tooling/lint";
+import { lintPlugin, getModernCssRule } from "@y-core/forge/tooling/lint";
 ```
 
 [`UI_DESIGN_GUIDANCE.md`][udg-3] §3 owns every rule id and its permanence. The register owns which mechanism detects each rule
@@ -123,16 +123,16 @@ For each rule, the modern-CSS catalog records what the check knows beyond detect
 feature that replaces the pattern, and what a human confirms before taking the replacement:
 
 ```ts
-import { modernCssRule } from "@y-core/forge/tooling/lint";
+import { getModernCssRule } from "@y-core/forge/tooling/lint";
 
-const rule = modernCssRule("forge-ui-platform-aspect-ratio");
+const rule = getModernCssRule("forge-ui-platform-aspect-ratio");
 rule.tier; // "A" — textual detection; "B" and "C" need rendered behaviour
 rule.severity; // "fail" blocks the gate, "warn" survives a passing step
 rule.replacement; // "aspect-ratio"
 rule.verify; // what to confirm by hand before taking it
 ```
 
-`modernCssRule` resolves an id from either table: **a pattern the corpus already names is reported under the id it already has**, never under a
+`getModernCssRule` resolves an id from either table: **a pattern the corpus already names is reported under the id it already has**, never under a
 second one minted here. `MODERN_CSS_RULES` holds the minted ids, and `MODERN_CSS_CITED_RULES` holds the borrowed ones.
 
 ---

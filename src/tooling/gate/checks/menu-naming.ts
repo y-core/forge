@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
 import type { MenuNamingCheckConfig } from "./types";
@@ -30,7 +30,7 @@ function occurrences(source: string, component: RegExp): string[] {
 }
 
 /** Every popup id a `triggered` `Menu.Popup` in `source` claims a trigger for, literal ids only. @public */
-export function triggeredPopupIds(source: string): string[] {
+export function findTriggeredPopupIds(source: string): string[] {
   return occurrences(source, /(?<!\/)Menu\.Popup\b/g)
     .filter((props) => /\btriggered\b/.test(props))
     .map((props) => literalProp(props, "id"))
@@ -38,7 +38,7 @@ export function triggeredPopupIds(source: string): string[] {
 }
 
 /** What a source's menu triggers target: every literal id, and whether one named an id the check cannot read. @public */
-export function triggerTargets(source: string): { literal: Set<string>; opaque: boolean } {
+export function findTriggerTargets(source: string): { literal: Set<string>; opaque: boolean } {
   const targets = occurrences(source, /(?<!\/)Menu\.(?:Submenu)?Trigger\b/g).map((props) => literalProp(props, "for"));
   return { literal: new Set(targets.filter((target): target is string => target !== null)), opaque: targets.includes(null) };
 }
@@ -47,15 +47,15 @@ export function triggerTargets(source: string): { literal: Set<string>; opaque: 
 // An id the check cannot read is skipped on either side, which makes the rule a net and not a proof.
 /** Judges one source's `triggered` popups against the triggers rendered beside them. @public */
 export function validateMenuNaming(file: string, source: string): Finding[] {
-  const targets = triggerTargets(source);
+  const targets = findTriggerTargets(source);
   // One trigger aimed through a variable or a local helper leaves every popup in the file arguable,
   // so the file goes unjudged rather than reported on evidence the check does not have.
   if (targets.opaque) return [];
-  const orphans = triggeredPopupIds(source).filter((id) => !targets.literal.has(id));
+  const orphans = findTriggeredPopupIds(source).filter((id) => !targets.literal.has(id));
   if (orphans.length === 0) return [];
 
   return [
-    fail("Menu.Popup names itself after a trigger that is not there", {
+    createFailure("Menu.Popup names itself after a trigger that is not there", {
       file,
       detail: orphans.map((id) => `\`triggered\` on id "${id}" — nothing in this file renders "${id}-trigger"; use \`label\` instead`),
     }),
@@ -66,14 +66,14 @@ export function validateMenuNaming(file: string, source: string): Finding[] {
 export function checkMenuNaming(config: MenuNamingCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED)).map((file) => resolve(config.root, file));
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no module`, "menu-naming");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "menu-naming");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const findings = files.flatMap((file) => validateMenuNaming(relative(config.root, file), readFileSync(file, "utf-8")));
 
   if (findings.length > 0) {
-    findings.push(fail("A `triggered` popup takes its accessible name from `${id}-trigger`, so something must render one."));
+    findings.push(createFailure("A `triggered` popup takes its accessible name from `${id}-trigger`, so something must render one."));
   }
 
   return checkResult(findings, `${files.length} modules pair every \`triggered\` menu popup with its trigger.`);

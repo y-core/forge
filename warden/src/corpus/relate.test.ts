@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Chunk, SourceDoc } from "../types";
-import { citationTarget, headerOf, relationsOf, resolveCitation, resolveDoc } from "./relate";
+import { resolveCitationTarget, readHeaderBlock, extractRelations, resolveCitation, resolveDoc } from "./relate";
 
 const SOURCES: SourceDoc[] = [
   { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/c/CODE_RULES.md" },
@@ -138,18 +138,18 @@ describe("resolveCitation() — a citation made from the installed library", () 
   });
 });
 
-describe("headerOf()", () => {
+describe("readHeaderBlock()", () => {
   it("takes everything before the first level-2 heading", () => {
-    expect(headerOf("---\ntitle: X\n---\n\n> Defers to: A.md\n\n## 1. One\n\nBody.")).toContain("Defers to");
-    expect(headerOf("---\ntitle: X\n---\n\n## 1. One\n\nBody.")).not.toContain("Body.");
+    expect(readHeaderBlock("---\ntitle: X\n---\n\n> Defers to: A.md\n\n## 1. One\n\nBody.")).toContain("Defers to");
+    expect(readHeaderBlock("---\ntitle: X\n---\n\n## 1. One\n\nBody.")).not.toContain("Body.");
   });
 });
 
-describe("relationsOf()", () => {
+describe("extractRelations()", () => {
   it("reads a `> Defers to:` header into one edge per document it names, on the section the prose names", () => {
     const header = "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) §5c for the budget.";
 
-    expect(relationsOf(DOC, [], header, SOURCES)).toEqual([
+    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
       { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
     ]);
   });
@@ -157,7 +157,7 @@ describe("relationsOf()", () => {
   it("falls back to the document when the deferring prose names no section", () => {
     const header = "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) for the budget.";
 
-    expect(relationsOf(DOC, [], header, SOURCES)).toEqual([
+    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
       { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md", to: "canon:CODE_RULES.md" },
     ]);
   });
@@ -165,7 +165,7 @@ describe("relationsOf()", () => {
   it("ignores a document the Owns paragraph mentions but the deferral does not name", () => {
     const header = "> Owns the prose in `TESTING.md` and `CODE_RULES.md`.\n>\n> Defers to: `ABSENT.md` for form.";
 
-    expect(relationsOf(DOC, [], header, SOURCES)).toEqual([{ from: "project:docs/TESTING.md", kind: "defers", raw: "ABSENT.md" }]);
+    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([{ from: "project:docs/TESTING.md", kind: "defers", raw: "ABSENT.md" }]);
   });
 
   it("reads a deferral that wraps across lines to the end of its clause", () => {
@@ -179,7 +179,7 @@ describe("relationsOf()", () => {
       "> Not a deferral: `ABSENT.md`.",
     ].join("\n");
 
-    expect(relationsOf(DOC, [], header, SOURCES)).toEqual([
+    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
       { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
       { from: "project:docs/TESTING.md", kind: "defers", raw: "libs/TESTING.md", to: "canon:TESTING.md" },
     ]);
@@ -190,7 +190,7 @@ describe("relationsOf()", () => {
     const definitions = new Map([["cr-5c", "../warden/canon/libs/CODE_RULES.md#5c-the-comment-budget"]]);
 
     // Without the definition the link text is a bare basename, which every tree of the canon shares.
-    expect(relationsOf(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES, undefined, definitions)).toEqual([
+    expect(extractRelations(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES, undefined, definitions)).toEqual([
       { from: "project:docs/TESTING.md#1", kind: "cites", raw: "libs/CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
     ]);
   });
@@ -201,7 +201,7 @@ describe("relationsOf()", () => {
     const readme: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const citing: SourceDoc = { corpus: "dependency", path: "forge/UI_SSR_COMPONENTS.md", file: "/n/forge/UI_SSR_COMPONENTS.md" };
 
-    expect(relationsOf(citing, [], "> Defers to: `src/ui/README.md` for the signatures.", [readme])).toEqual([
+    expect(extractRelations(citing, [], "> Defers to: `src/ui/README.md` for the signatures.", [readme])).toEqual([
       { from: "dependency:forge/UI_SSR_COMPONENTS.md", kind: "defers", raw: "ui/README.md", to: "dependency:forge/src/ui/README.md" },
     ]);
   });
@@ -211,7 +211,7 @@ describe("relationsOf()", () => {
     const citing: SourceDoc = { corpus: "dependency", path: "forge/AUTH_MOUNTING.md", file: "/n/forge/AUTH_MOUNTING.md" };
     const header = "> Defers to: [`src/auth/README.md`](../src/auth/README.md) for the surface.";
 
-    expect(relationsOf(citing, [], header, [readme])).toEqual([
+    expect(extractRelations(citing, [], header, [readme])).toEqual([
       { from: "dependency:forge/AUTH_MOUNTING.md", kind: "defers", raw: "auth/README.md", to: "dependency:forge/src/auth/README.md" },
     ]);
   });
@@ -219,7 +219,7 @@ describe("relationsOf()", () => {
   it("reads a §N citation in a chunk into an edge on that section", () => {
     const chunks = [chunk("project:docs/TESTING.md#1", "See `CODE_RULES.md` §5c for the rule.")];
 
-    expect(relationsOf(DOC, chunks, "", SOURCES)).toEqual([
+    expect(extractRelations(DOC, chunks, "", SOURCES)).toEqual([
       { from: "project:docs/TESTING.md#1", kind: "cites", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
     ]);
   });
@@ -227,37 +227,37 @@ describe("relationsOf()", () => {
   it("keeps an unresolvable citation with its raw spelling rather than dropping it", () => {
     const chunks = [chunk("project:docs/TESTING.md#1", "See `ABSENT.md` §1.")];
 
-    expect(relationsOf(DOC, chunks, "", SOURCES)).toEqual([{ from: "project:docs/TESTING.md#1", kind: "cites", raw: "ABSENT.md §1" }]);
+    expect(extractRelations(DOC, chunks, "", SOURCES)).toEqual([{ from: "project:docs/TESTING.md#1", kind: "cites", raw: "ABSENT.md §1" }]);
   });
 
   it("emits one edge for a citation a section repeats", () => {
     const chunks = [chunk("project:docs/TESTING.md#1", "`CODE_RULES.md` §5c, and again `CODE_RULES.md` §5c.")];
 
-    expect(relationsOf(DOC, chunks, "", SOURCES)).toHaveLength(1);
+    expect(extractRelations(DOC, chunks, "", SOURCES)).toHaveLength(1);
   });
 });
 
-describe("citationTarget()", () => {
+describe("resolveCitationTarget()", () => {
   it("builds the chunk id a `DOC.md §N` citation names", () => {
-    expect(citationTarget("CODE_RULES.md", "5c", SOURCES)).toBe("canon:CODE_RULES.md#5c");
+    expect(resolveCitationTarget("CODE_RULES.md", "5c", SOURCES)).toBe("canon:CODE_RULES.md#5c");
   });
 
   // A bare `find` returned the first match in discovery order, and `discover` puts the canon first
   // — so every filename spelled in two corpora resolved to the canon's copy, whoever cited it.
   it("settles a colliding filename by the citing document, not by discovery order", () => {
-    expect(citationTarget("TESTING.md", "3b", SOURCES, DOC)).toBe("project:docs/TESTING.md#3b");
-    expect(citationTarget("TESTING.md", "3b", SOURCES)).toBeUndefined();
+    expect(resolveCitationTarget("TESTING.md", "3b", SOURCES, DOC)).toBe("project:docs/TESTING.md#3b");
+    expect(resolveCitationTarget("TESTING.md", "3b", SOURCES)).toBeUndefined();
   });
 });
 
-describe("relationsOf() — the governs edges", () => {
+describe("extractRelations() — the governs edges", () => {
   const govern = (body: string) =>
-    relationsOf(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES, "@y-core/forge").filter((r) => r.kind === "governs");
+    extractRelations(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES, "@y-core/forge").filter((r) => r.kind === "governs");
 
   it("emits nothing without a package name, so the parameter is honestly optional", () => {
     const body = "Every HTTP output concern goes to `@y-core/forge/http`.";
 
-    expect(relationsOf(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES)).toEqual([]);
+    expect(extractRelations(DOC, [chunk("project:docs/TESTING.md#1", body)], "", SOURCES)).toEqual([]);
   });
 
   it("binds a subpath a section's prose names, targeting a non-null `code:` id", () => {
@@ -284,7 +284,7 @@ describe("relationsOf() — the governs edges", () => {
 
   it("scopes the edge to the chunk, so a citation in one section never binds another", () => {
     const chunks = [chunk("project:docs/TESTING.md#1", "Use `@y-core/forge/http`."), chunk("project:docs/TESTING.md#2", "No subpath here.")];
-    const edges = relationsOf(DOC, chunks, "", SOURCES, "@y-core/forge").filter((relation) => relation.kind === "governs");
+    const edges = extractRelations(DOC, chunks, "", SOURCES, "@y-core/forge").filter((relation) => relation.kind === "governs");
 
     expect(edges.map((relation) => relation.from)).toEqual(["project:docs/TESTING.md#1"]);
   });

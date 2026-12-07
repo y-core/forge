@@ -2,11 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { getAppContext, RequestContext } from "../context/types";
 import { requestLog } from "../logging/request-logger";
-import { collectExecutionContext, createTestContext, mockExecutionContext, nullLogger } from "./context";
+import { collectExecutionContext, createTestContext, createMockExecutionContext, nullLogger } from "./context";
 
 describe("createTestContext", () => {
   it("is accepted by the production accessor, which reads back every injection", () => {
-    const executionCtx = mockExecutionContext();
+    const executionCtx = createMockExecutionContext();
     const context = createTestContext<{ API_KEY: string }, { debug: boolean }>(new Request("http://test/"), {
       env: { API_KEY: "k-123" },
       config: { debug: true },
@@ -40,16 +40,16 @@ describe("createTestContext", () => {
   });
 });
 
-describe("mockExecutionContext", () => {
+describe("createMockExecutionContext", () => {
   it("answers both members production calls, returning nothing from either", () => {
-    const ctx = mockExecutionContext();
+    const ctx = createMockExecutionContext();
 
     expect(ctx.waitUntil(Promise.resolve())).toBeUndefined();
     expect(ctx.passThroughOnException()).toBeUndefined();
   });
 
   it("hands out a fresh context per call, so no state one test parks on it reaches the next", () => {
-    expect(mockExecutionContext()).not.toBe(mockExecutionContext());
+    expect(createMockExecutionContext()).not.toBe(createMockExecutionContext());
   });
 });
 

@@ -11,7 +11,7 @@ them: body builders that fix the content type so you cannot get it wrong, typed 
 origin.
 
 ```ts
-import { createRedirectResponse, fragmentResponse, htmlResponse, jsonResponse } from "@y-core/forge/http";
+import { createRedirectResponse, createFragmentResponse, createHtmlResponse, createJsonResponse } from "@y-core/forge/http";
 ```
 
 ---
@@ -21,39 +21,39 @@ import { createRedirectResponse, fragmentResponse, htmlResponse, jsonResponse } 
 The body builders cover almost every handler. Each fixes its own `content-type` and **throws** if you pass one in `headers`, in any casing.
 
 ```ts
-import { fragmentResponse, htmlResponse, jsonResponse, pdfResponse } from "@y-core/forge/http";
+import { createFragmentResponse, createHtmlResponse, createJsonResponse, createPdfResponse } from "@y-core/forge/http";
 
 const bytes = new Uint8Array(); // a rendered document
 
-htmlResponse("<html>…</html>"); // full page; a leading <!DOCTYPE html> is ensured
-fragmentResponse("<div>saved</div>", 200); // HTMX partial; no DOCTYPE, because it is swapped into a live document
-jsonResponse({ id: 7 }, 201); // JSON.stringify + application/json; charset=utf-8
-pdfResponse(bytes); // rendered bytes + application/pdf
+createHtmlResponse("<html>…</html>"); // full page; a leading <!DOCTYPE html> is ensured
+createFragmentResponse("<div>saved</div>", 200); // HTMX partial; no DOCTYPE, because it is swapped into a live document
+createJsonResponse({ id: 7 }, 201); // JSON.stringify + application/json; charset=utf-8
+createPdfResponse(bytes); // rendered bytes + application/pdf
 ```
 
 The second argument is the status (`200` by default). The third argument is extra headers.
 
-**`pdfResponse` takes bytes and nothing more.** The bytes can come from [`@y-core/forge/render/pdf`][pdf-readme] or from a byte array you built
-yourself. This namespace sees them only as a `BufferSource` ([`NAMESPACES.md`][n-5j] §5j). A download filename is a header, not an option
+**`createPdfResponse` takes bytes and nothing more.** The bytes can come from [`@y-core/forge/render/pdf`][pdf-readme] or from a byte array you
+built yourself. This namespace sees them only as a `BufferSource` ([`NAMESPACES.md`][n-5j] §5j). A download filename is a header, not an option
 of its own: build it with `ContentDisposition` ([Setting a header][header-section]) and pass it through `headers`.
 
 ```ts
-import { ContentDisposition, pdfResponse } from "@y-core/forge/http";
+import { ContentDisposition, createPdfResponse } from "@y-core/forge/http";
 
 function download(bytes: Uint8Array<ArrayBuffer>) {
-  return pdfResponse(bytes, 200, { "content-disposition": new ContentDisposition({ type: "attachment", filename: "declaration.pdf" }).toString() });
+  return createPdfResponse(bytes, 200, { "content-disposition": new ContentDisposition({ type: "attachment", filename: "declaration.pdf" }).toString() });
 }
 ```
 
-**If you render JSX, use `renderPage` from [`@y-core/forge/render/jsx`][jsx-readme] instead.** It calls `htmlResponse` for you. Use
-`htmlResponse` when you already hold a markup string. Build that string with [`@y-core/forge/html`][html-readme] so that every value in it is
-escaped. For a fragment, `renderToString` returns `SafeHtml`, and `fragmentResponse` takes it directly.
+**If you render JSX, use `renderPage` from [`@y-core/forge/render/jsx`][jsx-readme] instead.** It calls `createHtmlResponse` for you. Use
+`createHtmlResponse` when you already hold a markup string. Build that string with [`@y-core/forge/html`][html-readme] so that every value in it is
+escaped. For a fragment, `renderToString` returns `SafeHtml`, and `createFragmentResponse` takes it directly.
 
 ```tsx
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderToString } from "@y-core/forge/render/jsx";
 
-const response = fragmentResponse(await renderToString(<p>Saved</p>));
+const response = createFragmentResponse(await renderToString(<p>Saved</p>));
 ```
 
 ---
@@ -78,13 +78,13 @@ always `null`. A `Location` header that you supply yourself is kept, not overwri
 ## Returning a visitor to their previous page
 
 A `?next=` value, a hidden form field or a stored return target is attacker-controlled. If you redirect to it unchecked, your own redirect becomes
-an open redirect. `safeRedirectPath` reduces the value to a same-origin path, or returns your fallback.
+an open redirect. `sanitizeRedirectPath` reduces the value to a same-origin path, or returns your fallback.
 
 ```ts
-import { createRedirectResponse, safeRedirectPath } from "@y-core/forge/http";
+import { createRedirectResponse, sanitizeRedirectPath } from "@y-core/forge/http";
 
 function returnTo(url: URL) {
-  const next = safeRedirectPath(url.searchParams.get("next"), "/dashboard");
+  const next = sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard");
   return createRedirectResponse(next, 303);
 }
 ```
@@ -108,10 +108,10 @@ The header classes build a header **value** from a typed object instead of a han
 `Vary` are three of them; the barrel exports the rest. Construct one with `new`, then stringify it:
 
 ```ts
-import { CacheControl, fragmentResponse } from "@y-core/forge/http";
+import { CacheControl, createFragmentResponse } from "@y-core/forge/http";
 
 function cached(body: string) {
-  return fragmentResponse(body, 200, { "cache-control": new CacheControl({ maxAge: 3600, public: true }).toString() });
+  return createFragmentResponse(body, 200, { "cache-control": new CacheControl({ maxAge: 3600, public: true }).toString() });
 }
 ```
 
@@ -192,16 +192,16 @@ page may open the socket. That guard already holds an upgrade to the same rule a
 
 ## Gotchas
 
-**`safeRedirectPath` strips spaces and control characters anywhere in the candidate, not only at the ends.** `/a b` comes back as `/ab`. If a
+**`sanitizeRedirectPath` strips spaces and control characters anywhere in the candidate, not only at the ends.** `/a b` comes back as `/ab`. If a
 path contains a space, percent-encode it before you pass it in.
 
-**`safeRedirectPath` knows no origin.** It refuses an absolute URL even when the URL names your own host. Pass it the path, not the URL.
+**`sanitizeRedirectPath` knows no origin.** It refuses an absolute URL even when the URL names your own host. Pass it the path, not the URL.
 
 ---
 
 ## See also
 
-- [`docs/FORGE_ERRORS.md`][fe] — where a fragment's status goes, and the `htmlResponse` render path
+- [`docs/FORGE_ERRORS.md`][fe] — where a fragment's status goes, and the `createHtmlResponse` render path
 - [`docs/NAMESPACES.md`][n-5d] §5d — why every HTTP output concern lands here rather than in `@remix-run/headers`, and escaping does not
 - [`src/html/README.md`][html-readme] — the escaping primitives and the `SafeHtml` type the body builders take
 - [`src/render/htmx/README.md`][htmx-readme] — the status banners and `HX-*` directives a fragment response carries

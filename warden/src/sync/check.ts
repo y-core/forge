@@ -5,7 +5,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { stripFences } from "../checks/docs";
 import { CANON_ROOT } from "../paths";
 import type { CorpusFile, Divergence, SyncPlan, SyncTree } from "../types";
-import { layerTree, render, walk } from "./sync";
+import { mergeLayeredTree, render, walk } from "./sync";
 
 // Both link forms: under reference style the destination is not on the prose line at all, it is in
 // the definition block — which is exactly where a boundary-crossing path would now hide.
@@ -36,7 +36,7 @@ const CHECK_IGNORE_LINE = /^(.*?):(\d*):(.*)\t(.+)$/;
 /** Compares one synced tree against the installed corpus, sources layered in the order `sync` copies them. @public */
 export function checkTree(repo: string, { tree, from }: SyncTree, slug: string): Divergence[] {
   const to = resolve(repo, tree);
-  const expected = layerTree(from, slug);
+  const expected = mergeLayeredTree(from, slug);
   const actual = new Set(walk(to));
   const problems: Divergence[] = [];
   for (const [file, text] of expected) {
@@ -274,7 +274,7 @@ export function checkShape(repo: string): Divergence[] {
 // Each file the trees write, at the path `sync` writes it to, its source the last layer holding it.
 function treeFiles(trees: readonly SyncTree[], slug: string): CorpusFile[] {
   return trees.flatMap(({ tree, from }) =>
-    [...layerTree(from, slug).keys()].map((file) => ({
+    [...mergeLayeredTree(from, slug).keys()].map((file) => ({
       file: `${tree}/${file}`,
       from: join(from.findLast((source) => existsSync(join(source, file))) ?? "", file),
     })),

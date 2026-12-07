@@ -23,6 +23,6 @@ export type {
   SecretValue,
   SecretValueState,
 } from "./types";
-export { Config, createConfig, env, optionalGroup, requiredGroup, resolveConfig } from "./config";
+export { Config, createConfig, createEnvRef, createOptionalGroup, createRequiredGroup, resolveConfig } from "./config";
 export { registerConfig, retrieveConfig } from "./registry";
-export { checkSecretFixtures, defineSecrets, SECRET_ROOT_MAX_AGE_MS, secretBindingNames, secretValueStates } from "./secrets";
+export { checkSecretFixtures, defineSecrets, SECRET_ROOT_MAX_AGE_MS, listSecretBindingNames, assessSecretValues } from "./secrets";

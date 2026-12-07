@@ -49,11 +49,11 @@ in each of three files. Import the stylesheet in your app's own stylesheet, and 
 Render a component in a route handler:
 
 ```tsx
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderToString } from "@y-core/forge/render/jsx";
 import { Button } from "@y-core/forge/ui/core";
 
-const response = fragmentResponse(await renderToString(<Button type='submit'>Save</Button>));
+const response = createFragmentResponse(await renderToString(<Button type='submit'>Save</Button>));
 ```
 
 Register the scopes and start the runtime in your client esbuild entry:
@@ -121,7 +121,7 @@ ships a `sources.css` for your stylesheet to import, and says so in its own READ
 ```
 
 **A file no `@source` names gets no CSS, and nothing at build time says so** — its classes render with no rule behind them. Under
-`cloudflareWorkerSteps`, setting `design` adds the `validate-css-coverage` row, which fails each `.ts` or `.tsx` file under `design.sources`
+`createCloudflareWorkerSteps`, setting `design` adds the `validate-css-coverage` row, which fails each `.ts` or `.tsx` file under `design.sources`
 that declares utility classes no `@source` covers. The failure names the `@source` line to add. A test file is never required to be covered.
 The row also warns on a scanned directory where no file declares a class, which is scan breadth you can cut.
 
@@ -225,16 +225,16 @@ replaces it and the panel leaves diagonally — slide only start- or end-aligned
 
 ### Empty an overlay's content after it closes
 
-An overlay stays painted while it fades out, so content you built into it is emptied in `afterTransitions` on close, never in the `toggle`
+An overlay stays painted while it fades out, so content you built into it is emptied in `registerAfterTransitions` on close, never in the `toggle`
 handler itself — or the panel blanks mid-fade. Keep the handle it returns and call it first on the open path: a reopen cancels the exit fade,
 which settles at once, and a teardown still pending then empties the content you just built for the reopen.
 
 ```ts
-import { afterTransitions } from "@y-core/forge/ui/client";
+import { registerAfterTransitions } from "@y-core/forge/ui/client";
 
 let settle = () => {};
 menu.addEventListener("toggle", (event) => {
-  if (event.newState === "closed") settle = afterTransitions(menu, () => menu.replaceChildren());
+  if (event.newState === "closed") settle = registerAfterTransitions(menu, () => menu.replaceChildren());
 });
 
 function open(rows: Node[]) {
@@ -289,8 +289,8 @@ import { Button, Form, FormField, Input } from "@y-core/forge/ui/core";
 </Form>;
 ```
 
-Render trees inside a route handler with `renderToString` (`@y-core/forge/render/jsx`) and return them through `fragmentResponse` or `htmlResponse`
-(`@y-core/forge/http`).
+Render trees inside a route handler with `renderToString` (`@y-core/forge/render/jsx`) and return them through `createFragmentResponse` or
+`createHtmlResponse` (`@y-core/forge/http`).
 
 **Pass `csrfToken` to `Form` and it does both halves**: the hidden field, and the token merged into `hx-headers`. Pass `csrfHeader` as well when
 the app's CSRF policy renamed the header, because on some forms the header is the only copy that arrives.
@@ -335,7 +335,7 @@ control never names an error that did not render. A `CheckboxGroup` or `RadioGro
 describes the fieldset by the same test. `FormField`'s own `invalid` only recolors its fieldset and reaches no control.
 
 When you are building the same wiring by hand — a control forge does not ship, inside a `FormField` — the id helpers exported beside `FormField`
-derive the same strings the components use, and `fieldControlProps` is the merge `Input` / `Select` / `Textarea` perform internally.
+derive the same strings the components use, and `mergeFieldControlProps` is the merge `Input` / `Select` / `Textarea` perform internally.
 An `aria-describedby` you pass yourself, to a control, a group root, a `Tooltip.Trigger`, a `Dialog` or a `Drawer`, is kept ahead of the ids forge
 adds, never replaced by them.
 
@@ -397,7 +397,7 @@ yourself.
 
 Every component forwards **unrecognized props** onto its root (or designated inner) element, so a client-side binding convention attaches without
 re-wrapping anything. The renderer applies its own rules ([`src/render/jsx/render-to-string.ts`](../render/jsx/render-to-string.ts)): values are
-HTML-escaped and URL-bearing attributes additionally scheme-sanitized via `safeUrl`; `style` is **dropped**, because forge's CSP carries no
+HTML-escaped and URL-bearing attributes additionally scheme-sanitized via `sanitizeUrl`; `style` is **dropped**, because forge's CSP carries no
 `style-src 'unsafe-inline'` ([`UI_SSR_COMPONENTS.md`][usc-1a] §1a). Anything you position or color at runtime is therefore a class or a
 custom property written through CSSOM, never a generated `style` string.
 
@@ -480,7 +480,7 @@ It requires **exactly one JSX element child**; a string, number, fragment, array
 rather than silently degrading ([`UI_SSR_COMPONENTS.md`][usc-1c] §1c). `Link` and `Breadcrumbs.Link` take the same prop, for merging onto a router
 link. A disabled or loading `Button` rendered onto a link — an `<a>`, or a router link component given an `href` — stays a focus stop announced as
 disabled, but loses its `href`, so it cannot navigate. When you need the button's paint on markup that is not a button at all — a pagination anchor,
-a bespoke control — the `buttonVariants` resolver returns the class string on its own.
+a bespoke control — the `resolveButtonClasses` resolver returns the class string on its own.
 
 ### Close a dialog with an icon
 
@@ -526,11 +526,11 @@ cancels its clicks ([`UI_SSR_COMPONENTS.md`][usc-3d] §3d). To toggle one in the
 
 ```ts
 trigger.setAttribute("aria-disabled", String(disabled));
-applyStateAttrs(trigger, { disabled });
+applyStateToElement(trigger, { disabled });
 ```
 
-`applyStateAttrs` is exported from `@y-core/forge/ui/contracts`. Never set `disabled` on the trigger at runtime, which takes the tooltip away with
-the click.
+`applyStateToElement` is exported from `@y-core/forge/ui/contracts`. Never set `disabled` on the trigger at runtime, which takes the tooltip away
+with the click.
 
 ### Bind the icon sprite once
 
@@ -564,23 +564,23 @@ A `cva` resolver composes its stages through `cn` in precedence order — base, 
 own defaults, silently and only for the utilities that happen to collide.
 
 ```tsx
-import { buttonVariants, cn } from "@y-core/forge/ui/core";
+import { resolveButtonClasses, cn } from "@y-core/forge/ui/core";
 
 // A resolver takes the caller's class itself — this is what `Button` does with its own props.
-const className = buttonVariants({ tone, appearance, size, shape, class: cls });
+const className = resolveButtonClasses({ tone, appearance, size, shape, class: cls });
 
 // A non-variant condition alongside a resolver is what `cn` is for, and the caller's class still comes last.
-<button aria-busy={isLoading} class={buttonVariants({ tone: "primary", class: cn(isLoading && "cursor-wait", cls) })}>Click</button>;
+<button aria-busy={isLoading} class={resolveButtonClasses({ tone: "primary", class: cn(isLoading && "cursor-wait", cls) })}>Click</button>;
 ```
 
-The `tone` × `appearance` paint every toned control composes over is published as `toneVariants`, for markup of your own that sits in the
-same palette. It carries a hover fill, so put it on something the pointer acts on. A static panel takes `toneSurface`, the same paint without the
-hover fill ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e):
+The `tone` × `appearance` paint every toned control composes over is published as `resolveToneClasses`, for markup of your own that sits in the
+same palette. It carries a hover fill, so put it on something the pointer acts on. A static panel takes `resolveToneSurfaceClasses`, the same paint
+without the hover fill ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e):
 
 ```tsx
-import { toneSurface } from "@y-core/forge/ui/core";
+import { resolveToneSurfaceClasses } from "@y-core/forge/ui/core";
 
-<p class={toneSurface({ tone: "info", appearance: "soft", class: "rounded-box border-field p-4 text-sm" })}>
+<p class={resolveToneSurfaceClasses({ tone: "info", appearance: "soft", class: "rounded-box border-field p-4 text-sm" })}>
   Scheduled maintenance starts at 22:00 UTC.
 </p>;
 ```
@@ -637,7 +637,7 @@ Put an `OtpInput` inside a `FormField`, with `length` set to the number of digit
 
 ```tsx
 import { FormField, OtpInput } from "@y-core/forge/ui/core";
-import { formDigits, v } from "@y-core/forge/validation";
+import { createFormDigits, v } from "@y-core/forge/validation";
 
 <FormField invalid={Boolean(errors.code)}>
   <FormField.Label name='code'>Verification code</FormField.Label>
@@ -645,7 +645,7 @@ import { formDigits, v } from "@y-core/forge/validation";
   <FormField.Error name='code'>{errors.code}</FormField.Error>
 </FormField>;
 
-const schema = v.object({ code: v.pipe(formDigits(), v.length(6)) });
+const schema = v.object({ code: v.pipe(createFormDigits(), v.length(6)) });
 ```
 
 With `@y-core/forge/ui/core/client` imported, a typed or pasted code is reduced to its first six digits as it arrives, so `123 456` and `123-456`
@@ -664,10 +664,10 @@ is a caret-bug generator forge does not ship — so the value is regrouped only 
 character equal to a digit literal is read as that literal. A literal typed where the template has a slot is kept as content, and a value with
 more characters than the template has slots is left as typed.
 
-**The formatted string is what the form posts**, so pair `format` with `formDigits()` from [`@y-core/forge/validation`][validation-readme], which
-reduces the value to its digits whether or not the script ran. A digit literal's digits are kept — `+1 (415) 555-1212` parses as `"14155551212"` —
-so size the schema for them, or reduce the value with `stripFormat(format, value)` from [`@y-core/forge/ui/contracts`](#share-dom-names-between-server-and-client).
-`format` is never validation.
+**The formatted string is what the form posts**, so pair `format` with `createFormDigits()` from [`@y-core/forge/validation`][validation-readme],
+which reduces the value to its digits whether or not the script ran. A digit literal's digits are kept — `+1 (415) 555-1212` parses as
+`"14155551212"` — so size the schema for them, or reduce the value with `stripFormat(format, value)` from
+[`@y-core/forge/ui/contracts`](#share-dom-names-between-server-and-client). `format` is never validation.
 
 **The server paints the formatted value itself**, so a first paint without JavaScript already reads grouped; the app adds nothing.
 
@@ -859,18 +859,18 @@ beside them, are declared in this subpath rather than restated anywhere — a co
 ### Build controller-ready markup in the browser
 
 A row you create at runtime needs the same attributes the server would have stamped, and this subpath is where they come from rather than a string
-literal of your own. The helpers cover it in both directions: `stateAttrs` / `presentationAttrs` build the SSR attribute bags, and `applyStateAttrs`
-is the browser half — only keys present in the state object are touched, and a touched key is reconciled in full.
+literal of your own. The helpers cover it in both directions: `createStateAttrs` / `createPresentationAttrs` build the SSR attribute bags, and
+`applyStateToElement` is the browser half — only keys present in the state object are touched, and a touched key is reconciled in full.
 
 Selectors and scope names follow the same rule. Forge's `menu` scope finds its rows **by ARIA role** rather than a forge marker, so a `<button>` you
-build with `menuItemAttrs` and the published class is navigable the moment it is correctly roled. It is painted the same way too: a checkable row
-draws its tick from `data-checked`, so write the state with `applyStateAttrs` beside `aria-checked`. `Toolbar`, by contrast, uses an explicit item
-marker, because `Toolbar.Group` and `Toolbar.Separator` are toolbar slots that are **not** focus stops.
+build with `createMenuItemAttrs` and the published class is navigable the moment it is correctly roled. It is painted the same way too: a checkable
+row draws its tick from `data-checked`, so write the state with `applyStateToElement` beside `aria-checked`. `Toolbar`, by contrast, uses an
+explicit item marker, because `Toolbar.Group` and `Toolbar.Separator` are toolbar slots that are **not** focus stops.
 
 ### Share one action namespace between server and client
 
-`scopeAttrs` builds the typed `data-on-<event>` delegation attributes a scope's markup carries, and it is generic over the same action-name union
-`registerScope` takes — so a typo in an action name is a compile error rather than a dead button.
+`createScopeAttrs` builds the typed `data-on-<event>` delegation attributes a scope's markup carries, and it is generic over the same action-name
+union `registerScope` takes — so a typo in an action name is a compile error rather than a dead button.
 
 `SCOPE_EVENTS` is the closed list a resumable scope delegates on: click, input, change and submit. **There is no `keydown`, by decision** — a
 composite controller owns keyboard at its own widget root.
@@ -891,12 +891,12 @@ generator and no customizer page; the demonstrator, forge-starter, carries the c
 
 ```ts
 const theme = buildTheme(dials); // both families, both modes
-const css = schemeCss(theme, dials); // a paste-ready theme-*.css
-const ratios = liveRatios(theme); // every audited pair, measured
+const css = formatSchemeCss(theme, dials); // a paste-ready theme-*.css
+const ratios = listLiveRatios(theme); // every audited pair, measured
 ```
 
-`schemeCss` output is standalone-complete: paste it beside `forge.css` and import it after, exactly as a shipped scheme is imported. It adds a
-shape block only when the shape dials differ from forge's default shape. `dialQuery` turns the same dials into a query string, which is how a
+`formatSchemeCss` output is standalone-complete: paste it beside `forge.css` and import it after, exactly as a shipped scheme is imported. It adds a
+shape block only when the shape dials differ from forge's default shape. `formatDialQuery` turns the same dials into a query string, which is how a
 customizer makes a scheme shareable as a link with no storage of its own.
 
 **Chroma travels in thousandths** through the dial declarations, and `buildTheme` converts. Each dial carries its own range on its declaration, so a
@@ -904,13 +904,13 @@ UI driving them clamps against the declaration rather than a number you copied.
 
 ### Measure a pair yourself
 
-`contrastRatio` takes two opaque `#rrggbb` colors and is order-independent; `relativeLuminance` is the WCAG figure behind it. The pairs forge
-itself audits, and the criterion binding each, are declared here — so a check of your own measures the same set the gate does rather than a list
-that drifts from it. The decorative pairs WCAG 1.4.11 does not bind are declared separately, each pinned at its measured value with a mandatory
-reason.
+`computeContrastRatio` takes two opaque `#rrggbb` colors and is order-independent; `computeRelativeLuminance` is the WCAG figure behind it. The
+pairs forge itself audits, and the criterion binding each, are declared here — so a check of your own measures the same set the gate does rather
+than a list that drifts from it. The decorative pairs WCAG 1.4.11 does not bind are declared separately, each pinned at its measured value with a
+mandatory reason.
 
-The OKLab→sRGB arithmetic is published too, under either gamut policy; `toSrgbGamut` is the one that reduces chroma alone to reach a representable
-coordinate.
+The OKLab→sRGB arithmetic is published too, under either gamut policy; `convertToSrgbGamut` is the one that reduces chroma alone to reach a
+representable coordinate.
 
 ---
 
@@ -926,20 +926,20 @@ The manifest exposes them as a `SpriteSource[]`, so a consumer's build config ne
 
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
-import { forgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
+import { listForgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
 
 export default defineAssetsConfig({
-  sprites: { ui: { target: "sprites/ui.svg", sources: [...forgeUiSpriteSources(), { path: "src/assets/svg/", files: ["arrow-right.svg"] }] } },
+  sprites: { ui: { target: "sprites/ui.svg", sources: [...listForgeUiSpriteSources(), { path: "src/assets/svg/", files: ["arrow-right.svg"] }] } },
 });
 ```
 
-`forgeUiSpriteSources` comes from [`ui/assets/build`](#build-sprites-and-cursors-ahead-of-time), never from this barrel — it resolves absolute paths and is
+`listForgeUiSpriteSources` comes from [`ui/assets/build`](#build-sprites-and-cursors-ahead-of-time), never from this barrel — it resolves absolute paths and is
 therefore build-time only. This barrel re-exports the glyph names and the runtime parser from
 [`ui/assets/glyphs`](#parse-sprite-glyphs-at-runtime); in client code import them from that subpath directly, which is the one that states nothing behind
 it reaches a Node built-in.
 
-Every glyph forge's own chrome needs ships in `forgeUiSpriteSources()`, so a `ForgeIcon` bound to the resulting sprite satisfies `Navbar`, `Dock`,
-`Toolbar`, `ThemeToggle`, `Select` and `Spinner` without further work.
+Every glyph forge's own chrome needs ships in `listForgeUiSpriteSources()`, so a `ForgeIcon` bound to the resulting sprite satisfies `Navbar`,
+`Dock`, `Toolbar`, `ThemeToggle`, `Select` and `Spinner` without further work.
 
 ---
 
@@ -954,7 +954,7 @@ The build-time computation behind the artifacts `ui/assets` owns. Why it lives b
 
 ### Assemble a sprite or bake a cursor
 
-Reach here from a build script, not from a route. **`sanitizeSVG`, and the same pass inside `svgToSymbol`, is an allowlist
+Reach here from a build script, not from a route. **`sanitizeSpriteSvg`, and the same pass inside `convertSvgToSymbol`, is an allowlist
 sanitizer:** it keeps what it recognizes and drops everything else, under the rules in [Choosing which SVGs to trust][assets-trust]. That makes an
 SVG from a designer safe to inline; it is defense in depth for a source you already trust, not a substitute for a DOM sanitizer on one you do not.
 To bake a themed cursor, `readThemeTokens` reads the per-theme custom properties out of compiled CSS, `resolveToken` follows a `var()` chain to a
@@ -1039,16 +1039,16 @@ you, so do not repeat them. Without an `<Announcer />` the call does nothing and
 
 ### Hold state in signals
 
-`createSignal` is the cell, `computed` the derived read-only view, and `effect` the subscription that returns a disposer. Reading `.value` inside a
-`computed` or an `effect` is what subscribes.
+`createSignal` is the cell, `createComputed` the derived read-only view, and `createEffect` the subscription that returns a disposer. Reading
+`.value` inside a `createComputed` or a `createEffect` is what subscribes.
 
-A write flushes the graph before it returns, so every dependent has already observed the settled value on the next line. A `computed` derives on
-**read**, never on write: its body never runs if nothing reads it, and no reader can observe a derived value assembled before one of its sources
-moved. A `computed` created in a scope's `setup` is released with the scope, as an effect is, and from then on reads its last value without
+A write flushes the graph before it returns, so every dependent has already observed the settled value on the next line. A `createComputed` derives
+on **read**, never on write: its body never runs if nothing reads it, and no reader can observe a derived value assembled before one of its sources
+moved. A `createComputed` created in a scope's `setup` is released with the scope, as an effect is, and from then on reads its last value without
 following its sources. The guarantees and what they cost are [`UI_CLIENT_RUNTIME.md`][ucr-3a] §3a.
 
-`signalRecord(initial)` is the shape the island runtime and `bindControls` both speak: one independent signal per key, with `writeSignal` as the
-typed per-key writer.
+`createSignalRecord(initial)` is the shape the island runtime and `bindControls` both speak: one independent signal per key, with `writeSignal` as
+the typed per-key writer.
 
 ### Resume an island
 
@@ -1060,7 +1060,7 @@ is rebuilt into signals, `setup` runs once, then the named action fires.
 registerScope("counter", {
   setup: ({ root, state }) => {
     const out = root.querySelector("[data-ref='out']");
-    effect(() => {
+    createEffect(() => {
       if (out) out.textContent = String(state.count.value);
     });
   },
@@ -1074,8 +1074,8 @@ registerScope("counter", {
 resume(); // returns a disposer for the scopes this call resumed
 ```
 
-**The effect above needs no disposer, and that is the contract, not an omission.** Every effect and `computed` created while a `setup` runs is owned
-by the runtime and disposed with the scope; a `setup` returns a disposer only for what the runtime cannot see — listeners, observers, timers,
+**The effect above needs no disposer, and that is the contract, not an omission.** Every effect and `createComputed` created while a `setup` runs is
+owned by the runtime and disposed with the scope; a `setup` returns a disposer only for what the runtime cannot see — listeners, observers, timers,
 controller handles — and it runs _after_ the scope's effects are disposed. An effect created in an `on` handler, or after an `await`, belongs to
 whoever created it.
 `setup` also receives a `signal`, aborted when the scope is disposed: hand it to `fetch` and to `addEventListener`, and neither needs a disposer.
@@ -1085,7 +1085,7 @@ Set `eager: true` when the markup carries no `data-on-*` action at all, since no
 
 ### Two-way-bind every control under one root
 
-Pair the SSR `fieldAttr` helper (from [`ui/server`](#render-flash-messages-and-island-roots)), or the [`ui/controls`](#bind-controls-to-signals) wrappers, with
+Pair the SSR `createFieldAttr` helper (from [`ui/server`](#render-flash-messages-and-island-roots)), or the [`ui/controls`](#bind-controls-to-signals) wrappers, with
 `bindControls` — one listener on the root, one effect per field, no per-field wiring.
 
 DOM → signal resolves the nearest `[data-field]` across shadow boundaries, absorbing a click that landed on an inner `<svg>`, and **infers the
@@ -1125,9 +1125,10 @@ invisible in the common case and total in the uncommon one:
 | `document.getElementById` | searches the document only, and an id inside a shadow root is not in it — a `commandfor` or `aria-controls` naming a sibling in the same shadow tree resolves to `null` |
 | bare `getComputedStyle` | the top-level window's again, and a _global_ direction read cannot see that one subtree of an LTR page is RTL |
 
-The node-resolved replacements are `ownerDocument` / `ownerWindow`, `eventTarget`, `activeElement`, `asElement`, `elementById`, `queryAcross` /
-`closestAcross` / `contains`, and `isRtl`. `safeStorage(win)` is the same idea for `localStorage`, which a private-mode `getItem` throws from even
-though the property is present — only a real access answers, so the helper returns the store or `null`.
+The node-resolved replacements are `readOwnerDocument` / `readOwnerWindow`, `readEventTarget`, `readActiveElement`, `convertToElement`,
+`findElementInTree`, `queryAcross` / `findClosestAcross` / `hasDescendant`, and `isRtl`. `readLocalStorage(win)` is the same idea for
+`localStorage`, which a private-mode `getItem` throws from even though the property is present — only a real access answers, so the helper returns
+the store or `null`.
 
 **Every controller returns a disposer, and that is a contract** ([`UI_CLIENT_RUNTIME.md`][ucr-2d] §2d). Return it from a scope's `setup` and
 `resume()`'s teardown runs it. The runtime owns effects and computeds, not listeners, so a `setup`'s own disposer covers the controllers and
@@ -1195,7 +1196,7 @@ contract from the platform, so this is for a composite **you** render.
 ### Defer a module until near the viewport
 
 ```ts
-lazy({ ref: "map-section", load: () => import("./map"), init: (mod, el) => mod.initMap(el) });
+registerLazyImport({ ref: "map-section", load: () => import("./map"), init: (mod, el) => mod.initMap(el) });
 ```
 
 `ref` names a `data-ref` anchor in the markup; the import is issued the first time that anchor approaches the viewport, and `init` receives the
@@ -1301,14 +1302,14 @@ messages are dropped first, and a single message too large to fit on its own thr
 `id` and `class` exist for composition rather than behavior: `id` makes the scope root a `commandfor` sink, and `class` dresses it — the scope
 root is a real box in its parent's layout, so width, `shrink` and border belong there rather than on a wrapper you add around it.
 
-`fieldAttr(name)` stamps the `data-field` attribute `bindControls` reads, for a control that is not a [`ui/controls`](#bind-controls-to-signals)
+`createFieldAttr(name)` stamps the `data-field` attribute `bindControls` reads, for a control that is not a [`ui/controls`](#bind-controls-to-signals)
 wrapper.
 
 ### Route an invoker command into a scope
 
-`commandAttrs(action, commandfor)` builds the `command` / `commandfor` pair that routes a custom `--action` into a resumable scope, and accepts the
-sink's id with or without its `#`. Reach for it when the invoker is outside the scope root — the delegated listener only sees events inside it — or
-when the platform's own command event is the mechanism you want.
+`createCommandAttrs(action, commandfor)` builds the `command` / `commandfor` pair that routes a custom `--action` into a resumable scope, and
+accepts the sink's id with or without its `#`. Reach for it when the invoker is outside the scope root — the delegated listener only sees events
+inside it — or when the platform's own command event is the mechanism you want.
 
 The handler that runs is the one on the scope holding the `commandfor` target, wherever the invoker sits, and its `el` is the invoker. An invoker
 inside one scope that names an element in another runs the other scope's handler.
@@ -1426,17 +1427,17 @@ differ from the first one's, or when a menu and a megamenu share a `key`. A join
 site root. `footer()` resolves its links the same way.
 
 **`states()` returns each contribution's resolver** for the layout to run once per request. When each resolver returns a `NavState` — the
-`activeFilters` and `slots` a `Navbar` takes, which is what `authNav` returns — `resolveNavState(nav, c)` runs them all and merges the results
+`activeFilters` and `slots` a `Navbar` takes, which is what `renderAuthNav` returns — `resolveNavState(nav, c)` runs them all and merges the results
 for you:
 
 ```tsx
 import { Navbar, createPrimaryNav, resolveNavState } from "@y-core/forge/ui/chrome";
 import type { NavState } from "@y-core/forge/ui/chrome";
-import { authNav } from "@y-core/forge/auth/web";
+import { renderAuthNav } from "@y-core/forge/auth/web";
 import type { AuthNavContext } from "@y-core/forge/auth/web";
 
 // the auth slice
-export const signoutNav = { items: [], hrefs: {}, state: authNav({ signoutPath }) };
+export const signoutNav = { items: [], hrefs: {}, state: renderAuthNav({ signoutPath }) };
 
 // the app root
 export const nav = createPrimaryNav<NavKey, AuthNavContext, NavState>([...featureNavs, signoutNav]);
@@ -1523,8 +1524,8 @@ In this order:
 
 1. **Register the scopes** — the client entry side-effect-imports `@y-core/forge/ui/chrome/client` **before** `resume()`, or `Navbar` renders
    without runtime auth filtering and `ThemeToggle` does nothing on click.
-2. **Stamp `FOUC_SCRIPT` into `<head>`** — `<script>{rawHtml(FOUC_SCRIPT)}</script>` — so the stored preference applies before first paint, and add
-   its hash to the CSP `script-src`; it is inline and carries no nonce.
+2. **Stamp `FOUC_SCRIPT` into `<head>`** — `<script>{markSafeHtml(FOUC_SCRIPT)}</script>` — so the stored preference applies before first paint, and
+   add its hash to the CSP `script-src`; it is inline and carries no nonce.
 3. **Ship the theme CSS.** `ThemeToggle` renders its icons inside `theme-light-icon`, `theme-dark-icon` and `theme-system-icon` spans, and
    which is visible is decided by CSS keyed off the theme attribute in `src/ui/assets/css/forge-ui.css`. Those class names are a contract — rename
    one and the toggle renders all three glyphs at once. The same mechanism supplies the accessible name: each span carries an `sr-only` label, and
@@ -1554,9 +1555,9 @@ The theme toggle cycles `light → dark → system → light`.
 
 ```ts
 import { isDark } from "@y-core/forge/ui/chrome/client";
-import { effect } from "@y-core/forge/ui/client";
+import { createEffect } from "@y-core/forge/ui/client";
 
-effect(() => renderer.setBackground(isDark.value ? "#111" : "#fff"));
+createEffect(() => renderer.setBackground(isDark.value ? "#111" : "#fff"));
 ```
 
 `isDark` is a `ReadonlySignal<boolean>` and a **stable binding** — a fixed object whose `.value` getter delegates to whichever signal is currently
@@ -1614,7 +1615,7 @@ then.
 [ucr-2i]: ../../docs/UI_CLIENT_RUNTIME.md#2i-openpopoverat--coordinate-placement
 [ucr-2m]: ../../docs/UI_CLIENT_RUNTIME.md#2m-announce--the-pages-one-voice
 [ucr-3a]: ../../docs/UI_CLIENT_RUNTIME.md#3a-signals--reactive-state
-[ucr-3b]: ../../docs/UI_CLIENT_RUNTIME.md#3b-lazy-loads-a-module-on-intersection
+[ucr-3b]: ../../docs/UI_CLIENT_RUNTIME.md#3b-registerlazyimport-loads-a-module-on-intersection
 [ucr-3c]: ../../docs/UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only
 [ucr-4]: ../../docs/UI_CLIENT_RUNTIME.md#4-htmx-bundle-import
 [ucr-4a]: ../../docs/UI_CLIENT_RUNTIME.md#4a-which-responses-swap-html-4xx-and-marked-5xx

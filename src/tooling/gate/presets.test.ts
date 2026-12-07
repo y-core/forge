@@ -12,12 +12,12 @@ import { buildAll } from "../assets/pipeline";
 import { defaultEnvFlags, renderEnvSchema } from "../cf/gen/cf-env-command";
 import type { SpawnSync } from "../cli/types";
 import { CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "../curate/curate.fixture";
-import { importBoundaryStep } from "./builders";
+import { createImportBoundaryStep } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { ContrastCheckConfig } from "./checks/types";
-import { appContrast, cloudflareWorkerSteps, forgeChecks, generateRuntimeTypes } from "./presets";
-import { isCheckStep, requirementsOf, selectSteps } from "./steps";
-import { declaredSteps, resolveTiers } from "./tiers";
+import { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps, generateRuntimeTypes } from "./presets";
+import { isCheckStep, requirementsOf, selectStepRuns } from "./steps";
+import { flattenStepTiers, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
   CheckResult,
@@ -46,7 +46,7 @@ const installedWrangler: SpawnSync = (command, args, options) =>
 const CHECKOUT = join(import.meta.dir, "../../..");
 
 function appSteps(options: CloudflareWorkerStepOptions = {}): StepTiers {
-  return cloudflareWorkerSteps({ root: CHECKOUT, ...options });
+  return createCloudflareWorkerSteps({ root: CHECKOUT, ...options });
 }
 
 function labelsOf(steps: readonly Step[]): string[] {
@@ -54,11 +54,11 @@ function labelsOf(steps: readonly Step[]): string[] {
 }
 
 function workerRows(options?: CloudflareWorkerStepOptions): readonly Step[] {
-  return declaredSteps(appSteps(options));
+  return flattenStepTiers(appSteps(options));
 }
 
 function libraryRows(options: LibraryStepOptions): readonly Step[] {
-  return declaredSteps(forgeChecks(options));
+  return flattenStepTiers(createLibrarySteps(options));
 }
 
 function entriesOf(entries: readonly (Step | TierRef)[] | undefined): (string | TierRef)[] {
@@ -115,7 +115,7 @@ function crossingsOf(result: CheckResult): [string | undefined, string][] {
   return result.findings.map((finding) => [finding.file, finding.message]);
 }
 
-describe("cloudflareWorkerSteps() — shape", () => {
+describe("createCloudflareWorkerSteps() — shape", () => {
   it("emits the fleet's order, minus the optional asset step", () => {
     expect(labelsOf(workerRows())).toEqual([
       "types:cf-runtime",
@@ -212,7 +212,7 @@ describe("cloudflareWorkerSteps() — shape", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the §6c property", () => {
+describe("createCloudflareWorkerSteps() — the §6c property", () => {
   it("declares no machine prerequisite on any step of the default table", () => {
     const gated = workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }).filter(
       (step) => step.requires !== undefined,
@@ -230,7 +230,7 @@ describe("cloudflareWorkerSteps() — the §6c property", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the exposure row", () => {
+describe("createCloudflareWorkerSteps() — the exposure row", () => {
   it("emits validate-exposure from the worker config alone, with no assets half", () => {
     expect(labelsOf(workerRows({ workerConfig: "wrangler.workers.jsonc" }))).toEqual([
       "types:cf-runtime",
@@ -277,7 +277,7 @@ describe("cloudflareWorkerSteps() — the exposure row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the compatibility row", () => {
+describe("createCloudflareWorkerSteps() — the compatibility row", () => {
   it("omits the row for an app naming no worker config, since there is nothing to read the flags from", () => {
     expect(labelsOf(workerRows())).not.toContain("validate-compatibility");
     expect(labelsOf(workerRows({ assetConfig: "src/assets/config.ts" }))).not.toContain("validate-compatibility");
@@ -300,7 +300,7 @@ const DEV_MODULE_APP = {
   "src/controllers/logs.dev.ts": 'export const viewer = "logs";\n',
 };
 
-describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
+describe("createCloudflareWorkerSteps() — the dev-boundary row", () => {
   // Default-on: the forbidden specifiers come from forge's own installed manifest, so an app that
   // configures nothing still fails on `@y-core/forge/testing` in a deployed module.
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
@@ -375,10 +375,10 @@ describe("cloudflareWorkerSteps() — the dev-boundary row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the browser row", () => {
+describe("createCloudflareWorkerSteps() — the browser row", () => {
   it("puts test:browser last, on the scheduled tier and behind the Playwright server", () => {
     const tiers = appSteps({ browser: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
-    const browser = declaredSteps(tiers).at(-1);
+    const browser = flattenStepTiers(tiers).at(-1);
 
     expect(browser?.label).toBe("test:browser");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser"]);
@@ -392,10 +392,10 @@ describe("cloudflareWorkerSteps() — the browser row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the workerd row", () => {
+describe("createCloudflareWorkerSteps() — the workerd row", () => {
   it("puts test:workerd last, on the scheduled tier and behind the installed runtime", () => {
     const tiers = appSteps({ workerd: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });
-    const workerd = declaredSteps(tiers).at(-1);
+    const workerd = flattenStepTiers(tiers).at(-1);
 
     expect(workerd?.label).toBe("test:workerd");
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:workerd"]);
@@ -430,10 +430,10 @@ describe("cloudflareWorkerSteps() — the workerd row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the db rows", () => {
+describe("createCloudflareWorkerSteps() — the db rows", () => {
   it("emits the digests row on static, and the lint, replay and row-types rows on runtime, behind the installed runtime", () => {
     const tiers = appSteps({ db: true });
-    const rows = declaredSteps(tiers).filter((step) => step.label.startsWith("db:"));
+    const rows = flattenStepTiers(tiers).filter((step) => step.label.startsWith("db:"));
 
     expect(entriesOf(tiers.static).at(-1)).toBe("db:schema:digests");
     expect(entriesOf(tiers.runtime)).toEqual([{ tier: "unit" }, "db:lint", "db:schema", "db:types"]);
@@ -475,10 +475,10 @@ describe("cloudflareWorkerSteps() — the db rows", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the dev-bundle row", () => {
+describe("createCloudflareWorkerSteps() — the dev-bundle row", () => {
   it("emits validate-dev-bundle first on the scheduled tier, right after the runtime ref, with no machine prerequisite", () => {
     const tiers = appSteps({ workerConfig: "wrangler.workers.jsonc" });
-    const row = declaredSteps(tiers).find((step) => step.label === "validate-dev-bundle");
+    const row = flattenStepTiers(tiers).find((step) => step.label === "validate-dev-bundle");
 
     expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
     expect(row?.requires).toBeUndefined();
@@ -512,7 +512,7 @@ describe("cloudflareWorkerSteps() — the dev-bundle row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the service-worker row", () => {
+describe("createCloudflareWorkerSteps() — the service-worker row", () => {
   const ASSET_CONFIG = "assets.config.ts";
 
   async function builtApp(): Promise<string> {
@@ -528,7 +528,7 @@ describe("cloudflareWorkerSteps() — the service-worker row", () => {
   }
 
   function unitRun(root: string): readonly Step[] {
-    const selection = selectSteps(resolved(appSteps({ root, assetConfig: ASSET_CONFIG })), { tier: "unit" });
+    const selection = selectStepRuns(resolved(appSteps({ root, assetConfig: ASSET_CONFIG })), { tier: "unit" });
     if (!selection.ok) throw new Error(selection.error);
     return selection.steps;
   }
@@ -590,7 +590,7 @@ describe("cloudflareWorkerSteps() — the service-worker row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the test rows", () => {
+describe("createCloudflareWorkerSteps() — the test rows", () => {
   it("emits one row per set, in declared order, where the single test row stood", () => {
     const labels = labelsOf(
       workerRows({
@@ -630,13 +630,13 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
     expect(labelsOf(steps)).not.toContain("test");
   });
 
-  // An empty array is a table with no suite in it. Nothing here refuses that — `selectSteps` does,
+  // An empty array is a table with no suite in it. Nothing here refuses that — `selectStepRuns` does,
   // and only for a run narrowed to a label the table no longer carries.
   it("emits no test row at all for an empty testSets", () => {
     const tiers = appSteps({ testSets: [] });
 
-    expect(labelsOf(declaredSteps(tiers)).filter((label) => label.startsWith("test"))).toEqual([]);
-    expect(selectSteps(resolved(tiers), { tier: "static", only: ["test"] })).toMatchObject({ ok: false });
+    expect(labelsOf(flattenStepTiers(tiers)).filter((label) => label.startsWith("test"))).toEqual([]);
+    expect(selectStepRuns(resolved(tiers), { tier: "static", only: ["test"] })).toMatchObject({ ok: false });
   });
 
   it("leaves a label colliding with another row to resolveTiers, which refuses the whole table", () => {
@@ -647,7 +647,7 @@ describe("cloudflareWorkerSteps() — the test rows", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
+describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
   const SSR = { clientDirs: ["src/ui/client"], sources: ["src/"], entryPoints: ["mount.ts"] };
   const CONTRAST = { cssDir: "src/assets", tokenFiles: ["src/assets/tokens.css"], mappingFile: "src/assets/theme.css", pairs: [], criteria: {} };
   const IMPORT = { guarded: ["src/showcase"] };
@@ -780,7 +780,7 @@ describe("cloudflareWorkerSteps() — the opt-in check rows", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the client-boundary row", () => {
+describe("createCloudflareWorkerSteps() — the client-boundary row", () => {
   const SSR = { clientDirs: ["src/ui/client"], sources: ["src/"], entryPoints: ["mount.ts"] };
   const SSR_SERVER = { ...SSR, serverDirs: ["src/app"] };
   const CLIENT_TREE = { "src/app/config.ts": "export const SECRET = 1;\n", "src/ui/client/util.ts": "export const util = 1;\n" };
@@ -828,7 +828,7 @@ describe("cloudflareWorkerSteps() — the client-boundary row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the vendor-boundary row", () => {
+describe("createCloudflareWorkerSteps() — the vendor-boundary row", () => {
   const VENDOR = "src/vendor";
   const VENDOR_TREE = {
     "src/app/x.ts": "export const x = 1;\n",
@@ -929,7 +929,7 @@ describe("cloudflareWorkerSteps() — the vendor-boundary row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the design rows", () => {
+describe("createCloudflareWorkerSteps() — the design rows", () => {
   it("emits four rows before test when no cssDir is given", () => {
     const labels = labelsOf(workerRows({ design: { stylesheet: "src/assets/tailwind.css" } }));
 
@@ -1039,7 +1039,7 @@ async function classOrderResult(options: Parameters<typeof appSteps>[0]): Promis
   return (await step.run("static")).ok;
 }
 
-describe("cloudflareWorkerSteps() — the generated-type commands", () => {
+describe("createCloudflareWorkerSteps() — the generated-type commands", () => {
   it("creates `.types/` in a root that has none, as a fresh clone does, and writes the runtime types there", () => {
     const root = gateFixtureRoot({ "wrangler.jsonc": '{ "name": "fixture", "compatibility_date": "2026-01-01" }\n' }, "forge-presets-");
     try {
@@ -1103,11 +1103,11 @@ describe("cloudflareWorkerSteps() — the generated-type commands", () => {
 
   it("accepts the table for a project whose `.types/` holds only gitignored output, running validate-generated-types on every change", () => {
     const tiers = appSteps();
-    const step = declaredSteps(tiers).find((row) => row.label === "validate-generated-types");
+    const step = flattenStepTiers(tiers).find((row) => row.label === "validate-generated-types");
 
     expect(step?.watches).toBeUndefined();
     expect(
-      selectSteps(resolved(tiers), {
+      selectStepRuns(resolved(tiers), {
         tier: "unit",
         files: ["src/worker.ts", "tests/worker.test.ts", "config/steps.config.ts", "wrangler.jsonc", ".gitignore"],
       }),
@@ -1263,9 +1263,9 @@ describe("cloudflareWorkerSteps() — the generated-type commands", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — options", () => {
+describe("createCloudflareWorkerSteps() — options", () => {
   it("refuses to build a table with no root stated and none to derive, rather than defaulting to the working directory", () => {
-    expect(() => cloudflareWorkerSteps()).toThrow("Cannot determine the application root");
+    expect(() => createCloudflareWorkerSteps()).toThrow("Cannot determine the application root");
   });
 
   it("emits validate-config-files by default and drops it under configFiles: false, for an app keeping no `config/`", () => {
@@ -1315,7 +1315,7 @@ describe("cloudflareWorkerSteps() — options", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the type-aware lint row", () => {
+describe("createCloudflareWorkerSteps() — the type-aware lint row", () => {
   it("emits lint:types on the static tier, immediately after format", () => {
     const steps = workerRows({ sources: ["src/", "tests/"] });
     const row = steps.find((step) => step.label === "lint:types");
@@ -1348,7 +1348,7 @@ describe("cloudflareWorkerSteps() — the type-aware lint row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the markdown row", () => {
+describe("createCloudflareWorkerSteps() — the markdown row", () => {
   it("emits validate-markdown on the static tier, between format and lint:types", () => {
     const steps = workerRows({ markdown: { sources: ["docs"] } });
 
@@ -1387,7 +1387,7 @@ describe("cloudflareWorkerSteps() — the markdown row", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the warden step", () => {
+describe("createCloudflareWorkerSteps() — the warden step", () => {
   // The argv is published contract: a sibling's gate invokes exactly these words.
   it("emits `warden sync --check` after format, with the sync itself as its fixer", () => {
     const steps = workerRows({ warden: true });
@@ -1447,7 +1447,7 @@ function fileAndCommand(result: CheckResult): [boolean, (string | undefined)[][]
   return [result.ok, result.findings.map((finding) => [finding.file, finding.detail?.at(-1)])];
 }
 
-describe("cloudflareWorkerSteps() — the env-schema row", () => {
+describe("createCloudflareWorkerSteps() — the env-schema row", () => {
   it("fails a var renamed in wrangler.jsonc, naming the schema file and the regenerate command, and passes after its fix", async () => {
     const root = envRoot({ "wrangler.jsonc": SECRETS_WRANGLER });
     const row = envSchemaRow({ root });
@@ -1640,7 +1640,7 @@ describe("cloudflareWorkerSteps() — the env-schema row", () => {
   }
 });
 
-describe("cloudflareWorkerSteps() — fixers", () => {
+describe("createCloudflareWorkerSteps() — fixers", () => {
   // `lint` before `format`: under `--fix` the formatter must write last and own the final layout.
   it("gives the env-schema row the only fixer that rewrites a generated file, so --fix never rewrites generated types", () => {
     const fixable = workerRows({ assetConfig: "src/assets/config.ts" }).filter((step) => step.fix !== undefined);
@@ -1649,7 +1649,7 @@ describe("cloudflareWorkerSteps() — fixers", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — watches", () => {
+describe("createCloudflareWorkerSteps() — watches", () => {
   const watchesOf = (steps: readonly Step[]): Record<string, readonly string[] | undefined> =>
     Object.fromEntries(steps.map((step) => [step.label, step.watches]));
 
@@ -1750,7 +1750,7 @@ describe("cloudflareWorkerSteps() — watches", () => {
 
   it("gives the features import-boundary row the watches the plain row derives for the same config", () => {
     const featured = workerRows({ importBoundary: { guarded: ["src/showcase"], features: true } });
-    const plain = importBoundaryStep({ root: "/nowhere", guarded: ["src/showcase"] });
+    const plain = createImportBoundaryStep({ root: "/nowhere", guarded: ["src/showcase"] });
 
     expect(featured.find((step) => step.label === "validate-import-boundary")?.watches).toEqual(plain.watches);
     expect(watchesOf(workerRows({ importBoundary: { guarded: ["src/showcase"] } }))["validate-import-boundary"]).toEqual(plain.watches);
@@ -1759,7 +1759,7 @@ describe("cloudflareWorkerSteps() — watches", () => {
 
 const PKG = { name: "@scope/pkg", version: "1.2.3", exports: { ".": "./src/mod.ts" }, files: ["src"] };
 
-describe("forgeChecks() — shape", () => {
+describe("createLibrarySteps() — shape", () => {
   it("emits the library order, generation-free and typecheck-first", () => {
     expect(labelsOf(libraryRows({ root: "/nowhere", pkg: PKG }))).toEqual([
       "typecheck",
@@ -1774,7 +1774,7 @@ describe("forgeChecks() — shape", () => {
   });
 
   it("holds back only the test row, so every check it emits is a static-run assurance", () => {
-    const tiers = forgeChecks({ root: "/nowhere", pkg: PKG });
+    const tiers = createLibrarySteps({ root: "/nowhere", pkg: PKG });
 
     expect(entriesOf(tiers.static)).toEqual([
       "typecheck",
@@ -1789,13 +1789,13 @@ describe("forgeChecks() — shape", () => {
   });
 
   it("declares no runtime or scheduled tier, so both run as unit", () => {
-    const table = resolved(forgeChecks({ root: "/nowhere", pkg: PKG }));
+    const table = resolved(createLibrarySteps({ root: "/nowhere", pkg: PKG }));
 
     expect([table.runtime?.from, table.scheduled?.from]).toEqual(["unit", "unit"]);
   });
 
   it("opens each tier above static with the whole tier below it, in its order", () => {
-    expect(rampOf(forgeChecks({ root: "/nowhere", pkg: PKG }))).toEqual([true, true, true]);
+    expect(rampOf(createLibrarySteps({ root: "/nowhere", pkg: PKG }))).toEqual([true, true, true]);
   });
 
   it("omits the checks carrying project-specific policy, which a table must name explicitly", () => {
@@ -1812,7 +1812,7 @@ describe("forgeChecks() — shape", () => {
   });
 });
 
-describe("forgeChecks() — watches", () => {
+describe("createLibrarySteps() — watches", () => {
   it("derives the path-bounded rows and leaves typecheck, test and exports undeclared", () => {
     const steps = libraryRows({ root: "/nowhere", pkg: PKG });
 
@@ -1821,7 +1821,7 @@ describe("forgeChecks() — watches", () => {
   });
 });
 
-describe("forgeChecks() — options", () => {
+describe("createLibrarySteps() — options", () => {
   it("emits validate-config-files by default and drops it under configFiles: false, for a library keeping no `config/`", () => {
     const has = (configFiles?: boolean) =>
       labelsOf(libraryRows({ root: "/nowhere", pkg: PKG, ...(configFiles === undefined ? {} : { configFiles }) })).includes(
@@ -1854,12 +1854,12 @@ describe("forgeChecks() — options", () => {
   });
 });
 
-describe("appContrast()", () => {
+describe("createAppContrastConfig()", () => {
   const FORGE_CSS = "src/ui/assets/css";
   const ROOT = join(import.meta.dir, "../../..");
 
   it("cascades forge's three token files before the application's, and maps through forge's base", () => {
-    const contrast = appContrast({ root: ROOT, cssDir: "src/assets/css", tokenFiles: ["src/assets/css/custom.css"] });
+    const contrast = createAppContrastConfig({ root: ROOT, cssDir: "src/assets/css", tokenFiles: ["src/assets/css/custom.css"] });
 
     expect(contrast.cssDir).toBe("src/assets/css");
     expect(contrast.tokenFiles).toEqual([
@@ -1874,28 +1874,28 @@ describe("appContrast()", () => {
 
   it("measures forge's pairs and floors, then the application's own pairs after them", () => {
     const own = { ...(CONTRAST_PAIRS[0] as (typeof CONTRAST_PAIRS)[number]), token: "--section" };
-    const contrast = appContrast({ root: ROOT, cssDir: "src/assets/css", tokenFiles: [], pairs: [own] });
+    const contrast = createAppContrastConfig({ root: ROOT, cssDir: "src/assets/css", tokenFiles: [], pairs: [own] });
 
     expect(contrast.pairs).toEqual([...CONTRAST_PAIRS, own]);
     expect(contrast.criteria).toBe(CRITERION);
   });
 
   it("addresses forge's files from the application root, wherever forge is installed", () => {
-    const contrast = appContrast({ root: join(ROOT, "src/app"), cssDir: "x", tokenFiles: [] });
+    const contrast = createAppContrastConfig({ root: join(ROOT, "src/app"), cssDir: "x", tokenFiles: [] });
 
     expect(contrast.mappingFile).toBe("../ui/assets/css/theme-base.css");
   });
 
   it("resolves Tailwind's palette only when asked, and carries `accepted` only when given", () => {
-    const contrast = appContrast({ root: ROOT, cssDir: "x", tokenFiles: [] });
+    const contrast = createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [] });
 
     expect(existsSync(contrast.palettePath?.() ?? "")).toBe(true);
     expect(contrast).not.toHaveProperty("accepted");
-    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], accepted: [] }).accepted).toEqual([]);
+    expect(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [], accepted: [] }).accepted).toEqual([]);
   });
 
   it("keeps every default when no mapping, criteria or pair replacement is stated", () => {
-    const { palettePath, ...contrast } = appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], pairs: [] });
+    const { palettePath, ...contrast } = createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], pairs: [] });
 
     expect(contrast).toEqual({
       cssDir: "x",
@@ -1908,24 +1908,27 @@ describe("appContrast()", () => {
   });
 
   it("maps through the application's own file when `mappingFile` is given, leaving the token cascade alone", () => {
-    const contrast = appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], mappingFile: "src/assets/tailwind.css" });
+    const contrast = createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"], mappingFile: "src/assets/tailwind.css" });
 
     expect(contrast.mappingFile).toBe("src/assets/tailwind.css");
-    expect(contrast.tokenFiles).toEqual(appContrast({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"] }).tokenFiles);
+    expect(contrast.tokenFiles).toEqual(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: ["y.css"] }).tokenFiles);
   });
 
   it("measures against the application's floors alone when `criteria` is given", () => {
     const criteria = { "1.4.3": { floor: 7, name: "Contrast (Enhanced)" } };
 
-    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], criteria }).criteria).toBe(criteria);
+    expect(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [], criteria }).criteria).toBe(criteria);
   });
 
   it("measures only the application's pairs under `replacePairs`, and forge's alone when it states none", () => {
     const own = { ...(CONTRAST_PAIRS[0] as (typeof CONTRAST_PAIRS)[number]), token: "--section" };
 
-    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: true }).pairs).toEqual([own]);
-    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], replacePairs: true }).pairs).toEqual([]);
-    expect(appContrast({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: false }).pairs).toEqual([...CONTRAST_PAIRS, own]);
+    expect(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: true }).pairs).toEqual([own]);
+    expect(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [], replacePairs: true }).pairs).toEqual([]);
+    expect(createAppContrastConfig({ root: ROOT, cssDir: "x", tokenFiles: [], pairs: [own], replacePairs: false }).pairs).toEqual([
+      ...CONTRAST_PAIRS,
+      own,
+    ]);
   });
 
   it("expresses an application's own mapping layer, pairs and floors as the raw row it replaces", () => {
@@ -1953,7 +1956,7 @@ describe("appContrast()", () => {
       accepted,
     };
 
-    const { palettePath, ...built } = appContrast({
+    const { palettePath, ...built } = createAppContrastConfig({
       root: ROOT,
       cssDir: "src/assets",
       tokenFiles: ["src/assets/tailwind.css"],
@@ -1969,7 +1972,7 @@ describe("appContrast()", () => {
   });
 });
 
-describe("cloudflareWorkerSteps() — the declared-imports row and the Playwright config", () => {
+describe("createCloudflareWorkerSteps() — the declared-imports row and the Playwright config", () => {
   const PLAYWRIGHT_CONFIG = 'import { defineConfig } from "@playwright/test";\n\nexport default defineConfig({});\n';
   const UNDECLARED = "`@playwright/test` is imported but `package.json` does not declare it, so it resolves only as another package's dependency";
 
@@ -2020,7 +2023,7 @@ describe("cloudflareWorkerSteps() — the declared-imports row and the Playwrigh
   });
 });
 
-describe("cloudflareWorkerSteps() — the secrets rows", () => {
+describe("createCloudflareWorkerSteps() — the secrets rows", () => {
   const SECRETS_LABELS = ["validate-secrets-config", "validate-stray-secret-files", "validate-secrets-boundary"];
   const DEFINE_SECRETS = join(import.meta.dir, "../../config/secrets.ts");
   const DECLARATION = `import { defineSecrets } from ${JSON.stringify(DEFINE_SECRETS)};

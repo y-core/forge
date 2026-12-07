@@ -39,7 +39,7 @@ export async function openAtRestUnder(
   frame: Uint8Array<ArrayBuffer>,
 ): Promise<Result<AtRestOpened, AtRestRefusal>> {
   assertAtRestBinding("openAtRest", binding);
-  const kid = atRestKeyId(frame);
+  const kid = deriveAtRestKeyId(frame);
   if (kid === undefined) return err("unopenable");
   const key = resolveKeyRingKey(ring, { domain, kid, purpose: binding.purpose }, "aead");
   if (!key) return err("no-key");
@@ -48,7 +48,7 @@ export async function openAtRestUnder(
 }
 
 /** Reads the key id a frame names without a ring, trusting nothing else about it. @public */
-export function atRestKeyId(frame: Uint8Array<ArrayBuffer>): string | undefined {
+export function deriveAtRestKeyId(frame: Uint8Array<ArrayBuffer>): string | undefined {
   return frame.byteLength < HEADER_BYTES + AEAD_TAG_BYTES ? undefined : base64urlEncode(frame.subarray(0, KEY_RING_KID_BYTES));
 }
 

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
 import { fieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
@@ -36,7 +36,7 @@ export const Toggle: FC<ToggleProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  <label data-slot='toggle' {...presentationAttrs({ size })} class={cn(buttonBox({ size }), TOGGLE_PAINT, cls)}>
+  <label data-slot='toggle' {...createPresentationAttrs({ size })} class={cn(buttonBox({ size }), TOGGLE_PAINT, cls)}>
     {/* `sr-only`, not `hidden`: the input has to stay focusable and stay in the form's submission. */}
     <input
       data-slot={slotToken("toggle-input", inherited)}

@@ -17,7 +17,7 @@ import { bytesToHex } from "../../crypto/primitives/mod";
 import { requestLog } from "../../logging/request-logger";
 import { ok } from "../../result/result";
 import { createOriginProtection } from "../../security/cop";
-import { routeKeySuffix } from "../../security/rate-limit";
+import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { createRefusalAnswer } from "../../security/refusal";
 import { requestIdCtx } from "../../security/request-id";
 import type { RateLimit, RateLimitOptions } from "../../security/types";
@@ -25,7 +25,7 @@ import { createAnonymousSession } from "../../session/anonymous";
 import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
-import { fakeAuthD1 } from "../../testing/auth-fakes";
+import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { createTestContext, nullLogger } from "../../testing/context";
 import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
@@ -67,7 +67,7 @@ import {
   markAuthStepUp,
   NO_SESSION,
 } from "./identity";
-import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, AUTH_ROUTE_GROUPS, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
 import type { AuthGuardChainOptions, AuthIdentity, AuthRequestServicesResolver } from "./types";
@@ -153,7 +153,11 @@ const satisfied = perRequest(fakeFactors({ status: "satisfied" }));
 
 const stepUpOwed = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
 
-const enrolment = { enrolmentPaths: authEnrolmentPaths(paths.auth), stepUpPath: paths.auth.verify.show(), settledPath: paths.account.passkeys() };
+const enrolment = {
+  enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+  stepUpPath: paths.auth.verify.show(),
+  settledPath: paths.account.passkeys(),
+};
 
 // `satisfied` by default, so a test about the identity says nothing about the factor policy: the
 // tests that are about an owed step-up pass their own registry.
@@ -233,7 +237,7 @@ describe("requireAuth", () => {
     expect({ ...locationOf(res), redirect: res.headers.get("hx-redirect") }).toEqual({ status: 204, location: null, redirect: "/auth/signin" });
   });
 
-  it("varies the HX-Redirect answer and the plain redirect to sign-in on HX-Request", async () => {
+  it("varies the HX-Redirect answer on HX-Request and the HX-Current-URL it read, the plain redirect on HX-Request", async () => {
     const app = guardedApp([requireAuth(guardOptions(fakeSessions([])))]);
     const answers = await Promise.all(
       [{ "HX-Request": "true" }, {}].map(async (headers) => {
@@ -242,7 +246,7 @@ describe("requireAuth", () => {
       }),
     );
     expect(answers).toEqual([
-      { status: 204, vary: "hx-request" },
+      { status: 204, vary: "hx-request, hx-current-url" },
       { status: 302, vary: "hx-request" },
     ]);
   });
@@ -252,7 +256,12 @@ describe("requireAuth", () => {
     const res = await app.request("/admin/users", {
       headers: { "HX-Request": "true", "HX-Current-URL": "http://localhost/account/passkeys?tab=all" },
     });
-    expect(hxAnswerOf(res)).toEqual({ status: 204, location: null, redirect: "/auth/signin?next=%2Faccount%2Fpasskeys%3Ftab%3Dall" });
+    expect({ ...hxAnswerOf(res), vary: res.headers.get("vary") }).toEqual({
+      status: 204,
+      location: null,
+      redirect: "/auth/signin?next=%2Faccount%2Fpasskeys%3Ftab%3Dall",
+      vary: "hx-request, hx-current-url",
+    });
   });
 
   it("records the page an htmx mutation was sent from, which the visitor can arrive back at by GET", async () => {
@@ -489,7 +498,7 @@ async function statementsOfSignedInRequest(
   request: { readonly method?: "GET" | "POST"; readonly signedIn?: boolean } = {},
 ): Promise<{ readonly status: number; readonly statements: string[] }> {
   const userId = "018f0000-0000-7000-8000-000000000001";
-  const db = fakeAuthD1([{ id: userId, email: "ada@example.test", isAdmin: true, factors: [{ kind: "totp-app" }] }]);
+  const db = createFakeAuthD1([{ id: userId, email: "ada@example.test", isAdmin: true, factors: [{ kind: "totp-app" }] }]);
   const client = createD1Client(db as never);
   const sessions = createAuthSessionStore(client);
   const factors = fakeFactorRegistry(["totp-app"], [], createFactorStore(client));
@@ -2232,7 +2241,7 @@ describe("createAuthGuards", () => {
     });
 
     it("keys an inheriting child of a parent already keyed per route by `<ip>:<pattern>`, never the pattern twice", async () => {
-      expect(await spent({ auth: { binding: "LIMITER", keySuffix: routeKeySuffix } }, ["/r/home", "/r/verify/b/42"])).toEqual([
+      expect(await spent({ auth: { binding: "LIMITER", keySuffix: deriveRouteKeySuffix } }, ["/r/home", "/r/verify/b/42"])).toEqual([
         "LIMITER 203.0.113.7:/r/home",
         "LIMITER 203.0.113.7:/r/verify/b/:id",
       ]);
@@ -2505,7 +2514,7 @@ describe("createAuthGuards", () => {
     function servicesLasting(absoluteLifetimeMs?: number): AuthRequestServicesResolver {
       return createAuthRequestServices({
         auth: { ring: () => importAuthKeyRing(["d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65"]) },
-        db: () => createD1Client(fakeAuthD1([]) as never),
+        db: () => createD1Client(createFakeAuthD1([]) as never),
         notifier: () => ({ send: () => Promise.resolve(ok()) }),
         defer: () => () => {},
         confirmUrl: (_c, token) => `https://app.example.com/confirm?t=${token}`,

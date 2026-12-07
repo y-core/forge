@@ -7,7 +7,7 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { Table } from "./table";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfNode, PdfTextNode } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -15,7 +15,7 @@ const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700
 function textOf(content: PdfContent): PdfTextNode[] {
   const cursor = createCursor(undefined);
   cursor.newPage();
-  for (const element of toPdfElements(content)) place(cursor, element, MEASURE);
+  for (const element of convertToPdfElements(content)) place(cursor, element, MEASURE);
   return (cursor.pages.at(-1)?.nodes ?? []).filter((node: PdfNode): node is PdfTextNode => node.kind === "text");
 }
 

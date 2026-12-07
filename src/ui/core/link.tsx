@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { LinkProps } from "./types";
 import { cloneAsChild, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -35,14 +35,14 @@ export const Link: FC<LinkProps> = ({
     return cloneAsChild(children, {
       slot,
       class: className,
-      props: { ...presentationAttrs({ tone }), "data-decoration": decoration, ...rest },
+      props: { ...createPresentationAttrs({ tone }), "data-decoration": decoration, ...rest },
       message:
         "Link with asChild requires exactly one JSX element child (e.g. an <a> from a router); received a string, number, fragment, array, or empty child instead.",
     }) as ReturnType<FC<LinkProps>>;
   }
 
   return (
-    <a data-slot={slot} {...presentationAttrs({ tone })} data-decoration={decoration} class={className} {...rest}>
+    <a data-slot={slot} {...createPresentationAttrs({ tone })} data-decoration={decoration} class={className} {...rest}>
       {children}
     </a>
   );

@@ -2,7 +2,7 @@ import type { Middleware } from "@remix-run/fetch-router";
 
 import { admitsAbsentLimiter } from "#relax/rate-limit";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { getAppContext } from "../context/types";
@@ -11,7 +11,7 @@ import { cfHeadersTrustedCtx } from "./request-id";
 import type { RateLimit, RateLimitCheck, RateLimitOptions, RateLimitTable, RelaxAbsentLimiter } from "./types";
 
 /** The rate-limit windows the chain declared, published for every limit on the request to check its binding name against. @internal */
-export const rateLimitsCtx = contextVar<RateLimitTable>("rateLimits");
+export const rateLimitsCtx = createContextVar<RateLimitTable>("rateLimits");
 
 function defaultKey(c: AppContext<object>): string {
   if (cfHeadersTrustedCtx.getOptional(c) !== true) {
@@ -31,7 +31,7 @@ export function createRateLimiter<Bindings = Record<string, unknown>>(options: R
 }
 
 /** A `keySuffix` that keys per route rather than per URL: the matched pattern source, or one constant for every request no route matches. @public */
-export function routeKeySuffix<Bindings>(c: AppContext<Bindings>): string {
+export function deriveRouteKeySuffix<Bindings>(c: AppContext<Bindings>): string {
   return matchedRoutePattern.getOptional(c) ?? "<unmatched>";
 }
 

@@ -1,5 +1,5 @@
 import { scanDefinition } from "./definition";
-import { createLineIndex, isSpaceOrTab, lineAtOffset, normalizeLabel } from "./source";
+import { createLineIndex, isSpaceOrTab, findLineAtOffset, normalizeLabel } from "./source";
 import type {
   MarkdownAlign,
   MarkdownBlock,
@@ -976,7 +976,7 @@ export function scanBlocks(source: string): MarkdownDocument {
   const document = scanContainers(source, definitions, footnoteDefinitions, 0, neutralStarts);
   const lineStarts = createLineIndex(source);
   const units: MarkdownUnit[] = collectUnits(document).map(({ node, list, interrupting }, index) => {
-    const line = index === 0 ? 1 : lineAtOffset(lineStarts, node.start);
+    const line = index === 0 ? 1 : findLineAtOffset(lineStarts, node.start);
     return { start: index === 0 ? 0 : (lineStarts[line - 1] ?? 0), end: source.length, neutral: false, line, node, list, interrupting };
   });
   markNeutral(units, neutralStarts);

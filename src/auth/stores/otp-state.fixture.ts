@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client } from "../../storage/db/types";
-import { uuidToBytes } from "../../storage/db/uuid";
+import { convertUuidToBytes } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { openBunD1 } from "../../testing/d1/bun";
 import type { TestD1 } from "../../testing/d1/bun";
@@ -31,7 +31,7 @@ export async function openAuthSqlite(): Promise<AuthSqlite> {
       const email = `${userId}@example.test`;
       await d1.binding
         .prepare("INSERT INTO auth_users (id, email, email_key, created_at, updated_at) VALUES (?, ?, ?, 0, 0)")
-        .bind(uuidToBytes(userId), email, email)
+        .bind(convertUuidToBytes(userId), email, email)
         .run();
     },
     async dispose() {

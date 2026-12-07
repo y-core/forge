@@ -43,7 +43,7 @@ export function createAuthPaths<routes extends RouteMap>(routeMap: routes): Auth
 // Total over the kinds a user enrols in deliberately — email-OTP's enrolment is a verified address
 // and has no page — so a chain wired from this cannot own an enrolment it has nowhere to send.
 /** Every enrolment page `defineAuthRoutes` mounts, keyed by the factor kind it enrols. @public */
-export function authEnrolmentPaths(paths: AuthEntryPaths): AuthEnrolmentPaths {
+export function listAuthEnrolmentPaths(paths: AuthEntryPaths): AuthEnrolmentPaths {
   return { kinds: { passkey: paths.enrol.passkey(), "totp-app": paths.enrol.totp() } };
 }
 

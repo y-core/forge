@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
 import type { JsxCheckConfig } from "./types";
@@ -20,21 +20,21 @@ export function validateJsxSource(file: string, source: string, pragmas: readonl
   const missing = pragmas.filter((pragma) => !source.includes(pragma));
   if (missing.length === 0) return [];
 
-  return [fail("JSX contract violated", { file, detail: missing.map((pragma) => `missing: /** ${pragma} */`) })];
+  return [createFailure("JSX contract violated", { file, detail: missing.map((pragma) => `missing: /** ${pragma} */`) })];
 }
 
 /** Walk the configured sources and judge every `.tsx` file in them. @public */
 export function checkJsx(config: JsxCheckConfig): CheckResult {
   const pragmas = config.pragmas ?? DEFAULT_PRAGMAS;
   const files = resolveJsxSources(config);
-  if (files.length === 0) return scannedNothing(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no \`.tsx\` file`, "jsx");
+  if (files.length === 0) return createEmptyScanResult(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no \`.tsx\` file`, "jsx");
   const unresolved = unresolvedSourceEntries(config.root, config.sources ?? ["src"]);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const findings = files.flatMap((file) => validateJsxSource(relative(config.root, file), readFileSync(file, "utf-8"), pragmas));
 
   if (findings.length > 0) {
-    findings.push(fail("Each shipped .tsx file must carry every JSX pragma line."));
+    findings.push(createFailure("Each shipped .tsx file must carry every JSX pragma line."));
   }
 
   return checkResult(findings, `${files.length} .tsx files carry every JSX pragma.`);

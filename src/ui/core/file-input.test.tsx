@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { FileInput } from "./file-input";
 
@@ -14,22 +14,22 @@ describe("FileInput", () => {
   });
 
   it("stamps its type and size as attributes, so a variant is readable without reading a class list", async () => {
-    expect(attrsOf(await render(<FileInput />))).toEqual({ type: "file", "data-slot": "file-input", "data-size": "md" });
+    expect(readAttributes(await render(<FileInput />))).toEqual({ type: "file", "data-slot": "file-input", "data-size": "md" });
   });
 
   it("names the size it was given on the attribute a stylesheet and a reader both key on", async () => {
-    expect(attrsOf(await render(<FileInput size='lg' />))).toEqual({ type: "file", "data-slot": "file-input", "data-size": "lg" });
+    expect(readAttributes(await render(<FileInput size='lg' />))).toEqual({ type: "file", "data-slot": "file-input", "data-size": "lg" });
   });
 
   it("exchanges the control height and type step at lg rather than stacking a second pair", async () => {
-    expect(variantClasses(await render(<FileInput size='lg' />), await render(<FileInput />))).toEqual({
+    expect(diffClasses(await render(<FileInput size='lg' />), await render(<FileInput />))).toEqual({
       added: ["h-control-lg", "text-base"],
       dropped: ["h-control-md", "text-sm"],
     });
   });
 
   it("derives id, name, and aria-describedby from a field descriptor, so a caller wires none of them", async () => {
-    expect(attrsOf(await render(<FileInput field={{ name: "avatar", description: true, error: "Required" }} />))).toEqual({
+    expect(readAttributes(await render(<FileInput field={{ name: "avatar", description: true, error: "Required" }} />))).toEqual({
       type: "file",
       "data-slot": "file-input",
       "data-size": "md",
@@ -41,7 +41,7 @@ describe("FileInput", () => {
   });
 
   it("passes accept, multiple, and required through to the native control", async () => {
-    expect(attrsOf(await render(<FileInput accept='image/png' multiple required />))).toEqual({
+    expect(readAttributes(await render(<FileInput accept='image/png' multiple required />))).toEqual({
       type: "file",
       "data-slot": "file-input",
       "data-size": "md",
@@ -52,13 +52,13 @@ describe("FileInput", () => {
   });
 
   it("keeps state-invalid when a caller's own ring would once have evicted it, leaving a control that announced aria-invalid while looking valid", async () => {
-    expect(variantClasses(await render(<FileInput class='ring-primary' />), await render(<FileInput />))).toEqual({
+    expect(diffClasses(await render(<FileInput class='ring-primary' />), await render(<FileInput />))).toEqual({
       added: ["ring-primary"],
       dropped: [],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<FileInput class='ring-primary' />)).at(-1)).toBe("ring-primary");
+    expect(readClasses(await render(<FileInput class='ring-primary' />)).at(-1)).toBe("ring-primary");
   });
 });

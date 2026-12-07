@@ -25,7 +25,7 @@ audience: consumer
 - §2 createSecurityHeaders and CSP nonce: the header factory and its nonce contract
 - §2a createSecurityHeaders factory pattern: per-request nonce, queued headers
 - §2c mergeSecurityHeaders for dev/prod split: layering the live-reload hash from a dev-only module
-- §2d getNonce and automatic URL sanitization: reading the nonce; `safeUrl` at render time
+- §2d getNonce and automatic URL sanitization: reading the nonce; `sanitizeUrl` at render time
 - §2e Default header set: which headers are emitted, which are opt-in, and which are a route concern
 - §2f createRouteSecurityHeaders and the handler-set CSP: why a response's own CSP combines with the app's, and how a route loosens it instead
 - §2g Trusted types and htmx — the forge-htmx policy: the name to list, why a pass-through policy is acceptable, how it fails closed, and what
@@ -68,7 +68,7 @@ These symbols are often looked for in `security` but live elsewhere:
 | Looked for here | Actually in |
 | --- | --- |
 | `timingSafeEqual` / `timingSafeEqualBytes` | internal `src/crypto/primitives/` (`@internal`) |
-| `createCsrfMintStage`, `mintCsrf` | `@y-core/forge/form` |
+| `createCsrfMintStage`, `issueCsrfToken` | `@y-core/forge/form` |
 | `createSessionMiddleware` | `@y-core/forge/session` |
 | `isHxRequest` | `@y-core/forge/render/htmx` — a UX hint, not a boundary ([`HTMX.md`][h-7] §7) |
 
@@ -122,13 +122,13 @@ the hash ([`NAMESPACES.md`][n-5i] §5i).
 `createSecurityHeaders` sits relative to a nonce consumer is [`ROUTING_AND_MIDDLEWARE.md`][ram-3d] §3d's.
 
 **URL attributes in JSX are sanitized automatically at render time.** The renderer routes each attribute in `URL_ATTRS`
-(`src/render/jsx/render-to-string.ts`) through `safeUrl` (`@y-core/forge/html`), which admits an allow-list of schemes and collapses everything else
-— `javascript:`, `vbscript:`, `data:` — to `"#"`. **`<object data>` is in that set, and the values an SVG `<set>` or `<animate>` writes into `href`
-or `xlink:href` take the same pass** — `to`, `from` and each `;`-separated entry of `values` — so a `javascript:` pseudo-URL in either is
+(`src/render/jsx/render-to-string.ts`) through `sanitizeUrl` (`@y-core/forge/html`), which admits an allow-list of schemes and collapses everything
+else — `javascript:`, `vbscript:`, `data:` — to `"#"`. **`<object data>` is in that set, and the values an SVG `<set>` or `<animate>` writes into
+`href` or `xlink:href` take the same pass** — `to`, `from` and each `;`-separated entry of `values` — so a `javascript:` pseudo-URL in either is
 neutralized by the renderer, not left to `object-src` or to the animation. Before matching the scheme it strips control characters and whitespace,
 so `java\tscript:` and a leading-newline variant are caught. **It does not decode HTML entities**, and has no reason to: the same pass escapes the
-value, so an entity-encoded payload is emitted with its `&` escaped and never re-decodes into a scheme in the browser. `safeUrl` picks the scheme;
-escaping is what closes the entity route.
+value, so an entity-encoded payload is emitted with its `&` escaped and never re-decodes into a scheme in the browser. `sanitizeUrl` picks the
+scheme; escaping is what closes the entity route.
 
 <!-- rule:forge-safe-url-renderer-only --> Together they are the render-layer complement to the nonce: a user-controlled URL cannot become script
 execution even if it reaches an attribute.
@@ -475,7 +475,7 @@ behind the group's. The bearer-token limit behind `requireBearer` is this case.
 **`methods?: readonly string[]` filters what a limit counts**, every method by default, so a `GET` flood is counted unless the app says otherwise.
 
 **A nested auth group inherits its parent's limit, keyed per route.** `createAuthGuards({ rateLimit })` gives a keyless group the nearest keyed
-ancestor's options with the route pattern appended (`routeKeySuffix`), so routes never share a budget and a request never spends two. `false`
+ancestor's options with the route pattern appended (`deriveRouteKeySuffix`), so routes never share a budget and a request never spends two. `false`
 opts out; a group with a route and no keyed ancestor still throws.
 
 **The entry points, each with one job:** raw `createRateLimiter` for a route or guard step; a guard group's `rateLimit`;

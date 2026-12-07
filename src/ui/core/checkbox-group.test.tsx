@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { CheckboxGroup } from "./checkbox-group";
 
@@ -37,7 +37,7 @@ describe("CheckboxGroup", () => {
 describe("CheckboxGroup — aria-describedby names only what renders", () => {
   it("a group with no description emits no aria-describedby at all", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <CheckboxGroup name='toppings'>
             <CheckboxGroup.Item name='toppings' value='cheese'>
@@ -56,8 +56,8 @@ describe("CheckboxGroup — aria-describedby names only what renders", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrsOf(html)).toEqual({ ...ROOT, "aria-describedby": "field-toppings-description" });
-    expect(attrsOf(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-toppings-description" });
+    expect(readAttributes(html)).toEqual({ ...ROOT, "aria-describedby": "field-toppings-description" });
+    expect(readAttributes(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-toppings-description" });
   });
 
   it("an invalid group with no description names the error alone, and the error claims no live-region role", async () => {
@@ -67,8 +67,8 @@ describe("CheckboxGroup — aria-describedby names only what renders", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrsOf(html)).toEqual({ ...ROOT, "aria-describedby": "field-toppings-error", "data-invalid": "" });
-    expect(attrsOf(html, ERROR)).toEqual({ "data-slot": "field-error", id: "field-toppings-error" });
+    expect(readAttributes(html)).toEqual({ ...ROOT, "aria-describedby": "field-toppings-error", "data-invalid": "" });
+    expect(readAttributes(html, ERROR)).toEqual({ "data-slot": "field-error", id: "field-toppings-error" });
   });
 
   it("an invalid group with a description names both, description first", async () => {
@@ -79,7 +79,7 @@ describe("CheckboxGroup — aria-describedby names only what renders", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrOf(html, "aria-describedby")).toBe("field-toppings-description field-toppings-error");
+    expect(readAttribute(html, "aria-describedby")).toBe("field-toppings-description field-toppings-error");
     expect(idsAndRefs(html)).toEqual(["field-toppings-description", "field-toppings-error", "field-toppings-description", "field-toppings-error"]);
   });
 });
@@ -87,7 +87,7 @@ describe("CheckboxGroup — aria-describedby names only what renders", () => {
 describe("CheckboxGroup — a name must be a single id token", () => {
   it("an item value containing a space declares no id, while the value itself passes through verbatim", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <CheckboxGroup name='pets'>
             <CheckboxGroup.Item name='pets' value='a b'>
@@ -109,7 +109,7 @@ describe("CheckboxGroup — a name must be a single id token", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrsOf(html, INPUT)).toEqual({ ...ITEM, name: "fav pet", value: "cat" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...ITEM, name: "fav pet", value: "cat" });
     expect(idsAndRefs(html)).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe("CheckboxGroup — a name must be a single id token", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrsOf(html, INPUT)).toEqual({ ...ITEM, name: "toppings", value: "cheese" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...ITEM, name: "toppings", value: "cheese" });
     expect(idsAndRefs(html)).toEqual([]);
   });
 
@@ -148,8 +148,8 @@ describe("CheckboxGroup — a name must be a single id token", () => {
       </CheckboxGroup>,
     );
 
-    expect(attrsOf(html)).toEqual(ROOT);
-    expect(attrsOf(html, DESCRIPTION)).toEqual({ "data-slot": "field-description" });
+    expect(readAttributes(html)).toEqual(ROOT);
+    expect(readAttributes(html, DESCRIPTION)).toEqual({ "data-slot": "field-description" });
   });
 });
 
@@ -206,14 +206,14 @@ describe("CheckboxGroup — two same-named groups on one page", () => {
 describe("CheckboxGroup — size, invalid and busy", () => {
   it("names the size it was given on the attribute a stylesheet and a reader both key on", async () => {
     expect([
-      attrsOf(await render(<CheckboxGroup name='c' />)),
-      attrsOf(await render(<CheckboxGroup name='c' size='sm' />)),
-      attrsOf(await render(<CheckboxGroup name='c' size='lg' />)),
+      readAttributes(await render(<CheckboxGroup name='c' />)),
+      readAttributes(await render(<CheckboxGroup name='c' size='sm' />)),
+      readAttributes(await render(<CheckboxGroup name='c' size='lg' />)),
     ]).toEqual([ROOT, { ...ROOT, "data-size": "sm" }, { ...ROOT, "data-size": "lg" }]);
   });
 
   it("stamps invalidity for a stylesheet but keeps aria-invalid off, which ARIA 1.2 deprecates on the group role", async () => {
-    expect(attrsOf(await render(<CheckboxGroup name='c' error='Required' />))).toEqual({
+    expect(readAttributes(await render(<CheckboxGroup name='c' error='Required' />))).toEqual({
       ...ROOT,
       "aria-describedby": "field-c-error",
       "data-invalid": "",
@@ -221,11 +221,11 @@ describe("CheckboxGroup — size, invalid and busy", () => {
   });
 
   it("marks busyness for a stylesheet and for assistive technology, since aria-busy is a global state", async () => {
-    expect(attrsOf(await render(<CheckboxGroup name='c' busy />))).toEqual({ ...ROOT, "data-busy": "", "aria-busy": "true" });
+    expect(readAttributes(await render(<CheckboxGroup name='c' busy />))).toEqual({ ...ROOT, "data-busy": "", "aria-busy": "true" });
   });
 
   it("a caller's own aria attribute survives the state spread", async () => {
-    expect(attrsOf(await render(<CheckboxGroup name='c' error='Required' aria-label='Plan' />))).toEqual({
+    expect(readAttributes(await render(<CheckboxGroup name='c' error='Required' aria-label='Plan' />))).toEqual({
       ...ROOT,
       "aria-describedby": "field-c-error",
       "data-invalid": "",
@@ -235,7 +235,7 @@ describe("CheckboxGroup — size, invalid and busy", () => {
 
   it("an Item sizes its own box rather than inheriting the group's", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(<CheckboxGroup.Item name='c' value='a' size='lg' />),
         await render(<CheckboxGroup.Item name='c' value='a' />),
         INPUT,
@@ -244,7 +244,7 @@ describe("CheckboxGroup — size, invalid and busy", () => {
   });
 
   it("an Item carries its own invalid and busy state, where the role does allow the aria", async () => {
-    expect(attrsOf(await render(<CheckboxGroup.Item name='c' value='a' invalid busy />), INPUT)).toEqual({
+    expect(readAttributes(await render(<CheckboxGroup.Item name='c' value='a' invalid busy />), INPUT)).toEqual({
       ...ITEM,
       id: "field-c-a",
       name: "c",
@@ -260,7 +260,7 @@ describe("CheckboxGroup — size, invalid and busy", () => {
 describe("CheckboxGroup — a caller's aria-describedby joins the derived ids rather than replacing them", () => {
   it("lists the caller's id ahead of the description and the error", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <CheckboxGroup name='toppings' description error='x' aria-describedby='hint'>
             <CheckboxGroup.Description name='toppings'>Help</CheckboxGroup.Description>
@@ -274,7 +274,7 @@ describe("CheckboxGroup — a caller's aria-describedby joins the derived ids ra
 
   it("names a derived id the caller already wrote once, in the caller's position", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <CheckboxGroup name='toppings' description error='x' aria-describedby='field-toppings-error'>
             <CheckboxGroup.Description name='toppings'>Help</CheckboxGroup.Description>
@@ -287,7 +287,7 @@ describe("CheckboxGroup — a caller's aria-describedby joins the derived ids ra
   });
 
   it("emits no aria-describedby for an empty caller value when nothing derived renders", async () => {
-    expect(attrsOf(await render(<CheckboxGroup name='toppings' aria-describedby='' />))).toEqual(ROOT);
+    expect(readAttributes(await render(<CheckboxGroup name='toppings' aria-describedby='' />))).toEqual(ROOT);
   });
 });
 
@@ -300,6 +300,6 @@ describe("CheckboxGroup — the root's size reaches its items", () => {
       </CheckboxGroup>,
     );
 
-    expect([classesOf(html, 'value="a"').at(-1), classesOf(html, 'value="b"').at(-1)]).toEqual(["size-5", "size-3.5"]);
+    expect([readClasses(html, 'value="a"').at(-1), readClasses(html, 'value="b"').at(-1)]).toEqual(["size-5", "size-3.5"]);
   });
 });

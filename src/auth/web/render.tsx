@@ -6,7 +6,7 @@ import type { RequestContext } from "@remix-run/fetch-router";
 import { mergeMeta } from "../../app/meta";
 import { renderShell } from "../../app/shell";
 import type { PageMeta } from "../../app/types";
-import { fragmentResponse } from "../../http/response";
+import { createFragmentResponse } from "../../http/response";
 import { isPartial } from "../../render/htmx/htmx-headers";
 import { renderToString } from "../../render/jsx/render-to-string";
 import type { FC, JSXNode } from "../../render/jsx/types";
@@ -133,7 +133,7 @@ export async function renderAuthDocument(
   const headers = withNoStore(page.headers);
 
   if (isPartial(c)) {
-    return fragmentResponse(await renderToString(content), status, headers);
+    return createFragmentResponse(await renderToString(content), status, headers);
   }
 
   // Every auth page is `noindex`: a sign-in, an account page and an admin page each say who a

@@ -176,7 +176,7 @@ export function authNonceTtlSeconds(ttlMs: number): number {
 }
 
 /** Derives the store key a token is marked consumed under, keyed on the token's own key id. @public */
-export async function authNonceKey(ring: KeyRing, token: string): Promise<Result<string, AuthTokenReason>> {
+export async function deriveAuthNonceKey(ring: KeyRing, token: string): Promise<Result<string, AuthTokenReason>> {
   const bytes = frameOf(token);
   if (!bytes || bytes[0] !== AUTH_TOKEN_VERSION) return err("malformed");
   const key = resolveHmacKey(ring, base64urlEncode(bytes.subarray(1, 1 + KEY_RING_KID_BYTES)), "nonce");

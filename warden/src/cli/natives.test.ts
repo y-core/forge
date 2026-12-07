@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { bindings, declaredVersion, executables, installedVersion } from "./natives";
+import { listNativeBindings, readDeclaredVersion, listNativeExecutables, readInstalledVersion } from "./natives";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -21,53 +21,53 @@ function tree(files: Record<string, string>, prefix: string): string {
   return root;
 }
 
-describe("bindings()", () => {
+describe("listNativeBindings()", () => {
   it("spells each family's platform suffix the way that family does", () => {
-    expect(bindings("darwin-arm64")).toEqual([
+    expect(listNativeBindings("darwin-arm64")).toEqual([
       { parent: "oxlint", pkg: "@oxlint/binding-darwin-arm64" },
       { parent: "oxlint-tsgolint", pkg: "@oxlint-tsgolint/darwin-arm64" },
     ]);
   });
 });
 
-describe("executables()", () => {
+describe("listNativeExecutables()", () => {
   it("names only what is spawned as a process", () => {
-    expect(executables("linux-x64")).toEqual(["node_modules/@oxlint-tsgolint/linux-x64/tsgolint"]);
+    expect(listNativeExecutables("linux-x64")).toEqual(["node_modules/@oxlint-tsgolint/linux-x64/tsgolint"]);
   });
 });
 
-describe("declaredVersion()", () => {
+describe("readDeclaredVersion()", () => {
   it("strips the range prefix from a dependency or a devDependency", () => {
     const root = tree({ "package.json": '{"dependencies":{"oxlint":"^1.2.3"},"devDependencies":{"oxfmt":"~4.5.6"}}' }, "warden-declared-");
 
-    expect(declaredVersion(root, "oxlint")).toBe("1.2.3");
-    expect(declaredVersion(root, "oxfmt")).toBe("4.5.6");
+    expect(readDeclaredVersion(root, "oxlint")).toBe("1.2.3");
+    expect(readDeclaredVersion(root, "oxfmt")).toBe("4.5.6");
   });
 
   it("returns null for a package the repository does not declare", () => {
     const root = tree({ "package.json": "{}" }, "warden-undeclared-");
 
-    expect(declaredVersion(root, "oxlint")).toBeNull();
+    expect(readDeclaredVersion(root, "oxlint")).toBeNull();
   });
 
   it("refuses a directory that is not a repository root", () => {
     const noRoot = mkdtempSync(join(tmpdir(), "warden-noroot-"));
     roots.push(noRoot);
-    expect(() => declaredVersion(noRoot, "oxlint")).toThrow("run this from a repository root");
+    expect(() => readDeclaredVersion(noRoot, "oxlint")).toThrow("run this from a repository root");
   });
 });
 
-describe("installedVersion()", () => {
+describe("readInstalledVersion()", () => {
   it("reads the version out of an unpacked package", () => {
     const root = tree({ "package.json": '{"version":"1.2.3"}' }, "warden-installed-");
 
-    expect(installedVersion(root)).toBe("1.2.3");
+    expect(readInstalledVersion(root)).toBe("1.2.3");
   });
 
   it("returns null for an absent directory and for a manifest it cannot parse", () => {
     const broken = tree({ "package.json": "{not json" }, "warden-broken-");
 
-    expect(installedVersion(join(tmpdir(), "warden-absent-package"))).toBeNull();
-    expect(installedVersion(broken)).toBeNull();
+    expect(readInstalledVersion(join(tmpdir(), "warden-absent-package"))).toBeNull();
+    expect(readInstalledVersion(broken)).toBeNull();
   });
 });

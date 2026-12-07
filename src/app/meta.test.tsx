@@ -4,15 +4,15 @@
 import { describe, expect, it } from "bun:test";
 
 import { renderToString } from "../render/jsx/render-to-string";
-import { mergeMeta, metaTags } from "./meta";
+import { mergeMeta, renderMetaTags } from "./meta";
 import type { PageMeta } from "./types";
 
 /** The markup a descriptor renders, as the one string a `<head>` would carry. */
 function head(meta: PageMeta, options?: { nonce?: string }): Promise<string> {
-  return renderToString(metaTags(meta, options)).then(String);
+  return renderToString(renderMetaTags(meta, options)).then(String);
 }
 
-describe("metaTags", () => {
+describe("renderMetaTags", () => {
   it("renders the title alone when the title is all a page states", async () => {
     expect(await head({ title: "Home" })).toBe("<title>Home</title>");
   });
@@ -65,7 +65,7 @@ describe("metaTags", () => {
     );
   });
 
-  it("keeps the canonical link when noindex arrives only as an extra tag, which metaTags renders verbatim", async () => {
+  it("keeps the canonical link when noindex arrives only as an extra tag, which renderMetaTags renders verbatim", async () => {
     const markup = await head({ title: "Account", canonical: "https://example.com/account", extra: [{ name: "robots", content: "noindex" }] });
     expect(markup).toBe('<title>Account</title><link rel="canonical" href="https://example.com/account"><meta name="robots" content="noindex">');
   });
@@ -119,7 +119,7 @@ describe("metaTags", () => {
   });
 });
 
-describe("metaTags — structured data", () => {
+describe("renderMetaTags — structured data", () => {
   it("carries the request nonce on the script, since forge ships `script-src 'self'`", async () => {
     const markup = await head({ title: "Org", jsonLd: { "@type": "Organization", name: "Acme" } }, { nonce: "n0nce" });
     expect(markup).toBe('<title>Org</title><script type="application/ld+json" nonce="n0nce">{"@type":"Organization","name":"Acme"}</script>');

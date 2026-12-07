@@ -8,18 +8,18 @@ export function checkResult(findings: readonly Finding[], summary: string): Chec
 }
 
 /** A `fail` finding. */
-export function fail(message: string, extra: Omit<Finding, "level" | "message"> = {}): Finding {
+export function createFailure(message: string, extra: Omit<Finding, "level" | "message"> = {}): Finding {
   return { level: "fail", message, ...extra };
 }
 
 /** A `warn` finding. */
-export function warn(message: string, extra: Omit<Finding, "level" | "message"> = {}): Finding {
+export function createWarning(message: string, extra: Omit<Finding, "level" | "message"> = {}): Finding {
   return { level: "warn", message, ...extra };
 }
 
 /** The refusal a check returns when its scan set is empty. @public */
-export function scannedNothing(what: string, gate: string, verb = "scanned"): CheckResult {
-  return checkResult([fail(`${what} — refusing to report a green ${gate} gate that ${verb} nothing`)], "");
+export function createEmptyScanResult(what: string, gate: string, verb = "scanned"): CheckResult {
+  return checkResult([createFailure(`${what} — refusing to report a green ${gate} gate that ${verb} nothing`)], "");
 }
 
 /** Renders one finding as a level tag, its location, and its message with evidence indented. */

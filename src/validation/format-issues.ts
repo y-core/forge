@@ -34,7 +34,7 @@ export function describeEnvIssue(issue: v.BaseIssue<unknown>): string {
   const field = named.length === 0 ? ENV_UNNAMED_FIELD : describeValidationField(named);
   if (issue.received === "undefined") return `${field}: missing`;
   // `check` is one type for every rule an author can write, so the message is the only thing that
-  // ever told two of them apart — surfaced when, and only when, `safeCheck` vouched for it.
+  // ever told two of them apart — surfaced when, and only when, `createVouchedCheck` vouched for it.
   return `${field}: ${vouchedMessage(issue) ?? issue.type}`;
 }
 

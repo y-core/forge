@@ -1,9 +1,17 @@
 import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { blankSourceComments, collectFiles, endOfRegex, endOfString, lineAt, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
+import {
+  maskSourceComments,
+  collectFiles,
+  endOfRegex,
+  endOfString,
+  findLineAtIndex,
+  resolveModuleFile,
+  unresolvedSourceEntries,
+} from "./source-scan";
 import type { CrossEngineTagsCheckConfig, CrossEngineUnit } from "./types";
 
 const ENGINE_READS: readonly (readonly [read: string, pattern: RegExp])[] = [
@@ -107,7 +115,7 @@ function unitsIn(code: string, from: number, to: number, indent: number): CrossE
     const text = code.slice(start, starts[k + 1] ?? to);
     const call = UNIT_CALL.exec(text);
     if (call !== null) {
-      units.push({ line: lineAt(code, start), start, end: start + text.trimEnd().length, tag: tagSpan(code, start + call[0].length) });
+      units.push({ line: findLineAtIndex(code, start), start, end: start + text.trimEnd().length, tag: tagSpan(code, start + call[0].length) });
       continue;
     }
     if (!LOOP_HEAD.test(text)) continue;
@@ -153,21 +161,21 @@ function readersIn(code: string, imported: ReadonlySet<string>): Set<string> | n
 
 /** Every top-level `describe` or `test` call in a browser spec, a top-level `for` loop's own included, or `null` when it cannot be lexed. @public */
 export function findCrossEngineUnits(source: string): CrossEngineUnit[] | null {
-  const code = blankSourceComments(source);
+  const code = maskSourceComments(source);
   return unitsIn(code, 0, code.length, 0);
 }
 
 /** The top-level declarations of a spec that read an engine-computed value, directly or through another, seeded with `imported`. @public */
 export function findEngineReaders(source: string, imported: ReadonlySet<string> = new Set()): Set<string> | null {
-  return readersIn(blankSourceComments(source), imported);
+  return readersIn(maskSourceComments(source), imported);
 }
 
 /** Judges one browser spec's top-level blocks against the engine reads they make and where `@cross-engine` is spelled. @public */
 export function validateCrossEngineTags(file: string, source: string, imported: ReadonlySet<string> = new Set()): Finding[] {
-  const code = blankSourceComments(source);
+  const code = maskSourceComments(source);
   const units = unitsIn(code, 0, code.length, 0);
   const readers = readersIn(code, imported);
-  if (units === null || readers === null) return [fail("the spec cannot be lexed, so none of its blocks is judged", { file })];
+  if (units === null || readers === null) return [createFailure("the spec cannot be lexed, so none of its blocks is judged", { file })];
 
   const untagged = units
     .filter((unit) => unit.tag === null)
@@ -176,7 +184,7 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
       const names = [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader))];
       if (names.length === 0) return [];
       return [
-        fail("an untagged top-level block reads what the engine computes", {
+        createFailure("an untagged top-level block reads what the engine computes", {
           file,
           line: unit.line,
           detail: [`reads ${names.join(", ")} — add { tag: "@cross-engine" }`],
@@ -186,7 +194,9 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
   const misplaced = [...code.matchAll(/@cross-engine/g)]
     .map((match) => match.index)
     .filter((index) => !units.some((unit) => unit.tag !== null && index >= unit.tag.start && index < unit.tag.end))
-    .map((index) => fail('@cross-engine is spelled outside a top-level block\'s { tag: "@cross-engine" }', { file, line: lineAt(code, index) }));
+    .map((index) =>
+      createFailure('@cross-engine is spelled outside a top-level block\'s { tag: "@cross-engine" }', { file, line: findLineAtIndex(code, index) }),
+    );
   return [...untagged, ...misplaced];
 }
 
@@ -194,7 +204,7 @@ const ENGINE_SKIP = /\btest\.skip\(\s*browserName\b/g;
 
 /** Fails an engine skip that is not the first statement of its block, or of the run of engine skips opening it. @internal */
 export function validateEngineSkips(file: string, source: string): Finding[] {
-  const code = blankSourceComments(source);
+  const code = maskSourceComments(source);
   const skipEnds = new Set<number>();
   const findings: Finding[] = [];
   for (const match of code.matchAll(ENGINE_SKIP)) {
@@ -202,9 +212,9 @@ export function validateEngineSkips(file: string, source: string): Finding[] {
     const opensBlock = before.endsWith("{") || skipEnds.has(before.length - 1);
     if (!opensBlock)
       findings.push(
-        fail("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
+        createFailure("an engine skip is not the first line of its case — a skip after setup runs that setup on the skipped engine", {
           file,
-          line: lineAt(code, match.index),
+          line: findLineAtIndex(code, match.index),
         }),
       );
     const close = closingBracket(code, match.index + match[0].indexOf("("));
@@ -219,12 +229,12 @@ export function validateEngineSkips(file: string, source: string): Finding[] {
 export function resolveFixtureReaders(root: string, file: string, source: string): { readers: Set<string>; findings: Finding[] } {
   const readers = new Set<string>();
   const findings: Finding[] = [];
-  for (const [, specifiers = "", specifier = ""] of blankSourceComments(source).matchAll(FIXTURE_IMPORT)) {
+  for (const [, specifiers = "", specifier = ""] of maskSourceComments(source).matchAll(FIXTURE_IMPORT)) {
     const fixture = resolveModuleFile(root, posix.join(posix.dirname(file), specifier));
     if (fixture === null || !fixture.endsWith(".fixture.ts")) continue;
     const fixtureReaders = findEngineReaders(readFileSync(resolve(root, fixture), "utf-8"));
     if (fixtureReaders === null) {
-      findings.push(fail("the fixture cannot be lexed, so readers through it are unseen", { file: fixture }));
+      findings.push(createFailure("the fixture cannot be lexed, so readers through it are unseen", { file: fixture }));
       continue;
     }
     const bindings = specifiers
@@ -243,7 +253,7 @@ export function resolveFixtureReaders(root: string, file: string, source: string
 export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => name.endsWith(".browser.ts")));
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no browser spec`, "cross-engine-tags");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no browser spec`, "cross-engine-tags");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -256,14 +266,15 @@ export function checkCrossEngineTags(config: CrossEngineTagsCheckConfig): CheckR
   });
 
   if (skips.length > 0) {
-    skips.push(fail("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }));
+    skips.push(createFailure("An engine skip is the first line of the case it skips.", { rule: "forge-test-engine-skip-first" }));
   }
 
   if (findings.length > 0) {
     findings.push(
-      fail("A top-level block that reads what the engine computes runs on Firefox and WebKit too; a false positive is tagged, never excused.", {
-        rule: "forge-test-cross-engine-tag",
-      }),
+      createFailure(
+        "A top-level block that reads what the engine computes runs on Firefox and WebKit too; a false positive is tagged, never excused.",
+        { rule: "forge-test-cross-engine-tag" },
+      ),
     );
   }
 

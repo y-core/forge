@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import type { Refusal, RefuseHook } from "../context/types";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing } from "../crypto/keyring/types";
@@ -13,9 +13,9 @@ import { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 import { requestLog } from "../logging/request-logger";
 import { post } from "../router/mod";
 import type { RateLimit, RateLimitOptions } from "../security/types";
-import { mockExecutionContext } from "../testing/context";
+import { createMockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
-import { attrOf, elementOf, innerOf } from "../testing/markup";
+import { readAttribute, findElement, readInnerMarkup } from "../testing/markup";
 import { mapHandler } from "../testing/route";
 import type { CapturedLogs, TestAction } from "../testing/types";
 import { v } from "../validation/validation";
@@ -342,12 +342,12 @@ describe("defineAction — every failure fragment is marked for the announcer", 
 
       const res = await app.request("/test", { method: "POST", ...init });
       const body = await res.text();
-      const announced = attrOf(body, "data-announce-failure");
+      const announced = readAttribute(body, "data-announce-failure");
 
       expect({ status: res.status, marked: announced !== "", announced }).toEqual({
         status,
         marked: true,
-        announced: innerOf(elementOf(body, "p")),
+        announced: readInnerMarkup(findElement(body, "p")),
       });
     });
   }
@@ -1275,7 +1275,7 @@ describe("defineAction — a client that disconnects", () => {
     const res = await app.fetch(
       new Request("http://localhost/test", { method: "POST", headers: FORM_HEADERS, body: VALID_FORM.toString(), signal: AbortSignal.abort() }),
       {},
-      mockExecutionContext(),
+      createMockExecutionContext(),
     );
 
     expect(res.status).toBe(499);
@@ -1323,7 +1323,7 @@ describe("defineAction — Turnstile under a testing secret", () => {
 
 describe("defineAction — route rate limits keyed by identity and params", () => {
   const NOTEBOOK_ROUTE = post("/notebooks/:nb/entries");
-  const userIdVar = contextVar<string>("action-test.userId");
+  const userIdVar = createContextVar<string>("action-test.userId");
   type LimitedEnv = { NOTEBOOK_WRITES?: RateLimit; USER_WRITES?: RateLimit };
 
   const identify: Middleware = (context, next) => {

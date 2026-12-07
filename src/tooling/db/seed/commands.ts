@@ -2,7 +2,7 @@ import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
-import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
+import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "../types";
 import { runSeedApply, runSeedReset, runSeedStatus } from "./apply";
 
@@ -100,7 +100,7 @@ function createResetCommand(overrides: DbContextOverrides): CommandBase {
           what: `${run.home.database} (${run.config.target.place})${flags.dir === undefined ? "" : ` in ${flags.dir}`}`,
           consequence: "The rows the seeds themselves wrote stay; every seed simply runs again on the next apply.",
           yes: run.yes,
-          print: confirmPrinter(run),
+          print: resolveConfirmPrinter(run),
           cancelMessage: "Reset cancelled; the seed history is unchanged.",
         });
         await runSeedReset(run, flags.dir);

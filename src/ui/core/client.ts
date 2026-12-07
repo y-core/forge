@@ -3,7 +3,7 @@
 import { dismissAlert } from "../client/alert";
 import { announceFailure, announceFieldError } from "../client/announce";
 import { mountRovingFocus } from "../client/composite";
-import { ownerDocument } from "../client/dom";
+import { readOwnerDocument } from "../client/dom";
 import { mountFilter } from "../client/filter";
 import { mountInputFormat } from "../client/input-format";
 import { checkMenuItem, mountMenu } from "../client/menu";
@@ -47,8 +47,8 @@ registerScope(TOAST_CONTAINER_SCOPE, { eager: true, setup: ({ root }) => mountTo
 registerScope(ANNOUNCER_SCOPE, {
   eager: true,
   setup: ({ root }) => {
-    announceFieldError(ownerDocument(root));
-    announceFailure(ownerDocument(root));
+    announceFieldError(readOwnerDocument(root));
+    announceFailure(readOwnerDocument(root));
   },
 });
 

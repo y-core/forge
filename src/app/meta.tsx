@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { scriptJson } from "../html/html";
+import { serializeScriptJson } from "../html/html";
 import type { JSXNode } from "../render/jsx/types";
 import type { MetaOptions, MetaTag, PageMeta, RobotsDirective } from "./types";
 
@@ -18,7 +18,7 @@ function extraTag(tag: MetaTag): JSXNode {
 }
 
 /** Renders a page's `<head>` children — the one place a descriptor becomes markup. @public */
-export function metaTags(meta: PageMeta, options: MetaOptions = {}): JSXNode {
+export function renderMetaTags(meta: PageMeta, options: MetaOptions = {}): JSXNode {
   const { og, twitter } = meta;
   const indexable = ![meta.robots].flat().includes("noindex");
   return [
@@ -36,7 +36,7 @@ export function metaTags(meta: PageMeta, options: MetaOptions = {}): JSXNode {
     twitter?.description === undefined ? null : <meta name='twitter:description' content={twitter.description} />,
     meta.jsonLd === undefined || options.nonce === undefined ? null : (
       <script type='application/ld+json' nonce={options.nonce}>
-        {scriptJson(meta.jsonLd)}
+        {serializeScriptJson(meta.jsonLd)}
       </script>
     ),
     ...(meta.extra ?? []).map(extraTag),

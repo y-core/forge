@@ -10,7 +10,7 @@ import {
   OPAQUE_INK,
   RULE_WEIGHT,
 } from "./geometry";
-import { pdfContentBox, resolvePdfPage } from "./page";
+import { computePdfContentBox, resolvePdfPage } from "./page";
 import { createPdfPen, roundedBoxCommands, transformCommands } from "./path";
 import type {
   Ink,
@@ -59,8 +59,8 @@ export class PdfPageCeiling extends Error {}
 /** A cursor over a fresh document, repeating `letterhead` at the head of every page it opens. @internal */
 export function createCursor(letterhead: PdfLetterhead | undefined, options: PdfCursorOptions = {}): PdfCursor {
   const { channel = {}, paper = resolvePdfPage(), header, measure, typesetting = BASE14_TYPESETTING, ceiling } = options;
-  const bottom = options.bottom ?? pdfContentBox(paper).bottom;
-  const content = pdfContentBox(paper);
+  const bottom = options.bottom ?? computePdfContentBox(paper).bottom;
+  const content = computePdfContentBox(paper);
   const pages: PdfPage[] = [];
   let top = content.top;
   let page: PdfPage = { nodes: [], links: [], y: content.top, letterheadNodes: 0 };

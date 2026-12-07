@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 
-import { githubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
+import { deriveGithubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
 import type { Finding } from "../../../src/tooling/gate/types";
 
 /** The level each documentation-standard rule reports at — the one switch that moves a rule from `warn` to `fail`. @internal */
@@ -177,7 +177,7 @@ export function headingCaseFindings(file: string, stripped: readonly string[]): 
         standardFinding("agent-guide-sentence-case-headings", `heading \`${title}\` is not sentence case — lower-case ${words}`, file, line),
       );
     }
-    const slug = githubSlug(title);
+    const slug = deriveGithubSlug(title);
     const earlier = firstAt.get(slug);
     if (earlier === undefined) firstAt.set(slug, line);
     else

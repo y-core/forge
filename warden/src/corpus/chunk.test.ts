@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { SourceDoc } from "../types";
-import { chunkDocument, frontmatter, glossary, opening, proseOf, ruleClauses } from "./chunk";
+import { chunkDocument, parseFrontmatter, opening, extractProse, extractRuleClauses } from "./chunk";
 
 const DOC: SourceDoc = { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: "/nowhere/CODE_RULES.md" };
 
@@ -37,13 +37,13 @@ const SOURCE = [
   "",
 ].join("\n");
 
-describe("frontmatter()", () => {
+describe("parseFrontmatter()", () => {
   it("reads the two fields, quotes stripped", () => {
-    expect(frontmatter(SOURCE)).toEqual({ title: "Code Rules", description: "Six rules every source file obeys." });
+    expect(parseFrontmatter(SOURCE)).toEqual({ title: "Code Rules", description: "Six rules every source file obeys." });
   });
 
   it("returns empties for a document carrying none", () => {
-    expect(frontmatter("# Title\n")).toEqual({ title: "", description: "" });
+    expect(parseFrontmatter("# Title\n")).toEqual({ title: "", description: "" });
   });
 });
 
@@ -59,35 +59,19 @@ describe("opening()", () => {
   });
 });
 
-describe("glossary()", () => {
-  it("keys each Quick Reference line by the section it names", () => {
-    expect(glossary(SOURCE.split("\n"))).toEqual(
-      new Map([
-        ["1", "Zero Global State: why an isolate makes it unsafe"],
-        ["1a", "No Module-Level Mutable Variables: the rule itself"],
-        ["2", "Explicit Errors: return failures"],
-      ]),
-    );
-  });
-
-  it("returns nothing for a document with no Quick Reference", () => {
-    expect(glossary(["## 1. One", "Body."])).toEqual(new Map());
-  });
-});
-
-describe("ruleClauses()", () => {
+describe("extractRuleClauses()", () => {
   it("collects the bolded clauses, and drops the sentence punctuation the tokenizer would keep", () => {
-    expect(ruleClauses(["**One rule.** Prose.", "And **another**."])).toBe("One rule another");
+    expect(extractRuleClauses(["**One rule.** Prose.", "And **another**."])).toBe("One rule another");
   });
 });
 
-describe("proseOf()", () => {
+describe("extractProse()", () => {
   it("flattens a link to its text, so a URL never outranks a sentence", () => {
-    expect(proseOf(["See [`BOUNDARIES.md`](./BOUNDARIES.md) §1."])).toBe("See `BOUNDARIES.md` §1");
+    expect(extractProse(["See [`BOUNDARIES.md`](./BOUNDARIES.md) §1."])).toBe("See `BOUNDARIES.md` §1");
   });
 
   it("strips a sentence-final period and keeps one inside an identifier", () => {
-    expect(proseOf(["The budget. Declared in `assets.config.ts` and read by `mod.ts`."])).toBe(
+    expect(extractProse(["The budget. Declared in `assets.config.ts` and read by `mod.ts`."])).toBe(
       "The budget Declared in `assets.config.ts` and read by `mod.ts`",
     );
   });

@@ -2,7 +2,7 @@ import htmx from "htmx.org";
 
 import { ANNOUNCE_BUSY_CHANNEL, ANNOUNCE_FAILURE_CHANNEL } from "../contracts/announcer-contract";
 import { announce, announceFailure, announceFieldError, announceSpinner } from "./announce";
-import { asElement, eventTarget } from "./dom";
+import { convertToElement, readEventTarget } from "./dom";
 import { suppressesSwap } from "./failure-swap";
 import { registerHtmxSecurity } from "./htmx-security";
 import { resumeScope, sweepDetachedScopes } from "./resume";
@@ -20,7 +20,7 @@ document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => {
 });
 
 document.addEventListener("htmx:after:process", (event) => {
-  const el = asElement(eventTarget(event));
+  const el = convertToElement(readEventTarget(event));
   if (!el) return;
   if (el.matches("[data-scope]")) resumeScope(el);
   for (const node of el.querySelectorAll<HTMLElement>("[data-scope]")) resumeScope(node);

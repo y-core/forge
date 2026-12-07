@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import { importTargets } from "./package-imports";
-import { isTestSource, lineAt } from "./source-scan";
+import { isTestSource, findLineAtIndex } from "./source-scan";
 import { NO_PATH_ALIASES, pathAliasTargets } from "./tsconfig-paths";
 import type {
   DeclaredGraph,
@@ -189,7 +189,7 @@ function importSites(source: string, dynamic: boolean): ImportRef[] {
       const kind = p === DYNAMIC_PATTERN ? "value" : clauseKind(match[1] ?? "");
       const existing = byIndex.get(quoteAt);
       if (existing && existing.kind === "value") continue;
-      byIndex.set(quoteAt, { line: lineAt(source, quoteAt), specifier, kind });
+      byIndex.set(quoteAt, { line: findLineAtIndex(source, quoteAt), specifier, kind });
     }
   }
 
@@ -207,7 +207,7 @@ export function parseStaticImports(source: string): ImportRef[] {
 }
 
 /** The namespace owning a repo-relative file by longest prefix, or `null` when it sits outside every namespace. */
-export function namespaceOf(file: string, dirs: readonly string[]): string | null {
+export function resolveOwningNamespace(file: string, dirs: readonly string[]): string | null {
   const normalized = posix.normalize(file);
   if (!normalized.startsWith("src/")) return null;
   const relative = normalized.slice("src/".length);
@@ -268,12 +268,12 @@ export function buildGraph(
 
   for (const file of files) {
     if (isTestSource(file.path)) continue;
-    const from = namespaceOf(file.path, dirs);
+    const from = resolveOwningNamespace(file.path, dirs);
     if (from === null) continue;
 
     for (const ref of parseImports(file.source)) {
       for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
-        const to = namespaceOf(path, dirs);
+        const to = resolveOwningNamespace(path, dirs);
         if (to === null || to === from) continue;
         recordEdge(graph, from, to, { kind: ref.kind, file: file.path, line: ref.line });
       }
@@ -443,7 +443,7 @@ export function diffEdgeModules(
         });
       }
       for (const module of targets[to] ?? []) {
-        if (sources.has(module) && namespaceOf(module, namespaces) === to) continue;
+        if (sources.has(module) && resolveOwningNamespace(module, namespaces) === to) continue;
         findings.push({
           kind: "module-edge",
           from,
@@ -456,13 +456,13 @@ export function diffEdgeModules(
 
   for (const file of files) {
     if (isTestSource(file.path)) continue;
-    const from = namespaceOf(file.path, namespaces);
+    const from = resolveOwningNamespace(file.path, namespaces);
     const targets = from === null ? undefined : modules[from];
     if (from === null || targets === undefined) continue;
 
     for (const ref of parseImports(file.source)) {
       for (const path of specifierTargets(file.path, ref.specifier, imports, published, aliases)) {
-        const to = namespaceOf(path, namespaces);
+        const to = resolveOwningNamespace(path, namespaces);
         const admitted = to === null || to === from ? undefined : targets[to];
         if (to === null || admitted === undefined) continue;
         if (admitted.some((module) => stripSpecifierExtension(module) === stripSpecifierExtension(path))) continue;

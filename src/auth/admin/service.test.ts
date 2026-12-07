@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { normalizeEmail } from "../stores/email";
 import type { AdminUserOutcome, AdminUserStore, AuthUser, AuthUserPage } from "../types";
@@ -9,11 +9,11 @@ import { createAdminUserService, isLastAdminRefusal } from "./service";
 
 const AT = 1_700_000_000_000;
 
-const ACTOR = uuidv7();
+const ACTOR = generateUuidv7();
 
 function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     email: "person@example.com",
     emailKey: "person@example.com",
     emailVerifiedAt: 1_600_000_000_000,
@@ -107,7 +107,7 @@ describe("createAdminUserService — reads", () => {
   });
 
   it("reports a user it does not hold as ok(null), never as an error", async () => {
-    expect(await service([]).admin.view(uuidv7())).toEqual({ ok: true, data: null });
+    expect(await service([]).admin.view(generateUuidv7())).toEqual({ ok: true, data: null });
   });
 
   it("passes a store outage through as the AuthStoreError it was", async () => {
@@ -155,7 +155,7 @@ describe("createAdminUserService — named writes", () => {
 
   it("reports a missing id from every write, rather than claiming a change", async () => {
     const built = service([]);
-    const absent = uuidv7();
+    const absent = generateUuidv7();
     const outcomes = [
       await built.admin.elevate(absent, AT, ACTOR),
       await built.admin.demote(absent, AT, ACTOR),
@@ -185,13 +185,13 @@ describe("createAdminUserService — resetFactors", () => {
   });
 
   it("reports an id it does not hold as `not-found`", async () => {
-    expect(await service([]).admin.resetFactors(uuidv7(), AT, ACTOR)).toEqual({ ok: true, data: "not-found" });
+    expect(await service([]).admin.resetFactors(generateUuidv7(), AT, ACTOR)).toEqual({ ok: true, data: "not-found" });
   });
 
   it("passes a store outage through as the AuthStoreError it was", async () => {
     const built = service([]);
     built.users.store.resetFactors = () => Promise.resolve(err(new AuthStoreError("unavailable", "adminUsers.resetFactors")));
-    const outcome = await built.admin.resetFactors(uuidv7(), AT, ACTOR);
+    const outcome = await built.admin.resetFactors(generateUuidv7(), AT, ACTOR);
     expect(outcome.ok === false && outcome.error).toBeInstanceOf(AuthStoreError);
   });
 });

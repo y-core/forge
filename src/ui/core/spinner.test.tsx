@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon } from "./icon";
 import { Spinner } from "./spinner";
@@ -21,7 +21,7 @@ describe("Spinner", () => {
   });
 
   it("opens no live region of its own, because the busy channel of `announce()` speaks its label", async () => {
-    expect(attrsOf(await busy())).toEqual({ "data-slot": "spinner" });
+    expect(readAttributes(await busy())).toEqual({ "data-slot": "spinner" });
   });
 
   it("carries a default label, because a spinner with no text gives the busy channel nothing to say", async () => {
@@ -35,12 +35,12 @@ describe("Spinner", () => {
   it("scales the glyph alone at the sm and lg sizes, leaving the wrapper's layout untouched", async () => {
     const baseline = await busy();
 
-    expect(variantClasses(await busy({ size: "sm" }), baseline, 'data-slot="icon"')).toEqual({ added: ["size-4"], dropped: ["size-6"] });
-    expect(variantClasses(await busy({ size: "lg" }), baseline, 'data-slot="icon"')).toEqual({ added: ["size-8"], dropped: ["size-6"] });
-    expect(variantClasses(await busy({ size: "sm" }), baseline)).toEqual({ added: [], dropped: [] });
+    expect(diffClasses(await busy({ size: "sm" }), baseline, 'data-slot="icon"')).toEqual({ added: ["size-4"], dropped: ["size-6"] });
+    expect(diffClasses(await busy({ size: "lg" }), baseline, 'data-slot="icon"')).toEqual({ added: ["size-8"], dropped: ["size-6"] });
+    expect(diffClasses(await busy({ size: "sm" }), baseline)).toEqual({ added: [], dropped: [] });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await busy({ class: "my-spinner" })).at(-1)).toBe("my-spinner");
+    expect(readClasses(await busy({ class: "my-spinner" })).at(-1)).toBe("my-spinner");
   });
 });

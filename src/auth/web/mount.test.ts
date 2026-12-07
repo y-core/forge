@@ -4,12 +4,12 @@ import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { createPageShell } from "../../app/shell";
 import type { MiddlewareGuardGroup } from "../../app/types";
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import type { AppContext, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { signKeyRingValue, verifyKeyRingValue } from "../../crypto/keyring/signature";
-import { mintCsrf } from "../../form/csrf";
+import { issueCsrfToken } from "../../form/csrf";
 import { err, ok } from "../../result/result";
 import type { RateLimit } from "../../security/types";
 import { createAnonymousSession } from "../../session/anonymous";
@@ -17,9 +17,9 @@ import { sessionCtx } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import type { D1DatabaseLike } from "../../storage/db/types";
 import type { KVNamespace } from "../../storage/kv/types";
-import { fakeAuthD1 } from "../../testing/auth-fakes";
+import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
-import { fakeKV } from "../../testing/fakes";
+import { createFakeKV } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import type { FakeAuthUser } from "../../testing/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
@@ -61,7 +61,7 @@ import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { registerApproval } from "./approval";
 import { createAuthGuards, requireAuth, resolveAuth } from "./guards";
 import { authCtx } from "./identity";
-import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
@@ -126,7 +126,7 @@ function requestStores(c: AppContext<MountEnv>) {
 function perRequestServices(
   build: (c: AppContext<MountEnv>) => AuthRequestServices | Promise<AuthRequestServices>,
 ): AuthRequestServicesResolver<MountEnv> {
-  const memo = contextVar<Promise<AuthRequestServices>>("mount.services");
+  const memo = createContextVar<Promise<AuthRequestServices>>("mount.services");
   const resolve = (c: AppContext<MountEnv>): Promise<AuthRequestServices> => {
     const held = memo.getOptional(c);
     if (held !== undefined) return held;
@@ -201,7 +201,7 @@ function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras 
         auth: { services, signinPath: paths.auth.signin() },
         enrolment: {
           factors: (c) => factorRegistryFor(c),
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -220,8 +220,8 @@ function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras 
 
 function env(users: readonly FakeAuthUser[] = []): MountEnv {
   return {
-    DB: fakeAuthD1(users),
-    KV: fakeKV(),
+    DB: createFakeAuthD1(users),
+    KV: createFakeKV(),
     SESSION_SECRET: "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6",
     CSRF_SECRET: "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d",
   };
@@ -387,7 +387,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   it("answers an anonymous ceremony POST whose JSON body carries no token header a 400 problem+json, and the 401 JSON only once it carries a valid one", async () => {
     const ceremonyPath = "/auth/enrol/passkey/register/finish";
     const app = mount();
-    mapHandler(app, "GET", "/test/mint", async (c) => new Response(await mintCsrf(c, ceremonyPath)));
+    mapHandler(app, "GET", "/test/mint", async (c) => new Response(await issueCsrfToken(c, ceremonyPath)));
     const bindings = env();
     const minted = await app.request("/test/mint", {}, bindings);
     const cookie =
@@ -523,7 +523,7 @@ describe("the auth guard table under an app's overlapping `/account/*` group, wi
       rateLimit: { ...unlimitedGroups, "account.passkeyCeremony": { binding: "LIMITER" } },
       trustCfHeaders: true,
     });
-    mapHandler(app, "GET", "/test/mint", async (c) => new Response(await mintCsrf(c, ceremonyPath)));
+    mapHandler(app, "GET", "/test/mint", async (c) => new Response(await issueCsrfToken(c, ceremonyPath)));
     return { app, events, counter };
   }
 
@@ -841,7 +841,7 @@ function flowMount(
         auth: { services: flowServices, signinPath: paths.auth.signin(), now },
         enrolment: {
           factors: () => factors,
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
           now,
@@ -1483,7 +1483,7 @@ describe("a sign-out, driven through the mount", () => {
       const session = sessionCtx.get(c);
       const add = c.url.searchParams.get("add");
       if (add !== null) session.set("cart", add);
-      return Response.json({ cart: session.get("cart") ?? null, id: session.id, token: await mintCsrf(c, "/auth/signin") });
+      return Response.json({ cart: session.get("cart") ?? null, id: session.id, token: await issueCsrfToken(c, "/auth/signin") });
     });
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
@@ -1634,7 +1634,7 @@ describe("a sign-out clearing site data, driven through the mount", () => {
 
   it("wipes nothing for a visitor who never signed out, whether they follow a link to the endpoint or post to it with a token minted for it", async () => {
     const mounted = flowMount(null, { signoutClearsSiteData: true });
-    mapHandler(mounted.app, "GET", "/mint", async (c) => new Response(await mintCsrf(c, "/auth/signout/site-data")));
+    mapHandler(mounted.app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/auth/signout/site-data")));
     const stranger = visitor(mounted, env());
     const page = await (await stranger.get("/auth/signin")).text();
     const token = await (await stranger.get("/mint")).text();
@@ -2155,7 +2155,7 @@ function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServic
         auth: { services: hybridServices, signinPath: paths.auth.signin() },
         enrolment: {
           factors: async (c) => (await hybridServices(c)).factors,
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -2177,7 +2177,7 @@ function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServic
 /** A KV binding counting every call made on it, by method. */
 function countingKV(): { readonly kv: KVNamespace; readonly calls: string[] } {
   const calls: string[] = [];
-  const kv = fakeKV();
+  const kv = createFakeKV();
   return {
     calls,
     kv: new Proxy(kv, {
@@ -2195,7 +2195,7 @@ function countingKV(): { readonly kv: KVNamespace; readonly calls: string[] } {
 
 /** The bindings of one deployment over `HYBRID_ACCOUNTS`, with what each binding was asked. */
 function hybridEnv() {
-  const db = fakeAuthD1(HYBRID_ACCOUNTS);
+  const db = createFakeAuthD1(HYBRID_ACCOUNTS);
   const counted = countingKV();
   const bindings: MountEnv = { ...env(), DB: db, KV: counted.kv, LIMITER: { limit: async () => ({ success: true }) } };
   return {
@@ -2538,7 +2538,7 @@ const RECEIPT = { purpose: "receipt", value: "order-42" };
 
 function ringEnv(): RingEnv {
   return {
-    DB: fakeAuthD1([]),
+    DB: createFakeAuthD1([]),
     SESSION_SECRETS: ORIGINAL_SECRETS.session,
     CSRF_SECRETS: ORIGINAL_SECRETS.csrf,
     AUTH_SECRETS: ORIGINAL_SECRETS.auth,
@@ -2572,7 +2572,7 @@ function ringMount(): Forge<RingEnv> {
         auth: { services: ringServices, signinPath: paths.auth.signin() },
         enrolment: {
           factors: async (c) => (await ringServices(c)).factors,
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -2586,7 +2586,7 @@ function ringMount(): Forge<RingEnv> {
     if (note !== null) session.set("note", note);
     return new Response(String(session.get("note") ?? "none"));
   });
-  mapHandler(app, "GET", "/csrf-token", async (context) => new Response(await mintCsrf(context, "/submit")));
+  mapHandler(app, "GET", "/csrf-token", async (context) => new Response(await issueCsrfToken(context, "/submit")));
   mapHandler(app, "POST", "/submit", () => new Response("submitted"));
   mapHandler(app, "GET", "/auth-token", async (context) => {
     const { keys } = await resolveAuthServices(context, RING_AUTH);

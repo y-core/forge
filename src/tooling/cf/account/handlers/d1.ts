@@ -6,7 +6,7 @@ import { CF_OPERATIONS } from "../../api/operations";
 import type { CfApiClientError, CfD1Database } from "../../api/types";
 import type { D1DatabaseConfig } from "../../types";
 import { createD1EnvironmentPass } from "./d1-env";
-import { prefixedName } from "./naming";
+import { derivePrefixedName } from "./naming";
 import { createProvisionedHandler } from "./provisioned";
 import type { D1Inventory, HandlerContext, ResourceHandler } from "./types";
 
@@ -49,7 +49,7 @@ export function createD1Handler(): ResourceHandler<D1DatabaseConfig> {
       inventoryFor(ctx).record(res);
       return res.ok ? { ok: true, data: { id: res.data.uuid, name: res.data.name } } : res;
     },
-    naming: prefixedName,
+    naming: derivePrefixedName,
     localId: (entry) => entry.database_id,
     localName: (entry) => entry.database_name,
     writeback: (entry, remote, name) => ({ ...entry, database_id: remote.id as string, database_name: name }),

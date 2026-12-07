@@ -1,4 +1,4 @@
-import { blankSourceComments } from "./source-scan";
+import { maskSourceComments } from "./source-scan";
 
 const EXPORT_STAR_RE = /export\s+(?:type\s+)?\*(?:\s*as\s+[A-Za-z_$][\w$]*)?\s+from\s+/;
 
@@ -8,7 +8,7 @@ const DECLARATION_LOOKAHEAD = 9;
 
 /** Runtime value exports of a barrel, plus whether it uses a banned star and whether it exports any type. */
 export function parseBarrelExports(source: string): { values: string[]; hasExportStar: boolean; hasTypeExports: boolean } {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
 
   const hasExportStar = EXPORT_STAR_RE.test(stripped);
   const values: string[] = [];
@@ -70,7 +70,7 @@ function blockExportedCallables(stripped: string): Set<string> {
 // so a const bound to an object literal — a schema, a lookup table — is not callable.
 /** Every exported binding that is callable or instantiable — a function, a class, or a const bound to either. @public */
 export function parseCallableExports(source: string): Set<string> {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
   const names = new Set<string>();
 
   // `\b\s*\*?` so a generator is read as the function it is; without it the `*` denies the name
@@ -93,7 +93,7 @@ export function parseCallableExports(source: string): Set<string> {
 
 /** Collects every identifier a barrel makes available, including re-exported types and alias names. */
 export function parseBarrelExportNames(source: string): Set<string> {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
   const names = new Set<string>();
 
   const blockRe = /export\s+(?:type\s+)?\{([^}]+)\}/gs;
@@ -126,7 +126,7 @@ export function parseBarrelExportNames(source: string): Set<string> {
 
 /** Collects only the identifiers a consumer can import — the exported side of each re-export, alias resolved. */
 export function parseConsumerExportNames(source: string): Set<string> {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
   const names = new Set<string>();
 
   const blockRe = /export\s+(?:type\s+)?\{([^}]+)\}/gs;
@@ -154,7 +154,7 @@ export function parseConsumerExportNames(source: string): Set<string> {
 
 /** Collects only the identifiers a barrel exports as types. */
 export function parseTypeExportNames(source: string): Set<string> {
-  const stripped = blankSourceComments(source);
+  const stripped = maskSourceComments(source);
   const names = new Set<string>();
 
   const blockRe = /export\s+type\s*\{([^}]+)\}/gs;

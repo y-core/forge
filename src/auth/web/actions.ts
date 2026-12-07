@@ -5,9 +5,9 @@ import { FORM_MAX_BYTES_DEFAULT } from "../../form/config";
 import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { csrfFieldCtx } from "../../form/csrf-context";
 import { isFormCapConflict, parseFormData } from "../../form/parse-form-data";
-import { formToObject } from "../../form/to-object";
+import { convertFormToObject } from "../../form/to-object";
 import type { ReadonlyFormData } from "../../form/types";
-import { jsonResponse } from "../../http/response";
+import { createJsonResponse } from "../../http/response";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
@@ -60,7 +60,7 @@ import {
   authTurnstileCheck,
   requireAuthTurnstile,
 } from "./options";
-import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, authEnrolTarget, authEnrolmentPaths, authWithQuery } from "./paths";
+import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, authEnrolTarget, listAuthEnrolmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import {
   authAfterEnrolTarget,
@@ -74,15 +74,15 @@ import {
   resolveRecoveryStanding,
 } from "./resolve";
 import {
-  authAdminElevateSchema,
-  authAdminUserSchema,
-  authEmailChangeSchema,
-  authPasskeyLabelSchema,
-  authSessionRevokeSchema,
-  authSigninSchema,
-  authSignupSchema,
-  authTotpEnrolSchema,
-  authVerifySchema,
+  createAuthAdminElevateSchema,
+  createAuthAdminUserSchema,
+  createAuthEmailChangeSchema,
+  createAuthPasskeyLabelSchema,
+  createAuthSessionRevokeSchema,
+  createAuthSigninSchema,
+  createAuthSignupSchema,
+  createAuthTotpEnrolSchema,
+  createAuthVerifySchema,
 } from "./schemas";
 import { clearSiteDataOwedCookie, hasSiteDataOwedCookie, markSiteDataOwedCookie } from "./site-data";
 import type { AuthEntryPaths, AuthIdentity } from "./types";
@@ -194,7 +194,7 @@ export async function readAuthSubmission<schema extends v.GenericSchema, Binding
   }
   const csrfField = csrfFieldCtx.getOptional(c);
   const drop = [...(csrfField === undefined ? [] : [csrfField]), ...(check === undefined ? [] : [TURNSTILE_FIELD_DEFAULT])];
-  const body = formToObject(form, drop.length === 0 ? {} : { drop: new Set(drop) });
+  const body = convertFormToObject(form, drop.length === 0 ? {} : { drop: new Set(drop) });
   const values: Record<string, string> = {};
   for (const [name, value] of Object.entries(body)) {
     if (typeof value === "string") values[name] = value;
@@ -222,7 +222,7 @@ function refusalFor(schema: v.GenericSchema, field: string): string {
 function readEnrolmentNickname(presented: unknown): Result<string | null, undefined> {
   if (presented === undefined || presented === null) return ok(null);
   if (typeof presented !== "string") return err(undefined);
-  const parsed = v.safeParse(authPasskeyLabelSchema(), { label: presented }, { abortEarly: true });
+  const parsed = v.safeParse(createAuthPasskeyLabelSchema(), { label: presented }, { abortEarly: true });
   return parsed.success ? ok(parsed.output.label) : err(undefined);
 }
 
@@ -238,11 +238,11 @@ async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Cere
   // `text/plain` is a form's `enctype` and needs no preflight, so a cross-site form can post a
   // JSON-shaped body. Parsing on shape alone would read it; only the declared type refuses it.
   const type = c.request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (type !== "application/json") return { ok: false, response: jsonResponse({ error: CEREMONY_REFUSED }, 415) };
+  if (type !== "application/json") return { ok: false, response: createJsonResponse({ error: CEREMONY_REFUSED }, 415) };
 
   const declared = c.request.headers.get("content-length");
   if (declared !== null && Number.isFinite(Number(declared)) && Number(declared) > AUTH_CEREMONY_MAX_BYTES) {
-    return { ok: false, response: jsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
+    return { ok: false, response: createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
   }
   if (!c.request.body) return { ok: true, body: null };
 
@@ -265,13 +265,13 @@ async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Cere
     const body: unknown = await new Response(c.request.body.pipeThrough(counter), { headers: c.request.headers }).json();
     return { ok: true, body };
   } catch {
-    if (overflowed) return { ok: false, response: jsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
-    return { ok: false, response: jsonResponse({ error: CEREMONY_REFUSED }, 400) };
+    if (overflowed) return { ok: false, response: createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
+    return { ok: false, response: createJsonResponse({ error: CEREMONY_REFUSED }, 400) };
   }
 }
 
 function enrolTarget<Bindings>(options: AuthWebOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
-  return authEnrolTarget(authEnrolmentPaths(options.paths.auth), kinds) ?? authSettledPath(options);
+  return authEnrolTarget(listAuthEnrolmentPaths(options.paths.auth), kinds) ?? authSettledPath(options);
 }
 
 async function signedInTarget<Bindings>(
@@ -296,7 +296,7 @@ export function createSigninActions<Bindings>(options: AuthWebOptions<Bindings>)
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
 
-      const parsed = await readAuthSubmission(c, authSigninSchema(), await authTurnstileCheck(c, options, "signin"));
+      const parsed = await readAuthSubmission(c, createAuthSigninSchema(), await authTurnstileCheck(c, options, "signin"));
       if (!parsed.ok)
         return loadSignin(c, options, { email: parsed.error.values.email, fieldError: parsed.error.message, status: parsed.error.status });
 
@@ -318,7 +318,7 @@ export function createSignupActions<Bindings>(options: AuthWebOptions<Bindings>)
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
 
-      const parsed = await readAuthSubmission(c, authSignupSchema(), await authTurnstileCheck(c, options, "signup"));
+      const parsed = await readAuthSubmission(c, createAuthSignupSchema(), await authTurnstileCheck(c, options, "signup"));
       if (!parsed.ok)
         return loadSignup(c, options, { email: parsed.error.values.email, fieldError: parsed.error.message, status: parsed.error.status });
 
@@ -367,7 +367,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       if (detour !== null) return detour;
 
       const check = await authTurnstileCheck(c, options, "verify");
-      const parsed = await readAuthSubmission(c, authVerifySchema(demand.factor, demand.digits ?? undefined), check);
+      const parsed = await readAuthSubmission(c, createAuthVerifySchema(demand.factor, demand.digits ?? undefined), check);
       if (!parsed.ok) {
         const fieldError =
           demand.factor === "recovery-code" && parsed.error.cause === "submission" ? RECOVERY_CODE_UNREADABLE : parsed.error.message;
@@ -517,10 +517,10 @@ export function createPasskeyStepUpActions<Bindings>(options: AuthWebOptions<Bin
       const session = sessionCtx.get(c, NO_SESSION);
       const identity = resolveAuthViewer(c);
       const service = services.factors.find(kind);
-      if (identity === null || service === undefined) return jsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (identity === null || service === undefined) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const challenge = await service.createChallenge(identity.userId, authNow(options), await authFactorCaller(session));
-      return challenge.ok ? jsonResponse(challenge.data.options ?? {}) : jsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return challenge.ok ? createJsonResponse(challenge.data.options ?? {}) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     },
 
     finish: async (context) => {
@@ -530,20 +530,20 @@ export function createPasskeyStepUpActions<Bindings>(options: AuthWebOptions<Bin
       const at = authNow(options);
       const identity = resolveAuthViewer(c);
       const service = services.factors.find(kind);
-      if (identity === null || service === undefined) return jsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (identity === null || service === undefined) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const read = await readCeremonyBody(c);
       if (!read.ok) return read.response;
       const body = read.body as { credential?: unknown } | null;
-      if (body?.credential === undefined || body.credential === null) return jsonResponse({ error: CEREMONY_REFUSED }, 400);
+      if (body?.credential === undefined || body.credential === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const verified = await service.verifyChallenge(identity.userId, JSON.stringify(body.credential), at, await authFactorCaller(session));
-      if (!verified.ok) return jsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (!verified.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const marked = await markAuthStepUp(session, services.sessions, at, authNow(options), verified.data.kind);
-      if (!marked.ok) return jsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      if (!marked.ok) return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
       const target = await authAfterStepUpTarget(c, options, identity, kind, authReturnPath(c, options));
-      return target.ok ? jsonResponse({ redirect: target.data }) : jsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return target.ok ? createJsonResponse({ redirect: target.data }) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     },
   };
 }
@@ -565,10 +565,10 @@ function passkeyEnrolCeremony<Bindings>(
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
       const held = await enrolmentService(c, services);
-      if (held === null) return jsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (held === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const begun = await held.service.beginEnrolment(held.identity.userId, authNow(options));
-      return begun.ok ? jsonResponse(begun.data.options ?? {}) : jsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return begun.ok ? createJsonResponse(begun.data.options ?? {}) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     },
 
     finish: async (context) => {
@@ -576,24 +576,24 @@ function passkeyEnrolCeremony<Bindings>(
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
       const held = await enrolmentService(c, services);
-      if (held === null) return jsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (held === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const read = await readCeremonyBody(c);
       if (!read.ok) return read.response;
       const body = read.body as { credential?: unknown; nickname?: unknown } | null;
       const credential = body?.credential;
-      if (credential === undefined || credential === null) return jsonResponse({ error: CEREMONY_REFUSED }, 400);
+      if (credential === undefined || credential === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const nickname = readEnrolmentNickname(body?.nickname);
-      if (!nickname.ok) return jsonResponse({ error: CEREMONY_REFUSED }, 400);
+      if (!nickname.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const envelope = JSON.stringify({ credential, nickname: nickname.data });
       const at = authNow(options);
       const completed = await held.service.completeEnrolment(held.identity.userId, envelope, at, await authFactorCaller(session));
-      if (!completed.ok) return jsonResponse({ error: CEREMONY_REFUSED }, 400);
+      if (!completed.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
       const target = await authAfterEnrolTarget(c, options, held.identity, "passkey", otherwise);
-      return target.ok ? jsonResponse({ redirect: target.data }) : jsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return target.ok ? createJsonResponse({ redirect: target.data }) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     },
   };
 }
@@ -630,7 +630,7 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       if (!offered.ok) return offered.error;
       if (id === undefined) return notFound();
 
-      const parsed = await readAuthSubmission(c, authPasskeyLabelSchema());
+      const parsed = await readAuthSubmission(c, createAuthPasskeyLabelSchema());
       if (!parsed.ok) return loadPasskeyEdit(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
 
       const relabelled = await services.credentials.relabel(id, identity.userId, parsed.data.label, authNow(options));
@@ -680,7 +680,7 @@ async function confirmTotp<Bindings>(
   const service = services.factors.find(TOTP_KIND);
   if (service === undefined || service.enrolment !== "explicit") return err(notFound());
 
-  const parsed = await readAuthSubmission(c, authTotpEnrolSchema());
+  const parsed = await readAuthSubmission(c, createAuthTotpEnrolSchema());
   if (!parsed.ok) return err(await reload(c, options, { fieldError: parsed.error.message, status: parsed.error.status }));
 
   const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
@@ -805,7 +805,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const replaceable = authReplaceableTotp(services);
       if (!replaceable.ok) return replaceable.error;
 
-      const parsed = await readAuthSubmission(c, authTotpEnrolSchema());
+      const parsed = await readAuthSubmission(c, createAuthTotpEnrolSchema());
       if (!parsed.ok) return loadTotpReplace(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
       const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
@@ -863,7 +863,7 @@ export function createRecoveryCodeActions<Bindings>(options: AuthWebOptions<Bind
       const holder = await recoveryCodeHolder(c, options);
       if (!holder.ok) return holder.error;
 
-      const parsed = await readAuthSubmission(c, authVerifySchema("recovery-code"));
+      const parsed = await readAuthSubmission(c, createAuthVerifySchema("recovery-code"));
       if (!parsed.ok) {
         const fieldError = parsed.error.cause === "too-large" ? parsed.error.message : RECOVERY_CODE_REFUSAL;
         return loadRecoveryCodes(c, options, { fieldError, status: parsed.error.status });
@@ -891,7 +891,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
-      const parsed = await readAuthSubmission(c, authSessionRevokeSchema());
+      const parsed = await readAuthSubmission(c, createAuthSessionRevokeSchema());
       if (!parsed.ok) return loadAccountSessions(c, options, { status: parsed.error.status });
 
       const origin = await authWriteOrigin(sessionCtx.get(c, NO_SESSION));
@@ -924,7 +924,7 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
-      const parsed = await readAuthSubmission(c, authEmailChangeSchema(), await authTurnstileCheck(c, options, "emailChange"));
+      const parsed = await readAuthSubmission(c, createAuthEmailChangeSchema(), await authTurnstileCheck(c, options, "emailChange"));
       if (!parsed.ok)
         return loadEmailChange(c, options, { email: parsed.error.values.email, fieldError: parsed.error.message, status: parsed.error.status });
 
@@ -965,7 +965,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       // loader this handler redirects to, which is after the write it was meant to refuse has landed.
       if (!viewer.isAdmin) return forbidden(c);
 
-      const parsed = await readAuthSubmission(c, authAdminUserSchema());
+      const parsed = await readAuthSubmission(c, createAuthAdminUserSchema());
       if (!parsed.ok) return loadAdminUserEdit(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
 
       const found = await services.admin.view(id);
@@ -1069,7 +1069,7 @@ export function createAdminElevateActions<Bindings>(options: AuthWebOptions<Bind
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
 
-      const parsed = await readAuthSubmission(c, authAdminElevateSchema());
+      const parsed = await readAuthSubmission(c, createAuthAdminElevateSchema());
       if (!parsed.ok) return loadAdminElevate(c, options, { status: parsed.error.status });
 
       const minted = await mintAuthSessionRotation(sessionCtx.get(c, NO_SESSION));

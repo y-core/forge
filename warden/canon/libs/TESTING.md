@@ -407,17 +407,17 @@ Another browser engine is such a step: Chromium proves the behavior, and another
 
 <!-- rule:libs-testing-declares-scheduled --> The cron runs that script, so a repository without it is outside the cron, a gap rather than a choice.
 
-**Below `scheduled`, a step that declares what it reads runs only when the pending changes reach it; at `scheduled` it runs whole.** `selectSteps`'s
-TSDoc owns how a change selects it. A step may also trace at run time the paths no glob can name ahead of time; a change reaching one of them runs
-it whole, and so does a trace that fails.
+**Below `scheduled`, a step that declares what it reads runs only when the pending changes reach it; at `scheduled` it runs whole.**
+`selectStepRuns`'s TSDoc owns how a change selects it. A step may also trace at run time the paths no glob can name ahead of time; a change reaching
+one of them runs it whole, and so does a trace that fails.
 
 **A step's reach is derived from a graph a check already holds — the tool's import graph, the declared namespace graph — never from a hand-kept
 path list.** The one hand-kept list names what that graph cannot see — a file a spec reads without importing it, a module reached through a
 specifier resolved at run time — and is checked against the tree, so a glob a rename leaves matching nothing is refused. **`scheduled` runs every
 step whole on every tag and every cron run**, the backstop for a reach the derivation missed.
 
-**A table declares each tier as its own list, in run order**, and `resolveTiers`'s TSDoc owns how a `tier()` reference expands, which tier an
-undeclared one runs as, and what it refuses — refusing the table whole, whichever tier the run asked for. Each tier above `static` leads with the
+**A table declares each tier as its own list, in run order**, and `resolveTiers`'s TSDoc owns how a `createTierRef()` reference expands, which tier
+an undeclared one runs as, and what it refuses — refusing the table whole, whichever tier the run asked for. Each tier above `static` leads with the
 reference to the tier below by convention, unrefused when omitted: that reference nests the tiers and makes a fail-fast `scheduled` run fail on
 the sub-second check rather than after minutes of browser. A row moves tier by moving its entry, never by declaring it twice; a table never spells a
 fallback as a tier that only references the one below, since the verdict already names it, as in `verify (as unit)`. A row a tier reaches through a

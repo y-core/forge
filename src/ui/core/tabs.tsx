@@ -2,8 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { ACTIVE_COMPOSITE_ITEM } from "../contracts/composite-contract";
-import { nameAttrs, tabId } from "../contracts/naming";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createNameAttrs, deriveTabId } from "../contracts/naming";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { TABS_SCOPE } from "../contracts/tabs-contract";
 import type { ContainerNaming, Orientation } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
@@ -54,7 +54,7 @@ const TabsRoot: FC<TabsRootProps> = ({
     data-slot={slotToken("tabs", inherited)}
     data-scope={TABS_SCOPE}
     data-activation={activation}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     class={cn("flex", orientation === "vertical" ? "flex-row gap-4" : "flex-col gap-3", cls)}
     {...rest}>
     {fillPartProps(children, new Map([[TabsList, { orientation }]]))}
@@ -66,10 +66,10 @@ const TabsRoot: FC<TabsRootProps> = ({
 const TabsList: FC<TabsListProps> = ({ orientation = "horizontal", label, labelledby, class: cls, children, "data-slot": inherited, ...rest }) => (
   <div
     role='tablist'
-    {...nameAttrs({ label, labelledby })}
+    {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("tabs-list", inherited)}
     aria-orientation={orientation}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     class={cn(
       "group/tabs-list flex gap-1",
       orientation === "vertical" ? "flex-col border-e border-border pe-2" : "border-b border-border pb-1",
@@ -99,11 +99,11 @@ const Tab: FC<TabProps> = ({ for: panelId, selected = false, disabled = false, c
     aria-selected={selected}
     aria-controls={panelId}
     {...(disabled ? { "aria-disabled": "true" } : {})}
-    {...stateAttrs({ selected, disabled })}
+    {...createStateAttrs({ selected, disabled })}
     {...(selected ? { [ACTIVE_COMPOSITE_ITEM]: "" } : {})}
     class={cn(TAB_BASE, cls)}
     {...rest}
-    id={tabId(panelId)}>
+    id={deriveTabId(panelId)}>
     {children}
   </a>
 );
@@ -123,9 +123,9 @@ const TabsContent: FC<TabsContentProps> = ({
     role='tabpanel'
     data-slot={slotToken("tabs-content", inherited)}
     tabindex={selected ? 0 : -1}
-    aria-labelledby={mergeIdRefs(ownLabelledBy, [tabId(id)])}
+    aria-labelledby={mergeIdRefs(ownLabelledBy, [deriveTabId(id)])}
     {...(selected ? {} : { hidden: disabled ? true : ("until-found" as const) })}
-    {...stateAttrs({ selected })}
+    {...createStateAttrs({ selected })}
     class={cn("focus-ring", cls)}
     {...rest}>
     {children}

@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
-import { uuidv7Bytes } from "../../storage/db/uuid";
+import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { RecoveryCodeStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { storeError, unknownOwner, uuidKey } from "./rows";
@@ -23,7 +23,7 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
         sql`DELETE FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1`,
         ...chunks.map((chunk) => {
           const values = chunk
-            .map((hash) => sql`(${uuidv7Bytes()}, ${owner}, ${hash}, 1, ${null}, ${at})`)
+            .map((hash) => sql`(${generateUuidv7Bytes()}, ${owner}, ${hash}, 1, ${null}, ${at})`)
             .reduce((list, row) => sql`${list}, ${row}`);
           return sql`INSERT INTO auth_recovery_codes (id, user_id, code_hash, staged, used_at, created_at)
                 VALUES ${values}`;

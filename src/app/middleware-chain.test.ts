@@ -4,20 +4,20 @@ import type { Middleware } from "@remix-run/fetch-router";
 import { createSession } from "@remix-run/session";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { refuseHookCtx } from "../context/refusal";
 import type { Refusal, RefuseHook } from "../context/types";
 import { createKeyRingResolver } from "../crypto/keyring/resolver";
 import { importKeyRing } from "../crypto/keyring/ring";
 import type { KeyRing, KeyRingResolver } from "../crypto/keyring/types";
-import { createCsrfToken, createCsrfMintStage, mintCsrf, verifyCsrfToken } from "../form/csrf";
+import { createCsrfToken, createCsrfMintStage, issueCsrfToken, verifyCsrfToken } from "../form/csrf";
 import { createConsoleChannel } from "../logging/channels";
 import type { LogRecord } from "../logging/types";
 import { jsx } from "../render/jsx/jsx-runtime";
 import { createCors } from "../security/cors";
 import { getNonce } from "../security/headers";
 import { NONCE } from "../security/nonce";
-import { createRateLimiter, routeKeySuffix } from "../security/rate-limit";
+import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { defaultRefusalResponse } from "../security/refusal";
 import { cfHeadersTrustedCtx, requestIdCtx } from "../security/request-id";
 import type { RateLimit, RateLimitOptions } from "../security/types";
@@ -707,7 +707,7 @@ describe("buildGuardChain", () => {
   });
 });
 
-describe("applyMiddlewareChain — a guard group keyed per route by routeKeySuffix", () => {
+describe("applyMiddlewareChain — a guard group keyed per route by deriveRouteKeySuffix", () => {
   type Env = { LIMITER: RateLimit };
 
   function routeKeyedApp() {
@@ -718,7 +718,7 @@ describe("applyMiddlewareChain — a guard group keyed per route by routeKeySuff
       securityHeaders: {},
       trustCfHeaders: true,
       logging: { channels: () => [{ write: (r) => void records.push(r) }] },
-      guards: [{ paths: ["/admin/*"], rateLimit: { binding: "LIMITER", keySuffix: routeKeySuffix } }],
+      guards: [{ paths: ["/admin/*"], rateLimit: { binding: "LIMITER", keySuffix: deriveRouteKeySuffix } }],
     });
     mapHandler(app, "GET", "/admin/users/:id", () => new Response("user"));
     mapHandler(app, "GET", "/admin/settings", () => new Response("settings"));
@@ -1255,7 +1255,7 @@ describe("a csrf policy on paths no guard group covers", () => {
       csrf: { ring: world.ring, subject: false },
       guards: [{ paths: ["/guarded"], guards: [probe("guard", world.events)] }],
     });
-    mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/action")));
+    mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/action")));
     mapHandler(app, "POST", "/action", recordingHandler("acted", world.events));
     return app;
   }
@@ -1314,7 +1314,7 @@ describe("a csrf policy on paths no guard group covers", () => {
   }
 
   it("publishes the minter after session and before globals, bound to the subject the session set", async () => {
-    const subjectVar = contextVar<string>("chain-test-subject");
+    const subjectVar = createContextVar<string>("chain-test-subject");
     const world = csrfWorld(ring);
     let minted = "";
     const app = new Forge();
@@ -1327,7 +1327,7 @@ describe("a csrf policy on paths no guard group covers", () => {
       csrf: { ring: world.ring, subject: (c) => subjectVar.getOptional(c) },
       globals: [
         async (context, next) => {
-          minted = await mintCsrf(context, "/action");
+          minted = await issueCsrfToken(context, "/action");
           return next();
         },
       ],
@@ -1670,7 +1670,7 @@ describe("applyMiddlewareChain — the root's csrf policy", () => {
       csrf: { paths: ["/contributed/*"], ring: world.ring, subject: false },
       contributions: [contribution],
     });
-    mapHandler(app, "GET", "/contributed/form", async (c) => new Response(await mintCsrf(c, "/contributed/save")));
+    mapHandler(app, "GET", "/contributed/form", async (c) => new Response(await issueCsrfToken(c, "/contributed/save")));
     mapHandler(app, "POST", "/contributed/save", recordingHandler("saved", slice));
 
     const minted = await (await app.request("/contributed/form")).text();
@@ -1811,7 +1811,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
     const world = csrfWorld(ring);
     const app = new Forge();
     applyMiddlewareChain(app, { securityHeaders: {}, onRefuse: world.onRefuse("policy"), csrf: { ring: world.ring, subject: false } });
-    mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/action")));
+    mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/action")));
     mapHandler(app, "POST", "/action", recordingHandler("acted", world.events));
 
     const token = await (await app.request("/page")).text();
@@ -1835,7 +1835,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
       csrf: { ring: world.ring, subject: "session", unboundPaths: ["/api/contact"] },
     });
     mapHandler(app, "GET", "/page", async (c) =>
-      Response.json({ id: sessionCtx.get(c).id, bound: await mintCsrf(c, "/api/fica"), unbound: await mintCsrf(c, "/api/contact") }),
+      Response.json({ id: sessionCtx.get(c).id, bound: await issueCsrfToken(c, "/api/fica"), unbound: await issueCsrfToken(c, "/api/contact") }),
     );
     for (const path of ["/api/fica", "/api/contact"]) mapHandler(app, "POST", path, () => new Response(`handled ${path}`));
 
@@ -2176,7 +2176,7 @@ describe("the csrf policy's paths and exclude", () => {
     function everywhereApp(world: ReturnType<typeof csrfWorld>): Forge<LimitedEnv> {
       const app = new Forge<LimitedEnv>();
       applyMiddlewareChain(app, { securityHeaders: {}, onRefuse: world.onRefuse("policy"), csrf: { ring: world.ring, subject: false } });
-      mapHandler(app, "GET", "/anything", async (c) => new Response(await mintCsrf(c, "/x")));
+      mapHandler(app, "GET", "/anything", async (c) => new Response(await issueCsrfToken(c, "/x")));
       mapHandler(app, "POST", "/elsewhere", recordingHandler("saved", world.events));
       return app;
     }
@@ -2225,8 +2225,8 @@ describe("the csrf policy's paths and exclude", () => {
         csrf: { exclude: ["/hooks/*"], ring: world.ring, subject: false },
       });
       mapHandler(app, "POST", "/hooks/in", recordingHandler("hooked", world.events));
-      mapHandler(app, "GET", "/hooks/page", async (c) => new Response(await mintCsrf(c, "/save")));
-      mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/save")));
+      mapHandler(app, "GET", "/hooks/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
+      mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
       mapHandler(app, "POST", "/save", recordingHandler("saved", world.events));
       return app;
     }
@@ -2274,7 +2274,7 @@ describe("the csrf policy's paths and exclude", () => {
 });
 
 describe("the csrf policy's unboundPaths, beside bound paths and exclude", () => {
-  const sessionVar = contextVar<string>("unbound-paths-test-session");
+  const sessionVar = createContextVar<string>("unbound-paths-test-session");
   let ring: KeyRing;
   beforeAll(async () => {
     ring = await importKeyRing([CSRF_SECRET]);
@@ -2304,7 +2304,7 @@ describe("the csrf policy's unboundPaths, beside bound paths and exclude", () =>
         exclude: ["/email/confirm"],
       },
     });
-    mapHandler(app, "GET", "/", async (c) => new Response(await mintCsrf(c, c.url.searchParams.get("for") ?? "")));
+    mapHandler(app, "GET", "/", async (c) => new Response(await issueCsrfToken(c, c.url.searchParams.get("for") ?? "")));
     for (const path of ["/api/contact", "/api/fica", "/auth/signout", "/email/confirm"]) {
       mapHandler(app, "POST", path, recordingHandler(`handled ${path}`, world.events));
     }
@@ -3552,7 +3552,7 @@ describe("applyMiddlewareChain — the csrf policy's ring wrapped in createKeyRi
   it("leaves a plain env resolver accepted and handed the env", async () => {
     const app = new Forge<AppEnv>();
     applyMiddlewareChain(app, { securityHeaders: {}, csrf: { ring: (env: AppEnv) => importKeyRing([env.CSRF_SECRET]), subject: false } });
-    mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/save")));
+    mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
     const token = await (await app.request("/page", {}, { CSRF_SECRET })).text();
     expect(await verifyCsrfToken(await importKeyRing([CSRF_SECRET]), token, "/save")).toEqual({ ok: true });
   });
@@ -3572,7 +3572,7 @@ describe("applyMiddlewareChain — a csrf ring still written against the request
       const app = new Forge<{ CSRF_SECRET: string }>();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, { securityHeaders: {}, csrf: { ring, subject: false } });
-      mapHandler(app, "GET", "/page", async (c) => new Response(await mintCsrf(c, "/save")));
+      mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
       const res = await app.request("/page", {}, { CSRF_SECRET });
       expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: HANDED_ENV });
     });

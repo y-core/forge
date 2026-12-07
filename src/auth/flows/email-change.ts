@@ -6,7 +6,7 @@ import type { Result } from "../../result/types";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS, AUTH_NOTIFY_TIMEOUT_MS } from "../config";
 import type { AuthStoreError } from "../errors";
 import { summarizeAuthFailure } from "../errors";
-import { authNonceKey, authNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
+import { deriveAuthNonceKey, authNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import { authLimit } from "../limits";
 import { normalizeEmail } from "../stores/email";
 import { deliverAuthSecurityNotice } from "./security-notices";
@@ -167,7 +167,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       if (!link.ok) return link;
       const payload = link.data;
 
-      const nonce = await authNonceKey(options.keys, token);
+      const nonce = await deriveAuthNonceKey(options.keys, token);
       if (!nonce.ok) return err("unrecognised");
       const fresh = await options.nonces.markConsumed(nonce.data, authNonceTtlSeconds(ttlMs));
       if (!fresh.ok) return err("unavailable");

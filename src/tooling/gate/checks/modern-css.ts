@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { MODERN_CSS_RULES, modernCssRule } from "../../lint/modern-css-rules";
-import { checkResult, fail, scannedNothing, warn } from "../finding";
+import { MODERN_CSS_RULES, getModernCssRule } from "../../lint/modern-css-rules";
+import { checkResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 import { findModernCssViolations } from "./modern-css-parse";
@@ -29,7 +29,7 @@ export function checkModernCss(config: ModernCssCheckConfig): CheckResult {
   const owned = deferrals.filter((entry) => entry.owner.trim() !== "");
   const files = resolveSources(root, sources, SCANNED);
 
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no stylesheet or source`, "modern-CSS");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no stylesheet or source`, "modern-CSS");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -47,23 +47,29 @@ export function checkModernCss(config: ModernCssCheckConfig): CheckResult {
       deferred += 1;
       continue;
     }
-    const rule = modernCssRule(violation.ruleId);
+    const rule = getModernCssRule(violation.ruleId);
     findings.push(
-      (rule.severity === "fail" ? fail : warn)(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }),
+      (rule.severity === "fail" ? createFailure : createWarning)(violation.detail, {
+        file: violation.file,
+        line: violation.line,
+        rule: violation.ruleId,
+      }),
     );
   }
 
   for (const violation of adoption) {
-    findings.push(warn(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }));
+    findings.push(createWarning(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }));
   }
 
   for (const entry of deferrals) {
     if (entry.owner.trim() === "") {
-      findings.push(fail(`\`${entry.path}\` defers \`${entry.ruleId}\` with no owner — a deferral names the task that closes it`));
+      findings.push(createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\` with no owner — a deferral names the task that closes it`));
       continue;
     }
     if (violations.some((violation) => covers(entry, violation))) continue;
-    findings.push(fail(`\`${entry.path}\` defers \`${entry.ruleId}\`, which it no longer violates — delete the entry, the list only shrinks`));
+    findings.push(
+      createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\`, which it no longer violates — delete the entry, the list only shrinks`),
+    );
   }
 
   return checkResult(findings, `${files.length} files scanned against ${Object.keys(MODERN_CSS_RULES).length} rules, ${deferred} deferred.`);

@@ -4,7 +4,7 @@ export { checkCrossOriginProtection, createCrossOriginProtection, createOriginPr
 export { createCors, matchOrigin } from "./cors";
 export {
   applySecurityHeaders,
-  assetSecurityHeaders,
+  listAssetSecurityHeaders,
   createRouteSecurityHeaders,
   createSecurityHeaders,
   getNonce,
@@ -12,7 +12,7 @@ export {
 } from "./headers";
 export { NONCE, TURNSTILE_CSP } from "./nonce";
 export { createOriginGuard, verifyOrigin } from "./origin";
-export { createRateLimiter, routeKeySuffix } from "./rate-limit";
+export { createRateLimiter, deriveRouteKeySuffix } from "./rate-limit";
 export { createRequestIdMiddleware, requestIdCtx } from "./request-id";
 export { createSharedSecretCheck } from "./shared-secret";
 export type {

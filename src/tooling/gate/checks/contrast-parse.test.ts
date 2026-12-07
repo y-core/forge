@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { checkAccepted, checkDarkHoldsOnlySteps, parseThemeDeclarations, resolveStep } from "./contrast-parse";
+import { checkAccepted, checkDarkModeDeclarations, parseThemeDeclarations, resolveRoleStepDeclaration } from "./contrast-parse";
 
 describe("parseThemeDeclarations", () => {
   const css = `:root {
@@ -15,10 +15,10 @@ describe("parseThemeDeclarations", () => {
     expect(parsed.dark.get("--gray-6")?.value).toBe("oklch(34.85% 0 0)");
   });
 
-  it("leaves a mode-free step out of the dark map, which resolveStep falls back for", () => {
+  it("leaves a mode-free step out of the dark map, which resolveRoleStepDeclaration falls back for", () => {
     const parsed = parseThemeDeclarations(css);
     expect(parsed.dark.has("--gray-9")).toBe(false);
-    expect(resolveStep(parsed, "dark", "--gray-9")?.value).toBe("oklch(64.34% 0 0)");
+    expect(resolveRoleStepDeclaration(parsed, "dark", "--gray-9")?.value).toBe("oklch(64.34% 0 0)");
   });
 
   it("reports both halves of a split on the one line they are written on", () => {
@@ -40,7 +40,7 @@ describe("parseThemeDeclarations", () => {
     const parsed = parseThemeDeclarations(`${css}\n:root { --gray-6: oklch(50% 0 0); }`);
 
     expect(parsed.dark.has("--gray-6")).toBe(false);
-    expect(resolveStep(parsed, "dark", "--gray-6")?.value).toBe("oklch(50% 0 0)");
+    expect(resolveRoleStepDeclaration(parsed, "dark", "--gray-6")?.value).toBe("oklch(50% 0 0)");
   });
 
   it("reads nothing from a .dark block, which is no longer a declaration site", () => {
@@ -50,13 +50,13 @@ describe("parseThemeDeclarations", () => {
   });
 });
 
-describe("checkDarkHoldsOnlySteps", () => {
+describe("checkDarkModeDeclarations", () => {
   it("passes a role step written per-mode", () => {
-    expect(checkDarkHoldsOnlySteps(parseThemeDeclarations(":root { --gray-6: light-dark(#fff, #000); }"), "theme.css")).toEqual([]);
+    expect(checkDarkModeDeclarations(parseThemeDeclarations(":root { --gray-6: light-dark(#fff, #000); }"), "theme.css")).toEqual([]);
   });
 
   it("fails a semantic token given two values, which the step below it owns instead", () => {
-    const findings = checkDarkHoldsOnlySteps(parseThemeDeclarations(":root { --border: light-dark(#fff, #000); }"), "theme.css");
+    const findings = checkDarkModeDeclarations(parseThemeDeclarations(":root { --border: light-dark(#fff, #000); }"), "theme.css");
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain("`--border` is written with `light-dark()`");
   });

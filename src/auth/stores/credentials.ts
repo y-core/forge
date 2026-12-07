@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
-import { uuidFromBytes, uuidv7Bytes } from "../../storage/db/uuid";
+import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { CredentialStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { authFactorRemovalOutcome, authRecoveryCascade, authSecondFactorRemains } from "./factors";
@@ -31,7 +31,7 @@ export function createCredentialStore(db: D1Client): CredentialStore {
     async create(input, at, origin) {
       const owner = uuidKey(input.userId);
       if (!owner) return err(unknownOwner("credentials.create"));
-      const idBytes = uuidv7Bytes();
+      const idBytes = generateUuidv7Bytes();
       const transports = input.transports ?? [];
       const outcome = await db.batch([
         sql`INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, sign_count, transports, backup_eligible, backed_up, label, last_used_at, created_at, updated_at)
@@ -42,7 +42,7 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       ]);
       if (!outcome.ok) return err(storeError("credentials.create", outcome.error));
       return ok({
-        id: uuidFromBytes(idBytes),
+        id: convertBytesToUuid(idBytes),
         userId: input.userId,
         credentialId: input.credentialId,
         publicKey: input.publicKey,

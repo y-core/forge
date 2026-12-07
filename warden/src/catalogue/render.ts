@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
-import { frontmatter } from "../corpus/chunk";
+import { parseFrontmatter } from "../corpus/chunk";
 import { CANON_ROOT } from "../paths";
 import type { Tree } from "../types";
 
@@ -25,7 +25,7 @@ export function renderCanon(canonRoot = CANON_ROOT): string {
     if (files.length === 0) continue;
     sections.push(`\n## ${TREE_TITLES[tree] ?? tree}\n`);
     for (const entry of files) {
-      const { title, description } = frontmatter(readFileSync(resolve(canonRoot, entry), "utf-8"));
+      const { title, description } = parseFrontmatter(readFileSync(resolve(canonRoot, entry), "utf-8"));
       sections.push(`- \`${entry.slice(tree.length + 1)}\` — ${title}: ${description}`);
     }
   }

@@ -1,4 +1,4 @@
-import { result } from "../../result/result";
+import { captureResult } from "../../result/result";
 import { inferContentType } from "./content-type";
 import { serveObject } from "./serve";
 import type { ListObjectsResult, ObjectBody, ObjectStorageBackend, ObjectStore, ObjectStoreOptions, StoredObject } from "./types";
@@ -63,22 +63,22 @@ export function createObjectStore(backend: ObjectStorageBackend, options?: Objec
     backend,
 
     delete(key) {
-      return result(() => {
+      return captureResult(() => {
         const prefixed = Array.isArray(key) ? key.map((k) => prefixKey(normalizeKey(k))) : prefixKey(normalizeKey(key));
         return backend.delete(prefixed);
       });
     },
 
     get(key, opts?) {
-      return result(() => backend.get(prefixKey(normalizeKey(key)), opts).then((obj): ObjectBody | null => (obj ? rekeyBody(obj) : null)));
+      return captureResult(() => backend.get(prefixKey(normalizeKey(key)), opts).then((obj): ObjectBody | null => (obj ? rekeyBody(obj) : null)));
     },
 
     head(key) {
-      return result(() => backend.head(prefixKey(normalizeKey(key))).then((obj) => (obj ? stripObjectPrefix(obj) : null)));
+      return captureResult(() => backend.head(prefixKey(normalizeKey(key))).then((obj) => (obj ? stripObjectPrefix(obj) : null)));
     },
 
     list(opts?) {
-      return result(() => {
+      return captureResult(() => {
         const userPrefix = opts?.prefix !== undefined ? normalizeKey(opts.prefix) : undefined;
         const listPrefix = prefix ? (userPrefix ? `${prefix}${PREFIX_SEP}${userPrefix}` : `${prefix}${PREFIX_SEP}`) : userPrefix;
         return backend
@@ -92,7 +92,7 @@ export function createObjectStore(backend: ObjectStorageBackend, options?: Objec
     },
 
     put(key, value, opts) {
-      return result(() => {
+      return captureResult(() => {
         const fullKey = prefixKey(normalizeKey(key));
         const contentType = opts?.contentType || inferContentType(key);
         return backend.put(fullKey, value, { ...opts, contentType }).then(stripObjectPrefix);
@@ -100,7 +100,7 @@ export function createObjectStore(backend: ObjectStorageBackend, options?: Objec
     },
 
     serveObject(request, key, opts?) {
-      return result(() => serveObject(backend, request, prefixKey(normalizeKey(key)), opts));
+      return captureResult(() => serveObject(backend, request, prefixKey(normalizeKey(key)), opts));
     },
   };
 }

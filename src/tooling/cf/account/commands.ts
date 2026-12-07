@@ -13,7 +13,7 @@ import { resolveCfAuth } from "../auth";
 import { listDeployments, readDeployment } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import { writeWranglerConfig } from "../config/write";
-import { describeSecretsProblem, fixSecretsConfig, judgeSecretsConfig } from "../secrets/config";
+import { describeSecretsProblem, repairSecretsConfig, assessSecretsConfig } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { LOCAL_ENVIRONMENT, resolvePruneNames } from "../secrets/remote";
@@ -209,7 +209,7 @@ export function styleAction(action: SyncAction, style: Colorize): string {
 }
 
 /** Whether a run's rows leave it failing: a row the tool could not resolve, or one it declined to write. @public */
-export function failsRun(results: readonly SyncResult[]): boolean {
+export function isRunFailing(results: readonly SyncResult[]): boolean {
   return results.some((r) => r.action === "error" || r.action === "refused");
 }
 
@@ -233,12 +233,12 @@ function sectionRows(results: SyncResult[], spec: SectionSpec, strip: (detail: s
 }
 
 /** The rows a reader would act on: neither settled nor left unqueried. */
-export function pendingRows(results: SyncResult[]): SyncResult[] {
+export function filterPendingRows(results: SyncResult[]): SyncResult[] {
   const settled = new Set<SyncResult["action"]>(["in-sync", "created", "updated", "deleted", "unverified", "stale"]);
   return results.filter((r) => !settled.has(r.action) && r.remote !== undefined);
 }
 
-export function summariseCommit(results: SyncResult[]): string {
+export function summarizeCommit(results: SyncResult[]): string {
   const count = (action: SyncResult["action"]) => results.filter((r) => r.action === action).length;
   const updates = results.filter((r) => r.action === "drift" && r.resourceType === "build_vars").length;
   const parts = [[count("would-create"), "create"] as const, [updates, "update"] as const, [count("would-delete"), "delete"] as const]
@@ -319,8 +319,8 @@ function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaratio
     const message = `no secrets declaration at ${SECRETS_MODULE_DEFAULT}, so \`secrets.required\` was not checked`;
     return { config: updated, notes: [{ resourceType: "secrets", message }] };
   }
-  const config = commit ? fixSecretsConfig(updated, definitions) : updated;
-  const notes = judgeSecretsConfig(config, definitions).map((problem): SyncNote => ({
+  const config = commit ? repairSecretsConfig(updated, definitions) : updated;
+  const notes = assessSecretsConfig(config, definitions).map((problem): SyncNote => ({
     resourceType: "secrets",
     message: describeSecretsProblem(problem),
   }));
@@ -403,7 +403,7 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
     committed: commit,
     results: output.results,
     notes,
-    pending: pendingRows(output.results).length,
+    pending: filterPendingRows(output.results).length,
   };
 
   // Absent a context — a direct programmatic call — no width is imposed and the grid is as wide
@@ -416,7 +416,7 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   }
 
   if (!commit) {
-    if (!json) console.log(`\n${summariseCommit(output.results)}`);
+    if (!json) console.log(`\n${summarizeCommit(output.results)}`);
   } else if (output.configChanged || secrets.config !== output.updatedConfig) {
     const write = writeWranglerConfig(loaded, secrets.config, { force: Boolean(flags.force) });
     if (!write.ok) throw write.error;
@@ -443,7 +443,7 @@ async function runSync(flags: LooseFlags, ctx?: CliContext): Promise<void> {
 
   // Signalled without returning early: a failing row must not suppress the
   // write-back of the rows that did resolve.
-  if (failsRun(output.results)) process.exitCode = 1;
+  if (isRunFailing(output.results)) process.exitCode = 1;
   else if (flags.check && report.pending > 0) process.exitCode = 1;
 }
 

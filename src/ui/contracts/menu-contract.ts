@@ -1,4 +1,4 @@
-import { stateAttrs } from "./state-attrs";
+import { createStateAttrs } from "./state-attrs";
 import type { MenuItemAttrs, MenuItemAttrsOptions } from "./types";
 
 /** Resumable-scope name the Menu popup stamps and the client scope registers. @public */
@@ -40,11 +40,11 @@ function checkableAttrs(
   if (role !== "menuitemcheckbox" && role !== "menuitemradio") return {};
   // The state is still announced when disabled; only the invoker that would change it is withheld.
   const action: Pick<MenuItemAttrs, "data-on-click"> = disabled ? {} : { "data-on-click": role === "menuitemcheckbox" ? "check" : "select" };
-  return { "aria-checked": checked ? "true" : "false", ...stateAttrs({ checked }), ...action };
+  return { "aria-checked": checked ? "true" : "false", ...createStateAttrs({ checked }), ...action };
 }
 
 /** Every attribute a client-built menu row needs; the element must be a `<button>`. @public */
-export function menuItemAttrs(options: MenuItemAttrsOptions = {}): MenuItemAttrs {
+export function createMenuItemAttrs(options: MenuItemAttrsOptions = {}): MenuItemAttrs {
   const { closes, role = "menuitem", disabled = false, checked = false } = options;
   // A disabled row is emitted without either invoker, because the platform runs `command` before any
   // listener forge owns — there is no sink downstream of it to refuse the activation.

@@ -28,7 +28,7 @@ export function walkTree<N extends WalkNode>(root: N, enter: EnterVisitor<N>, le
 }
 
 /** A node's children in document order, a callout's title before its body; an image's description is its alt text, not children. */
-export function markdownChildren(node: MarkdownNode): readonly MarkdownNode[] {
+export function readMarkdownChildren(node: MarkdownNode): readonly MarkdownNode[] {
   if (node.type === "callout") return [...node.title, ...node.children];
   if (node.type === "image" || node.type === "imageReference") return [];
   return "children" in node ? (node.children as readonly MarkdownNode[]) : [];
@@ -45,7 +45,7 @@ export function walkMarkdown(document: MarkdownDocument, enter: (node: MarkdownN
     while (node !== undefined) {
       if (enter(node, context) !== false) {
         ancestors.push(node);
-        children.push(markdownChildren(node));
+        children.push(readMarkdownChildren(node));
         nextChild.push(0);
       }
       node = undefined;

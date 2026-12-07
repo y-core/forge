@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { LogLevel } from "./types";
-import { levelAtLeast, LOG_LEVELS, parseLogLevel, parseLogLevels } from "./types";
+import { isLevelAtLeast, LOG_LEVELS, parseLogLevel, parseLogLevels } from "./types";
 
 describe("LOG_LEVELS", () => {
   it("lists every level in severity order, least to most severe", () => {
@@ -9,7 +9,7 @@ describe("LOG_LEVELS", () => {
   });
 });
 
-describe("levelAtLeast", () => {
+describe("isLevelAtLeast", () => {
   const cases: { level: LogLevel; min: LogLevel; expected: boolean }[] = [
     { level: "debug", min: "debug", expected: true },
     { level: "debug", min: "info", expected: false },
@@ -24,7 +24,7 @@ describe("levelAtLeast", () => {
 
   for (const { level, min, expected } of cases) {
     it(`${level} against a ${min} floor is ${expected}`, () => {
-      expect(levelAtLeast(level, min)).toBe(expected);
+      expect(isLevelAtLeast(level, min)).toBe(expected);
     });
   }
 });

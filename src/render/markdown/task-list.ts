@@ -1,6 +1,6 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { lineAtOffset } from "./source";
+import { findLineAtOffset } from "./source";
 import type { MarkdownDocument, MarkdownListItem, MarkdownTask } from "./types";
 import { walkMarkdown } from "./walk";
 
@@ -8,7 +8,7 @@ import { walkMarkdown } from "./walk";
 export function readListItemTask(document: MarkdownDocument, item: MarkdownListItem, base: number): MarkdownTask | null {
   if (item.box === null || item.checked === null) return null;
   const offset = base + item.box;
-  return { line: lineAtOffset(document.lineStarts, offset), offset, checked: item.checked };
+  return { line: findLineAtOffset(document.lineStarts, offset), offset, checked: item.checked };
 }
 
 /** Every GFM task box in a document, in source order. */

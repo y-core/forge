@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fail } from "../../../src/tooling/gate/finding";
+import { createFailure } from "../../../src/tooling/gate/finding";
 import type { Finding } from "../../../src/tooling/gate/types";
 import { checkDesign, checkDocFences } from "./design";
 
@@ -47,14 +47,16 @@ describe("checkDesign() — the two vacuity refusals", () => {
     const result = check(tree({ corpus: false, sources: true }));
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`design` matched no markdown — refusing to report a green design gate that scanned nothing")]);
+    expect(result.findings).toEqual([createFailure("`design` matched no markdown — refusing to report a green design gate that scanned nothing")]);
   });
 
   it("refuses an empty source walk, which is the half the rules are enforced against", () => {
     const result = check(tree({ corpus: true, sources: false }));
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing")]);
+    expect(result.findings).toEqual([
+      createFailure("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing"),
+    ]);
   });
 });
 
@@ -232,7 +234,7 @@ describe("checkDesign() — a Floor rule sits in the Floor document", () => {
     const findings = floorFindings({ "design/reference/media.md": "# Media\n\n<!-- rule:forge-ui-floor-rule --> Why it matters.\n" });
 
     expect(findings).toEqual([
-      fail(
+      createFailure(
         "rule marker `forge-ui-floor-rule` is a Floor rule outside `design/floor.md` — move it into the Floor's Verify or Refuse half and cite its id here, or open its statement `Default:` with an `unless …` clause",
         { file: "design/reference/media.md", line: 3 },
       ),
@@ -260,7 +262,7 @@ describe("checkDesign() — a corpus file opens with its purpose paragraph", () 
     const findings = openingFindings("---\ntitle: Cards\n---\n\n# Cards\n\n> This file is for an author who places a card.\n");
 
     expect(findings).toEqual([
-      fail("opens with a blockquote after its H1 — a corpus file opens with its purpose paragraph", { file: "design/cards.md", line: 7 }),
+      createFailure("opens with a blockquote after its H1 — a corpus file opens with its purpose paragraph", { file: "design/cards.md", line: 7 }),
     ]);
   });
 

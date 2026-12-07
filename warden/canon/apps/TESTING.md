@@ -382,7 +382,7 @@ That budget is stated here and nowhere else. **A step that is not heavy stays wh
 whose membership follows taste is a tier nobody can predict.
 
 <!-- rule:apps-testing-split-not-dropped --> The `unit` row's sources leave a heavy test out — the deliberate tier split §2b allows — and a
-`testStep` with its own label and sources runs it.
+`createTestStep` with its own label and sources runs it.
 
 **The price is stated rather than hidden: a break in a heavy step is found by the next daily cron run or the next tag, not by the approval gate.**
 A step worth proving only periodically — another browser engine — goes in the `scheduled` tier of `config/steps.config.ts`, which a tag and the cron
@@ -499,7 +499,7 @@ task in the project it ran for, rewritten in place by each later failure; a run 
 is logged and filed as nothing, since it says nothing about the code.
 
 **Chromium is the browser set's engine, and `browser: true` emits its row, `test:browser`.** An application that needs wider compatibility merges
-`crossEngineStep()` into its `scheduled` tier. A tag and the cron run then each take Firefox and WebKit, and each needs the second Playwright
+`createCrossEngineStep()` into its `scheduled` tier. A tag and the cron run then each take Firefox and WebKit, and each needs the second Playwright
 server below, because an absent server fails a `scheduled` run (§6a).
 
 **Firefox and WebKit run on a second Playwright server, started only on request.** The `@y-core/forge/tooling/playwright` README teaches how

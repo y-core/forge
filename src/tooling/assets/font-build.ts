@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 
 import { file } from "bun";
 
-import { postScriptName } from "../../render/pdf/build/font-name";
-import { safeJoin } from "./paths";
+import { readPostScriptName } from "../../render/pdf/build/font-name";
+import { joinWithinBase } from "./paths";
 import { shaper, subsetWasm } from "./peers";
 import type { FontBuild, FontMetricsData, FontPackData, FontSubset, HarfbuzzFace, HarfbuzzFont, HarfbuzzModule, SubsetRequest } from "./types";
 
@@ -163,7 +163,7 @@ export async function buildFontPacks(
     bytes.set(subset.to, built.sfnt);
     const pack = byFamily.get(subset.family) ?? { family: subset.family, faces: [] };
     pack.faces.push({
-      postScriptName: postScriptName(built.sfnt),
+      postScriptName: readPostScriptName(built.sfnt),
       weight: subset.weight ?? 400,
       style: subset.style ?? "normal",
       stretch: subset.stretch ?? 100,
@@ -179,7 +179,7 @@ export async function buildFontPacks(
 export async function buildFontSubsets(subsets: readonly FontSubset[], publicDir: string, wasm?: string): Promise<FontPackData[]> {
   const { packs, sfnt } = await buildFontPacks(subsets, wasm);
   for (const [to, bytes] of sfnt) {
-    const dest = safeJoin(publicDir, to);
+    const dest = joinWithinBase(publicDir, to);
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, bytes);
   }

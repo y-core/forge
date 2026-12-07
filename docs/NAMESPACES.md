@@ -34,7 +34,7 @@ audience: internal
 - §5b ui/core — SSR components only: the server/browser split with `ui/client`, one flat barrel, and the deliberate `ui/controls` shadowing
 - §5c app — bootstrap and pipeline builders: the third-builder trigger and what counts toward it
 - §5d http — responses, headers and paths: the canonical home for what a handler sends, and why escaping is not part of it
-- §5e Exported factory and type naming convention: `create*`, `resolve*`, and type suffixes
+- §5e Exported factory and type naming convention: a verb for every function, the contract class, and type suffixes
 - §5f ui/client — where a browser controller belongs: controllers, signals, and lazy-loaded resources
 - §5g tooling — where a developer-facing tool belongs: which `tooling` child, and why none of it is Worker-reachable
 - §5h auth — identity, and only the domain of it: what `auth` owns, and the split that keeps a `Response` out of it
@@ -240,15 +240,42 @@ concern — a streaming helper, content negotiation — is added here rather tha
 ### 5e. Exported factory and type naming convention
 
 The verbs are [`CODE_RULES.md`][cr-1d] §1d's and the type suffixes [`NAMESPACE_DESIGN.md`][nd-4b] §4b's. To match a new name
-against forge's existing ones, read the barrels: `src/{ns}/mod.ts` lists each namespace's factories and types. `ok` / `err` are the documented
-exception ([`FORGE_ERRORS.md`][fe-1a] §1a).
+against forge's existing ones, read the barrels: `src/{ns}/mod.ts` lists each namespace's functions and types.
 
-**`authNav`, `authEnrolmentPaths`, `routePaths` and `fragmentResponse` are the carve-out from verb-first function names** ([`CODE_RULES.md`][cr-7e]
-§7e): each is named for the value it returns, and renaming it would break every consumer for no gain in clarity. A new export is verb-first.
+<!-- rule:forge-factory-verb-first --> **An exported function is named for what it does, and an exported value for what it is.** Every function a
+barrel publishes, a pure one included, starts with a verb from the closed list `FUNCTION_VERBS` in `src/factory-names.test.ts`, or
+with `with` or `when` for a wrapper. The list groups its verbs by the kind of work they name, from `collection` to `validation`, so a new name
+starts from the group its work belongs to; a predicate takes one from `predicate`, such as `is`, `has` or `can`. A name ending in `Step`, `Steps`,
+`Schema`, `Attrs`, `Codec`, `Response`, `Ref`, `Id` or `Slug` starts with `create` or `derive`, because the suffix names what the call makes.
+A predicate is exempt, because it asks about that thing rather than making it (`isCheckStep`), and so are `resolveSideStep`, which returns a
+number, `describeStaleId`, which returns a note, and `parseCorpusId`, which returns an id's parts.
+A class, a constant and a component keep their noun.
 
-<!-- rule:forge-factory-verb-first --> A factory that builds middleware, a hook, a handler, a channel or a backend is `create*`; a route map is
-`define*`; one that wraps or serves an existing value keeps its own verb (`withRedaction`, `refuseAsProblem`, `serveAssets`); the names above
-are the whole carve-out list, held by `src/factory-names.test.ts`.
+The verb follows what the call does:
+
+| The call | Verb | Example |
+| --- | --- | --- |
+| Returns a new object, function, middleware, schema, codec, channel or attribute map | `create` | `createHxAttrs`, `createJsonCodec`, `createHtmlResponse` |
+| Declares a route map, or the config a consumer's config file exports | `define` | `defineAuthRoutes` |
+| Returns markup | `render` | `renderMetaTags`, `renderAuthNav` |
+| Returns a string for output | `format` | `formatOklchCss` |
+| Reads part of its input: a request, a node, a frame | `read` | `readHxSource`, `readOwnerDocument` |
+| Scans its input for a match | `find` | `findClosestAcross` |
+| Lists entries | `list` | `listRoutePaths`, `listAuthEnrolmentPaths` |
+| Converts one form to another, source first | `convert` | `convertBytesToUuid`, `convertHexToOklch` |
+| Turns text into structure | `parse` | `parseSvgPathCommands` |
+| Computes a number, or measures a width | `compute`, `measure` | `computeContrastRatio` |
+| Derives an id, a key, a path or a digest | `derive` | `deriveFieldId`, `deriveRouteKeySuffix` |
+| Makes a fresh random value | `generate` | `generateUuidv7` |
+| Cleans a value it is handed | `sanitize` | `sanitizeUrl`, `sanitizeRedirectPath` |
+| Answers yes or no | `is`, `has` | `isLevelAtLeast`, `hasDescendant` |
+| Installs a listener and returns its disposer | `create` for a reactive primitive, `register` otherwise | `createEffect`, `registerLazyImport` |
+
+**The contract class keeps the name of the library it mirrors, and nothing else is exempt**: `html` and `sql` (tagged templates), `cn` and `cva`
+(class helpers), `ok` and `err` ([`FORGE_ERRORS.md`][fe-1a] §1a), the JSX runtime's `jsx`, `jsxs` and `jsxDEV`, the whole of `./testing/bun`
+and the `./testing/node` stub, and every export of another package that a barrel passes through, such as the router's `get` and `route`.
+`src/factory-names.test.ts` loads every barrel but the two `./testing` stubs, from its TypeScript source where its `import` target is a
+generated `.node.mjs` mirror, and holds the rule over every function it publishes.
 
 **An adapter is named by the contract it fulfils; the backing is the argument's type**: `createUserStore(db: D1Client)`, never `createD1UserStore`,
 because the product beneath an adapter is a detail a later adapter may change (`createD1Client` is product-named only because it wraps D1's own
@@ -305,12 +332,12 @@ body or emits markup belongs there and nowhere else.
 across the split: the rule returns a reason, and the web layer alone decides what `Response` that reason becomes. The mechanism is
 `validateNoValueCycles` in `src/tooling/gate/checks/namespace-graph.ts`, which fails any namespaces that name each other at value — so the first
 domain module to import the web layer fails the graph. That is also why `authReturnPath`, the helper that reduces a `?next=` value with
-`safeRedirectPath`, sits in `auth/web`: in `auth` it would create an `auth → http` edge.
+`sanitizeRedirectPath`, sits in `auth/web`: in `auth` it would create an `auth → http` edge.
 
 <!-- rule:forge-auth-passkey-attrs-from-contract --> **The browser half lives with the namespace whose server half stamps its contract.** The
 passkey controller is `src/auth/client/passkey.ts`, published through `./auth/client`, and reads the `PASSKEY_*` contract from `auth` — pure data
 with no imports, so the domain namespace stays Worker-safe and the browser bundle takes only the constants. A hand-rendered root's literal drifts at
-the first rename. `ui/client` keeps the runtime it lends, and `ssrBoundaryStep` lists `src/auth/client` among its `clientDirs`.
+the first rename. `ui/client` keeps the runtime it lends, and `createSsrBoundaryStep` lists `src/auth/client` among its `clientDirs`.
 Nothing auth-specific goes in `ui/contracts` or `ui/client`.
 
 ### 5i. Dev-only relaxations live in `#relax`
@@ -361,9 +388,9 @@ dev-only subpath outside one (rule C), through `#` specifiers too; `validate-dev
 `render/pdf/fonts` is its own namespace, and it reaches `render/pdf` through a declared `type` edge. `render/pdf/build`, the build-time
 conversions `tooling/assets` drives, reaches it through a declared value edge.
 
-<!-- rule:forge-http-no-renderer-import --> **A renderer goes in its own child, never in `http`.** `http` owns the _response_ — `htmlResponse` and
-`pdfResponse` — and takes the body without knowing how it was made, which keeps the dependency one-way and a renderer's engine off the response
-path.
+<!-- rule:forge-http-no-renderer-import --> **A renderer goes in its own child, never in `http`.** `http` owns the _response_ — `createHtmlResponse`
+and `createPdfResponse` — and takes the body without knowing how it was made, which keeps the dependency one-way and a renderer's engine off the
+response path.
 
 <!-- rule:forge-component-one-props --> `children` travels inside the props — or, for content laid out in a grid, in named props such as
 `render/pdf`'s `Table` `header` and `rows`, each cell lowered as `children` is. The single-argument shape is what forge's JSX runtime calls
@@ -466,8 +493,8 @@ component, building a fragment and answering a request are `render/*`'s and `htt
 holding the primitives in either would make the other depend on it for a function that is not its concern.
 
 **`render/markdown` keeps its own escaper and URL policy, and stays a leaf.** Its escaper writes the hex references CommonMark conformance
-expects. Its `UrlPolicy` keeps or drops an attribute under the protocols the caller lists, where `safeUrl` checks a fixed set and rewrites a miss
-to `#`. The contracts differ, so depending on `html` would give the engine an edge for a function it does not call.
+expects. Its `UrlPolicy` keeps or drops an attribute under the protocols the caller lists, where `sanitizeUrl` checks a fixed set and rewrites a
+miss to `#`. The contracts differ, so depending on `html` would give the engine an edge for a function it does not call.
 
 **Pre-styled markup is not a primitive.** The htmx status banners carry forge's status classes and answer a swap, so they are `render/htmx`'s, and
 `html` emits no class string.
@@ -522,7 +549,6 @@ second repository needs it.
 [cr]: ../warden/canon/shared/CODE_RULES.md
 [cr-1d]: ../warden/canon/shared/CODE_RULES.md#1d-factory-verbs-and-bare-constructors
 [cr-7]: ../warden/canon/shared/CODE_RULES.md#7-name-distinctiveness-rule
-[cr-7e]: ../warden/canon/shared/CODE_RULES.md#7e-casing-prefixes-and-exports
 [dm]: ./DATABASE_MANAGEMENT.md
 [fe-1]: ./FORGE_ERRORS.md#1-predictable-failures-return-a-result
 [fe-1a]: ./FORGE_ERRORS.md#1a-one-result-primitive-and-its-helpers

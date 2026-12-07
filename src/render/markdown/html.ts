@@ -1,4 +1,4 @@
-import { lineAtOffset } from "./source";
+import { findLineAtOffset } from "./source";
 import { readListItemTask } from "./task-list";
 import type {
   HtmlAttributes,
@@ -246,7 +246,7 @@ export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
       if (node.type !== "code") return;
       writer.open("pre");
       writer.open("code", node.lang === null ? [] : [["class", `language-${node.lang}`]]);
-      const value = codeBlockText(document.source, unit.start, node.segments);
+      const value = readCodeBlockText(document.source, unit.start, node.segments);
       writer.text(value === "" ? "" : value + "\n");
       writer.close();
       writer.close();
@@ -308,7 +308,7 @@ function openList(writer: HtmlWriter, list: MarkdownListInfo, items: readonly Ma
 }
 
 /** Returns a code block's text as micromark reads it: each line with the line ending written after it, less one trailing ending. */
-export function codeBlockText(source: string, base: number, segments: readonly number[]): string {
+export function readCodeBlockText(source: string, base: number, segments: readonly number[]): string {
   let text = "";
   for (let index = 0; index < segments.length; index += 3) {
     const end = base + (segments[index + 1] ?? 0);
@@ -587,7 +587,7 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
   }
 
   function renderNode(root: MarkdownNode, unit: MarkdownUnit, tight: boolean, anchor: boolean): void {
-    const line = root === unit.node && unit.start > 0 ? unit.line : lineAtOffset(document.lineStarts, unit.start + root.start);
+    const line = root === unit.node && unit.start > 0 ? unit.line : findLineAtOffset(document.lineStarts, unit.start + root.start);
     const out = anchor ? createAnchoredWriter(writer, line) : writer;
     currentUnit = unit;
     const context: MarkdownRenderContext = {
@@ -631,7 +631,7 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
   function renderList(units: readonly MarkdownUnit[], from: number, anchor: boolean): number {
     const first = units[from] as MarkdownUnit;
     const list = first.list as MarkdownListInfo;
-    const out = anchor ? createAnchoredWriter(writer, lineAtOffset(document.lineStarts, first.start + first.node.start)) : writer;
+    const out = anchor ? createAnchoredWriter(writer, findLineAtOffset(document.lineStarts, first.start + first.node.start)) : writer;
     const items: MarkdownBlock[] = [];
     for (let index = from; units[index]?.list === list; index++) items.push((units[index] as MarkdownUnit).node);
     openList(out, list, items);

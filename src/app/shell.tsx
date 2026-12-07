@@ -3,17 +3,17 @@
 
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import type { AppContext } from "../context/types";
 import { renderPage } from "../render/jsx/render-to-string";
 import type { JSXNode } from "../render/jsx/types";
-import { metaTags } from "./meta";
+import { renderMetaTags } from "./meta";
 import type { PageShell, ShellDocument, ShellSlot } from "./types";
 
 // `setShell` is the only writer, so absence means the app registered none — read with `getOptional`.
 /** This request's shell. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are the app's, not this slot's
-export const shellCtx = contextVar<PageShell<any>>("pageShell");
+export const shellCtx = createContextVar<PageShell<any>>("pageShell");
 
 /** One entry of a `string | readonly string[]` option as a list, so a single value needs no array. */
 function hrefs(value: string | readonly string[] | undefined): readonly string[] {
@@ -28,7 +28,7 @@ export function createPageShell<Bindings = Record<string, unknown>>(document: Sh
       <head>
         <meta charset='utf-8' />
         <meta name='viewport' content='width=device-width, initial-scale=1' />
-        {metaTags(slot.meta)}
+        {renderMetaTags(slot.meta)}
         {hrefs(document.stylesheet).map((href) => (
           <link rel='stylesheet' href={href} />
         ))}

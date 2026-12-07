@@ -41,9 +41,9 @@ any width the pair counts as the one step it resolves to.
 
 ## 2. At most two weights
 
-<!-- rule:forge-ui-type-two-weights --> Forge's primitives already choose the heavier weights. `buttonVariants`, `Badge`, `FIELD_LABEL_CLASSES`
-and `Alert.Title` set `font-medium` for the control layer, and `Card.Title` sets `font-semibold`. A surface that adopts `font-semibold` as its
-emphasis weight adds no weight that the primitives do not already set.
+<!-- rule:forge-ui-type-two-weights --> Forge's primitives already choose the heavier weights. `resolveButtonClasses`, `Badge`,
+`FIELD_LABEL_CLASSES` and `Alert.Title` set `font-medium` for the control layer, and `Card.Title` sets `font-semibold`. A surface that adopts
+`font-semibold` as its emphasis weight adds no weight that the primitives do not already set.
 
 <!-- rule:forge-ui-type-weight-over-size --> A larger size inside a run of body copy adds a step to the surface's scale, which
 `forge-ui-type-scale-jump` counts, and it raises the line box of the line it sits on, which breaks the leading that §4 sets. Weight and

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, elementOf, innerOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { FormField } from "./field-layout";
 
@@ -12,13 +12,13 @@ describe("Field.Set", () => {
       </FormField.Set>,
     );
 
-    expect(tagOf(html).startsWith("<fieldset ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-set" });
-    expect(innerOf(html)).toBe("<span>inner</span>");
+    expect(findTag(html).startsWith("<fieldset ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-set" });
+    expect(readInnerMarkup(html)).toBe("<span>inner</span>");
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<FormField.Set class='custom-class'>child</FormField.Set>)).at(-1)).toBe("custom-class");
+    expect(readClasses(await render(<FormField.Set class='custom-class'>child</FormField.Set>)).at(-1)).toBe("custom-class");
   });
 });
 
@@ -26,16 +26,16 @@ describe("Field.Legend", () => {
   it("is a real legend naming its group, wearing the legend type scale by default", async () => {
     const html = await render(<FormField.Legend>Legend text</FormField.Legend>);
 
-    expect(tagOf(html).startsWith("<legend ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-legend", "data-as": "legend" });
-    expect(innerOf(html)).toBe("Legend text");
+    expect(findTag(html).startsWith("<legend ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-legend", "data-as": "legend" });
+    expect(readInnerMarkup(html)).toBe("Legend text");
   });
 
   it("drops to the label type scale when asked to read as a label, and says so on the attribute", async () => {
     const html = await render(<FormField.Legend as='label'>Label text</FormField.Legend>);
 
-    expect(attrOf(html, "data-as")).toBe("label");
-    expect(variantClasses(html, await render(<FormField.Legend>Legend text</FormField.Legend>))).toEqual({
+    expect(readAttribute(html, "data-as")).toBe("label");
+    expect(diffClasses(html, await render(<FormField.Legend>Legend text</FormField.Legend>))).toEqual({
       added: ["text-sm"],
       dropped: ["text-base"],
     });
@@ -50,9 +50,9 @@ describe("Field.Group", () => {
       </FormField.Group>,
     );
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-group" });
-    expect(classesOf(html).filter((token) => token.startsWith("@container"))).toEqual(["@container/field-group"]);
-    expect(innerOf(html)).toBe("<span>inner</span>");
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-group" });
+    expect(readClasses(html).filter((token) => token.startsWith("@container"))).toEqual(["@container/field-group"]);
+    expect(readInnerMarkup(html)).toBe("<span>inner</span>");
   });
 });
 
@@ -64,8 +64,8 @@ describe("Field.Content", () => {
       </FormField.Content>,
     );
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-content" });
-    expect(innerOf(html)).toBe("<p>content</p>");
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-content" });
+    expect(readInnerMarkup(html)).toBe("<p>content</p>");
   });
 });
 
@@ -73,8 +73,8 @@ describe("Field.Title", () => {
   it("carries the title it was given under its own slot token", async () => {
     const html = await render(<FormField.Title>My Title</FormField.Title>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-title" });
-    expect(innerOf(html)).toBe("My Title");
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-title" });
+    expect(readInnerMarkup(html)).toBe("My Title");
   });
 });
 
@@ -91,10 +91,10 @@ describe("Field.Separator", () => {
   it("marks itself as captioned only when it has a caption, so the bare rule needs no cut-out", async () => {
     const html = await render(<FormField.Separator />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-separator" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-separator" });
     expect({
-      classes: classesOf(html),
-      children: [...innerOf(elementOf(html, "div")).matchAll(/data-slot="([^"]*)"/g)].map(([, slot]) => slot),
+      classes: readClasses(html),
+      children: [...readInnerMarkup(findElement(html, "div")).matchAll(/data-slot="([^"]*)"/g)].map(([, slot]) => slot),
     }).toEqual({ classes: ["relative", "h-5", "text-sm"], children: ["separator"] });
   });
 });

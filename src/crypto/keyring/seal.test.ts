@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { base64urlEncode, hexToBytes, utf8Encode } from "../primitives/mod";
 import { importKeyRing, importKeyRingUnder, KEY_RING_DOMAIN } from "./ring";
-import { atRestKeyId, openAtRest, sealAtRest, sealAtRestUnder } from "./seal";
+import { deriveAtRestKeyId, openAtRest, sealAtRest, sealAtRestUnder } from "./seal";
 import type { AtRestBinding, KeyRing } from "./types";
 
 const SECRET_A = "a70bf50e531ce1a817561f2f5d5b6645d4e806becf58ccc5e8cf6b8045a090a8";
@@ -74,7 +74,7 @@ describe("sealAtRest and openAtRest", () => {
     if (!opened.ok) throw new Error("expected the frame to open");
     expect(opened.data.kid).not.toBe(rotated.activeKeyId);
     const resealed = await sealAtRest(rotated, BINDING, opened.data.plaintext);
-    expect(atRestKeyId(resealed)).toBe(rotated.activeKeyId);
+    expect(deriveAtRestKeyId(resealed)).toBe(rotated.activeKeyId);
   });
 
   it("answers unopenable, not no-key, for a 33-byte frame naming a key off the ring", async () => {
@@ -163,18 +163,18 @@ describe("sealAtRest and openAtRest — programming errors", () => {
   });
 });
 
-describe("atRestKeyId", () => {
+describe("deriveAtRestKeyId", () => {
   it("reads the key id off a frame without a ring", async () => {
     const ring = await ringOf(SECRET_A);
-    expect(atRestKeyId(await sealAtRest(ring, BINDING, PLAINTEXT))).toBe(ring.activeKeyId);
+    expect(deriveAtRestKeyId(await sealAtRest(ring, BINDING, PLAINTEXT))).toBe(ring.activeKeyId);
   });
 
   it("answers undefined for a frame shorter than its header and tag, even one naming a key", async () => {
     const ring = await ringOf(SECRET_A);
     const frame = await sealAtRest(ring, BINDING, PLAINTEXT);
-    expect(atRestKeyId(new Uint8Array(18) as Uint8Array<ArrayBuffer>)).toBeUndefined();
-    expect(atRestKeyId(frame.slice(0, 33))).toBeUndefined();
-    expect(atRestKeyId(frame.slice(0, 34))).toBe(ring.activeKeyId);
+    expect(deriveAtRestKeyId(new Uint8Array(18) as Uint8Array<ArrayBuffer>)).toBeUndefined();
+    expect(deriveAtRestKeyId(frame.slice(0, 33))).toBeUndefined();
+    expect(deriveAtRestKeyId(frame.slice(0, 34))).toBe(ring.activeKeyId);
   });
 });
 

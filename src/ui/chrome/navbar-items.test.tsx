@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { elementOf, tagOf } from "../../testing/markup";
+import { findElement, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon } from "../core/icon";
 import { Navbar } from "./navbar";
@@ -514,8 +514,8 @@ describe("Navbar — collapsed disclosure", () => {
   it("offers the desktop menu's destinations again in a disclosure shown only where the menu is not", async () => {
     const out = await render(<Navbar config={FILE} resolveHref={id} icon={icon} />);
     expect({
-      menu: tagOf(out, 'data-slot="menu"'),
-      twin: tagOf(out, 'data-slot="navbar-disclosure"'),
+      menu: findTag(out, 'data-slot="menu"'),
+      twin: findTag(out, 'data-slot="navbar-disclosure"'),
       menuHrefs: attrs(desktopOf(out), "href").filter((href) => href.startsWith("/route/")),
       twinHrefs: attrs(twinOf(out), "href").filter((href) => href.startsWith("/route/")),
     }).toEqual({
@@ -624,7 +624,7 @@ describe("Navbar — collapsed disclosure", () => {
   it("marks the current page inside the twin as well as inside the desktop menu", async () => {
     const config: NavDefinition = { sections: [{ items: [{ label: "File", items: [{ label: "Here", href: "here", current: true }] }] }] };
     const twin = twinOf(await render(<Navbar config={config} resolveHref={id} icon={icon} />));
-    expect(elementOf(twin, "a", 'href="/route/here"')).toBe(
+    expect(findElement(twin, "a", 'href="/route/here"')).toBe(
       `<a href="/route/here" data-slot="navbar-link" aria-current="page" data-selected="" class="${BAR_LINK}">Here</a>`,
     );
   });
@@ -633,7 +633,7 @@ describe("Navbar — collapsed disclosure", () => {
     const config: NavDefinition = {
       sections: [{ items: [{ label: "Products", groups: [{ heading: "Build", group: [{ label: "Forge", href: "forge" }] }] }] }],
     };
-    const summary = elementOf(
+    const summary = findElement(
       await render(<Navbar config={config} resolveHref={id} icon={icon} />),
       "summary",
       'data-slot="navbar-disclosure-trigger"',
@@ -672,7 +672,7 @@ describe("Navbar — collapsed disclosure", () => {
       ],
     };
     const twin = twinOf(await render(<Navbar config={config} resolveHref={id} icon={icon} activeFilters={["guest"]} />));
-    expect({ submenu: disclosureTags(twin)[1], link: elementOf(twin, "a", 'href="/route/billing"') }).toEqual({
+    expect({ submenu: disclosureTags(twin)[1], link: findElement(twin, "a", 'href="/route/billing"') }).toEqual({
       submenu: '<details data-slot="navbar-disclosure" class="md:hidden" data-filter="admin" hidden>',
       link: `<a href="/route/billing" data-slot="navbar-link" class="${BAR_LINK}" data-filter="owner" hidden>Billing</a>`,
     });

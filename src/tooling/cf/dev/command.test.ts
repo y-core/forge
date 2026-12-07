@@ -8,8 +8,8 @@ import { v } from "../../../validation/validation";
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { gitWorkTree } from "../../cli/worktree.fixture";
-import { terminalWidth } from "../../term/terminal";
-import { localSecretStatus, renderSecretStatus } from "../secrets/status";
+import { readTerminalWidth } from "../../term/terminal";
+import { assessLocalSecrets, renderSecretStatus } from "../secrets/status";
 import type { SecretStatusReport, SecretStatusRow } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { createDevCommand } from "./command";
@@ -392,12 +392,12 @@ function printedOf(run: { out: string[]; err: string[] }, values: readonly strin
 }
 
 function report(root: string): SecretStatusReport {
-  return localSecretStatus({ configPath: join(root, "wrangler.jsonc"), definitions: DEFINITIONS, config: READY_CONFIG as WranglerConfig });
+  return assessLocalSecrets({ configPath: join(root, "wrangler.jsonc"), definitions: DEFINITIONS, config: READY_CONFIG as WranglerConfig });
 }
 
 /** The status report `forge cf dev` prints on a refusal, as `forge cf secret status` renders it for this app now. */
 function statusReport(root: string): string {
-  return renderSecretStatus(report(root), { width: terminalWidth() });
+  return renderSecretStatus(report(root), { width: readTerminalWidth() });
 }
 
 const reportRow = (root: string, name: string): SecretStatusRow | undefined => report(root).rows.find((row) => row.name === name);
@@ -836,7 +836,7 @@ describe("createDevCommand — --tests", () => {
     const run = await runDev(["--tests"], root);
     expect([run.exits, run.err, spawn.mock.calls.length, printedOf(run, [FIXTURE_A, FIXTURE_B])]).toEqual([
       [1],
-      ["Error: fixtureEnv: the secrets fixtures are incomplete — TURNSTILE_SECRET_KEY: missing"],
+      ["Error: loadFixtureEnv: the secrets fixtures are incomplete — TURNSTILE_SECRET_KEY: missing"],
       0,
       [],
     ]);

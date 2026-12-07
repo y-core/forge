@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 
 import { harnessTest } from "../../tests/workerd/harness.fixture";
 import type { ServedWorker } from "../testing/harness";
-import { totpCodes } from "../testing/totp";
+import { deriveTotpCodes } from "../testing/totp";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
 import { TURNSTILE_SCRIPT_SRC } from "../ui/contracts/turnstile-contract";
 import { addVirtualAuthenticator } from "./client/authenticator.fixture";
@@ -144,9 +144,9 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
 
   // Enrolment spends the current step, so the step-up takes the next one: inside the server's one-step drift and above the recorded counter.
   const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
-  await confirmCode(page, "Code from your app", (await totpCodes(totpUri, Date.now())).current);
+  await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, Date.now())).current);
   await expect(page).toHaveURL(/\/auth\/verify$/);
-  await confirmCode(page, "Verification code", (await totpCodes(totpUri, Date.now() + 30_000)).current);
+  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, Date.now() + 30_000)).current);
   await expect(page).toHaveURL(/\/account\/recovery-codes$/);
   await expect(signout).toHaveCount(1);
 
@@ -166,7 +166,7 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(page).toHaveURL(/\/account\/totp\/replace$/);
   const replacedUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
   expect(replacedUri).not.toBe(totpUri);
-  await confirmCode(page, "Code from your app", (await totpCodes(replacedUri, Date.now())).current);
+  await confirmCode(page, "Code from your app", (await deriveTotpCodes(replacedUri, Date.now())).current);
   await expect(page).toHaveURL(/\/account\/totp$/);
 
   await signout.click();
@@ -177,9 +177,9 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   const replacedSigninCode = await emailedCode(served, email, 2);
   await pasteCode(page, replacedSigninCode, replacedSigninCode);
   await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
-  await confirmCode(page, "Verification code", (await totpCodes(totpUri, Date.now())).current);
+  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, Date.now())).current);
   await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
-  await confirmCode(page, "Verification code", (await totpCodes(replacedUri, Date.now() + 30_000)).current);
+  await confirmCode(page, "Verification code", (await deriveTotpCodes(replacedUri, Date.now() + 30_000)).current);
   await expect(page).not.toHaveURL(/\/auth\//);
   await expect(signout).toHaveCount(1);
 

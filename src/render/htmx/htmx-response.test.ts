@@ -1,50 +1,50 @@
 import { describe, expect, it } from "bun:test";
 
-import { hxHeaders } from "./htmx-response";
+import { createHxHeaders } from "./htmx-response";
 
-describe("hxHeaders", () => {
+describe("createHxHeaders", () => {
   it("returns empty record when no props given", () => {
-    expect(hxHeaders({})).toEqual({});
+    expect(createHxHeaders({})).toEqual({});
   });
 
   it("redirect → HX-Redirect", () => {
-    expect(hxHeaders({ redirect: "/new" })).toEqual({ "HX-Redirect": "/new" });
+    expect(createHxHeaders({ redirect: "/new" })).toEqual({ "HX-Redirect": "/new" });
   });
 
   it("refresh:true → HX-Refresh: true", () => {
-    expect(hxHeaders({ refresh: true })).toEqual({ "HX-Refresh": "true" });
+    expect(createHxHeaders({ refresh: true })).toEqual({ "HX-Refresh": "true" });
   });
 
   it("refresh:false → omitted", () => {
-    expect(hxHeaders({ refresh: false })).toEqual({});
+    expect(createHxHeaders({ refresh: false })).toEqual({});
   });
 
   it("pushUrl → HX-Push-Url", () => {
-    expect(hxHeaders({ pushUrl: "/pushed" })).toEqual({ "HX-Push-Url": "/pushed" });
+    expect(createHxHeaders({ pushUrl: "/pushed" })).toEqual({ "HX-Push-Url": "/pushed" });
   });
 
   it("replaceUrl → HX-Replace-Url", () => {
-    expect(hxHeaders({ replaceUrl: "/replaced" })).toEqual({ "HX-Replace-Url": "/replaced" });
+    expect(createHxHeaders({ replaceUrl: "/replaced" })).toEqual({ "HX-Replace-Url": "/replaced" });
   });
 
   it("trigger → HX-Trigger", () => {
-    expect(hxHeaders({ trigger: "myEvent" })).toEqual({ "HX-Trigger": "myEvent" });
+    expect(createHxHeaders({ trigger: "myEvent" })).toEqual({ "HX-Trigger": "myEvent" });
   });
 
   it("retarget → HX-Retarget", () => {
-    expect(hxHeaders({ retarget: "#new-target" })).toEqual({ "HX-Retarget": "#new-target" });
+    expect(createHxHeaders({ retarget: "#new-target" })).toEqual({ "HX-Retarget": "#new-target" });
   });
 
   it("reswap → HX-Reswap", () => {
-    expect(hxHeaders({ reswap: "outerHTML" })).toEqual({ "HX-Reswap": "outerHTML" });
+    expect(createHxHeaders({ reswap: "outerHTML" })).toEqual({ "HX-Reswap": "outerHTML" });
   });
 
   it("empty string values are omitted", () => {
-    expect(hxHeaders({ redirect: "", trigger: "" })).toEqual({});
+    expect(createHxHeaders({ redirect: "", trigger: "" })).toEqual({});
   });
 
   it("multiple props produce all corresponding headers", () => {
-    const result = hxHeaders({ redirect: "/done", trigger: "refresh", retarget: "#result" });
+    const result = createHxHeaders({ redirect: "/done", trigger: "refresh", retarget: "#result" });
     expect(result).toEqual({ "HX-Redirect": "/done", "HX-Trigger": "refresh", "HX-Retarget": "#result" });
   });
 });

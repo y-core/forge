@@ -2,10 +2,10 @@ import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
 import { CliError } from "../cli/errors";
-import { probeOk, run } from "../cli/proc";
+import { isCommandRunnable, run } from "../cli/proc";
 import type { SpawnSync } from "../cli/types";
 import { hashFile } from "./hash";
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import type { CssBuild } from "./types";
 
 /** Builds a Tailwind CSS bundle and writes it to `opts.outDir`. */
@@ -14,13 +14,13 @@ export function buildCSS(
   opts: { outDir: string; minify?: boolean; hash?: boolean },
   spawn?: SpawnSync,
 ): Record<string, string> {
-  if (!probeOk("tailwindcss", ["--help"], spawn)) {
+  if (!isCommandRunnable("tailwindcss", ["--help"], spawn)) {
     throw new CliError(
       "external",
       `[forge-assets] css entry ${cssBuild.input} asks for a stylesheet, which needs the \`tailwindcss\` binary the optional peer "@tailwindcss/cli" ships. Install it: bun add -d @tailwindcss/cli tailwindcss`,
     );
   }
-  const output = safeJoin(opts.outDir, cssBuild.output);
+  const output = joinWithinBase(opts.outDir, cssBuild.output);
   const outDirPath = dirname(output);
   const shouldHash = opts.hash ?? false;
   const ext = extname(cssBuild.output);
@@ -55,7 +55,7 @@ export function buildCSS(
   const stem = cssBuild.output.slice(0, cssBuild.output.length - ext.length);
   const hashedRelative = `${stem}.${hash}${ext}`;
 
-  renameSync(output, safeJoin(opts.outDir, hashedRelative));
+  renameSync(output, joinWithinBase(opts.outDir, hashedRelative));
 
   return { [cssBuild.output]: hashedRelative };
 }

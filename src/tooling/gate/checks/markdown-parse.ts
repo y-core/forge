@@ -1,4 +1,4 @@
-import { fail, warn } from "../finding";
+import { createFailure, createWarning } from "../finding";
 import type { Finding } from "../types";
 import type {
   BlockSpan,
@@ -59,7 +59,7 @@ const INLINE_DOC_LINK = /\]\([^)]*\.md(?:#[^)]*)?\)/;
 const INLINE_LINK = /\[([^\]]*)\]\([^)]*\)/g;
 
 /** GitHub's heading anchor for `heading`, so a `#fragment` can be checked against the live title. @public */
-export function githubSlug(heading: string): string {
+export function deriveGithubSlug(heading: string): string {
   // `github-slugger`'s rule exactly: punctuation drops in place and the hyphen runs that leaves are
   // kept, because a browser anchors `Renderers — the http one` at `renderers--the-http-one`.
   return heading
@@ -511,15 +511,15 @@ function validateDefinitions(file: string, doc: MarkdownDoc, fenceLines: Readonl
   while (last > 0 && isBlank(doc.lines[last - 1])) last--;
 
   if (!defined.every((entry, offset) => entry.line === start + offset) || end !== last) {
-    findings.push(fail("link definitions are not one block at the end of the file", { file, line: start }));
+    findings.push(createFailure("link definitions are not one block at the end of the file", { file, line: start }));
   } else if (start > 1 && (!isBlank(doc.lines[start - 2]) || (start > 2 && isBlank(doc.lines[start - 3])))) {
-    findings.push(fail("link definition block — exactly one blank line separates it from the prose", { file, line: start }));
+    findings.push(createFailure("link definition block — exactly one blank line separates it from the prose", { file, line: start }));
   }
 
   for (const [offset, entry] of defined.entries()) {
     const previous = defined[offset - 1];
     if (previous !== undefined && entry.id < previous.id) {
-      findings.push(fail(`link definition \`[${entry.id}]\` is out of order — definitions are sorted`, { file, line: entry.line }));
+      findings.push(createFailure(`link definition \`[${entry.id}]\` is out of order — definitions are sorted`, { file, line: entry.line }));
     }
   }
   return findings;
@@ -537,43 +537,43 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
     const at = { file, line: index + 1 };
     if (isLiteral(kind)) continue;
 
-    if (resolved.hardTabs === "forbid" && line.includes("\t")) findings.push(fail("hard tab — indent with spaces", at));
+    if (resolved.hardTabs === "forbid" && line.includes("\t")) findings.push(createFailure("hard tab — indent with spaces", at));
 
     // Compared against the tab-expanded line, so a tab is reported once — by the rule that owns it.
     const expanded = resolved.hardTabs === "forbid" ? line.replace(/\t/g, "  ") : line;
     const rewritten = rewriteLine(expanded, kind, resolved);
     if (rewritten !== expanded) {
-      if (kind === "fence-marker") findings.push(fail("code fence: non-canonical marker or language tag", at));
-      else if (kind === "thematic-break") findings.push(fail(`thematic break — write it as \`${resolved.thematicBreak}\``, at));
+      if (kind === "fence-marker") findings.push(createFailure("code fence: non-canonical marker or language tag", at));
+      else if (kind === "thematic-break") findings.push(createFailure(`thematic break — write it as \`${resolved.thematicBreak}\``, at));
       else if (kind === "list-item" && normalizeMarker(expanded, resolved) !== expanded) {
         const ordered = /^\s*\d/.test(expanded);
         const want = ordered ? `N${resolved.orderedMarker}` : resolved.bulletMarker;
-        findings.push(fail(`list marker — write it as \`${want}\``, at));
+        findings.push(createFailure(`list marker — write it as \`${want}\``, at));
       } else if (resolved.emphasis !== "off") {
-        findings.push(fail(`emphasis — write strong as \`${resolved.emphasis.strong}\` and emphasis as \`${resolved.emphasis.em}\``, at));
+        findings.push(createFailure(`emphasis — write strong as \`${resolved.emphasis.strong}\` and emphasis as \`${resolved.emphasis.em}\``, at));
       }
     }
 
-    if (trimTrailing(line, doc.lines[index + 1], resolved) !== line) findings.push(fail("trailing whitespace", at));
+    if (trimTrailing(line, doc.lines[index + 1], resolved) !== line) findings.push(createFailure("trailing whitespace", at));
 
     if (resolved.linkStyle === "inline" && !fenceLines.has(index + 1)) {
       if (REFERENCE_DEFINITION.test(line) || (REFERENCE_LINK.test(prose(line)) && !line.includes("]("))) {
-        findings.push(fail("reference-style link — write the destination inline", at));
+        findings.push(createFailure("reference-style link — write the destination inline", at));
       }
     }
 
     // Only a document link converts: an external URL is named once and carries its own meaning, where
     // a path is repeated and is the thing a definition block exists to state once.
     if (resolved.linkStyle === "reference" && !fenceLines.has(index + 1) && INLINE_DOC_LINK.test(prose(line))) {
-      findings.push(fail("inline link to a document — write it as `[text][id]` with a definition", at));
+      findings.push(createFailure("inline link to a document — write it as `[text][id]` with a definition", at));
     }
 
     if (resolved.bareUrls !== "off" && !fenceLines.has(index + 1) && BARE_URL.test(strippedOfLinks(line))) {
-      findings.push((resolved.bareUrls === "fail" ? fail : warn)("bare URL — wrap it in `<>` or write it as a link", at));
+      findings.push((resolved.bareUrls === "fail" ? createFailure : createWarning)("bare URL — wrap it in `<>` or write it as a link", at));
     }
 
     if (resolved.escapedBackticks === "fail" && !fenceLines.has(index + 1) && hasEscapedBacktick(line)) {
-      findings.push(fail("backslash-escaped backtick outside code — write the code span with plain backticks", at));
+      findings.push(createFailure("backslash-escaped backtick outside code — write the code span with plain backticks", at));
     }
 
     if (resolved.lineLength !== false && inScope(file, resolved.lineLength.scope) && line.length > resolved.lineLength.limit) {
@@ -586,20 +586,21 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
         // A link is one token: neither its destination nor a definition line can be wrapped, so the
         // limit would be asking for something the author has no way to give.
         (exempt.includes("link") && (line.includes("](") || REFERENCE_DEFINITION.test(line)));
-      if (!excused) findings.push((level === "fail" ? fail : warn)(`line is ${line.length} characters, over the ${limit}-column wrap`, at));
+      if (!excused)
+        findings.push((level === "fail" ? createFailure : createWarning)(`line is ${line.length} characters, over the ${limit}-column wrap`, at));
     }
   }
 
   if (resolved.fence !== "off" && resolved.fence.requireLanguage) {
     for (const fence of doc.fences) {
-      if (fence.info === "") findings.push(fail("code fence has no language — tag it, e.g. ```ts", { file, line: fence.start }));
+      if (fence.info === "") findings.push(createFailure("code fence has no language — tag it, e.g. ```ts", { file, line: fence.start }));
     }
   }
 
   if (resolved.tables === "compact") {
     for (const table of doc.tables) {
       const drifted = table.rows.some((row) => renderTableRow(row, table.indent) !== doc.lines[row.line - 1]);
-      if (drifted) findings.push(fail("table is padded — one space per cell side", { file, line: table.start }));
+      if (drifted) findings.push(createFailure("table is padded — one space per cell side", { file, line: table.start }));
     }
   }
 
@@ -609,26 +610,26 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
       const item = doc.lines[line - 1] ?? "";
       const actual = (/^ */.exec(item)?.[0] ?? "").length;
       if (actual !== indent)
-        findings.push(fail(`nested list item is indented ${actual}, not ${indent} — its parent's content column`, { file, line }));
+        findings.push(createFailure(`nested list item is indented ${actual}, not ${indent} — its parent's content column`, { file, line }));
     }
   }
 
   if (resolved.singleH1) {
     for (const heading of doc.headings.filter((candidate) => candidate.level === 1).slice(1)) {
-      findings.push(fail("second level-1 heading — a document has one title", { file, line: heading.line }));
+      findings.push(createFailure("second level-1 heading — a document has one title", { file, line: heading.line }));
     }
   }
 
   if (resolved.blankLineAround !== "off") {
     for (const { block, side } of missingBlankLines(doc, resolved.blankLineAround)) {
-      findings.push(fail(`blank line missing ${side} this ${block.kind}`, { file, line: side === "before" ? block.start : block.end }));
+      findings.push(createFailure(`blank line missing ${side} this ${block.kind}`, { file, line: side === "before" ? block.start : block.end }));
     }
   }
 
   if (resolved.linkStyle === "reference") findings.push(...validateDefinitions(file, doc, fenceLines));
 
   if (doc.lines.at(-1) !== "" || doc.lines.at(-2)?.trim() === "") {
-    findings.push(fail("file does not end with exactly one newline", { file, line: doc.lines.length }));
+    findings.push(createFailure("file does not end with exactly one newline", { file, line: doc.lines.length }));
   }
 
   return findings;

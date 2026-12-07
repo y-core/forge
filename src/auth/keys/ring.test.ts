@@ -10,7 +10,7 @@ import { hexToBytes } from "../../crypto/primitives/bytes";
 import { createTestContext } from "../../testing/context";
 import { buildRequest } from "../../testing/request";
 import { v } from "../../validation/validation";
-import { authKeyId, importAuthKeyRing, resolveAuthServices } from "./ring";
+import { deriveAuthKeyId, importAuthKeyRing, resolveAuthServices } from "./ring";
 import type { AuthOptions } from "./types";
 
 const KEY_1 = hexToBytes("0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9");
@@ -58,9 +58,9 @@ describe("importAuthKeyRing — kept apart from at-rest sealing", () => {
   });
 });
 
-describe("authKeyId — the known answer", () => {
+describe("deriveAuthKeyId — the known answer", () => {
   it("derives the key id pinned from this release, so a change to the auth key-id label fails here", async () => {
-    expect(await authKeyId(KEY_1)).toBe("ELUodSJ9");
+    expect(await deriveAuthKeyId(KEY_1)).toBe("ELUodSJ9");
   });
 });
 

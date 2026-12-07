@@ -555,11 +555,11 @@ function serialize(tokens: readonly SvgToken[]): string {
 }
 
 /** Re-serializes SVG markup from one tokenizer pass, emitting only what the allowlists admit. @public */
-export function sanitizeSVG(content: string): string {
+export function sanitizeSpriteSvg(content: string): string {
   return serialize(tokenize(content));
 }
 
-/** Sanitizes as `sanitizeSVG` does, adding each token admitted, and each step of the admit loop and each element read from its stacks, to `counter`. @internal */
+/** Sanitizes as `sanitizeSpriteSvg` does, adding each token admitted, and each step of the admit loop and each element read from its stacks, to `counter`. @internal */
 export function sanitizeSVGCountingSteps(content: string, counter: { tokens: number; steps: number }): string {
   return serialize(tokenize(content, counter));
 }
@@ -669,7 +669,7 @@ function prefixIds(tokens: readonly SvgToken[], symbolId: string): SvgToken[] {
 }
 
 /** Converts an SVG document into a sanitized `<symbol>` with a zero-origin viewBox, or null when it has no root `<svg>`. @public */
-export function svgToSymbol(svgContent: string, key: string, prefix: string): { id: string; symbol: string } | null {
+export function convertSvgToSymbol(svgContent: string, key: string, prefix: string): { id: string; symbol: string } | null {
   const read = readSvgRoot(tokenize(svgContent));
   if (read === null) return null;
 

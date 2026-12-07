@@ -1,13 +1,13 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import { SLIDER_SCOPE } from "../contracts/slider-contract";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { SliderAction } from "../contracts/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
-import { fieldControlProps, fieldStateProps } from "./field";
+import { createPresentationAttrs } from "../contracts/vocabulary";
+import { mergeFieldControlProps, fieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -81,19 +81,19 @@ export const Slider: FC<SliderProps> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? fieldControlProps(props, field) : props;
+  const resolved = field ? mergeFieldControlProps(props, field) : props;
   const isVertical = orientation === "vertical";
   const sliderCls = cn(SLIDER_BASE, "cursor-pointer", FIELD_SIZE[size], isVertical && SLIDER_VERTICAL, cls);
   // Published beside the class rather than left to it: whether an engine derives orientation for its
   // accessibility tree from `writing-mode` is unverified, and the attribute costs nothing.
-  const axis = isVertical ? { "aria-orientation": "vertical", ...stateAttrs({ orientation }) } : {};
+  const axis = isVertical ? { "aria-orientation": "vertical", ...createStateAttrs({ orientation }) } : {};
   const state = fieldStateProps(invalid, busy);
   if (!output) {
     return (
       <input
         data-slot={slotToken("slider", inherited)}
         type='range'
-        {...presentationAttrs({ size })}
+        {...createPresentationAttrs({ size })}
         {...axis}
         class={sliderCls}
         {...resolved}
@@ -107,10 +107,10 @@ export const Slider: FC<SliderProps> = ({
     <input
       data-slot={slotToken("slider", inherited)}
       type='range'
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       {...axis}
       class={sliderCls}
-      {...(bound === undefined ? scopeAttrs<SliderAction>({ onInput: "sync" }) : {})}
+      {...(bound === undefined ? createScopeAttrs<SliderAction>({ onInput: "sync" }) : {})}
       {...resolved}
       {...state}
     />

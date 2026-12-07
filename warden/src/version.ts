@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { WARDEN_ROOT } from "./paths";
 
 /** The installed forge version, which is also the canon's version. @public */
-export function canonVersion(): string {
+export function readCanonVersion(): string {
   const manifest = resolve(WARDEN_ROOT, "..", "package.json");
   if (!existsSync(manifest)) return "unknown";
   try {

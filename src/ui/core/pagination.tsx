@@ -2,9 +2,9 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { currentAttrs } from "../contracts/state-attrs";
+import { createCurrentAttrs } from "../contracts/state-attrs";
 import type { Size } from "../contracts/types";
-import { buttonVariants } from "./button";
+import { resolveButtonClasses } from "./button";
 import type { ForgeIcon } from "./types";
 import { cloneAsChild, slotToken } from "./utils/as-child";
 
@@ -71,7 +71,7 @@ const PaginationRoot: FC<PaginationRootProps> = ({
 };
 
 function linkClass(current: boolean, size: Size, shape: "default" | "icon", cls: string | undefined): string {
-  return buttonVariants({ tone: current ? "primary" : "neutral", appearance: current ? "solid" : "ghost", size, shape, class: cls });
+  return resolveButtonClasses({ tone: current ? "primary" : "neutral", appearance: current ? "solid" : "ghost", size, shape, class: cls });
 }
 
 const PaginationItem: FC<PaginationItemProps> = ({
@@ -85,7 +85,7 @@ const PaginationItem: FC<PaginationItemProps> = ({
   ...rest
 }) => {
   const className = linkClass(current, size, "icon", cls);
-  const attrs = { ...currentAttrs(current, currentAs), ...rest };
+  const attrs = { ...createCurrentAttrs(current, currentAs), ...rest };
   const slot = slotToken("pagination-item", inherited);
 
   if (asChild) {

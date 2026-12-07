@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { STEP_STATE_LABELS } from "../contracts/labels";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { Tone } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
@@ -48,7 +48,7 @@ const TimelineRoot: FC<TimelineRootProps> = ({
 }) => (
   <ol
     data-slot={slotToken("timeline", inherited)}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     class={cn(toneTokens(tone), "group/timeline flex", orientation === "vertical" && "flex-col", cls)}
     {...rest}>
     {children}
@@ -56,7 +56,7 @@ const TimelineRoot: FC<TimelineRootProps> = ({
 );
 
 const TimelineItem: FC<TimelineItemProps> = ({ state = "upcoming", marker, stateLabel, class: cls, children, "data-slot": inherited, ...rest }) => (
-  <li data-slot={slotToken("timeline-item", inherited)} {...stateAttrs({ state })} class={cn(ITEM, cls)} {...rest}>
+  <li data-slot={slotToken("timeline-item", inherited)} {...createStateAttrs({ state })} class={cn(ITEM, cls)} {...rest}>
     <span data-slot='timeline-marker-column' aria-hidden='true' class={MARKER_COLUMN}>
       <span data-slot='timeline-marker' class={cn(STEP_MARKER, STEP_MARKER_TONE)}>
         {marker}

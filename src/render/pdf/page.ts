@@ -32,7 +32,7 @@ export function resolvePdfPage(spec: PdfPageSpec = {}): PdfResolvedPage {
 }
 
 /** The room a page leaves for content, once its margins are taken out. @public */
-export function pdfContentBox(page: PdfResolvedPage): { x: number; width: number; top: number; bottom: number } {
+export function computePdfContentBox(page: PdfResolvedPage): { x: number; width: number; top: number; bottom: number } {
   return {
     x: page.margin.left,
     width: page.width - page.margin.left - page.margin.right,

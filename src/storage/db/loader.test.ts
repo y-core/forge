@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { createD1Client } from "./client";
 import { createRowLoader } from "./loader";
 import { sql } from "./sql";
@@ -14,7 +14,7 @@ const USERS: User[] = [
 ];
 
 function usersDb() {
-  return fakeD1((_sql, params) => {
+  return createFakeD1((_sql, params) => {
     const wanted = JSON.parse(String(params[0])) as number[];
     return USERS.filter((user) => wanted.includes(user.id));
   });
@@ -56,7 +56,7 @@ describe("createRowLoader()", () => {
   });
 
   it("hands every pending load the same D1 failure", async () => {
-    const db = fakeD1(() => [], { failOn: () => new Error("D1_ERROR: no such table: users") });
+    const db = createFakeD1(() => [], { failOn: () => new Error("D1_ERROR: no such table: users") });
     const loader = createRowLoader(createD1Client(db), byId);
     const answers = await Promise.all([1, 2].map((id) => loader.load(id)));
     expect(answers.map((answer) => (answer.ok ? answer.data : answer.error.message))).toEqual([

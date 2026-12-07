@@ -2,14 +2,14 @@ import { describe, expect, it } from "bun:test";
 
 import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS } from "../config";
 import { AuthStoreError } from "../errors";
 import type { AuthFactor, AuthFactorInput, FactorStore, RecoveryCodeStore } from "../types";
 import { fakeFactorCaller } from "./factors.fixture";
 import { createRecoveryCodeFactor, normaliseRecoveryCode } from "./recovery-code";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const AT = 1_700_000_000_000;
 const CODE_SHAPE = /^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){5}$/;
 
@@ -47,7 +47,7 @@ function world(): World {
       ok(rows.filter((row) => kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)),
     enrol: async (input: AuthFactorInput, at) => {
       const row: AuthFactor = {
-        id: uuidv7(),
+        id: generateUuidv7(),
         userId: input.userId,
         kind: input.kind,
         secret: input.secret ?? null,

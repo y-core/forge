@@ -212,8 +212,8 @@ hidden inner control while the recipe sits on the wrapping label is the ordinary
 
 **A state recipe is keyed into a slot of its own, which no Tailwind utility can reach.** A recipe that paints under a state selector — at base scope
 it sets at most `outline-style`, as `focus-ring` and `focus-ring-outset` do through `outline-none` — takes the group `forge:<name>` rather than
-its compiled signature; `config/steps.config.ts` names them through `FORGE_STATE_RECIPES`. `reach()` finds no CSS property in such a key, so no
-override edge is derived into or out of one either.
+its compiled signature; `config/steps.config.ts` names them through `FORGE_STATE_RECIPES`. `expandGroupProperties()` finds no CSS property in such a
+key, so no override edge is derived into or out of one either.
 
 <!-- rule:forge-state-recipe-slot-keyed --> `state-invalid` sets `border-color` and `--tw-ring-color` only under `&[aria-invalid="true"]` and its
 siblings. A caller's `class` is always last under last-wins `cn`, so if `<Input class="ring-primary">` displaced the recipe, the control would
@@ -230,11 +230,11 @@ still be wrong as an `@utility`: a `state-pressed` would key its `background-col
 shared class const** passed as its own `cn` argument (`PRESSED_PAINT`): its tokens carry the same modifier prefix a caller writes, so the caller's
 later token replaces them. Every signature and scope is pinned in `src/tooling/gate/checks/state-recipes.test.ts`.
 
-**`--tone` is a companion mechanism, not an `@utility`.** `toneVariants` in `src/ui/core/utils/tone.ts` sets the per-tone custom properties and one
-recipe per appearance reads them, so one recipe covers every tone. Each property is its own `cn` conflict group (`arb:--tone`), which is what lets a
-caller re-tone a component by passing `[--tone:…]` after it. Every cell is measured against the 1.4.3 floor in `tone.browser.ts`, and the `warning`
-tone's text property deliberately reads its step-11 rather than its fill because the fill does not clear it — [`THEME_GENERATION.md`][tg-3a] §3a
-owns the audited pairs behind each property.
+**`--tone` is a companion mechanism, not an `@utility`.** `resolveToneClasses` in `src/ui/core/utils/tone.ts` sets the per-tone custom properties
+and one recipe per appearance reads them, so one recipe covers every tone. Each property is its own `cn` conflict group (`arb:--tone`), which is
+what lets a caller re-tone a component by passing `[--tone:…]` after it. Every cell is measured against the 1.4.3 floor in `tone.browser.ts`, and
+the `warning` tone's text property deliberately reads its step-11 rather than its fill because the fill does not clear it —
+[`THEME_GENERATION.md`][tg-3a] §3a owns the audited pairs behind each property.
 
 **A toned surface the pointer cannot act on takes the paint without the hover fill**, because a panel that recolors on hover reads as a button;
 `tone.ts` keeps the paint and hover tables separate so both resolvers derive from one source.
@@ -246,9 +246,9 @@ owns the audited pairs behind each property.
 <!-- rule:forge-static-class-const --> It resolves once at load rather than once per element, and is named for every call site that shares it.
 `src/ui/core/utils/recipes.ts` (`PANEL_HEADER`, `FIELD_SIZE`, …) is the pattern.
 
-<!-- rule:forge-cva-class-slot --> Variant axes belong in `cva`, as `buttonVariants({ tone, size, class: cls })` shows. A `cva` resolver already
-ends in `cn` (`src/ui/core/utils/cva.ts`), so an outer call is a second resolution pass over a settled string, buying the precedence the resolver
-already gives `class`.
+<!-- rule:forge-cva-class-slot --> Variant axes belong in `cva`, as `resolveButtonClasses({ tone, size, class: cls })` shows. A `cva` resolver
+already ends in `cn` (`src/ui/core/utils/cva.ts`), so an outer call is a second resolution pass over a settled string, buying the precedence the
+resolver already gives `class`.
 
 **`cn` is for combining two or more independent sources** — a base plus a caller's class, a base plus a conditional fragment, a resolver plus a
 non-variant class — **or for resolving conflicts inside one string.** A single-argument `cn` is not a no-op: `cn("p-4 p-8")` returns `"p-8"`, so
@@ -280,8 +280,8 @@ file a consumer replaces, and the mode wiring is the file they do not. Declaring
 controls forge cannot paint follow the theme rather than contradicting it.
 
 The generator that produces such a file — its dials, its pipeline, and the contrast audit it reports against — is [`THEME_GENERATION.md`][tg]'s. **A
-generated scheme is standalone-complete**: `schemeCss` emits every property a scheme owns, because a file that is correct only when layered over
-forge's default is the same silent half-supply in a different shape.
+generated scheme is standalone-complete**: `formatSchemeCss` emits every property a scheme owns, because a file that is correct only when layered
+over forge's default is the same silent half-supply in a different shape.
 
 **The degradation is accepted rather than mitigated.** A browser without `light-dark()` holds the declaration as an uninterpretable token stream, so
 the page loses its colors rather than falling back to one mode. `light-dark()` is Baseline, and forge owes no compatibility shim before its first
@@ -356,8 +356,8 @@ unchanged and still silent.
 
 **The gate holds forge to it, and holds an opted-in consumer to it.** `validate-css-tokens` fails any `@theme` token declared in an
 overloaded namespace, deriving _overloaded_ from the compiled design system rather than a hand-kept list that would age: a root whose enumerated
-values mean one concern and whose other names mean another. The row is not forge-only — `cloudflareWorkerSteps({ design: { cssDir } })` runs it
-against the app's own CSS directory, so a consumer naming `design.cssDir` has its non-conforming `--text-*` or `--font-*` token flagged. It is
+values mean one concern and whose other names mean another. The row is not forge-only — `createCloudflareWorkerSteps({ design: { cssDir } })` runs
+it against the app's own CSS directory, so a consumer naming `design.cssDir` has its non-conforming `--text-*` or `--font-*` token flagged. It is
 opt-in on that key, so an app that names no `cssDir` runs no such row. For that app, the convention is published where it reads it: the `forge.css`
 header and `src/ui/README.md`.
 

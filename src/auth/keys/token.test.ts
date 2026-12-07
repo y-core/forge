@@ -5,7 +5,15 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import { base64urlDecode, base64urlEncode, bytesToHex, hexToBytes } from "../../crypto/primitives/mod";
 import { AUTH_KV_MIN_TTL_SECONDS } from "../config";
 import { AUTH_KEY_DOMAIN, importAuthKeyRing } from "./ring";
-import { AUTH_TOKEN_VERSION, authNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken, tokenKeyId } from "./token";
+import {
+  AUTH_TOKEN_VERSION,
+  deriveAuthNonceKey,
+  authNonceTtlSeconds,
+  authStandInToken,
+  decodeAuthToken,
+  encodeAuthToken,
+  tokenKeyId,
+} from "./token";
 import type { AuthKeyPurpose, AuthTokenPurpose } from "./types";
 
 const SECRET_A = "a70bf50e531ce1a817561f2f5d5b6645d4e806becf58ccc5e8cf6b8045a090a8";
@@ -214,50 +222,50 @@ describe("the auth token known answer", () => {
   });
 
   it("derives the nonce key pinned from this release for that token", async () => {
-    expect(await authNonceKey(await ringOf(SECRET_A), TOKEN)).toEqual({ ok: true, data: "b14yrlQxysb6Itmd6olwjQUemuG-qFuIvFgBE2bmGYg" });
+    expect(await deriveAuthNonceKey(await ringOf(SECRET_A), TOKEN)).toEqual({ ok: true, data: "b14yrlQxysb6Itmd6olwjQUemuG-qFuIvFgBE2bmGYg" });
   });
 });
 
-describe("authNonceKey", () => {
+describe("deriveAuthNonceKey", () => {
   it("returns a stable key for one token", async () => {
     const ring = await ringOf(SECRET_A);
     const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
-    const first = await authNonceKey(ring, token);
-    expect(first).toEqual(await authNonceKey(ring, token));
+    const first = await deriveAuthNonceKey(ring, token);
+    expect(first).toEqual(await deriveAuthNonceKey(ring, token));
     expect(first.ok && first.data.length).toBeGreaterThan(0);
   });
 
   it("gives two tokens two different keys", async () => {
     const ring = await ringOf(SECRET_A);
-    const a = await authNonceKey(ring, await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
-    const b = await authNonceKey(ring, await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
+    const a = await deriveAuthNonceKey(ring, await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
+    const b = await deriveAuthNonceKey(ring, await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
     expect(a).not.toEqual(b);
   });
 
   it("is not the bare hash an observer holding the token could compute", async () => {
     const ring = await ringOf(SECRET_A);
     const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
-    const underA = await authNonceKey(ring, token);
+    const underA = await deriveAuthNonceKey(ring, token);
     const withOtherSecret = await importAuthKeyRing([SECRET_B]);
     const forged: KeyRing = {
       activeKeyId: ring.activeKeyId,
       keys: { [ring.activeKeyId]: withOtherSecret.keys[withOtherSecret.activeKeyId] as Uint8Array<ArrayBuffer> },
     };
-    expect(await authNonceKey(forged, token)).not.toEqual(underA);
+    expect(await deriveAuthNonceKey(forged, token)).not.toEqual(underA);
   });
 
   it("keeps the key stable across rotation, so a consumed token stays consumed", async () => {
     const before = await ringOf(SECRET_A);
     const token = await encodeAuthToken(before, "verify", "x", TTL, { now: NOW });
     const after = await ringOf(SECRET_B, SECRET_A);
-    expect(await authNonceKey(after, token)).toEqual(await authNonceKey(before, token));
+    expect(await deriveAuthNonceKey(after, token)).toEqual(await deriveAuthNonceKey(before, token));
   });
 
   it("refuses a malformed token and an unknown key id", async () => {
     const ring = await ringOf(SECRET_A);
-    expect(await authNonceKey(ring, "not a token!")).toEqual({ ok: false, error: "malformed" });
+    expect(await deriveAuthNonceKey(ring, "not a token!")).toEqual({ ok: false, error: "malformed" });
     const token = await encodeAuthToken(await ringOf(SECRET_B), "verify", "x", TTL, { now: NOW });
-    expect(await authNonceKey(ring, token)).toEqual({ ok: false, error: "unknown-key" });
+    expect(await deriveAuthNonceKey(ring, token)).toEqual({ ok: false, error: "unknown-key" });
   });
 });
 
@@ -277,13 +285,13 @@ describe("non-canonical base64url spellings of one token", () => {
     ];
   }
 
-  it("refuses each alias from decodeAuthToken and authNonceKey while the canonical token still opens", async () => {
+  it("refuses each alias from decodeAuthToken and deriveAuthNonceKey while the canonical token still opens", async () => {
     const ring = await ringOf(SECRET_A);
     let covered = 0;
     for (let attempt = 0; covered < 3 && attempt < 32; attempt++) {
       const token = await encodeAuthToken(ring, "verify", "x".repeat(attempt), TTL, { now: NOW });
       expect(await decodeAuthToken(ring, "verify", token, { now: NOW })).toMatchObject({ ok: true });
-      expect((await authNonceKey(ring, token)).ok).toBe(true);
+      expect((await deriveAuthNonceKey(ring, token)).ok).toBe(true);
       covered = 0;
       for (const { name, alias } of aliasesOf(token)) {
         if (alias === null) continue;
@@ -292,7 +300,7 @@ describe("non-canonical base64url spellings of one token", () => {
         expect(`${name}: ${JSON.stringify(await decodeAuthToken(ring, "verify", alias, { now: NOW }))}`).toBe(
           `${name}: {"ok":false,"error":"malformed"}`,
         );
-        expect(`${name}: ${JSON.stringify(await authNonceKey(ring, alias))}`).toBe(`${name}: {"ok":false,"error":"malformed"}`);
+        expect(`${name}: ${JSON.stringify(await deriveAuthNonceKey(ring, alias))}`).toBe(`${name}: {"ok":false,"error":"malformed"}`);
       }
     }
     expect(covered).toBe(3);
@@ -303,7 +311,7 @@ describe("the imported key is cached, not just the derived bytes", () => {
   it("re-imports nothing once a purpose has been used, however many operations follow", async () => {
     const ring = await importAuthKeyRing([SECRET_A]);
     const warm = await encodeAuthToken(ring, "verify", "a", 60_000);
-    await authNonceKey(ring, warm);
+    await deriveAuthNonceKey(ring, warm);
 
     // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     const original = (crypto.subtle as any).importKey;
@@ -316,7 +324,7 @@ describe("the imported key is cached, not just the derived bytes", () => {
     try {
       await decodeAuthToken(ring, "verify", warm);
       await decodeAuthToken(ring, "verify", await encodeAuthToken(ring, "verify", "b", 60_000));
-      await authNonceKey(ring, warm);
+      await deriveAuthNonceKey(ring, warm);
       expect(imports).toBe(0);
     } finally {
       // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
@@ -327,7 +335,7 @@ describe("the imported key is cached, not just the derived bytes", () => {
   it("keeps the two algorithms apart, so an AEAD key is never handed to the signer", async () => {
     const ring = await importAuthKeyRing([SECRET_A]);
     const token = await encodeAuthToken(ring, "verify", "a", 60_000);
-    expect((await authNonceKey(ring, token)).ok).toBe(true);
+    expect((await deriveAuthNonceKey(ring, token)).ok).toBe(true);
   });
 });
 
@@ -500,7 +508,7 @@ describe("auth subkeys — unchanged derivation for every purpose", () => {
     const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
     const key = await crypto.subtle.importKey("raw", hexToBytes(SUBKEYS_A.nonce), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const expected = base64urlEncode(new Uint8Array(await crypto.subtle.sign("HMAC", key, base64urlDecode(token))));
-    expect(await authNonceKey(ring, token)).toEqual({ ok: true, data: expected });
+    expect(await deriveAuthNonceKey(ring, token)).toEqual({ ok: true, data: expected });
   });
 });
 

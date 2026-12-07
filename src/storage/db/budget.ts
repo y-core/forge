@@ -1,13 +1,13 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import type { Logger } from "../../logging/types";
 import type { D1QueryBudget, D1QueryTally } from "./types";
 
 /** Warns at the eleventh run of one statement, and at 900 calls — before D1's 1,000-query paid-plan cap on one invocation. @internal */
 export const D1_QUERY_BUDGET: D1QueryBudget = { repeats: 10, queries: 900 };
 
-const tallyCtx = contextVar<D1QueryTally>("__d1QueryTally");
+const tallyCtx = createContextVar<D1QueryTally>("__d1QueryTally");
 
 /** A fresh count of one request's D1 calls. @internal */
 export function createQueryTally(): D1QueryTally {

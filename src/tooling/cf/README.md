@@ -136,7 +136,7 @@ For an app that declares `APP_KEY` and `TURNSTILE_SECRET_KEY`, each environment 
 that is already set, and it never removes a var. **Remove a var that has a declared secret's name yourself**: Cloudflare deletes a secret when a
 var takes its name. With no declaration at `src/app/secrets.ts`, the run notes that it checked nothing.
 
-**The forge gate holds the config to the declaration on every run.** `cloudflareWorkerSteps` adds `validate-secrets-config`, which fails each
+**The forge gate holds the config to the declaration on every run.** `createCloudflareWorkerSteps` adds `validate-secrets-config`, which fails each
 disagreement above and names `forge cf sync --commit` as the fix. It also adds `validate-stray-secret-files` and `validate-secrets-boundary`
 ([`src/tooling/gate/README.md`][gate-secrets]). What each row holds is [`BUILD_TOOLING.md`][bt-2g] §2g.
 
@@ -561,8 +561,8 @@ declare module "@y-core/forge/config" {
 
 **The header names the command that regenerates this file.** Copy it rather than retyping it.
 
-**The closing `declare module` block is what checks your `env()` names.** Once the module is in the program, `createConfig` refuses a name it does
-not declare; [`src/config/README.md`][config-readme] shows what that looks like.
+**The closing `declare module` block is what checks your `createEnvRef()` names.** Once the module is in the program, `createConfig` refuses a name
+it does not declare; [`src/config/README.md`][config-readme] shows what that looks like.
 
 **A name that only a named environment declares is emitted `v.optional(...)`**, as `SITE_ORIGIN` is above.
 
@@ -572,7 +572,7 @@ is emitted as an optional string var, and a name that is also a top-level `vars`
 The command formats the module with `bun fmt` under your own formatter config before writing it, so the generated file passes the lint gate. A
 failed format pass writes the file unformatted and logs a warning.
 
-**The gate holds the committed file to `wrangler.jsonc`.** `cloudflareWorkerSteps` runs `validate-env-schema`, which fails when the file is
+**The gate holds the committed file to `wrangler.jsonc`.** `createCloudflareWorkerSteps` runs `validate-env-schema`, which fails when the file is
 missing or differs and names the command to run. `forge verify --fix` rewrites it. A script that moves a path states the same path to the row, as
 `envSchema: { out: "src/app/env-schema.ts" }`.
 
@@ -678,7 +678,7 @@ writes nothing under `.forge/secrets/`, and clears its state directory first. Th
 ```
 
 A missing fixture refuses the run, naming the key. A Playwright config reads the server through `readTestServer`, and a launcher that starts
-`wrangler dev` without `forge cf dev` takes the same values from `fixtureEnv` ([`src/tooling/playwright/README.md`][playwright-fixtures]).
+`wrangler dev` without `forge cf dev` takes the same values from `loadFixtureEnv` ([`src/tooling/playwright/README.md`][playwright-fixtures]).
 
 **These builds arm a Worker, and nothing a deploy runs does.** Each sets the `forge-dev` condition and defines `__FORGE_DEV__`:
 
@@ -929,7 +929,7 @@ on another environment keeps the slot it had.
 [am-7]: ../../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
 [app-readme]: ../../app/README.md
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
-[bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-cloudflareworkersteps--the-fleet-preset
+[bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
 [bt-4]: ../../../docs/BUILD_TOOLING.md#4-reconciling-a-worker-with-cloudflare
 [bt-4a]: ../../../docs/BUILD_TOOLING.md#4a-reports-by-default-writes-on-commit
 [bt-4b]: ../../../docs/BUILD_TOOLING.md#4b-the-verb-and-object-grammar

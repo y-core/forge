@@ -4,7 +4,7 @@ import { createSession } from "@remix-run/session";
 
 import type { Refusal, RefuseHook } from "../context/types";
 import { brandSessionMiddleware, sessionCtx } from "../session/session";
-import { quietChannel } from "../testing/logs";
+import { createQuietChannel } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
 import { applyMiddlewareChain } from "./middleware-chain";
@@ -39,7 +39,7 @@ function socketApp(options: Partial<MiddlewareChainOptions<Env>> = {}) {
   const app = new Forge<Env>();
   applyMiddlewareChain<Env>(app, {
     securityHeaders: {},
-    logging: { channels: () => [quietChannel()] },
+    logging: { channels: () => [createQuietChannel()] },
     session,
     onRefuse: recordAndDecline,
     ...options,

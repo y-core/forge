@@ -1,7 +1,7 @@
 /** A flat map of `hx-*` attributes. @public */
 export type HxAttrs = Record<string, string>;
 
-/** The htmx attributes `hxAttrs` can emit. @public */
+/** The htmx attributes `createHxAttrs` can emit. @public */
 export interface HxAttrsProps {
   get?: string;
   post?: string;
@@ -39,7 +39,7 @@ export interface HxRequest {
 /** A flat map of `HX-*` response headers. @public */
 export type HxResponseHeaders = Record<string, string>;
 
-/** The htmx response directives `hxHeaders` can emit. @public */
+/** The htmx response directives `createHxHeaders` can emit. @public */
 export interface HxResponseProps {
   redirect?: string;
   refresh?: boolean;

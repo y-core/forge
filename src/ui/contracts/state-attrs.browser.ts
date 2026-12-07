@@ -29,7 +29,7 @@ test("a presence selector matches an empty-valued state attribute", { tag: "@cro
   expect(value).toBe("checked");
 });
 
-test("applyStateAttrs moves a live element between states and the selectors follow", { tag: "@cross-engine" }, async ({ page }) => {
+test("applyStateToElement moves a live element between states and the selectors follow", { tag: "@cross-engine" }, async ({ page }) => {
   await mount(page, `${STYLES}<div id="panel"></div>`, EXPOSE);
 
   const timeline = await page.evaluate(() => {
@@ -37,9 +37,9 @@ test("applyStateAttrs moves a live element between states and the selectors foll
     if (!el) return [];
     const read = () => getComputedStyle(el).getPropertyValue("--matched").trim();
     const seen: string[] = [];
-    window.forgeState.applyStateAttrs(el, { pressed: true });
+    window.forgeState.applyStateToElement(el, { pressed: true });
     seen.push(read());
-    window.forgeState.applyStateAttrs(el, { pressed: false });
+    window.forgeState.applyStateToElement(el, { pressed: false });
     seen.push(read());
     return seen;
   });
@@ -47,14 +47,14 @@ test("applyStateAttrs moves a live element between states and the selectors foll
   expect(timeline).toEqual(["pressed", ""]);
 });
 
-test("applyStateAttrs leaves attributes owned by keys it was not given", { tag: "@cross-engine" }, async ({ page }) => {
+test("applyStateToElement leaves attributes owned by keys it was not given", { tag: "@cross-engine" }, async ({ page }) => {
   await mount(page, `${STYLES}<div id="panel"></div>`, EXPOSE);
 
   const result = await page.evaluate(() => {
     const el = document.querySelector("#panel");
     if (!el) return null;
-    window.forgeState.applyStateAttrs(el, { orientation: "vertical", pressed: true });
-    window.forgeState.applyStateAttrs(el, { pressed: false });
+    window.forgeState.applyStateToElement(el, { orientation: "vertical", pressed: true });
+    window.forgeState.applyStateToElement(el, { pressed: false });
     return {
       axis: getComputedStyle(el).getPropertyValue("--axis").trim(),
       attributes: [...el.attributes].map((attribute) => attribute.name).sort(),
@@ -80,12 +80,12 @@ test("the SSR builder and the client mutator agree on every declared state", asy
     } as const;
     const el = document.querySelector("#panel");
     if (!el) return null;
-    window.forgeState.applyStateAttrs(el, state);
+    window.forgeState.applyStateToElement(el, state);
     const fromDom: Record<string, string> = {};
     for (const attribute of el.attributes) {
       if (attribute.name.startsWith("data-")) fromDom[attribute.name] = attribute.value;
     }
-    return { fromDom, fromBuilder: window.forgeState.stateAttrs(state) };
+    return { fromDom, fromBuilder: window.forgeState.createStateAttrs(state) };
   });
 
   expect(agreement?.fromDom).toEqual(agreement?.fromBuilder ?? {});

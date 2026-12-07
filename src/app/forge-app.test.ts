@@ -12,15 +12,15 @@ import { createLogger } from "../logging/logger";
 import { createRequestLogger } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, LogRecord, Logger } from "../logging/types";
-import { isPartial } from "../render/htmx/htmx-headers";
+import { isPartial, readHxRequest } from "../render/htmx/htmx-headers";
 import { isHxRequest } from "../render/htmx/hx-request";
 import { get, MatcherResourceError } from "../router/mod";
 import type { MatcherResourceErrorDetails } from "../router/mod";
 import { createCors } from "../security/cors";
-import { createRateLimiter, routeKeySuffix } from "../security/rate-limit";
+import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { cfHeadersTrustedCtx } from "../security/request-id";
 import type { RateLimit } from "../security/types";
-import { collectExecutionContext, mockExecutionContext } from "../testing/context";
+import { collectExecutionContext, createMockExecutionContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
@@ -265,7 +265,7 @@ describe("Forge.map", () => {
 describe("Forge.fetch", () => {
   it("passes env and executionCtx through to the handler", async () => {
     const app = new Forge<{ API_KEY: string }>();
-    const executionCtx = mockExecutionContext();
+    const executionCtx = createMockExecutionContext();
     let seenEnv: unknown;
     let seenCtx: unknown;
     mapHandler(app, "GET", "/", (c) => {
@@ -1008,7 +1008,7 @@ describe("Forge — the matched route pattern, resolved before app.use middlewar
     const app = new Forge<{ LIMITER: RateLimit }>(capturingLogger([]));
     app.use("*", createRequestLogger({ channels: () => [channel] }));
     app.use("*", (context, next) => (cfHeadersTrustedCtx.set(context, true), next()));
-    app.use("*", createRateLimiter<{ LIMITER: RateLimit }>({ binding: "LIMITER", keySuffix: routeKeySuffix }));
+    app.use("*", createRateLimiter<{ LIMITER: RateLimit }>({ binding: "LIMITER", keySuffix: deriveRouteKeySuffix }));
     app.use("*", recordingGuard(seen));
     mapHandler(app, "GET", "/things/:id", () => new Response("ok"));
     const counter: RateLimit = {
@@ -1410,6 +1410,23 @@ describe("Forge — a Vary the pending headers extend", () => {
       { body: "frag", vary: "origin, hx-request, hx-request-type" },
       { body: "page", vary: "origin, hx-request, hx-request-type" },
     ]);
+  });
+
+  it("keeps createCors()'s Origin and names each htmx header once when every accessor is asked", async () => {
+    const app = new Forge();
+    app.use("/x", createCors({ origins: ["https://a.example"] }));
+    mapHandler(app, "GET", "/x", (c) => Response.json([isHxRequest(c), isPartial(c), readHxRequest(c)]));
+
+    const res = await app.request("/x", { headers: { Origin: "https://a.example", "HX-Request": "true" } });
+    expect(res.headers.get("vary")).toBe("origin, hx-request, hx-request-type, hx-boosted, hx-source, hx-target, hx-current-url");
+  });
+
+  it("names a header the response varies on in lower case once beside the queued one", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", (c) => new Response(isHxRequest(c) ? "frag" : "page", { headers: { vary: "hx-request" } }));
+
+    const res = await app.request("/", { headers: { "HX-Request": "true" } });
+    expect(res.headers.get("vary")).toBe("hx-request");
   });
 
   it("names a header the response already varies on once", async () => {

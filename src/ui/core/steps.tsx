@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { STEP_STATE_LABELS } from "../contracts/labels";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { Tone } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
@@ -29,7 +29,7 @@ interface StepProps extends Omit<JSX.IntrinsicElements["li"], "children"> {
 const StepsRoot: FC<StepsRootProps> = ({ orientation = "horizontal", tone = "primary", class: cls, children, "data-slot": inherited, ...rest }) => (
   <ol
     data-slot={slotToken("steps", inherited)}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     class={cn(toneTokens(tone), orientation === "vertical" ? "flex flex-col gap-4" : "flex gap-4", cls)}
     {...rest}>
     {children}
@@ -39,7 +39,7 @@ const StepsRoot: FC<StepsRootProps> = ({ orientation = "horizontal", tone = "pri
 const Step: FC<StepProps> = ({ state = "upcoming", marker, stateLabel, class: cls, children, "data-slot": inherited, ...rest }) => (
   <li
     data-slot={slotToken("steps-step", inherited)}
-    {...stateAttrs({ state })}
+    {...createStateAttrs({ state })}
     {...(state === "current" ? { "aria-current": "step" } : {})}
     class={cn("flex items-center gap-2", cls)}
     {...rest}>

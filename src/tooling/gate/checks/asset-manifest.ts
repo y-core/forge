@@ -3,7 +3,7 @@ import { relative, resolve } from "node:path";
 
 import { loadConfig } from "../../assets/config";
 import { readEmittedManifest } from "../../assets/pipeline";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { GateTier } from "../types";
 import type { AssetManifestCheckConfig } from "./types";
@@ -17,14 +17,22 @@ export async function checkAssetManifest(config: AssetManifestCheckConfig, tier:
   const modulePath = resolve(root, assetsPath);
 
   if (!existsSync(modulePath)) {
-    return checkResult([fail(`\`${assetsPath}\` not found`, { file: assetsPath, detail: [BUILD_HINT] })], "asset manifest: no emitted module");
+    return checkResult(
+      [createFailure(`\`${assetsPath}\` not found`, { file: assetsPath, detail: [BUILD_HINT] })],
+      "asset manifest: no emitted module",
+    );
   }
 
   const { typesOnly, data } = readEmittedManifest(readFileSync(modulePath, "utf-8"));
 
   if (data === null) {
     return checkResult(
-      [fail(`\`${assetsPath}\` declares no \`DATA\` block, so it is not an emitted assets module`, { file: assetsPath, detail: [BUILD_HINT] })],
+      [
+        createFailure(`\`${assetsPath}\` declares no \`DATA\` block, so it is not an emitted assets module`, {
+          file: assetsPath,
+          detail: [BUILD_HINT],
+        }),
+      ],
       "asset manifest: not an emitted module",
     );
   }
@@ -33,7 +41,7 @@ export async function checkAssetManifest(config: AssetManifestCheckConfig, tier:
     if (tier === "static") return checkResult([], "asset manifest: types-only artifact, nothing to verify");
     return checkResult(
       [
-        fail(`\`${assetsPath}\` is the types-only artifact, whose paths are logical names no build has produced`, {
+        createFailure(`\`${assetsPath}\` is the types-only artifact, whose paths are logical names no build has produced`, {
           file: assetsPath,
           detail: ["run `forge assets build --minify` — only a static run accepts an artifact that was never built"],
         }),
@@ -51,7 +59,9 @@ export async function checkAssetManifest(config: AssetManifestCheckConfig, tier:
   const findings: Finding[] = [];
   for (const [key, value] of entries) {
     if (existsSync(resolve(root, publicDir, value))) continue;
-    findings.push(fail(`\`${key}\` maps to \`${value}\`, which is not under \`${publicDir}\``, { file: assetsPath, detail: [BUILD_HINT] }));
+    findings.push(
+      createFailure(`\`${key}\` maps to \`${value}\`, which is not under \`${publicDir}\``, { file: assetsPath, detail: [BUILD_HINT] }),
+    );
   }
 
   return checkResult(findings, `asset manifest: ${entries.length} entries verified under \`${publicDir}\``);

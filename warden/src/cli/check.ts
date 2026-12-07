@@ -2,7 +2,7 @@ import { createCommand } from "../../../src/tooling/cli/command";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { CommandBase } from "../../../src/tooling/cli/types";
 import { resolveRepoRoot } from "../paths";
-import { type CheckReport, rgArgv, sweepRules } from "../rules/check";
+import { type CheckReport, buildRgArgv, matchRulePatterns } from "../rules/check";
 import { loadRegister, registerTrees } from "../rules/load";
 import type { RegisteredRule, RgDetector } from "../rules/types";
 import { resolveKind } from "../sync/kind";
@@ -29,7 +29,7 @@ function rendered(report: CheckReport, rules: readonly RegisteredRule[]): string
     lines.push(`[${rule.id}] ${level} — ${rule.statement}`, `  rationale: ${rule.rationale}`);
     if (rule.triage !== undefined) lines.push(`  triage: ${rule.triage}`);
     const detector = rules.find(({ id }) => id === rule.id)?.detectors.find((d): d is RgDetector => d.kind === "rg");
-    if (detector !== undefined) lines.push(`  rg: ${rgArgv(detector).map(quote).join(" ")}`);
+    if (detector !== undefined) lines.push(`  rg: ${buildRgArgv(detector).map(quote).join(" ")}`);
     for (const hit of hits) lines.push(`  ${hit.file}:${hit.line}: ${hit.match}`);
   }
   const failing = report.findings.filter((finding) => finding.level === "fail").length;
@@ -59,7 +59,7 @@ export function createCheckCommand(): CommandBase {
       const ids = list(flags.rules);
       const rules = ids === undefined ? register.data.filter((rule) => rule.scope.includes(kind)) : register.data;
       const files = list(flags.files);
-      const report = sweepRules({
+      const report = matchRulePatterns({
         root,
         rules,
         ...(files === undefined ? {} : { files }),

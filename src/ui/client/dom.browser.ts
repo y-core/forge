@@ -19,7 +19,7 @@ const SHADOW_FIXTURE = `
   </script>
 `;
 
-test.describe("activeElement", () => {
+test.describe("readActiveElement", () => {
   test("reaches into an open shadow root where document.activeElement stops at the host", async ({ page }) => {
     await mount(page, SHADOW_FIXTURE, EXPOSE);
 
@@ -27,7 +27,7 @@ test.describe("activeElement", () => {
       const host = document.querySelector("#host");
       const inner = host?.shadowRoot?.querySelector<HTMLElement>("#inner");
       inner?.focus();
-      return { utility: window.forgeDom.activeElement(document)?.id ?? null, bareGlobal: document.activeElement?.id ?? null };
+      return { utility: window.forgeDom.readActiveElement(document)?.id ?? null, bareGlobal: document.activeElement?.id ?? null };
     });
 
     expect(result).toEqual({ utility: "inner", bareGlobal: "host" });
@@ -38,14 +38,14 @@ test.describe("activeElement", () => {
 
     const id = await page.evaluate(() => {
       document.querySelector<HTMLElement>("#plain")?.focus();
-      return window.forgeDom.activeElement(document)?.id ?? null;
+      return window.forgeDom.readActiveElement(document)?.id ?? null;
     });
 
     expect(id).toBe("plain");
   });
 });
 
-test.describe("eventTarget", () => {
+test.describe("readEventTarget", () => {
   test("returns the element actually hit, where event.target reports the retargeted host", async ({ page }) => {
     await mount(page, SHADOW_FIXTURE, EXPOSE);
 
@@ -55,7 +55,7 @@ test.describe("eventTarget", () => {
           "click",
           (event) => {
             resolve({
-              utility: (window.forgeDom.eventTarget(event) as Element | null)?.id ?? null,
+              utility: (window.forgeDom.readEventTarget(event) as Element | null)?.id ?? null,
               bareGlobal: (event.target as Element | null)?.id ?? null,
             });
           },
@@ -75,7 +75,7 @@ test.describe("eventTarget", () => {
     const id = await page.evaluate(() => {
       return new Promise<string | null>((resolve) => {
         const el = document.querySelector("#plain");
-        el?.addEventListener("ping", (event) => resolve((window.forgeDom.eventTarget(event) as Element | null)?.id ?? null));
+        el?.addEventListener("ping", (event) => resolve((window.forgeDom.readEventTarget(event) as Element | null)?.id ?? null));
         el?.dispatchEvent(new CustomEvent("ping", { composed: false }));
       });
     });
@@ -93,7 +93,7 @@ const ANCHOR_SHADOW_FIXTURE = `
   </script>
 `;
 
-test.describe("closestAcross", () => {
+test.describe("findClosestAcross", () => {
   test("resolves a delegated click on an <a href> instead of throwing on its URL host", async ({ page }) => {
     await mount(page, ANCHOR_SHADOW_FIXTURE, EXPOSE);
 
@@ -107,7 +107,7 @@ test.describe("closestAcross", () => {
             event.preventDefault();
             const anchorHost = link?.host ?? "";
             try {
-              const hit = window.forgeDom.closestAcross(window.forgeDom.eventTarget(event) as Node, "[data-scope]");
+              const hit = window.forgeDom.findClosestAcross(window.forgeDom.readEventTarget(event) as Node, "[data-scope]");
               resolve({ scope: hit?.id ?? null, anchorHost, error: null });
             } catch (error) {
               resolve({ scope: null, anchorHost, error: String(error) });
@@ -128,7 +128,7 @@ test.describe("closestAcross", () => {
     const result = await page.evaluate(() => {
       const btn = document.querySelector("#widget")?.shadowRoot?.querySelector("#btn");
       if (!btn) return null;
-      return { utility: window.forgeDom.closestAcross(btn, "[data-scope]")?.id ?? null, bareGlobal: btn.closest("[data-scope]")?.id ?? null };
+      return { utility: window.forgeDom.findClosestAcross(btn, "[data-scope]")?.id ?? null, bareGlobal: btn.closest("[data-scope]")?.id ?? null };
     });
 
     expect(result).toEqual({ utility: "scope", bareGlobal: null });
@@ -137,7 +137,7 @@ test.describe("closestAcross", () => {
   test("returns null when the climb reaches the document without a match", async ({ page }) => {
     await mount(page, '<div id="wrap"><a id="link" href="https://example.com/deep">link</a></div>', EXPOSE);
 
-    const isNull = await page.evaluate(() => window.forgeDom.closestAcross(document.querySelector("#link"), "[data-scope]") === null);
+    const isNull = await page.evaluate(() => window.forgeDom.findClosestAcross(document.querySelector("#link"), "[data-scope]") === null);
 
     expect(isNull).toBe(true);
   });
@@ -151,7 +151,7 @@ test.describe("closestAcross", () => {
       const leaf = document.createElement("span");
       link.append(leaf);
       try {
-        const hit = window.forgeDom.closestAcross(leaf, "[data-scope]");
+        const hit = window.forgeDom.findClosestAcross(leaf, "[data-scope]");
         return { hit: hit?.id ?? null, rootHost: link.host, connected: leaf.isConnected, error: null };
       } catch (error) {
         return { hit: null, rootHost: link.host, connected: leaf.isConnected, error: String(error) };
@@ -172,7 +172,7 @@ test.describe("closestAcross", () => {
       const leaf = document.createElement("span");
       link.append(leaf);
       try {
-        const hit = window.forgeDom.closestAcross(leaf, "[data-scope]");
+        const hit = window.forgeDom.findClosestAcross(leaf, "[data-scope]");
         return { hit: hit?.id ?? null, rootHostEmpty: link.host === "", error: null };
       } catch (error) {
         return { hit: null, rootHostEmpty: link.host === "", error: String(error) };
@@ -191,7 +191,7 @@ test.describe("contains", () => {
       const host = document.querySelector("#host");
       const inner = host?.shadowRoot?.querySelector("#inner");
       if (!host || !inner) return null;
-      return { utility: window.forgeDom.contains(document.body, inner), bareGlobal: document.body.contains(inner) };
+      return { utility: window.forgeDom.hasDescendant(document.body, inner), bareGlobal: document.body.contains(inner) };
     });
 
     expect(result).toEqual({ utility: true, bareGlobal: false });
@@ -203,7 +203,7 @@ test.describe("contains", () => {
     const result = await page.evaluate(() => {
       const host = document.querySelector("#host");
       const outside = document.querySelector("#outside");
-      return outside ? window.forgeDom.contains(host, outside) : null;
+      return outside ? window.forgeDom.hasDescendant(host, outside) : null;
     });
 
     expect(result).toBe(false);
@@ -219,7 +219,7 @@ test.describe("contains", () => {
       const leaf = document.createElement("span");
       link.append(leaf);
       try {
-        return { contained: window.forgeDom.contains(parent, leaf), rootHost: link.host, error: null };
+        return { contained: window.forgeDom.hasDescendant(parent, leaf), rootHost: link.host, error: null };
       } catch (error) {
         return { contained: null, rootHost: link.host, error: String(error) };
       }
@@ -236,7 +236,7 @@ test.describe("contains", () => {
       link.href = "https://example.com/deep";
       const leaf = document.createElement("span");
       link.append(leaf);
-      return window.forgeDom.contains(link, leaf);
+      return window.forgeDom.hasDescendant(link, leaf);
     });
 
     expect(contained).toBe(true);
@@ -247,14 +247,14 @@ test.describe("contains", () => {
 
     const result = await page.evaluate(() => {
       const el = document.querySelector("#plain");
-      return [window.forgeDom.contains(null, el), window.forgeDom.contains(el, null), window.forgeDom.contains(el, el)];
+      return [window.forgeDom.hasDescendant(null, el), window.forgeDom.hasDescendant(el, null), window.forgeDom.hasDescendant(el, el)];
     });
 
     expect(result).toEqual([false, false, true]);
   });
 });
 
-test.describe("ownerDocument / ownerWindow", () => {
+test.describe("readOwnerDocument / readOwnerWindow", () => {
   test("resolve an iframe's own realm, not the top-level one", async ({ page }) => {
     await mount(page, '<iframe id="frame" srcdoc="<button id=\'framed\'>go</button>"></iframe>', EXPOSE);
 
@@ -267,10 +267,10 @@ test.describe("ownerDocument / ownerWindow", () => {
       const framed = frame.contentDocument?.querySelector("#framed");
       if (!framed) return null;
       return {
-        sameDocumentAsTop: window.forgeDom.ownerDocument(framed) === document,
-        isFrameDocument: window.forgeDom.ownerDocument(framed) === frame.contentDocument,
-        sameWindowAsTop: window.forgeDom.ownerWindow(framed) === window,
-        isFrameWindow: window.forgeDom.ownerWindow(framed) === frame.contentWindow,
+        sameDocumentAsTop: window.forgeDom.readOwnerDocument(framed) === document,
+        isFrameDocument: window.forgeDom.readOwnerDocument(framed) === frame.contentDocument,
+        sameWindowAsTop: window.forgeDom.readOwnerWindow(framed) === window,
+        isFrameWindow: window.forgeDom.readOwnerWindow(framed) === frame.contentWindow,
       };
     });
 
@@ -289,7 +289,7 @@ test.describe("ownerDocument / ownerWindow", () => {
       const frameDoc = frame.contentDocument;
       // A Document's own `ownerDocument` is null; without the identity check this would silently
       // resolve to the top-level document.
-      return frameDoc ? window.forgeDom.ownerDocument(frameDoc) === frameDoc : null;
+      return frameDoc ? window.forgeDom.readOwnerDocument(frameDoc) === frameDoc : null;
     });
 
     expect(result).toBe(true);
@@ -299,15 +299,15 @@ test.describe("ownerDocument / ownerWindow", () => {
     await mount(page, "<div></div>", EXPOSE);
 
     const result = await page.evaluate(() => ({
-      doc: window.forgeDom.ownerDocument(null) === document,
-      win: window.forgeDom.ownerWindow(null) === window,
+      doc: window.forgeDom.readOwnerDocument(null) === document,
+      win: window.forgeDom.readOwnerWindow(null) === window,
     }));
 
     expect(result).toEqual({ doc: true, win: true });
   });
 });
 
-test.describe("asElement", () => {
+test.describe("convertToElement", () => {
   test("accepts an element from another realm that instanceof HTMLElement rejects", async ({ page }) => {
     await mount(page, '<iframe id="frame" srcdoc="<button id=\'framed\'>go</button>"></iframe>', EXPOSE);
 
@@ -319,7 +319,7 @@ test.describe("asElement", () => {
       }
       const framed = frame.contentDocument?.querySelector("#framed");
       if (!framed) return null;
-      return { utility: window.forgeDom.asElement(framed)?.id ?? null, bareGlobal: framed instanceof HTMLElement };
+      return { utility: window.forgeDom.convertToElement(framed)?.id ?? null, bareGlobal: framed instanceof HTMLElement };
     });
 
     expect(result).toEqual({ utility: "framed", bareGlobal: false });
@@ -329,23 +329,23 @@ test.describe("asElement", () => {
     await mount(page, "<div></div>", EXPOSE);
 
     const result = await page.evaluate(() => [
-      window.forgeDom.asElement(null),
-      window.forgeDom.asElement(document),
-      window.forgeDom.asElement(document.createTextNode("x")),
+      window.forgeDom.convertToElement(null),
+      window.forgeDom.convertToElement(document),
+      window.forgeDom.convertToElement(document.createTextNode("x")),
     ]);
 
     expect(result).toEqual([null, null, null]);
   });
 });
 
-test.describe("elementById", () => {
+test.describe("findElementInTree", () => {
   test("resolves an id inside a shadow root, where document.getElementById cannot see it", async ({ page }) => {
     await mount(page, SHADOW_FIXTURE, EXPOSE);
 
     const result = await page.evaluate(() => {
       const wrap = document.querySelector("#host")?.shadowRoot?.querySelector("#inner-wrap");
       if (!wrap) return null;
-      return { utility: window.forgeDom.elementById(wrap, "inner")?.id ?? null, bareGlobal: document.getElementById("inner")?.id ?? null };
+      return { utility: window.forgeDom.findElementInTree(wrap, "inner")?.id ?? null, bareGlobal: document.getElementById("inner")?.id ?? null };
     });
 
     expect(result).toEqual({ utility: "inner", bareGlobal: null });
@@ -357,7 +357,7 @@ test.describe("elementById", () => {
     const result = await page.evaluate(() => {
       const wrap = document.querySelector("#wrap");
       if (!wrap) return null;
-      return { utility: window.forgeDom.elementById(wrap, "target")?.id ?? null, bareGlobal: document.getElementById("target")?.id ?? null };
+      return { utility: window.forgeDom.findElementInTree(wrap, "target")?.id ?? null, bareGlobal: document.getElementById("target")?.id ?? null };
     });
 
     expect(result).toEqual({ utility: "target", bareGlobal: "target" });
@@ -375,7 +375,7 @@ test.describe("elementById", () => {
       const root = leaf.getRootNode() as Partial<Document> & { nodeType: number };
       const probe = { rootIsElement: root.nodeType === 1, rootHasLookup: typeof root.getElementById, connected: leaf.isConnected };
       try {
-        return { ...probe, found: window.forgeDom.elementById(leaf, "target")?.id ?? null, error: null };
+        return { ...probe, found: window.forgeDom.findElementInTree(leaf, "target")?.id ?? null, error: null };
       } catch (error) {
         return { ...probe, found: null, error: String(error) };
       }
@@ -389,7 +389,7 @@ test.describe("elementById", () => {
 
     const result = await page.evaluate(() => {
       const wrap = document.querySelector("#wrap");
-      return wrap ? window.forgeDom.elementById(wrap, "") : "no wrap";
+      return wrap ? window.forgeDom.findElementInTree(wrap, "") : "no wrap";
     });
 
     expect(result).toBe(null);
@@ -404,7 +404,7 @@ const EXIT_FADE_FIXTURE = `
   <div id="menu" popover><p>old</p></div>
 `;
 
-test.describe("afterTransitions", { tag: "@cross-engine" }, () => {
+test.describe("registerAfterTransitions", { tag: "@cross-engine" }, () => {
   // Only Chromium transitions `overlay`, so elsewhere the popover leaves the top layer at once, no fade runs, and nothing is pending.
   test("keeps a reopen's content when the handle settles the pending teardown first", async ({ page, browserName }) => {
     await mount(page, EXIT_FADE_FIXTURE, EXPOSE);
@@ -417,7 +417,7 @@ test.describe("afterTransitions", { tag: "@cross-engine" }, () => {
         await Promise.all(menu.getAnimations().map((animation) => animation.finished));
         menu.hidePopover();
         const fading = menu.getAnimations().length > 0;
-        const settle = window.forgeDom.afterTransitions(menu, () => menu.replaceChildren());
+        const settle = window.forgeDom.registerAfterTransitions(menu, () => menu.replaceChildren());
         if (settleFirst) settle();
         const row = document.createElement("p");
         row.textContent = "new";

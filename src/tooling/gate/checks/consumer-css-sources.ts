@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, posix, relative, resolve, sep } from "node:path";
 
 import { loadConfig } from "../../assets/config";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassDeclarations } from "./css-parse";
 import { manifestPath } from "./dev-boundary";
@@ -132,7 +132,7 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
   const { root, packageName } = config;
   const sources = config.sources ?? ["src"];
   const files = sources.flatMap((dir) => collectFiles(root, dir, SCANNED));
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "consumer-css-sources");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "consumer-css-sources");
   const unresolved = unresolvedSourceEntries(root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
@@ -140,7 +140,7 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
   if (installed === null) {
     return checkResult(
       [
-        fail(`\`${packageName}\` is not installed, so which of its namespaces ship a \`sources.css\` cannot be read`, {
+        createFailure(`\`${packageName}\` is not installed, so which of its namespaces ship a \`sources.css\` cannot be read`, {
           detail: [`install \`${packageName}\``],
         }),
       ],
@@ -175,7 +175,7 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
   for (const input of inputs) {
     const path = resolve(root, input);
     if (!existsSync(path)) {
-      findings.push(fail(`the CSS entry \`${input}\` named by \`${config.assetConfig}\` does not exist`, { file: config.assetConfig }));
+      findings.push(createFailure(`the CSS entry \`${input}\` named by \`${config.assetConfig}\` does not exist`, { file: config.assetConfig }));
       continue;
     }
     read.push(input);
@@ -187,7 +187,7 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
     const specifier = `${packageName}/${namespace}/sources.css`;
     if (entry === undefined || carried.has(specifier)) continue;
     findings.push(
-      fail(`no CSS entry imports \`${specifier}\`, so the \`${namespace}\` markup the app renders ships unstyled`, {
+      createFailure(`no CSS entry imports \`${specifier}\`, so the \`${namespace}\` markup the app renders ships unstyled`, {
         file: entry,
         detail: [`add: ${sourcesImportLine(packageName, namespace)}`, ...sites],
       }),

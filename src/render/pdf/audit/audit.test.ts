@@ -205,7 +205,7 @@ describe("the UA-1 blockers an audit can see before a render is made", () => {
     expect(rules(described, CONFORMANT)).toEqual([]);
   });
 
-  // `toPdfElements` stops at a built element, so before the walk every one of these audited clean —
+  // `convertToPdfElements` stops at a built element, so before the walk every one of these audited clean —
   // which is the worse failure, because a clean audit is what a caller ships on.
   test("reads past a wrapper, so a Table or a drawing nested in one is reported as a bare one is", () => {
     const words = (run: string): PdfElement => Text({ children: run });

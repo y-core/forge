@@ -46,7 +46,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `CsrfConfigSchema` (`form`). `importKeyRing` and `importAuthKeyRing` take `readonly [string, ...string[]]` (`src/config/README.md` "Declaring
   your secrets"). Migration steps 3, 5 and 11.
 - **The gate holds `wrangler.jsonc` to the secrets declaration, refuses stray secret files and keeps secret fixtures and tooling out of Worker
-  code.** `cloudflareWorkerSteps` adds three app rows, dropped with `secrets: false`. `validate-secrets-config` fails an environment whose
+  code.** `createCloudflareWorkerSteps` adds three app rows, dropped with `secrets: false`. `validate-secrets-config` fails an environment whose
   `secrets.required` differs from the declaration, a selector other than `"A"`/`"B"`, a declared name in `vars`, and, with no declaration
   module, any `secrets.required`. `validate-stray-secret-files` fails a `.dev.vars*`, a `.secrets.local.json` and a `.env*` line naming a declared
   secret, a root's slot or a var, each name matched in any letter case. It also fails a file under `.forge/secrets/` that git tracks, and
@@ -71,8 +71,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `devVarsPath`, `editDevVars`, `GENERATE_MARKER`, `PUSH_MARKER`, `parseDevVars`, `readDevVars`, `RING_MARKER`, `writeDevVars`,
   `createLocalVarsHandler`, `RotationPlan`, `RotationRefusal`, `describeRefusal`, `planRotation`, `rotateSecrets`,
   `createRotatableSecretsHandler`; `createVarsHandler` takes no argument, and the report actions `local-only`, `would-rotate` and `rotated` are
-  gone. **Added:** `fixtureEnv`, `loadSecretFixtures`, `localSecretStatus`, `renderSecretStatus`, `createSecretCommand` (`tooling/cf`) and
-  `secretValueStates` (`config`). Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
+  gone. **Added:** `loadFixtureEnv`, `loadSecretFixtures`, `assessLocalSecrets`, `renderSecretStatus`, `createSecretCommand` (`tooling/cf`) and
+  `assessSecretValues` (`config`). Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
   (`BUILD_TOOLING.md` §4d, §4i). Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`. Migration steps 3,
   4 and 6.
 - **`forge cf dev` takes only `--tests` and `--secrets`, and serves one of two built-in profiles.** `forge cf dev` serves `env.dev` on
@@ -176,7 +176,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   after the parser decodes entities and escaping cannot make an untrusted one safe. No prop or option restores one. `hx-vals`, `hx-headers` and
   `hx-trigger` still render. Rule `forge-htmx-evaluated-literal` now warns on an `hx-on` value interpolated into a template string in `.ts` or
   `.tsx` source, instead of on a braced JSX `hx-on`. Migration: move the handler into a `ui/client` controller, or write it as literal markup
-  through `rawHtml`, the trusted bypass (`docs/HTMX.md` §7b).
+  through `markSafeHtml`, the trusted bypass (`docs/HTMX.md` §7b).
 - **`definePage` and `defineAction` bind a Turnstile token to its own form.** `ActionTurnstileOptions` gains a required `action`, the value
   the form's widget renders as `data-action`; a route whose `turnstile` states none, or one outside Turnstile's `[A-Za-z0-9_-]{1,32}`, throws
   when it is defined, naming the route. A token whose siteverify answer carries another action is refused as `action-mismatch`. The new
@@ -187,7 +187,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `hx-action` and `hx-query`, in every `data-hx-`, `:inherited`, `:append` and letter-case spelling, no longer render when the value begins
   `js:` or `javascript:` once whitespace and control characters are stripped. `hx-push-url` and `hx-replace-url` render unchanged, as does
   every other request URL. An SVG `<set>` or `<animate>` whose `attributeName` is `href` or `xlink:href` now has `to`, `from` and each
-  `values` entry passed through `safeUrl`, so a script URL there renders as `"#"`. No prop or option restores either (`docs/HTMX.md` §7a).
+  `values` entry passed through `sanitizeUrl`, so a script URL there renders as `"#"`. No prop or option restores either (`docs/HTMX.md` §7a).
 - **The health route splits into a public liveness route and a deep route behind an access check.** `serveLiveness` answers a constant
   `200` `{ ok: true }` and runs no check. `createHealthCheck(checks, options)` and `createHealthChecks(…).handler(options)` require
   `options.access`, typed `HealthCheckAccess`: a predicate over the request's context, or `"allow-unauthenticated"`. A request it refuses
@@ -221,8 +221,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   guess budget hold across every browser. `schema.sql` is edited in place and no migration ships: a database built from the earlier auth schema
   is reset and rebuilt from the shipped one.
 - **Every exported noun-named behavior factory is renamed verb-first: `create*` for a factory, `define*` for a route map.** Types,
-  option types, the `rateLimit:` guard-group key, the `requestId` chain option and the `requestId` log field keep their names, and so do
-  `authNav`, `authEnrolmentPaths`, `routePaths` and `fragmentResponse`. A thrown message names the new function. Migration step 19.
+  option types, the `rateLimit:` guard-group key, the `requestId` chain option and the `requestId` log field keep their names. A thrown
+  message names the new function. Migration step 19.
 
   | Old | New | Barrel |
   | --- | --- | --- |
@@ -252,6 +252,391 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `accountRoutes` | `defineAccountRoutes` | `auth/web` |
   | `adminRoutes` | `defineAdminRoutes` | `auth/web` |
 
+- **Every function a runtime barrel publishes is named for what it does: a verb first, `create*` when it returns a new thing.** Pure
+  functions are included, and the four former carve-outs (`authNav`, `authEnrolmentPaths`, `routePaths`, `fragmentResponse`) end. Only the
+  contract class keeps its name: `html`, `sql`, `cn`, `cva`, `ok`, `err`, `jsx`, `jsxs` and `jsxDEV`, and every re-export of another package
+  (`docs/NAMESPACES.md` §5e). Types, option keys, props, `data-*` hooks and a step's `label` keep their names. A thrown message names the new
+  function. `ui/assets/build`'s `sanitizeSVG` becomes `sanitizeSpriteSvg`, so it no longer shares a name with `render/markdown`'s
+  `sanitizeSvg`. The `testing`, `relax` and `tooling` barrels follow in the next entry, and the `warden` barrels in the one after it.
+  Migration step 20.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `metaTags` | `renderMetaTags` | `app` |
+  | `authIdentifies` | `isAuthIdentifyingFactor` | `auth` |
+  | `authKeyId` | `deriveAuthKeyId` | `auth` |
+  | `authKeysRetirable` | `checkAuthKeysRetirable` | `auth` |
+  | `authNonceKey` | `deriveAuthNonceKey` | `auth` |
+  | `onPasskeyPrf` | `registerPasskeyPrfHandler` | `auth/client` |
+  | `approvalSchema` | `createApprovalSchema` | `auth/web` |
+  | `authAdminElevateSchema` | `createAuthAdminElevateSchema` | `auth/web` |
+  | `authAdminSearchSchema` | `createAuthAdminSearchSchema` | `auth/web` |
+  | `authAdminUserSchema` | `createAuthAdminUserSchema` | `auth/web` |
+  | `authEmailChangeSchema` | `createAuthEmailChangeSchema` | `auth/web` |
+  | `authEnrolmentPaths` | `listAuthEnrolmentPaths` | `auth/web` |
+  | `authNav` | `renderAuthNav` | `auth/web` |
+  | `authPasskeyLabelSchema` | `createAuthPasskeyLabelSchema` | `auth/web` |
+  | `authSessionRevokeSchema` | `createAuthSessionRevokeSchema` | `auth/web` |
+  | `authSigninSchema` | `createAuthSigninSchema` | `auth/web` |
+  | `authSignupSchema` | `createAuthSignupSchema` | `auth/web` |
+  | `authTotpEnrolSchema` | `createAuthTotpEnrolSchema` | `auth/web` |
+  | `authVerifySchema` | `createAuthVerifySchema` | `auth/web` |
+  | `env` | `createEnvRef` | `config` |
+  | `optionalGroup` | `createOptionalGroup` | `config` |
+  | `requiredGroup` | `createRequiredGroup` | `config` |
+  | `secretBindingNames` | `listSecretBindingNames` | `config` |
+  | `secretValueStates` | `assessSecretValues` | `config` |
+  | `bindingSchema` | `createBindingSchema` | `context` |
+  | `bindingSetSchema` | `createBindingSetSchema` | `context` |
+  | `contextVar` | `createContextVar` | `context` |
+  | `atRestKeyId` | `deriveAtRestKeyId` | `crypto/keyring` |
+  | `formToObject` | `convertFormToObject` | `form` |
+  | `mintCsrf` | `issueCsrfToken` | `form` |
+  | `rawHtml` | `markSafeHtml` | `html` |
+  | `safeUrl` | `sanitizeUrl` | `html` |
+  | `scriptJson` | `serializeScriptJson` | `html` |
+  | `fragmentResponse` | `createFragmentResponse` | `http` |
+  | `htmlResponse` | `createHtmlResponse` | `http` |
+  | `jsonResponse` | `createJsonResponse` | `http` |
+  | `pdfResponse` | `createPdfResponse` | `http` |
+  | `safeRedirectPath` | `sanitizeRedirectPath` | `http` |
+  | `levelAtLeast` | `isLevelAtLeast` | `logging` |
+  | `asyncDialogTrigger` | `createAsyncDialogTriggerAttrs` | `render/htmx` |
+  | `dependentSelect` | `createDependentSelectAttrs` | `render/htmx` |
+  | `formSubmit` | `createFormSubmitAttrs` | `render/htmx` |
+  | `hxAttrs` | `createHxAttrs` | `render/htmx` |
+  | `hxCurrentUrl` | `readHxCurrentUrl` | `render/htmx` |
+  | `hxHeaders` | `createHxHeaders` | `render/htmx` |
+  | `hxSource` | `readHxSource` | `render/htmx` |
+  | `hxTarget` | `readHxTarget` | `render/htmx` |
+  | `infiniteScroll` | `createInfiniteScrollAttrs` | `render/htmx` |
+  | `liveSearch` | `createLiveSearchAttrs` | `render/htmx` |
+  | `oobAppend` | `createOobAppendAttrs` | `render/htmx` |
+  | `oobSwap` | `createOobSwapAttrs` | `render/htmx` |
+  | `paginatedTableLink` | `createPaginatedTableLinkAttrs` | `render/htmx` |
+  | `codeBlockText` | `readCodeBlockText` | `render/markdown` |
+  | `lineAtOffset` | `findLineAtOffset` | `render/markdown` |
+  | `markdownChildren` | `readMarkdownChildren` | `render/markdown` |
+  | `pdfContentBox` | `computePdfContentBox` | `render/pdf` |
+  | `toPdfElements` | `convertToPdfElements` | `render/pdf` |
+  | `postScriptName` | `readPostScriptName` | `render/pdf/build` |
+  | `svgPathCommands` | `parseSvgPathCommands` | `render/pdf/build` |
+  | `svgToMark` | `convertSvgToMark` | `render/pdf/build` |
+  | `result` | `captureResult` | `result` |
+  | `toError` | `convertToError` | `result` |
+  | `routePaths` | `listRoutePaths` | `router` |
+  | `assetSecurityHeaders` | `listAssetSecurityHeaders` | `security` |
+  | `routeKeySuffix` | `deriveRouteKeySuffix` | `security` |
+  | `latestD1Backup` | `findLatestD1Backup` | `storage/backup` |
+  | `uuidFromBytes` | `convertBytesToUuid` | `storage/db` |
+  | `uuidToBytes` | `convertUuidToBytes` | `storage/db` |
+  | `uuidv7` | `generateUuidv7` | `storage/db` |
+  | `uuidv7Bytes` | `generateUuidv7Bytes` | `storage/db` |
+  | `bytesCodec` | `createBytesCodec` | `storage/kv` |
+  | `jsonCodec` | `createJsonCodec` | `storage/kv` |
+  | `textCodec` | `createTextCodec` | `storage/kv` |
+  | `forgeUiSpriteSources` | `listForgeUiSpriteSources` | `ui/assets/build` |
+  | `sanitizeSVG` | `sanitizeSpriteSvg` | `ui/assets/build` |
+  | `svgToSymbol` | `convertSvgToSymbol` | `ui/assets/build` |
+  | `toHex` | `convertRgbToHex` | `ui/assets/build` |
+  | `activeElement` | `readActiveElement` | `ui/client` |
+  | `afterTransitions` | `registerAfterTransitions` | `ui/client` |
+  | `asElement` | `convertToElement` | `ui/client` |
+  | `closestAcross` | `findClosestAcross` | `ui/client` |
+  | `computed` | `createComputed` | `ui/client` |
+  | `contains` | `hasDescendant` | `ui/client` |
+  | `effect` | `createEffect` | `ui/client` |
+  | `elementById` | `findElementInTree` | `ui/client` |
+  | `eventTarget` | `readEventTarget` | `ui/client` |
+  | `lazy` | `registerLazyImport` | `ui/client` |
+  | `ownerDocument` | `readOwnerDocument` | `ui/client` |
+  | `ownerWindow` | `readOwnerWindow` | `ui/client` |
+  | `safeStorage` | `readLocalStorage` | `ui/client` |
+  | `shadowTrees` | `findShadowTrees` | `ui/client` |
+  | `signalRecord` | `createSignalRecord` | `ui/client` |
+  | `applyStateAttrs` | `applyStateToElement` | `ui/contracts` |
+  | `currentAttrs` | `createCurrentAttrs` | `ui/contracts` |
+  | `descriptionId` | `deriveDescriptionId` | `ui/contracts` |
+  | `dialogNameAttrs` | `createDialogNameAttrs` | `ui/contracts` |
+  | `invokerAttrs` | `createInvokerAttrs` | `ui/contracts` |
+  | `menuItemAttrs` | `createMenuItemAttrs` | `ui/contracts` |
+  | `nameAttrs` | `createNameAttrs` | `ui/contracts` |
+  | `presentationAttrs` | `createPresentationAttrs` | `ui/contracts` |
+  | `safeBindAttrValue` | `sanitizeBindAttrValue` | `ui/contracts` |
+  | `scopeAttrs` | `createScopeAttrs` | `ui/contracts` |
+  | `stateAttrs` | `createStateAttrs` | `ui/contracts` |
+  | `tabId` | `deriveTabId` | `ui/contracts` |
+  | `titleId` | `deriveTitleId` | `ui/contracts` |
+  | `triggerId` | `deriveTriggerId` | `ui/contracts` |
+  | `contrastRatio` | `computeContrastRatio` | `ui/contracts/theme` |
+  | `dialQuery` | `formatDialQuery` | `ui/contracts/theme` |
+  | `hexToOklch` | `convertHexToOklch` | `ui/contracts/theme` |
+  | `leverRows` | `listLeverRows` | `ui/contracts/theme` |
+  | `lightDark` | `formatLightDark` | `ui/contracts/theme` |
+  | `liveRatios` | `listLiveRatios` | `ui/contracts/theme` |
+  | `oklabToLinearSrgb` | `convertOklabToLinearSrgb` | `ui/contracts/theme` |
+  | `oklchCss` | `formatOklchCss` | `ui/contracts/theme` |
+  | `oklchToHex` | `convertOklchToHex` | `ui/contracts/theme` |
+  | `ratioKey` | `deriveRatioKey` | `ui/contracts/theme` |
+  | `relativeLuminance` | `computeRelativeLuminance` | `ui/contracts/theme` |
+  | `scalePairs` | `listScalePairs` | `ui/contracts/theme` |
+  | `scaleVars` | `listScaleVars` | `ui/contracts/theme` |
+  | `schemeCss` | `formatSchemeCss` | `ui/contracts/theme` |
+  | `shapeVars` | `listShapeVars` | `ui/contracts/theme` |
+  | `sideStep` | `resolveSideStep` | `ui/contracts/theme` |
+  | `srgbGamma` | `applySrgbGamma` | `ui/contracts/theme` |
+  | `stepProperty` | `deriveStepProperty` | `ui/contracts/theme` |
+  | `toSrgbGamut` | `convertToSrgbGamut` | `ui/contracts/theme` |
+  | `buttonVariants` | `resolveButtonClasses` | `ui/core` |
+  | `fieldControlProps` | `mergeFieldControlProps` | `ui/core` |
+  | `fieldDescribedBy` | `deriveFieldDescribedBy` | `ui/core` |
+  | `fieldDescriptionId` | `deriveFieldDescriptionId` | `ui/core` |
+  | `fieldErrorId` | `deriveFieldErrorId` | `ui/core` |
+  | `fieldId` | `deriveFieldId` | `ui/core` |
+  | `toneSurface` | `resolveToneSurfaceClasses` | `ui/core` |
+  | `toneVariants` | `resolveToneClasses` | `ui/core` |
+  | `commandAttrs` | `createCommandAttrs` | `ui/server` |
+  | `fieldAttr` | `createFieldAttr` | `ui/server` |
+  | `formDigits` | `createFormDigits` | `validation` |
+  | `formMultilineText` | `createFormMultilineText` | `validation` |
+  | `formText` | `createFormText` | `validation` |
+  | `safeCheck` | `createVouchedCheck` | `validation` |
+
+- **Every function the `testing`, `relax` and `tooling` barrels publish is named for what it does, as the runtime barrels' are.** The `*Step`
+  builders become `create*Step`, and a step's `label` is unchanged, so gate output, `verify --list` and `--only <step>` do not move. A thrown
+  message names the new function, as `matchesAllowExpression:` and `deriveTotpCodes:` do. `tooling/gate`'s own `contrastRatio` and
+  `relativeLuminance` are removed: it re-exports `ui/contracts/theme`'s `computeContrastRatio` and `computeRelativeLuminance`, which compute the
+  same WCAG figures, 0.03928 threshold included. A predicate keeps a name that ends in a made thing's suffix, so `isCheckStep`, `isRoleStep` and
+  `isValidRuleId` are unchanged; `confirm`, `subsetFont` and `promoteUnreleased` keep theirs too. `./testing/bun` and `./testing/node` mirror
+  their runners and keep every name. A function first added in this release is listed under Added by its new name only. Migration step 21.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `tagOf` | `findTag` | `testing`, `testing/markup` |
+  | `tagsOf` | `findTags` | `testing`, `testing/markup` |
+  | `elementOf` | `findElement` | `testing`, `testing/markup` |
+  | `elementsOf` | `findElements` | `testing`, `testing/markup` |
+  | `attrOf` | `readAttribute` | `testing`, `testing/markup` |
+  | `attrValuesOf` | `readAttributeValues` | `testing`, `testing/markup` |
+  | `attrsOf` | `readAttributes` | `testing`, `testing/markup` |
+  | `classesOf` | `readClasses` | `testing`, `testing/markup` |
+  | `innerOf` | `readInnerMarkup` | `testing`, `testing/markup` |
+  | `variantClasses` | `diffClasses` | `testing`, `testing/markup` |
+  | `fakeAssetsFetcher` | `createFakeAssetsFetcher` | `testing` |
+  | `fakeAuthD1` | `createFakeAuthD1` | `testing` |
+  | `fakeCacheStorage` | `createFakeCacheStorage` | `testing` |
+  | `fakeD1` | `createFakeD1` | `testing` |
+  | `fakeKV` | `createFakeKV` | `testing` |
+  | `fakeR2` | `createFakeR2` | `testing` |
+  | `mockExecutionContext` | `createMockExecutionContext` | `testing` |
+  | `quietChannel` | `createQuietChannel` | `testing` |
+  | `mintTestCsrfToken` | `issueTestCsrfToken` | `testing`, `testing/form` |
+  | `totpCodes` | `deriveTotpCodes` | `testing`, `testing/totp` |
+  | `scansTable` | `hasTableScan` | `testing/d1` |
+  | `usesIndex` | `hasIndexLookup` | `testing/d1` |
+  | `derivedConfig` | `deriveHarnessConfig` | `testing/harness` |
+  | `harnessInput` | `createHarnessInput` | `testing/harness` |
+  | `queueStart` | `enqueueStart` | `testing/harness` |
+  | `zoneAllows` | `matchesAllowExpression` | `testing/zone` |
+  | `env` | `createBuildEnvRef` | `tooling/assets` |
+  | `flag` | `createBuildFlagRef` | `tooling/assets` |
+  | `assetInputs` | `listAssetInputs` | `tooling/assets` |
+  | `iconLinks` | `listIconLinks` | `tooling/assets` |
+  | `iconTarget` | `resolveIconTarget` | `tooling/assets` |
+  | `safeJoin` | `joinWithinBase` | `tooling/assets` |
+  | `dnsName` | `deriveDnsName` | `tooling/cf` |
+  | `prefixedName` | `derivePrefixedName` | `tooling/cf` |
+  | `failsRun` | `isRunFailing` | `tooling/cf` |
+  | `failureRows` | `createFailureRows` | `tooling/cf` |
+  | `judgeDeployCommand` | `assessDeployCommand` | `tooling/cf` |
+  | `pendingRows` | `filterPendingRows` | `tooling/cf` |
+  | `randomSecret` | `generateSecret` | `tooling/cf` |
+  | `staleIdDetail` | `describeStaleId` | `tooling/cf` |
+  | `summariseCommit` | `summarizeCommit` | `tooling/cf` |
+  | `installedAppRoot` | `findInstalledAppRoot` | `tooling/cli` |
+  | `probeOk` | `isCommandRunnable` | `tooling/cli` |
+  | `suggest` | `findClosestCandidate` | `tooling/cli` |
+  | `curateTree` | `copyCuratedTree` | `tooling/curate` |
+  | `checkSchema` | `checkSchemaDrift` | `tooling/db` |
+  | `forgeSchema` | `deriveForgeSchemaSpecifier` | `tooling/db`, `tooling/db/host` |
+  | `confirmPrinter` | `resolveConfirmPrinter` | `tooling/db` |
+  | `standbyHome` | `createStandbyHome` | `tooling/db` |
+  | `standbyStatePath` | `deriveStandbyStatePath` | `tooling/db` |
+  | `timeTravelInfo` | `captureTimeTravelBookmark` | `tooling/db` |
+  | `timeTravelRestore` | `restoreTimeTravelBookmark` | `tooling/db` |
+  | `modernCssRule` | `getModernCssRule` | `tooling/lint`, `tooling/lint/plugin` |
+  | `ansi256To16` | `convertAnsi256To16` | `tooling/term` |
+  | `hexToRgb` | `convertHexToRgb` | `tooling/term` |
+  | `rgbToAnsi256` | `convertRgbToAnsi256` | `tooling/term` |
+  | `definitionList` | `renderDefinitionList` | `tooling/term` |
+  | `stringWidth` | `measureStringWidth` | `tooling/term` |
+  | `terminalWidth` | `readTerminalWidth` | `tooling/term` |
+  | `chromiumProject` | `createChromiumProject` | `tooling/playwright` |
+  | `crossEngineProjects` | `createCrossEngineProjects` | `tooling/playwright` |
+  | `workerdProject` | `createWorkerdProject` | `tooling/playwright` |
+  | `playwrightServers` | `readPlaywrightServers` | `tooling/playwright` |
+  | `runsOnlyWorkerd` | `isWorkerdOnlyRun` | `tooling/playwright` |
+  | `assetManifestStep` | `createAssetManifestStep` | `tooling/gate` |
+  | `assetRootStep` | `createAssetRootStep` | `tooling/gate` |
+  | `browserStep` | `createBrowserStep` | `tooling/gate` |
+  | `bundleShadowStep` | `createBundleShadowStep` | `tooling/gate` |
+  | `bundleStep` | `createBundleStep` | `tooling/gate` |
+  | `classGroupsStep` | `createClassGroupsStep` | `tooling/gate` |
+  | `classOrderStep` | `createClassOrderStep` | `tooling/gate` |
+  | `classTokensStep` | `createClassTokensStep` | `tooling/gate` |
+  | `coLocationStep` | `createCoLocationStep` | `tooling/gate` |
+  | `commentBudgetStep` | `createCommentBudgetStep` | `tooling/gate` |
+  | `compatibilityStep` | `createCompatibilityStep` | `tooling/gate` |
+  | `configFileStep` | `createConfigFileStep` | `tooling/gate` |
+  | `consumerCssSourcesStep` | `createConsumerCssSourcesStep` | `tooling/gate` |
+  | `contrastStep` | `createContrastStep` | `tooling/gate` |
+  | `crossEngineStep` | `createCrossEngineStep` | `tooling/gate` |
+  | `crossEngineTagsStep` | `createCrossEngineTagsStep` | `tooling/gate` |
+  | `cssCoverageStep` | `createCssCoverageStep` | `tooling/gate` |
+  | `cssSourcesStep` | `createCssSourcesStep` | `tooling/gate` |
+  | `cssTokensStep` | `createCssTokensStep` | `tooling/gate` |
+  | `declaredImportsStep` | `createDeclaredImportsStep` | `tooling/gate` |
+  | `deployUnarmedStep` | `createDeployUnarmedStep` | `tooling/gate` |
+  | `designScaleStep` | `createDesignScaleStep` | `tooling/gate` |
+  | `devBoundaryStep` | `createDevBoundaryStep` | `tooling/gate` |
+  | `devBundleStep` | `createDevBundleStep` | `tooling/gate` |
+  | `exportsStep` | `createExportsStep` | `tooling/gate` |
+  | `exposureStep` | `createExposureStep` | `tooling/gate` |
+  | `fadedTextStep` | `createFadedTextStep` | `tooling/gate` |
+  | `formatStep` | `createFormatStep` | `tooling/gate` |
+  | `iccProfileStep` | `createIccProfileStep` | `tooling/gate` |
+  | `importBoundaryStep` | `createImportBoundaryStep` | `tooling/gate` |
+  | `jsxStep` | `createJsxStep` | `tooling/gate` |
+  | `lintStep` | `createLintStep` | `tooling/gate` |
+  | `markdownStep` | `createMarkdownStep` | `tooling/gate` |
+  | `menuNamingStep` | `createMenuNamingStep` | `tooling/gate` |
+  | `modernCssStep` | `createModernCssStep` | `tooling/gate` |
+  | `namespaceGraphStep` | `createNamespaceGraphStep` | `tooling/gate` |
+  | `noBuildStep` | `createNoBuildStep` | `tooling/gate` |
+  | `nodeExportsStep` | `createNodeExportsStep` | `tooling/gate` |
+  | `packagingStep` | `createPackagingStep` | `tooling/gate` |
+  | `serviceWorkerStep` | `createServiceWorkerStep` | `tooling/gate` |
+  | `ssrBoundaryStep` | `createSsrBoundaryStep` | `tooling/gate` |
+  | `stubGlobalsStep` | `createStubGlobalsStep` | `tooling/gate` |
+  | `testStep` | `createTestStep` | `tooling/gate` |
+  | `typeAwareLintStep` | `createTypeAwareLintStep` | `tooling/gate` |
+  | `typecheckStep` | `createTypecheckStep` | `tooling/gate` |
+  | `workerdStep` | `createWorkerdStep` | `tooling/gate` |
+  | `checkStep` | `createCheckStep` | `tooling/gate` |
+  | `cloudflareWorkerSteps` | `createCloudflareWorkerSteps` | `tooling/gate` |
+  | `dbSteps` | `createDbSteps` | `tooling/gate` |
+  | `forgeChecks` | `createLibrarySteps` | `tooling/gate` |
+  | `defineSteps` | `defineStepsConfig` | `tooling/gate` |
+  | `declaredSteps` | `flattenStepTiers` | `tooling/gate` |
+  | `selectSteps` | `selectStepRuns` | `tooling/gate` |
+  | `tier` | `createTierRef` | `tooling/gate` |
+  | `resolveStep` | `resolveRoleStepDeclaration` | `tooling/gate` |
+  | `checkDarkHoldsOnlySteps` | `checkDarkModeDeclarations` | `tooling/gate` |
+  | `warn` | `createWarning` | `tooling/gate` |
+  | `fail` | `createFailure` | `tooling/gate` |
+  | `scannedNothing` | `createEmptyScanResult` | `tooling/gate` |
+  | `blankComments` | `maskComments` | `tooling/gate` |
+  | `blankSourceComments` | `maskSourceComments` | `tooling/gate` |
+  | `appContrast` | `createAppContrastConfig` | `tooling/gate` |
+  | `balancedSpan` | `findClosingBracket` | `tooling/gate` |
+  | `boundaryViolation` | `explainBoundaryViolation` | `tooling/gate` |
+  | `bumpSemVer` | `incrementSemVer` | `tooling/gate` |
+  | `canonical` | `canonicalizeModuleSource` | `tooling/gate` |
+  | `changelogSectionDigest` | `deriveChangelogSectionDigest` | `tooling/gate` |
+  | `clientSubpaths` | `listClientSubpaths` | `tooling/gate` |
+  | `guardedSubpaths` | `listGuardedSubpaths` | `tooling/gate` |
+  | `compositeOver` | `computeCompositeColor` | `tooling/gate` |
+  | `danglingVariants` | `findDanglingVariants` | `tooling/gate` |
+  | `droppedToken` | `findDroppedToken` | `tooling/gate` |
+  | `fadedText` | `findFadedText` | `tooling/gate` |
+  | `overloadedRoots` | `findOverloadedRoots` | `tooling/gate` |
+  | `unknownTokens` | `findUnknownTokens` | `tooling/gate` |
+  | `triggerTargets` | `findTriggerTargets` | `tooling/gate` |
+  | `triggeredPopupIds` | `findTriggeredPopupIds` | `tooling/gate` |
+  | `declaredByName` | `isDeclaredByName` | `tooling/gate` |
+  | `excludedBy` | `isExcludedBy` | `tooling/gate` |
+  | `declaredStubGlobals` | `findDeclaredStubGlobals` | `tooling/gate` |
+  | `devOnlySpecifiers` | `readDevOnlySpecifiers` | `tooling/gate` |
+  | `fileURLToPathish` | `convertFileUrlToPath` | `tooling/gate` |
+  | `fixMarkdown` | `repairMarkdown` | `tooling/gate` |
+  | `fixtureName` | `deriveFixtureName` | `tooling/gate` |
+  | `githubSlug` | `deriveGithubSlug` | `tooling/gate` |
+  | `lineAt` | `findLineAtIndex` | `tooling/gate` |
+  | `moduleImports` | `listModuleImports` | `tooling/gate` |
+  | `nodeBundles` | `listNodeBundles` | `tooling/gate` |
+  | `namespaceOf` | `resolveOwningNamespace` | `tooling/gate` |
+  | `oklchToPaintedHex` | `convertOklchToPaintedHex` | `tooling/gate` |
+  | `reach` | `expandGroupProperties` | `tooling/gate` |
+  | `signature` | `deriveUtilitySignature` | `tooling/gate` |
+  | `stringLiterals` | `extractStringLiterals` | `tooling/gate` |
+  | `suppressedBy` | `createSuppressionReader` | `tooling/gate` |
+  | `workerMainClosure` | `resolveWorkerMainClosure` | `tooling/gate` |
+  | `contrastRatio` | `computeContrastRatio`, re-exported from `ui/contracts/theme` | `tooling/gate` |
+  | `relativeLuminance` | `computeRelativeLuminance`, re-exported from `ui/contracts/theme` | `tooling/gate` |
+
+- **Every function the `warden`, `warden/steps` and `warden/checks` barrels publish is named for what it does, as every other barrel's is.**
+  The `*Step` builders become `create*Step` and `wardenAppSteps` becomes `createWardenAppSteps`; a step's `label` is unchanged, so gate output,
+  `verify --list` and `--only <step>` do not move, and neither do the `warden` commands. `glossary` is removed: it returned what
+  `parseQuickReference` returns, so call that, imported from `warden/checks`. `parseCorpusId` keeps an `Id` suffix while returning an id's
+  parts, the third name exempt from the suffix rule (`docs/NAMESPACES.md` §5e). `src/factory-names.test.ts` now holds the rule over every
+  barrel but `./testing/bun` and `./testing/node`. Migration step 22.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `audienceOf` | `readAudience` | `warden` |
+  | `bindings` | `listNativeBindings` | `warden` |
+  | `canonSources` | `listCanonSources` | `warden` |
+  | `canonVersion` | `readCanonVersion` | `warden` |
+  | `chunkId` | `deriveChunkId` | `warden` |
+  | `citationTarget` | `resolveCitationTarget` | `warden` |
+  | `declaredVersion` | `readDeclaredVersion` | `warden` |
+  | `dependencyRootOf` | `resolveDependencyRoot` | `warden` |
+  | `detectorClass` | `classifyRuleDetectors` | `warden` |
+  | `duplicatePairs` | `findDuplicatePairs` | `warden` |
+  | `executables` | `listNativeExecutables` | `warden` |
+  | `fnv1a` | `hashFnv1a` | `warden` |
+  | `frontmatter` | `parseFrontmatter` | `warden` |
+  | `gateIndexPath` | `deriveGateIndexPath` | `warden` |
+  | `headerOf` | `readHeaderBlock` | `warden` |
+  | `headings` | `parseHeadings` | `warden` |
+  | `headingSlug` | `deriveHeadingSlug` | `warden` |
+  | `installedVersion` | `readInstalledVersion` | `warden` |
+  | `layerTree` | `mergeLayeredTree` | `warden` |
+  | `libraryDocsDir` | `resolveLibraryDocsDir` | `warden` |
+  | `libraryPrefix` | `deriveLibraryPrefix` | `warden` |
+  | `libraryRoot` | `resolveLibraryRoot` | `warden` |
+  | `librarySources` | `listLibrarySources` | `warden` |
+  | `localSources` | `listLocalSources` | `warden` |
+  | `packageNameOf` | `readPackageName` | `warden` |
+  | `parseId` | `parseCorpusId` | `warden` |
+  | `placeNatives` | `installNativeBindings` | `warden` |
+  | `proseOf` | `extractProse` | `warden` |
+  | `relationsOf` | `extractRelations` | `warden` |
+  | `repoRelative` | `deriveRepoRelativePath` | `warden` |
+  | `rgArgv` | `buildRgArgv` | `warden` |
+  | `ruleClauses` | `extractRuleClauses` | `warden` |
+  | `ruleDocuments` | `listRuleDocuments` | `warden` |
+  | `ruleStats` | `computeRuleStats` | `warden` |
+  | `show` | `printExample` | `warden` |
+  | `sourceId` | `deriveSourceId` | `warden` |
+  | `stampSchemaVersion` | `writeSchemaVersion` | `warden` |
+  | `sweepRules` | `matchRulePatterns` | `warden` |
+  | `tightenRatchet` | `computeRatchetBaseline` | `warden`, `warden/checks` |
+  | `unresolved` | `listUnresolvedRelations` | `warden` |
+  | `canonCitableDirs` | `listCanonCitableDirs` | `warden/steps` |
+  | `changelogStep` | `createChangelogStep` | `warden/steps` |
+  | `designStep` | `createDesignStep` | `warden/steps` |
+  | `docFencesStep` | `createDocFencesStep` | `warden/steps` |
+  | `docsStep` | `createDocsStep` | `warden/steps` |
+  | `duplicatesStep` | `createDuplicatesStep` | `warden/steps` |
+  | `patternStep` | `createPatternStep` | `warden/steps` |
+  | `ratchetStep` | `createRatchetStep` | `warden/steps` |
+  | `rulesStep` | `createRulesStep` | `warden/steps` |
+  | `wardenAppSteps` | `createWardenAppSteps` | `warden/steps` |
+  | `wardenStep` | `createWardenStep` | `warden/steps` |
+  | `quickReference` | `parseQuickReference` | `warden/checks` |
+  | `glossary` | removed; use `parseQuickReference` | `warden` |
+
 ### Added
 
 - **`forge cf secret status --env X` and `--remote` report a deployed Worker's secrets**, a named environment's or the top level's, with the
@@ -278,10 +663,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`src/tooling/cf/README.md` "Rotating a key root", `CRYPTOGRAPHY.md` §7c).
 - **`readSecretInput` restores the terminal on `SIGTERM` and `SIGHUP`**, then re-raises the signal, and drops control bytes and escape
   sequences from the value.
-- **Exports:** `planSecrets`, `secretsTargets`, `remoteSecretStatus` and the types `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
+- **Exports:** `planSecrets`, `resolveSecretsTargets`, `assessRemoteSecrets` and the types `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
   `SecretsHandlerOptions` and `SecretCommandDeps` (`tooling/cf`); `readSecretInput` and the types `SecretInputOptions` and `SecretInputSignals`
-  (`tooling/cli`); `readTestServer` and the type `TestServer` (`tooling/playwright`); `GuardAssertions` (`config`); `judgeRootGuards`,
-  `rootAge`, `selectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
+  (`tooling/cli`); `readTestServer` and the type `TestServer` (`tooling/playwright`); `GuardAssertions` (`config`); `assessRootGuards`,
+  `computeRootAge`, `findSelectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
@@ -300,6 +685,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   that choose their answer with them now send it: `refuseAsFragment`, the auth redirects, guards and pages, and the log viewer. A queued `Vary` is
   appended to the response's own instead of replacing it, so `createCors()`'s `Origin` survives, and a list the merge extended is lowercased, deduplicated
   and collapsed to `*` when it holds one (`docs/HTMX.md` §11).
+- **Every htmx accessor marks the response `Vary` on the headers it reads**: `isBoosted`, `readHxSource`, `readHxTarget` and
+  `readHxCurrentUrl` add `HX-Boosted`, `HX-Source`, `HX-Target` and `HX-Current-URL`, and `readHxRequest` adds all six htmx names, so a handler
+  no longer sets `Vary` for them itself. The auth guards' htmx sign-in redirect now also varies on `HX-Current-URL`, which its return-to reads. A queued `Vary` name the
+  response or an earlier accessor already named is merged once, compared case-insensitively (`docs/HTMX.md` §11).
 
 ### Migration
 
@@ -366,6 +755,25 @@ Take these steps in order.
 19. **Rename each import of a renamed factory** per the Breaking Changes table: `cors` to `createCors`, `authRoutes` to `defineAuthRoutes`,
     and so on. Keys, options and types are unchanged: a guard group's `rateLimit:`, the chain's `requestId` option and every `*Options` type
     keep their names. A test asserting a thrown message updates the function name it quotes.
+20. **Rename each import of a function renamed for what it does** per the second rename table in Breaking Changes, barrel by barrel:
+    `hxAttrs` to `createHxAttrs`, `htmlResponse` to `createHtmlResponse`, `env` to `createEnvRef`, `result` to `captureResult`, `uuidv7` to
+    `generateUuidv7`, and so on. Rename only the import and its calls: a `c.env`, a `result` variable, a `loading="lazy"` attribute and an
+    `ok:` key are other things that share a spelling. A test asserting a thrown message updates the function name it quotes, such as
+    `createHtmlResponse:` or `convertUuidToBytes:`.
+21. **Rename each import of a `testing`, `relax` or `tooling` function** per the third rename table in Breaking Changes: `fakeD1` to
+    `createFakeD1`, `attrOf` to `readAttribute`, `defineSteps` to `defineStepsConfig`, `cloudflareWorkerSteps` to
+    `createCloudflareWorkerSteps`, `commentBudgetStep` to `createCommentBudgetStep`, `tier` to `createTierRef`, `forgeSchema` to
+    `deriveForgeSchemaSpecifier`, and so on. `config/steps.config.ts` and `playwright.config.ts` are where most of them are imported. The step
+    labels are unchanged, so a script that runs `verify --only <label>` keeps working. Rename only the import and its calls: `tooling/assets`'
+    `env` and `flag` become `createBuildEnvRef` and `createBuildFlagRef`, while an `import.meta.env` or a `c.env` stays as it is. A test that
+    spies on a fake by name updates it, and a test asserting a thrown message updates the function name it quotes, such as
+    `matchesAllowExpression:` or `deriveTotpCodes:`.
+22. **Rename each import of a `warden` function** per the fourth rename table in Breaking Changes: `wardenAppSteps` to
+    `createWardenAppSteps`, `docsStep` to `createDocsStep`, `wardenStep` to `createWardenStep`, `fnv1a` to `hashFnv1a`, `parseId` to
+    `parseCorpusId`, and so on. `config/steps.config.ts` is where most of them are imported. The step labels are unchanged, so a script that runs
+    `verify --only <label>` keeps working. Replace a call to `glossary` with `parseQuickReference` from `@y-core/forge/warden/checks`. Rename
+    only the import and its calls: a `bindings` option, a `headings` variable or the `warden show` command are other things that share a
+    spelling.
 
 ---
 

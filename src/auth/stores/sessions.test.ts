@@ -3,10 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { createD1Client } from "../../storage/db/client";
 import { sql as sqlFragment } from "../../storage/db/sql";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
-import { fakeAuthD1 } from "../../testing/auth-fakes";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
+import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -15,11 +15,11 @@ import { createSecurityEventStore } from "./events";
 import { eventParams, securityEventText } from "./events.fixture";
 import { authSessionRevocation, createAuthSessionStore } from "./sessions";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const HASH = new Uint8Array(32).fill(7);
 const PREVIOUS = new Uint8Array(32).fill(8);
-const SESSION_ID = uuidv7();
-const OTHER_USER = uuidv7();
+const SESSION_ID = generateUuidv7();
+const OTHER_USER = generateUuidv7();
 const INPUT: AuthSessionInput = { tokenHash: HASH, userId: USER_ID, signedInAt: 1_000, signedInWith: "email-otp" };
 
 const INSERT_SQL =
@@ -38,10 +38,10 @@ const REVOKED_SQL = securityEventText({ session: true, guard: "changes() > 0" })
 const TOUCH_SQL = "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at <= ?";
 const TOUCH_INTERVAL_MS = AUTH_SESSION_IDLE_MS / 12;
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -70,10 +70,10 @@ function normalized(sql: string | undefined): string {
 
 function joinedRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: uuidToBytes(USER_ID),
+    id: convertUuidToBytes(USER_ID),
     email: "Ada@Example.test",
     is_admin: 1,
-    session_id: uuidToBytes(SESSION_ID),
+    session_id: convertUuidToBytes(SESSION_ID),
     signed_in_at: 1_000,
     expires_at: 9_000,
     step_up_at: 4_000,
@@ -102,7 +102,7 @@ describe("createAuthSessionStore — create", () => {
     const params = db.calls[0]?.params ?? [];
     expect([db.calls.map((call) => normalized(call.sql)), params.slice(0, 5), params.slice(6), (params[5] as Uint8Array).length]).toEqual([
       [INSERT_SQL, SIGNED_IN_SQL],
-      [HASH, uuidToBytes(USER_ID), 1_000, 1_000 + AUTH_SESSION_MAX_MS, null],
+      [HASH, convertUuidToBytes(USER_ID), 1_000, 1_000 + AUTH_SESSION_MAX_MS, null],
       [null, 1_000, null],
       16,
     ]);
@@ -148,7 +148,7 @@ describe("createAuthSessionStore — create", () => {
   it("records `signed-in` with the factor signed in with, naming the new session through its token's hash, in the insert's batch", async () => {
     const [client, db] = writerOf(() => 1);
     await createAuthSessionStore(client).create({ ...INPUT, signedInWith: "passkey" }, null);
-    expect(eventParams(db.calls[1]?.params)).toEqual(["event-id", uuidToBytes(USER_ID), "signed-in", "passkey", HASH, null, 1_000]);
+    expect(eventParams(db.calls[1]?.params)).toEqual(["event-id", convertUuidToBytes(USER_ID), "signed-in", "passkey", HASH, null, 1_000]);
   });
 
   it("reports an owner id that is not a UUID as `reference`, and binds nothing", async () => {
@@ -236,7 +236,7 @@ describe("createAuthSessionStore — idle timeout", () => {
   const SIGNED_IN = 1_000_000;
 
   async function signedInStore(options?: Parameters<typeof createAuthSessionStore>[1]) {
-    const db = fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
+    const db = createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
     const store = createAuthSessionStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }), options);
     await store.create({ ...INPUT, signedInAt: SIGNED_IN }, null);
     const touches = () => db.calls.filter((call) => normalized(call.sql) === TOUCH_SQL).length;
@@ -339,7 +339,7 @@ describe("createAuthSessionStore — absolute lifetime", () => {
 
   async function storeWith(options: Parameters<typeof createAuthSessionStore>[1]) {
     const store = createAuthSessionStore(
-      createD1Client(fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]) as unknown as D1Database),
+      createD1Client(createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]) as unknown as D1Database),
       options,
     );
     await store.create({ ...INPUT, signedInAt: SIGNED_IN }, null);
@@ -494,7 +494,7 @@ describe("createAuthSessionStore — remove", () => {
 
 function sessionRow(id: string, signedInAt: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    session_id: uuidToBytes(id),
+    session_id: convertUuidToBytes(id),
     signed_in_at: signedInAt,
     expires_at: 9_000,
     step_up_at: null,
@@ -511,7 +511,7 @@ describe("createAuthSessionStore — listByUser", () => {
     await createAuthSessionStore(client).listByUser(USER_ID, 5_000);
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params]).toEqual([
       LIST_SQL,
-      [uuidToBytes(USER_ID), 5_000, 5_000 - AUTH_SESSION_IDLE_MS, 50],
+      [convertUuidToBytes(USER_ID), 5_000, 5_000 - AUTH_SESSION_IDLE_MS, 50],
     ]);
   });
 
@@ -522,7 +522,7 @@ describe("createAuthSessionStore — listByUser", () => {
   });
 
   it("maps every row to a session record and never to its token's hash", async () => {
-    const other = uuidv7();
+    const other = generateUuidv7();
     const [client] = clientOf(() => [
       sessionRow(SESSION_ID, 2_000, { device: "Chrome on Android", step_up_at: 2_100, step_up_kind: "passkey" }),
       sessionRow(other, 1_000),
@@ -570,14 +570,14 @@ describe("createAuthSessionStore — revoke", () => {
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
       batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND id = ?", REVOKED_SQL]],
       params: [
-        [uuidToBytes(USER_ID), HASH, uuidToBytes(SESSION_ID)],
-        ["event-id", uuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
+        [convertUuidToBytes(USER_ID), HASH, convertUuidToBytes(SESSION_ID)],
+        ["event-id", convertUuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
       ],
     });
   });
 
   it("deletes nothing and records nothing for another user's session or the acting one", async () => {
-    const db = fakeAuthD1([
+    const db = createFakeAuthD1([
       { id: USER_ID, email: "ada@example.test" },
       { id: OTHER_USER, email: "grace@example.test" },
     ]);
@@ -632,8 +632,8 @@ describe("createAuthSessionStore — revokeOthers", () => {
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
       batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", REVOKED_SQL]],
       params: [
-        [uuidToBytes(USER_ID), HASH],
-        ["event-id", uuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
+        [convertUuidToBytes(USER_ID), HASH],
+        ["event-id", convertUuidToBytes(USER_ID), "sessions-revoked", null, HASH, null, 6_000],
       ],
     });
   });
@@ -643,13 +643,13 @@ describe("createAuthSessionStore — revokeOthers", () => {
     await createAuthSessionStore(client).revokeOthers(USER_ID, 6_000, { keep: null });
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params, normalized(db.calls[1]?.sql)]).toEqual([
       "DELETE FROM auth_sessions WHERE user_id = ?",
-      [uuidToBytes(USER_ID)],
+      [convertUuidToBytes(USER_ID)],
       securityEventText({ guard: "changes() > 0" }),
     ]);
   });
 
   it("revokes every session with `keep: null`, and records `sessions-revoked` only when one went", async () => {
-    const db = fakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
+    const db = createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]);
     const store = createAuthSessionStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
     await store.create(INPUT, null);
     await store.create({ ...INPUT, tokenHash: PREVIOUS }, null);
@@ -688,15 +688,15 @@ describe("createAuthSessionStore — revokeOthers", () => {
 
 describe("authSessionRevocation", () => {
   it("spares the kept session and appends the guard as one more term", () => {
-    const fragment = authSessionRevocation(uuidToBytes(USER_ID), HASH, sqlFragment`changes() > 0`);
+    const fragment = authSessionRevocation(convertUuidToBytes(USER_ID), HASH, sqlFragment`changes() > 0`);
     expect([normalized(fragment.text), fragment.params]).toEqual([
       "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
-      [uuidToBytes(USER_ID), HASH],
+      [convertUuidToBytes(USER_ID), HASH],
     ]);
   });
 
   it("drops the spared-session term with no session to keep, since `token_hash != NULL` would match no row", () => {
-    const fragment = authSessionRevocation(uuidToBytes(USER_ID), null);
-    expect([normalized(fragment.text), fragment.params]).toEqual(["DELETE FROM auth_sessions WHERE user_id = ?", [uuidToBytes(USER_ID)]]);
+    const fragment = authSessionRevocation(convertUuidToBytes(USER_ID), null);
+    expect([normalized(fragment.text), fragment.params]).toEqual(["DELETE FROM auth_sessions WHERE user_id = ?", [convertUuidToBytes(USER_ID)]]);
   });
 });

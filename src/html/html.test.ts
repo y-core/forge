@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { html, isSafeHtml, rawHtml, SafeHtml, scriptJson, styleText } from "./html";
+import { html, isSafeHtml, markSafeHtml, SafeHtml, serializeScriptJson, styleText } from "./html";
 
-describe("rawHtml", () => {
+describe("markSafeHtml", () => {
   it("marks a string as SafeHtml so the html tag interpolates it unescaped", () => {
-    const safe = rawHtml("<b>bold</b>");
+    const safe = markSafeHtml("<b>bold</b>");
     expect(String(html`<div>${safe}</div>`)).toBe("<div><b>bold</b></div>");
   });
 
@@ -73,7 +73,7 @@ describe("html — interpolated value kinds", () => {
   });
 
   it("mixes SafeHtml and plain strings within one array", () => {
-    expect(String(html`${[rawHtml("<b>x</b>"), "<i>y</i>"]}`)).toBe("<b>x</b>&lt;i&gt;y&lt;/i&gt;");
+    expect(String(html`${[markSafeHtml("<b>x</b>"), "<i>y</i>"]}`)).toBe("<b>x</b>&lt;i&gt;y&lt;/i&gt;");
   });
 
   it("inlines a nested html result verbatim without double-escaping", () => {
@@ -98,7 +98,7 @@ describe("html — misuse guard", () => {
 
 describe("SafeHtml", () => {
   it("yields the same primitive through String, interpolation and valueOf", () => {
-    const safe = rawHtml("<b>x</b>");
+    const safe = markSafeHtml("<b>x</b>");
     expect(String(safe)).toBe("<b>x</b>");
     expect(`${safe}`).toBe("<b>x</b>");
     expect(safe.valueOf()).toBe("<b>x</b>");
@@ -113,41 +113,41 @@ describe("SafeHtml", () => {
 const LINE_SEP = String.fromCharCode(0x2028);
 const PARA_SEP = String.fromCharCode(0x2029);
 
-describe("scriptJson", () => {
+describe("serializeScriptJson", () => {
   it("round-trips an ordinary value", () => {
-    const out = String(scriptJson({ "@type": "Organization", name: "Acme" }));
+    const out = String(serializeScriptJson({ "@type": "Organization", name: "Acme" }));
     expect(out).toBe('{"@type":"Organization","name":"Acme"}');
     expect(JSON.parse(out)).toEqual({ "@type": "Organization", name: "Acme" });
   });
 
   it("leaves no < for a payload closing the script element to use", () => {
     const payload = "</script><script>alert(1)</script>";
-    const out = String(scriptJson({ name: payload }));
+    const out = String(serializeScriptJson({ name: payload }));
     expect(out).not.toContain("<");
     expect(JSON.parse(out)).toEqual({ name: payload });
   });
 
   it("leaves no < for a payload opening an HTML comment to use", () => {
-    const out = String(scriptJson({ name: "<!--" }));
+    const out = String(serializeScriptJson({ name: "<!--" }));
     expect(out).not.toContain("<");
     expect(JSON.parse(out)).toEqual({ name: "<!--" });
   });
 
   it("escapes the two JSON-legal characters a script parser reads as line terminators", () => {
     const payload = `a${LINE_SEP}b${PARA_SEP}c`;
-    const out = String(scriptJson({ s: payload }));
+    const out = String(serializeScriptJson({ s: payload }));
     expect(out).not.toContain(LINE_SEP);
     expect(out).not.toContain(PARA_SEP);
     expect(JSON.parse(out)).toEqual({ s: payload });
   });
 
   it("throws on a value with no JSON representation, rather than emitting a broken element", () => {
-    expect(() => scriptJson(() => {})).toThrow(/no JSON representation/);
-    expect(() => scriptJson(undefined)).toThrow(/no JSON representation/);
+    expect(() => serializeScriptJson(() => {})).toThrow(/no JSON representation/);
+    expect(() => serializeScriptJson(undefined)).toThrow(/no JSON representation/);
   });
 
   it("produces SafeHtml, so the renderer emits it without re-escaping", () => {
-    expect(scriptJson({ a: 1 })).toBeInstanceOf(SafeHtml);
+    expect(serializeScriptJson({ a: 1 })).toBeInstanceOf(SafeHtml);
   });
 });
 
@@ -175,8 +175,8 @@ describe("styleText", () => {
 });
 
 describe("isSafeHtml", () => {
-  it("recognizes rawHtml and html-tag output, rejects plain strings", () => {
-    expect(isSafeHtml(rawHtml("<i>x</i>"))).toBe(true);
+  it("recognizes markSafeHtml and html-tag output, rejects plain strings", () => {
+    expect(isSafeHtml(markSafeHtml("<i>x</i>"))).toBe(true);
     expect(isSafeHtml(html`<i>x</i>`)).toBe(true);
     expect(isSafeHtml("<i>x</i>")).toBe(false);
   });

@@ -1,6 +1,6 @@
 import { Stack } from "./components";
 import { resolveTracks, trackOffsets } from "./tracks";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfCursor, PdfElement, PdfFragment, PdfScopeFrame, PdfTrack, PdfTypesetting, TableProps } from "./types";
 
 interface Laid {
@@ -40,7 +40,7 @@ function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTyp
 }
 
 function lowerTableCell(content: PdfContent): PdfElement {
-  const elements = toPdfElements(content);
+  const elements = convertToPdfElements(content);
   const [only] = elements;
   return elements.length === 1 && only !== undefined ? only : Stack({ children: elements });
 }

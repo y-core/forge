@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { postScriptName } from "./font-name";
+import { readPostScriptName } from "./font-name";
 
 const sfnt = new Uint8Array(readFileSync("node_modules/@expo-google-fonts/oswald/400Regular/Oswald_400Regular.ttf"));
 
@@ -33,20 +33,20 @@ function sfntNaming(platform: number, name: string): Uint8Array {
   return font;
 }
 
-describe("postScriptName", () => {
+describe("readPostScriptName", () => {
   test("decodes a Windows record as the UTF-16BE the platform writes", () => {
-    expect(postScriptName(sfntNaming(3, "Inter-Regular"))).toBe("Inter-Regular");
+    expect(readPostScriptName(sfntNaming(3, "Inter-Regular"))).toBe("Inter-Regular");
   });
 
   test("decodes a Macintosh record as the single byte per character that platform writes", () => {
-    expect(postScriptName(sfntNaming(1, "Inter-Regular"))).toBe("Inter-Regular");
+    expect(readPostScriptName(sfntNaming(1, "Inter-Regular"))).toBe("Inter-Regular");
   });
 
   test("reads the name a real face gives itself, which is what a font descriptor is written as", () => {
-    expect(postScriptName(sfnt)).toBe("Oswald-Regular");
+    expect(readPostScriptName(sfnt)).toBe("Oswald-Regular");
   });
 
   test("refuses a face that names itself nothing rather than inventing one", () => {
-    expect(() => postScriptName(new Uint8Array(12))).toThrow(/names itself nothing/);
+    expect(() => readPostScriptName(new Uint8Array(12))).toThrow(/names itself nothing/);
   });
 });

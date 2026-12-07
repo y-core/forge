@@ -1,4 +1,4 @@
-import { safeRedirectPath } from "../../http/redirect-path";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import type { SecurityHeadersOptions } from "../../security/types";
 import { SITE_FILES } from "../../site/robots";
 import { SiteConfigSchema } from "../../site/types";
@@ -81,7 +81,7 @@ const CssColorSchema = v.pipe(
 const ShareTargetActionSchema = v.pipe(
   v.string(),
   v.check(
-    (action) => action !== "" && safeRedirectPath(action, "") === action,
+    (action) => action !== "" && sanitizeRedirectPath(action, "") === action,
     "not a same-origin path — one leading slash, and no scheme, host or control character",
   ),
 );

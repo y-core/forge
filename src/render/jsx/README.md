@@ -86,10 +86,10 @@ When the caller wants markup rather than a whole document — an htmx swap, an o
 
 ```tsx
 import { renderToString } from "@y-core/forge/render/jsx";
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 
 const rows = await renderToString(<ResultRows items={items} />);
-const response = fragmentResponse(rows, 200);
+const response = createFragmentResponse(rows, 200);
 ```
 
 The result is a `SafeHtml` value that is already escaped. The renderer and the response builders pass it through untouched rather than escaping it a
@@ -159,18 +159,18 @@ For a component that adapts an element it was handed rather than one it built, `
 A `SafeHtml` value is written into the output verbatim — the one place escaping stops:
 
 ```tsx
-import { rawHtml } from "@y-core/forge/html";
+import { markSafeHtml } from "@y-core/forge/html";
 import type { SafeHtml } from "@y-core/forge/html";
 
 function Icon({ markup }: { markup: SafeHtml }) {
   return <span class='icon'>{markup}</span>;
 }
 
-const icon = rawHtml(await loadVettedIconSprite());
+const icon = markSafeHtml(await loadVettedIconSprite());
 ```
 
-**Only call `rawHtml` on markup you control.** Pass request data, database text and anything a user could influence as a plain string, and the
-renderer escapes it. Wrapping it in `rawHtml` is an XSS hole that no later step catches ([`FORGE_ERRORS.md`][fe-3c] §3c).
+**Only call `markSafeHtml` on markup you control.** Pass request data, database text and anything a user could influence as a plain string, and the
+renderer escapes it. Wrapping it in `markSafeHtml` is an XSS hole that no later step catches ([`FORGE_ERRORS.md`][fe-3c] §3c).
 
 ---
 
@@ -194,7 +194,7 @@ Nothing else imports it, and a project whose `jsxImportSource` is configured nev
 **An inline `style` attribute type-checks and is then dropped from the output.** Style with classes; the ruling is
 [`UI_SSR_COMPONENTS.md`][usc-1a] §1a's.
 
-**URL-bearing attributes are sanitized for you, and `hx-*` attributes are not.** `href`, `src`, `action` and their kin go through `safeUrl` at
+**URL-bearing attributes are sanitized for you, and `hx-*` attributes are not.** `href`, `src`, `action` and their kin go through `sanitizeUrl` at
 render time, as do the values of an SVG `<set>` or `<animate>` that targets `href` ([`SECURITY_HARDENING.md`][sh-2d] §2d). An htmx request verb
 whose value begins `js:` or `javascript:` is dropped instead; why no htmx attribute is collapsed to `"#"` is [`HTMX.md`][h-7a] §7a's.
 
@@ -203,7 +203,7 @@ key like `" onmouseover"` never reaches the output. The values under trusted key
 
 **An event-handler attribute never renders.** An attribute whose name starts with `on`, and every `hx-on` spelling — `hx-on:click`, `hx-on-click`,
 `hx-on::load`, `hx-on_click`, `data-hx-on:click` — is dropped in any case, and no prop brings one back. A handler you wrote yourself reaches the
-page only inside `rawHtml` markup ([`HTMX.md`][h-7b] §7b).
+page only inside `markSafeHtml` markup ([`HTMX.md`][h-7b] §7b).
 
 **A computed tag name is validated.** Rendering an element whose tag is not a legal HTML tag name throws rather than emitting broken markup.
 
@@ -216,14 +216,14 @@ An attribute listed in `ENUMERATED_ATTRS` (`src/render/jsx/render-to-string.ts`)
 
 ## See also
 
-- [`src/html/README.md`][html-readme] — `rawHtml`, the escaping primitives and the `SafeHtml` brand this renderer passes through
+- [`src/html/README.md`][html-readme] — `markSafeHtml`, the escaping primitives and the `SafeHtml` brand this renderer passes through
 - [`src/http/README.md`][http-readme] — the response builders `renderPage` answers through
 - [`src/ui/README.md`][ui-readme] — the SSR component library built on this runtime
 - [`docs/FORGE_ERRORS.md`][fe-3] §3 — the `html` tag and `escapeHtml`, for building HTML outside JSX
 - [`docs/SECURITY_HARDENING.md`][sh-2d] §2d — automatic URL sanitization at render time, and its limits
 - [`docs/UI_SSR_COMPONENTS.md`][usc-1a] §1a — dropped and unsanitized pass-through attributes
 
-[fe-3]: ../../../docs/FORGE_ERRORS.md#3-htmlresponse-html-tag-and-escapehtml
+[fe-3]: ../../../docs/FORGE_ERRORS.md#3-createhtmlresponse-html-tag-and-escapehtml
 [fe-3c]: ../../../docs/FORGE_ERRORS.md#3c-escapehtml-where-nothing-auto-escapes
 [h-7a]: ../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script

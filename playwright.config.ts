@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-import { chromiumProject, crossEngineProjects, playwrightServers, workerdProject } from "./src/tooling/playwright/config.ts";
+import { createChromiumProject, createCrossEngineProjects, readPlaywrightServers, createWorkerdProject } from "./src/tooling/playwright/config.ts";
 
-const { maxClients, compat } = playwrightServers(process.env);
+const { maxClients, compat } = readPlaywrightServers(process.env);
 const BROWSER_SET = { testMatch: "src/**/*.browser.ts", fullyParallel: true };
 
 export default defineConfig({
@@ -13,8 +13,8 @@ export default defineConfig({
   workers: maxClients,
   reporter: "list",
   projects: [
-    chromiumProject({}, BROWSER_SET),
-    ...crossEngineProjects(compat, {}, { ...BROWSER_SET, grep: /@cross-engine/, workers: 2 }),
-    workerdProject({ testDir: ".", testMatch: "tests/workerd/**/*.workerd.ts" }),
+    createChromiumProject({}, BROWSER_SET),
+    ...createCrossEngineProjects(compat, {}, { ...BROWSER_SET, grep: /@cross-engine/, workers: 2 }),
+    createWorkerdProject({ testDir: ".", testMatch: "tests/workerd/**/*.workerd.ts" }),
   ],
 });

@@ -4,18 +4,18 @@ import type { RouteMap } from "@remix-run/fetch-router/routes";
 
 import { refuseAsProblem } from "../../app/refusal";
 import type { MiddlewareGuardGroup } from "../../app/types";
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import type { RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { signWithKeyRing, verifyWithKeyRing } from "../../crypto/keyring/sign";
 import type { KeyRing } from "../../crypto/keyring/types";
 import { base64urlDecodeOrNull, base64urlEncode } from "../../crypto/primitives/base64";
 import { isSafeHttpMethod } from "../../http/method";
-import { safeRedirectPath } from "../../http/redirect-path";
-import { jsonResponse } from "../../http/response";
-import { hxCurrentUrl } from "../../render/htmx/htmx-headers";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
+import { createJsonResponse } from "../../http/response";
+import { readHxCurrentUrl } from "../../render/htmx/htmx-headers";
 import { isHxRequest } from "../../render/htmx/hx-request";
-import { routeKeySuffix } from "../../security/rate-limit";
+import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../../security/refusal";
 import type { RateLimitOptions } from "../../security/types";
 import { sessionCtx } from "../../session/session";
@@ -50,12 +50,12 @@ const APPROVAL_OWED = "This needs an administrator's approval.";
 
 const MIN_STEP_UP_MAX_AGE_MS = 1_000;
 
-const authDemandCtx = contextVar<AuthFactorResolution>("auth.demand");
+const authDemandCtx = createContextVar<AuthFactorResolution>("auth.demand");
 
 // A group that answers in JSON is refused in JSON: a browser controller posting a ceremony step
 // cannot read an HTML sign-in page, and follows the redirect only to parse the wrong document.
 function refuse(medium: AuthMedium | undefined, message: string, status: number, html: () => Response): Response {
-  return medium === "json" ? jsonResponse({ error: message }, status) : html();
+  return medium === "json" ? createJsonResponse({ error: message }, status) : html();
 }
 
 async function establishIdentity<Bindings>(
@@ -82,13 +82,13 @@ function replayableMethod(context: Parameters<Middleware>[0]): boolean {
 // sent from; a mutation's URL has no GET handler to arrive back at.
 function returnToPath(context: Parameters<Middleware>[0]): string | null {
   if (!isHxRequest(context)) {
-    return replayableMethod(context) ? safeRedirectPath(`${context.url.pathname}${context.url.search}`, "/") : null;
+    return replayableMethod(context) ? sanitizeRedirectPath(`${context.url.pathname}${context.url.search}`, "/") : null;
   }
-  const current = hxCurrentUrl(context);
+  const current = readHxCurrentUrl(context);
   if (!URL.canParse(current)) return null;
   const page = new URL(current);
   if (page.origin !== context.url.origin) return null;
-  return safeRedirectPath(`${page.pathname}${page.search}`, "/");
+  return sanitizeRedirectPath(`${page.pathname}${page.search}`, "/");
 }
 
 function redirectWithReturn(context: Parameters<Middleware>[0], path: string, returnParam: string): Response {
@@ -156,7 +156,7 @@ function establish(context: Parameters<Middleware>[0], identity: AuthIdentity, o
 
 // `resolveAuth` establishes an identity too, but never judges its owed step-up, so an identity
 // alone is no proof the request was authorized: only `requireAuth`'s admission is.
-const authRequiredCtx = contextVar<true>("auth.required");
+const authRequiredCtx = createContextVar<true>("auth.required");
 
 /** Whether `requireAuth` admitted this request, an identity `resolveAuth` alone established being no admission. @internal */
 export function authAdmitted(context: Parameters<Middleware>[0]): boolean {
@@ -174,7 +174,7 @@ function establishedIdentity(context: Parameters<Middleware>[0], guard: string):
 }
 
 /** The refusal the `requireAdmin` this request passed through gives a non-administrator, published whether or not it admitted the request. @internal */
-export const adminRefusalCtx = contextVar<() => Response | Promise<Response>>("auth.adminRefusal");
+export const adminRefusalCtx = createContextVar<() => Response | Promise<Response>>("auth.adminRefusal");
 
 /** Refuses a request whose established identity is not an administrator. @public */
 export function requireAdmin<Bindings = Record<string, unknown>>(options: AuthAdminGuardOptions<Bindings> = {}): Middleware {
@@ -236,7 +236,7 @@ export async function approvalCodeMatches(ring: KeyRing, digest: string, code: s
 }
 
 /** When the administrator approval `requireApproval` admitted this request with was presented. @public */
-export const approvalCtx = contextVar<number>("auth.approval");
+export const approvalCtx = createContextVar<number>("auth.approval");
 
 /** Admits a request only while its session holds an approval for the current administrator code inside `approval`'s window, sending it to the prompt otherwise. @public */
 export function requireApproval<Bindings = Record<string, unknown>>(
@@ -265,7 +265,7 @@ export function requireApproval<Bindings = Record<string, unknown>>(
 }
 
 /** The access token `requireBearer` admitted this request with. @public */
-export const accessTokenCtx = contextVar<AuthAccessToken>("auth.accessToken");
+export const accessTokenCtx = createContextVar<AuthAccessToken>("auth.accessToken");
 
 const BEARER_CREDENTIALS = /^Bearer +(\S+)$/i;
 
@@ -276,7 +276,7 @@ export function requireBearer<Scope extends string, Bindings = Record<string, un
   const required = options.scopes ?? [];
   return async (context, next) => {
     const presented = BEARER_CREDENTIALS.exec(context.request.headers.get("Authorization") ?? "")?.[1];
-    if (presented === undefined) return jsonResponse({ error: NOT_SIGNED_IN }, 401, { "WWW-Authenticate": "Bearer" });
+    if (presented === undefined) return createJsonResponse({ error: NOT_SIGNED_IN }, 401, { "WWW-Authenticate": "Bearer" });
 
     const tokens = await options.tokens(getAppContext<Bindings>(context));
     const verified = await tokens.verify(presented, guardNow(options), required);
@@ -285,14 +285,14 @@ export function requireBearer<Scope extends string, Bindings = Record<string, un
       return next();
     }
     if (verified.error === "insufficient-scope") {
-      return jsonResponse({ error: "insufficient_scope" }, 403, {
+      return createJsonResponse({ error: "insufficient_scope" }, 403, {
         "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${required.join(" ")}"`,
       });
     }
     if (typeof verified.error === "string") {
-      return jsonResponse({ error: "invalid_token" }, 401, { "WWW-Authenticate": 'Bearer error="invalid_token"' });
+      return createJsonResponse({ error: "invalid_token" }, 401, { "WWW-Authenticate": 'Bearer error="invalid_token"' });
     }
-    return jsonResponse({ error: UNAVAILABLE }, 503);
+    return createJsonResponse({ error: UNAVAILABLE }, 503);
   };
 }
 
@@ -340,7 +340,7 @@ interface AuthStepUpWindow {
   readonly now: number;
 }
 
-const stepUpWindowCtx = contextVar<AuthStepUpWindow>("auth.stepUpWindow");
+const stepUpWindowCtx = createContextVar<AuthStepUpWindow>("auth.stepUpWindow");
 
 function stepUpWindow(options: { readonly stepUpMaxAgeMs?: number | null; readonly now?: () => number }): AuthStepUpWindow {
   const maxAgeMs = options.stepUpMaxAgeMs === null ? undefined : (options.stepUpMaxAgeMs ?? AUTH_STEP_UP_MAX_MS);
@@ -354,7 +354,7 @@ export function authStepUpWindow(context: Parameters<Middleware>[0]): AuthStepUp
   return stepUpWindowCtx.getOptional(context);
 }
 
-const freshStepUpWindowCtx = contextVar<AuthStepUpWindow>("auth.freshStepUpWindow");
+const freshStepUpWindowCtx = createContextVar<AuthStepUpWindow>("auth.freshStepUpWindow");
 
 /** The window `requireFreshStepUp` measures a state-changing request's mark against, or `undefined` when it did not run. @internal */
 export function authFreshStepUpWindow(context: Parameters<Middleware>[0]): AuthStepUpWindow | undefined {
@@ -402,14 +402,14 @@ function enrolmentTarget<Bindings>(options: AuthEnrolmentGuardOptions<Bindings>,
   if (target !== undefined) return target;
   throw new Error(
     `auth/web guard: this account owes an enrolment in ${kinds.join(", ") || "no offered factor"}, and \`enrolmentPaths.kinds\` names a page for none of them — ` +
-      "add one per offered enrollable kind, or spell the whole record `authEnrolmentPaths(paths.auth)`.",
+      "add one per offered enrollable kind, or spell the whole record `listAuthEnrolmentPaths(paths.auth)`.",
   );
 }
 
 function assertEnrolmentPaths(operation: string, paths: AuthEnrolmentPaths): void {
   if (Object.values(paths.kinds).some((path) => path !== undefined)) return;
   throw new Error(
-    `${operation}: \`enrolmentPaths.kinds\` names no enrolment page, so every owed enrolment would be refused with nowhere to go — spell it \`authEnrolmentPaths(paths.auth)\`.`,
+    `${operation}: \`enrolmentPaths.kinds\` names no enrolment page, so every owed enrolment would be refused with nowhere to go — spell it \`listAuthEnrolmentPaths(paths.auth)\`.`,
   );
 }
 
@@ -600,11 +600,11 @@ function nearestKeyed<Bindings>(rateLimit: NonNullable<AuthGuardChainOptions<Bin
 }
 
 function keyedPerRoute<Bindings>(limit: RateLimitOptions<Bindings>): RateLimitOptions<Bindings> {
-  if (limit.keySuffix === routeKeySuffix) return limit;
+  if (limit.keySuffix === deriveRouteKeySuffix) return limit;
   const { key, keySuffix, ...counted } = limit;
-  if (key) return { ...counted, key: (c) => `${key(c)}:${routeKeySuffix(c)}` };
-  if (keySuffix) return { ...counted, keySuffix: (c) => `${keySuffix(c)}:${routeKeySuffix(c)}` };
-  return { ...counted, keySuffix: routeKeySuffix };
+  if (key) return { ...counted, key: (c) => `${key(c)}:${deriveRouteKeySuffix(c)}` };
+  if (keySuffix) return { ...counted, keySuffix: (c) => `${keySuffix(c)}:${deriveRouteKeySuffix(c)}` };
+  return { ...counted, keySuffix: deriveRouteKeySuffix };
 }
 
 function inheritedLimit<Bindings>(limit: AuthGroupLimit<Bindings>): AuthGroupLimit<Bindings> {

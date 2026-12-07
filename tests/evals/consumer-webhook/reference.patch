@@ -2,13 +2,13 @@ diff --git a/src/app/config.ts b/src/app/config.ts
 index 3efdbe00..c9b2240f 100644
 --- a/src/app/config.ts
 +++ b/src/app/config.ts
-@@ -2,6 +2,13 @@ import { createConfig, env } from "@y-core/forge/config";
+@@ -2,6 +2,13 @@ import { createConfig, createEnvRef } from "@y-core/forge/config";
  import { v } from "@y-core/forge/validation";
  
  /** The app's own settings, read from the validated bindings once per request. */
--export const appConfig = createConfig({ siteName: env("SITE_NAME") }, v.object({ siteName: v.pipe(v.string(), v.nonEmpty()) }));
+-export const appConfig = createConfig({ siteName: createEnvRef("SITE_NAME") }, v.object({ siteName: v.pipe(v.string(), v.nonEmpty()) }));
 +export const appConfig = createConfig(
-+  { siteName: env("SITE_NAME"), fulfilmentUrl: env("FULFILMENT_URL"), webhookSecrets: env("WEBHOOK_SECRETS") },
++  { siteName: createEnvRef("SITE_NAME"), fulfilmentUrl: createEnvRef("FULFILMENT_URL"), webhookSecrets: createEnvRef("WEBHOOK_SECRETS") },
 +  v.object({
 +    siteName: v.pipe(v.string(), v.nonEmpty()),
 +    fulfilmentUrl: v.pipe(v.string(), v.url()),
@@ -36,12 +36,12 @@ index 00000000..e41bc6af
 --- /dev/null
 +++ b/src/controllers/status.ts
 @@ -0,0 +1,6 @@
-+import { jsonResponse } from "@y-core/forge/http";
++import { createJsonResponse } from "@y-core/forge/http";
 +import { createAction } from "@y-core/forge/router";
 +
 +import { routes } from "../routes";
 +
-+export const apiStatus = createAction(routes.apiStatus, () => jsonResponse({ status: "ok" }));
++export const apiStatus = createAction(routes.apiStatus, () => createJsonResponse({ status: "ok" }));
 diff --git a/src/controllers/webhooks.ts b/src/controllers/webhooks.ts
 new file mode 100644
 index 00000000..4c4eaa31

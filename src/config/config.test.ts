@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { v } from "../validation/mod";
-import { applyMapping, createConfig, env, optionalGroup, requiredGroup, resolveConfig } from "./config";
+import { applyMapping, createConfig, createEnvRef, createOptionalGroup, createRequiredGroup, resolveConfig } from "./config";
 import type { DeclaredEnvName, EnvMapping, EnvVarName } from "./types";
 
 describe("applyMapping", () => {
@@ -10,22 +10,22 @@ describe("applyMapping", () => {
   });
 
   it("returns the env value for a leaf env ref", () => {
-    expect(applyMapping({ DB_URL: "postgres://localhost" }, env("DB_URL"))).toBe("postgres://localhost");
+    expect(applyMapping({ DB_URL: "postgres://localhost" }, createEnvRef("DB_URL"))).toBe("postgres://localhost");
   });
 
   it("returns undefined for an env ref not in env", () => {
-    expect(applyMapping({}, env("DB_URL"))).toBeUndefined();
+    expect(applyMapping({}, createEnvRef("DB_URL"))).toBeUndefined();
   });
 
   it("maps a flat object shape", () => {
-    const result = applyMapping({ DB_URL: "postgres://localhost", PORT: "5432" }, { dbUrl: env("DB_URL"), port: env("PORT") });
+    const result = applyMapping({ DB_URL: "postgres://localhost", PORT: "5432" }, { dbUrl: createEnvRef("DB_URL"), port: createEnvRef("PORT") });
     expect(result).toEqual({ dbUrl: "postgres://localhost", port: "5432" });
   });
 
   it("maps a nested object shape", () => {
     const result = applyMapping(
       { SITE_ORIGIN: "https://example.com", CSRF_SECRET: "abc" },
-      { site: { url: env("SITE_ORIGIN") }, security: { csrf: { secret: env("CSRF_SECRET") } } },
+      { site: { url: createEnvRef("SITE_ORIGIN") }, security: { csrf: { secret: createEnvRef("CSRF_SECRET") } } },
     );
     expect(result).toEqual({ site: { url: "https://example.com" }, security: { csrf: { secret: "abc" } } });
   });
@@ -33,13 +33,13 @@ describe("applyMapping", () => {
   it("produces undefined for env vars absent from the binding", () => {
     const result = applyMapping(
       { SITE_ORIGIN: "https://example.com" },
-      { site: { url: env("SITE_ORIGIN") }, services: { email: { apiKey: env("EMAIL_API_KEY") } } },
+      { site: { url: createEnvRef("SITE_ORIGIN") }, services: { email: { apiKey: createEnvRef("EMAIL_API_KEY") } } },
     );
     expect((result as { services: { email: { apiKey: unknown } } }).services.email.apiKey).toBeUndefined();
   });
 
   it("handles a deeply nested map without losing keys", () => {
-    const result = applyMapping({ A: "1", B: "2", C: "3" }, { x: { y: { z: env("A") } }, p: env("B"), q: env("C") });
+    const result = applyMapping({ A: "1", B: "2", C: "3" }, { x: { y: { z: createEnvRef("A") } }, p: createEnvRef("B"), q: createEnvRef("C") });
     expect(result).toEqual({ x: { y: { z: "1" } }, p: "2", q: "3" });
   });
 
@@ -48,21 +48,21 @@ describe("applyMapping", () => {
   });
 
   it("mixes env refs and literal values in nested maps", () => {
-    const result = applyMapping({ API_KEY: "secret" }, { apiKey: env("API_KEY"), apiUrl: "https://api.example.com" });
+    const result = applyMapping({ API_KEY: "secret" }, { apiKey: createEnvRef("API_KEY"), apiUrl: "https://api.example.com" });
     expect(result).toEqual({ apiKey: "secret", apiUrl: "https://api.example.com" });
   });
 });
 
 const emailEntries = { apiKey: v.string(), apiUrl: v.string(), from: v.string(), senderName: v.string(), to: v.string() };
 
-const emailGroup = optionalGroup(emailEntries, {
+const emailGroup = createOptionalGroup(emailEntries, {
   required: ["apiKey", "from", "to"],
   defaults: { apiUrl: "https://api.mailchannels.net/tx/v1/send", senderName: "Default Sender" },
 });
 
-const turnstileGroup = optionalGroup({ secretKey: v.string(), siteKey: v.string() }, { required: "all" });
+const turnstileGroup = createOptionalGroup({ secretKey: v.string(), siteKey: v.string() }, { required: "all" });
 
-describe("optionalGroup — null when required fields missing", () => {
+describe("createOptionalGroup — null when required fields missing", () => {
   it("returns null when all fields are absent", () => {
     const result = v.parse(emailGroup, {});
     expect(result).toBeNull();
@@ -89,8 +89,8 @@ describe("optionalGroup — null when required fields missing", () => {
   });
 });
 
-describe("optionalGroup — a falsy required value is present, but a blank one is absent", () => {
-  const group = optionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
+describe("createOptionalGroup — a falsy required value is present, but a blank one is absent", () => {
+  const group = createOptionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
 
   it("treats the value 0 as present (not absent)", () => {
     const result = v.parse(group, { count: 0, flag: true, label: "x" });
@@ -120,7 +120,7 @@ describe("optionalGroup — a falsy required value is present, but a blank one i
   });
 });
 
-describe("optionalGroup — returns group when required fields present", () => {
+describe("createOptionalGroup — returns group when required fields present", () => {
   it("returns the object when all required fields are present", () => {
     const result = v.parse(emailGroup, { apiKey: "key", from: "from@example.com", to: "to@example.com" });
     expect(result).not.toBeNull();
@@ -154,20 +154,26 @@ describe("optionalGroup — returns group when required fields present", () => {
   });
 });
 
-describe("requiredGroup — a missing key is an error, never a silent absence", () => {
+describe("createRequiredGroup — a missing key is an error, never a silent absence", () => {
   // A bot guard that can vanish is the case the builder exists for: the same entries as
   // `turnstileGroup` above, resolving to a thrown env error instead of `null`.
-  const turnstile = requiredGroup({ secretKey: v.string(), siteKey: v.string() });
+  const turnstile = createRequiredGroup({ secretKey: v.string(), siteKey: v.string() });
 
   it("throws at the config boundary naming the missing key, not just the group", () => {
     const schema = v.object({ turnstile });
-    const cfg = createConfig({ turnstile: { secretKey: env("TURNSTILE_SECRET_KEY"), siteKey: env("TURNSTILE_SITE_KEY") } }, schema);
+    const cfg = createConfig(
+      { turnstile: { secretKey: createEnvRef("TURNSTILE_SECRET_KEY"), siteKey: createEnvRef("TURNSTILE_SITE_KEY") } },
+      schema,
+    );
     expect(() => cfg.get({ TURNSTILE_SITE_KEY: "site" })).toThrow(new Error("Invalid environment: turnstile.secretKey: missing"));
   });
 
   it("names every missing key when more than one is absent", () => {
     const schema = v.object({ turnstile });
-    const cfg = createConfig({ turnstile: { secretKey: env("TURNSTILE_SECRET_KEY"), siteKey: env("TURNSTILE_SITE_KEY") } }, schema);
+    const cfg = createConfig(
+      { turnstile: { secretKey: createEnvRef("TURNSTILE_SECRET_KEY"), siteKey: createEnvRef("TURNSTILE_SITE_KEY") } },
+      schema,
+    );
     expect(() => cfg.get({})).toThrow(new Error("Invalid environment: turnstile.secretKey: missing; turnstile.siteKey: missing"));
   });
 
@@ -176,25 +182,28 @@ describe("requiredGroup — a missing key is an error, never a silent absence", 
   });
 
   it("fills a missing key from its default rather than failing", () => {
-    const group = requiredGroup({ apiKey: v.string(), apiUrl: v.string() }, { defaults: { apiUrl: "https://api.example.com" } });
+    const group = createRequiredGroup({ apiKey: v.string(), apiUrl: v.string() }, { defaults: { apiUrl: "https://api.example.com" } });
     expect(v.parse(group, { apiKey: "key" })).toEqual({ apiKey: "key", apiUrl: "https://api.example.com" });
   });
 
   it("reports a blank key as missing, by the same message an absent one gets", () => {
     const schema = v.object({ turnstile });
-    const cfg = createConfig({ turnstile: { secretKey: env("TURNSTILE_SECRET_KEY"), siteKey: env("TURNSTILE_SITE_KEY") } }, schema);
+    const cfg = createConfig(
+      { turnstile: { secretKey: createEnvRef("TURNSTILE_SECRET_KEY"), siteKey: createEnvRef("TURNSTILE_SITE_KEY") } },
+      schema,
+    );
     expect(() => cfg.get({ TURNSTILE_SECRET_KEY: "", TURNSTILE_SITE_KEY: "site" })).toThrow(
       new Error("Invalid environment: turnstile.secretKey: missing"),
     );
   });
 
   it("fills a blank key from its default, as it does an absent one", () => {
-    const group = requiredGroup({ apiKey: v.string(), apiUrl: v.string() }, { defaults: { apiUrl: "https://api.example.com" } });
+    const group = createRequiredGroup({ apiKey: v.string(), apiUrl: v.string() }, { defaults: { apiUrl: "https://api.example.com" } });
     expect(v.parse(group, { apiKey: "key", apiUrl: "" })).toEqual({ apiKey: "key", apiUrl: "https://api.example.com" });
   });
 
   it("validates each entry against its own schema", () => {
-    const result = v.safeParse(requiredGroup({ apiKey: v.string() }), { apiKey: 42 });
+    const result = v.safeParse(createRequiredGroup({ apiKey: v.string() }), { apiKey: 42 });
     expect(result.success).toBe(false);
     expect(result.issues?.[0]?.message).toBe("Invalid type: Expected string but received 42");
   });
@@ -206,8 +215,8 @@ describe("requiredGroup — a missing key is an error, never a silent absence", 
   });
 });
 
-describe("requiredGroup — the absence boundary matches optionalGroup's", () => {
-  const group = requiredGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() });
+describe("createRequiredGroup — the absence boundary matches createOptionalGroup's", () => {
+  const group = createRequiredGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() });
 
   it("treats the value 0 as present", () => {
     expect(v.parse(group, { count: 0, flag: true, label: "x" })).toEqual({ count: 0, flag: true, label: "x" });
@@ -217,10 +226,10 @@ describe("requiredGroup — the absence boundary matches optionalGroup's", () =>
     expect(v.safeParse(group, { count: 1, flag: true, label: "" }).success).toBe(false);
   });
 
-  // `optionalGroup` and `requiredGroup` differ in what absence costs, not in what counts as absent:
+  // `createOptionalGroup` and `createRequiredGroup` differ in what absence costs, not in what counts as absent:
   // the same blank input gates the one to null and refuses here.
-  it("differs from optionalGroup on a blank required key only in the answer", () => {
-    const lenient = optionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
+  it("differs from createOptionalGroup on a blank required key only in the answer", () => {
+    const lenient = createOptionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
     expect(v.parse(lenient, { count: 1, flag: true, label: "" })).toBeNull();
     expect(v.safeParse(group, { count: 1, flag: true, label: "" }).success).toBe(false);
   });
@@ -237,15 +246,15 @@ describe("requiredGroup — the absence boundary matches optionalGroup's", () =>
     expect(v.safeParse(group, { count: undefined, flag: true, label: "x" }).success).toBe(false);
   });
 
-  it("differs visibly from optionalGroup, which gates the same input to null", () => {
-    const lenient = optionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
+  it("differs visibly from createOptionalGroup, which gates the same input to null", () => {
+    const lenient = createOptionalGroup({ count: v.unknown(), flag: v.unknown(), label: v.unknown() }, { required: "all" });
     expect(v.parse(lenient, { count: null, flag: true, label: "x" })).toBeNull();
     expect(v.safeParse(group, { count: null, flag: true, label: "x" }).success).toBe(false);
   });
 });
 
-describe("optionalGroup — validates each entry against its own schema", () => {
-  const group = optionalGroup(
+describe("createOptionalGroup — validates each entry against its own schema", () => {
+  const group = createOptionalGroup(
     { apiKey: v.string(), apiUrl: v.string() },
     { required: ["apiKey"], defaults: { apiUrl: "https://api.example.com" } },
   );
@@ -263,21 +272,21 @@ describe("optionalGroup — validates each entry against its own schema", () => 
   });
 
   it("rejects a value filled in from a default that violates its entry schema", () => {
-    const badDefault = optionalGroup({ apiKey: v.string(), retries: v.string() }, { required: ["apiKey"], defaults: { retries: 7 } });
+    const badDefault = createOptionalGroup({ apiKey: v.string(), retries: v.string() }, { required: ["apiKey"], defaults: { retries: 7 } });
     const result = v.safeParse(badDefault, { apiKey: "key" });
     expect(result.success).toBe(false);
     expect(result.issues?.[0]?.message).toBe("Invalid type: Expected string but received 7");
   });
 
   it("rejects a non-required entry that has neither a default nor an optional schema", () => {
-    const strict = optionalGroup({ apiKey: v.string(), region: v.string() }, { required: ["apiKey"] });
+    const strict = createOptionalGroup({ apiKey: v.string(), region: v.string() }, { required: ["apiKey"] });
     const result = v.safeParse(strict, { apiKey: "key" });
     expect(result.success).toBe(false);
     expect(result.issues?.[0]?.message).toBe('Invalid key: Expected "region" but received undefined');
   });
 
   it("accepts an absent non-required entry declared with an optional schema", () => {
-    const lenient = optionalGroup({ apiKey: v.string(), region: v.optional(v.string()) }, { required: ["apiKey"] });
+    const lenient = createOptionalGroup({ apiKey: v.string(), region: v.optional(v.string()) }, { required: ["apiKey"] });
     expect(v.parse(lenient, { apiKey: "key" })).toEqual({ apiKey: "key" });
   });
 
@@ -293,14 +302,14 @@ describe("optionalGroup — validates each entry against its own schema", () => 
   });
 
   it("surfaces an invalid group entry as a normalized env error at the config boundary", () => {
-    const schema = v.object({ email: optionalGroup({ apiKey: v.string() }, { required: ["apiKey"] }) });
-    const cfg = createConfig({ email: { apiKey: env("EMAIL_API_KEY") } }, schema);
+    const schema = v.object({ email: createOptionalGroup({ apiKey: v.string() }, { required: ["apiKey"] }) });
+    const cfg = createConfig({ email: { apiKey: createEnvRef("EMAIL_API_KEY") } }, schema);
     expect(() => cfg.get({ EMAIL_API_KEY: 42 })).toThrow(new Error("Invalid environment: email.apiKey: string"));
   });
 });
 
-describe("optionalGroup — keys not declared in entries are stripped", () => {
-  const group = optionalGroup({ siteKey: v.string() }, { required: "all" });
+describe("createOptionalGroup — keys not declared in entries are stripped", () => {
+  const group = createOptionalGroup({ siteKey: v.string() }, { required: "all" });
 
   it("drops an undeclared key from the parsed group", () => {
     expect(v.parse(group, { siteKey: "site", LOG_LEVEL: "debug" })).toEqual({ siteKey: "site" });
@@ -312,7 +321,10 @@ describe("optionalGroup — keys not declared in entries are stripped", () => {
   });
 });
 
-const testDescriptor = { map: { dbUrl: env("DB_URL"), mode: env("MODE") }, schema: v.object({ dbUrl: v.string(), mode: v.optional(v.string()) }) };
+const testDescriptor = {
+  map: { dbUrl: createEnvRef("DB_URL"), mode: createEnvRef("MODE") },
+  schema: v.object({ dbUrl: v.string(), mode: v.optional(v.string()) }),
+};
 
 describe("Config", () => {
   it("createConfig() produces a working config holder", () => {
@@ -323,7 +335,7 @@ describe("Config", () => {
 
   it("createConfig() resolves a mapping nested two levels deep", () => {
     const schema = v.object({ site: v.object({ origin: v.object({ url: v.string() }) }) });
-    const cfg = createConfig({ site: { origin: { url: env("SITE_URL") } } }, schema);
+    const cfg = createConfig({ site: { origin: { url: createEnvRef("SITE_URL") } } }, schema);
     expect(cfg.get({ SITE_URL: "https://example.com" })).toEqual({ site: { origin: { url: "https://example.com" } } });
   });
 
@@ -344,7 +356,7 @@ describe("Config", () => {
         }),
       ),
     });
-    const cfg = createConfig({ dbUrl: env("DB_URL") }, countingSchema);
+    const cfg = createConfig({ dbUrl: createEnvRef("DB_URL") }, countingSchema);
     const boundEnv = { DB_URL: "postgres://cached" };
 
     cfg.get(boundEnv);
@@ -385,7 +397,7 @@ describe("Config", () => {
         }),
       ),
     });
-    const cfg = createConfig({ dbUrl: env("DB_URL") }, countingSchema);
+    const cfg = createConfig({ dbUrl: createEnvRef("DB_URL") }, countingSchema);
     const boundEnv = { DB_URL: "postgres://same" };
 
     cfg.get(boundEnv);
@@ -433,19 +445,19 @@ describe("EnvVarName and EnvMapping — at compile time", () => {
   });
 
   it("accepts a mapping of declared names and literal strings", () => {
-    const map: EnvMapping<"A"> = { db: { url: env("A"), label: "primary" } };
+    const map: EnvMapping<"A"> = { db: { url: createEnvRef("A"), label: "primary" } };
     expect(applyMapping({ A: "postgres://a" }, map)).toEqual({ db: { url: "postgres://a", label: "primary" } });
   });
 
   it("refuses an undeclared name nested in a record", () => {
     // @ts-expect-error -- "X" is not a declared name
-    const map: EnvMapping<"A"> = { db: { url: env("X") } };
+    const map: EnvMapping<"A"> = { db: { url: createEnvRef("X") } };
     expect(applyMapping({ X: "x" }, map)).toEqual({ db: { url: "x" } });
   });
 
   it("refuses an undeclared name at the root", () => {
     // @ts-expect-error -- "X" is not a declared name
-    const map: EnvMapping<"A"> = env("X");
+    const map: EnvMapping<"A"> = createEnvRef("X");
     expect(applyMapping({ X: "x" }, map)).toBe("x");
   });
 
@@ -468,8 +480,8 @@ describe("EnvVarName and EnvMapping — at compile time", () => {
   });
 
   it("refuses a binding name in a mapping keyed by EnvVarName", () => {
-    // @ts-expect-error -- DB is a binding, so env("DB") is not a var name
-    const map: EnvMapping<EnvVarName<Surface>> = { db: env("DB") };
+    // @ts-expect-error -- DB is a binding, so createEnvRef("DB") is not a var name
+    const map: EnvMapping<EnvVarName<Surface>> = { db: createEnvRef("DB") };
     expect(Object.keys(map)).toEqual(["db"]);
   });
 });

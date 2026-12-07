@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseCallableExports } from "./barrel-parse";
 import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
@@ -37,7 +37,7 @@ export function testCandidates(file: string): string[] {
 }
 
 /** Whether a module's filename declares it needs no test of its own. @public */
-export function declaredByName(file: string): boolean {
+export function isDeclaredByName(file: string): boolean {
   return DECLARED_NAMES.includes(basename(file) as (typeof DECLARED_NAMES)[number]);
 }
 
@@ -53,7 +53,7 @@ function needsTest(name: string): boolean {
 export function checkCoLocation(config: CoLocationCheckConfig): CheckResult {
   const exempt = config.exempt ?? new Map<string, string>();
   const walked = config.sources.flatMap((dir) => collectFiles(config.root, dir, () => true));
-  if (walked.length === 0) return scannedNothing(`\`${config.sources.join("`, `")}\` matched no file`, "co-location");
+  if (walked.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no file`, "co-location");
   const unresolved = unresolvedSourceEntries(config.root, config.sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
   const present = new Set(walked);
@@ -63,28 +63,30 @@ export function checkCoLocation(config: CoLocationCheckConfig): CheckResult {
   // naming a file that is no longer walked is a stale exemption, not a silent pass.
   const stale = [...exempt.keys()]
     .filter((file) => !present.has(file))
-    .map((file) => fail(`\`${file}\` is exempt from the co-location check but is not a module it walks — delete the entry`));
+    .map((file) => createFailure(`\`${file}\` is exempt from the co-location check but is not a module it walks — delete the entry`));
 
   // A reason is what makes the entry auditable, so a blank one is no entry at all — the same terms
-  // `modernCssStep.deferred` holds an owner to.
+  // `createModernCssStep.deferred` holds an owner to.
   const reasonless = [...exempt]
     .filter(([, reason]) => reason.trim() === "")
-    .map(([file]) => fail(`\`${file}\` is exempt from the co-location check with no reason — say why, or give it a test`));
+    .map(([file]) => createFailure(`\`${file}\` is exempt from the co-location check with no reason — say why, or give it a test`));
 
   // A second statement of what the filename already declares would outlive a rename that drops the convention.
   const redundant = [...exempt.keys()]
-    .filter(declaredByName)
-    .map((file) => fail(`\`${file}\` is exempt from the co-location check, which its filename convention already does — delete the entry`));
+    .filter(isDeclaredByName)
+    .map((file) =>
+      createFailure(`\`${file}\` is exempt from the co-location check, which its filename convention already does — delete the entry`),
+    );
 
   // The claim the filename makes, re-checked against the file: a `types.ts` that grew a function is
   // not a declaration file, and the convention stops covering it.
   const smuggled = modules
-    .filter((module) => declaredByName(module.file) && !module.candidates.some((candidate) => present.has(candidate)))
+    .filter((module) => isDeclaredByName(module.file) && !module.candidates.some((candidate) => present.has(candidate)))
     .flatMap((module) => {
       const callables = [...parseCallableExports(readFileSync(resolve(config.root, module.file), "utf-8"))].sort();
       if (callables.length === 0) return [];
       return [
-        fail(`\`${basename(module.file)}\` needs no co-located test only while it declares — this one exports a callable`, {
+        createFailure(`\`${basename(module.file)}\` needs no co-located test only while it declares — this one exports a callable`, {
           file: module.file,
           detail: [callables.join(", "), "give it a test, or move the function to a module that has one"],
         }),
@@ -92,9 +94,11 @@ export function checkCoLocation(config: CoLocationCheckConfig): CheckResult {
     });
 
   const findings: Finding[] = modules
-    .filter((module) => !exempt.has(module.file) && !declaredByName(module.file) && !module.candidates.some((candidate) => present.has(candidate)))
+    .filter(
+      (module) => !exempt.has(module.file) && !isDeclaredByName(module.file) && !module.candidates.some((candidate) => present.has(candidate)),
+    )
     .map((module) =>
-      fail("no co-located test", {
+      createFailure("no co-located test", {
         file: module.file,
         detail: [
           `expected one of: ${module.candidates.map(basename).join(", ")}`,
@@ -103,6 +107,6 @@ export function checkCoLocation(config: CoLocationCheckConfig): CheckResult {
       }),
     );
 
-  const covered = modules.filter((module) => !exempt.has(module.file) && !declaredByName(module.file)).length;
+  const covered = modules.filter((module) => !exempt.has(module.file) && !isDeclaredByName(module.file)).length;
   return checkResult([...stale, ...reasonless, ...redundant, ...smuggled, ...findings], `${covered} modules have a co-located test`);
 }

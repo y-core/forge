@@ -86,7 +86,7 @@ import {
   resolveAuthIdentity,
 } from "./identity";
 import { AUTH_TURNSTILE_ACTIONS } from "./options";
-import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
 import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
 import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
@@ -2215,7 +2215,7 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: authEnrolmentPaths(options.paths.auth),
+      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -2376,7 +2376,7 @@ describe("createTotpManageActions — beginning a setup", () => {
     const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: authEnrolmentPaths(options.paths.auth),
+      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -2664,7 +2664,7 @@ describe("createRecoveryCodeActions", () => {
     const actions = createRecoveryCodeActions(options);
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: authEnrolmentPaths(options.paths.auth),
+      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -5491,7 +5491,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       seededRequireAuth(() => NOW),
       requireFreshStepUp({
         factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-        enrolmentPaths: authEnrolmentPaths(options.paths.auth),
+        enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
         stepUpPath: options.paths.auth.verify.show(),
         settledPath: "/account",
         now: () => NOW,

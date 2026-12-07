@@ -4,9 +4,9 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import { base64urlDecode } from "../../crypto/primitives/mod";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import type { AuthSecondFactorKind } from "../factors/types";
 import type { AuthFactor, AuthStoreResult } from "../types";
@@ -23,17 +23,17 @@ const RING: KeyRing = { activeKeyId: "AAAAAAAA", keys: {} };
 /** A deployment making the authenticator app mandatory, the only one the purge runs under, with an optional passkey beside it. */
 const REQUIRED_TOTP: TotpSecretPurgeOptions["factors"] = { offered: ["totp-app", "passkey"], mandatory: ["totp-app"] };
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 const KEEP = new Uint8Array(32).fill(7);
 /** The sealed secret a verification opened, which its write requires the row still to hold. */
 const FRAME = new Uint8Array([9, 8, 7]);
 const KIND_OF = "(SELECT kind FROM auth_factors WHERE id = ? AND user_id = ?)";
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -53,7 +53,7 @@ describe("createFactorStore", () => {
       calls: [
         [
           "SELECT kind FROM auth_factors WHERE user_id = ? AND kind IN (SELECT value FROM json_each(?)) AND confirmed_at IS NOT NULL",
-          [uuidToBytes(USER_ID), '["email-otp","passkey","totp-app"]'],
+          [convertUuidToBytes(USER_ID), '["email-otp","passkey","totp-app"]'],
         ],
       ],
     });
@@ -86,8 +86,8 @@ describe("createFactorStore", () => {
   it("reads a factor row back with its secret as bytes and its kind narrowed", async () => {
     const [client] = clientOf(() => [
       {
-        id: uuidToBytes(OTHER_ID),
-        user_id: uuidToBytes(USER_ID),
+        id: convertUuidToBytes(OTHER_ID),
+        user_id: convertUuidToBytes(USER_ID),
         kind: "totp-app",
         secret: [9, 8, 7],
         last_counter: 41,
@@ -114,8 +114,8 @@ describe("createFactorStore", () => {
   it("reads a null secret as null rather than as empty bytes", async () => {
     const [client] = clientOf(() => [
       {
-        id: uuidToBytes(OTHER_ID),
-        user_id: uuidToBytes(USER_ID),
+        id: convertUuidToBytes(OTHER_ID),
+        user_id: convertUuidToBytes(USER_ID),
         kind: "email-otp",
         secret: null,
         last_counter: null,
@@ -268,7 +268,7 @@ describe("createFactorStore", () => {
     expect(squashSql(db.calls[0]?.sql ?? "")).toEndWith(
       "WHERE id = ? AND user_id = ? AND secret = ? AND (last_counter IS NULL OR last_counter < ?)",
     );
-    expect(db.calls[0]?.params.slice(-4)).toEqual([uuidToBytes(OTHER_ID), uuidToBytes(USER_ID), FRAME, 57]);
+    expect(db.calls[0]?.params.slice(-4)).toEqual([convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID), FRAME, 57]);
   });
 
   it("writes no secret at all when none is handed to it, rather than writing null over one", async () => {
@@ -316,7 +316,7 @@ describe("createFactorStore", () => {
     expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 5, LOCKOUT))).toBe(true);
 
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain("WHERE user_id = ? AND kind = ? AND (failed_attempts < ? OR updated_at <= ?)");
-    expect(db.calls[0]?.params).toEqual([2, 1 - LOCKOUT, 1, uuidToBytes(USER_ID), "totp-app", 2, 1 - LOCKOUT]);
+    expect(db.calls[0]?.params).toEqual([2, 1 - LOCKOUT, 1, convertUuidToBytes(USER_ID), "totp-app", 2, 1 - LOCKOUT]);
     expect(db.calls[3]?.sql.replace(/\s+/g, " ")).toContain("SET last_counter = ?, failed_attempts = 0");
   });
 
@@ -361,8 +361,8 @@ describe("createFactorStore — confirm", () => {
   it("confirms only an unconfirmed row, then records `factor-added` from the acting session and revokes every other session chained behind it, in one batch", async () => {
     const [client, db] = writerOf(() => 1);
     expect(await createFactorStore(client).confirm(OTHER_ID, USER_ID, 9_000, { keep: KEEP })).toEqual({ ok: true, data: true });
-    const owner = uuidToBytes(USER_ID);
-    const factor = uuidToBytes(OTHER_ID);
+    const owner = convertUuidToBytes(USER_ID);
+    const factor = convertUuidToBytes(OTHER_ID);
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       {
         sql: "UPDATE auth_factors SET confirmed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND confirmed_at IS NULL",
@@ -465,8 +465,8 @@ describe("createFactorStore — remove", () => {
   it("probes, then records the removal of a confirmed factor and revokes every other session only where the floor still holds, deletes it under the same guard, then the codes and the recovery-code row only where no confirmed totp-app or passkey remains, in one batch", async () => {
     const [client, db] = probed(1, 1);
     expect(await createFactorStore(client).remove(OTHER_ID, USER_ID, 8_000, { keep: KEEP }, FLOOR)).toEqual({ ok: true, data: "changed" });
-    const owner = uuidToBytes(USER_ID);
-    const factor = uuidToBytes(OTHER_ID);
+    const owner = convertUuidToBytes(USER_ID);
+    const factor = convertUuidToBytes(OTHER_ID);
     const floor = '["totp-app","passkey"]';
     const remains = [owner, floor, factor];
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params, 7) : call.params }))).toEqual([
@@ -556,8 +556,8 @@ describe("createFactorStore — replaceSecret", () => {
   it("swaps the secret, records the confirming step, clears the guesses, then records `factor-replaced` and revokes every other session chained behind it, in one batch", async () => {
     const [client, db] = writerOf(() => 1);
     expect(await createFactorStore(client).replaceSecret(OTHER_ID, USER_ID, SECRET, 61, 9_000, { keep: KEEP })).toEqual({ ok: true, data: true });
-    const owner = uuidToBytes(USER_ID);
-    const factor = uuidToBytes(OTHER_ID);
+    const owner = convertUuidToBytes(USER_ID);
+    const factor = convertUuidToBytes(OTHER_ID);
     expect(db.calls.map((call, index) => ({ sql: squashSql(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       {
         sql: `UPDATE auth_factors SET secret = ?, last_counter = ?, failed_attempts = 0, last_verified_at = ?, updated_at = ? WHERE ${TARGET}`,
@@ -578,7 +578,10 @@ describe("createFactorStore — replaceSecret", () => {
     const [client] = writerOf((sql, params) => {
       if (squashSql(sql).startsWith("UPDATE")) {
         const matches =
-          row !== null && sameBytes(params[4], uuidToBytes(OTHER_ID)) && sameBytes(params[5], uuidToBytes(row.owner)) && row.confirmed;
+          row !== null &&
+          sameBytes(params[4], convertUuidToBytes(OTHER_ID)) &&
+          sameBytes(params[5], convertUuidToBytes(row.owner)) &&
+          row.confirmed;
         return (changed = Number(matches));
       }
       if (squashSql(sql).startsWith("DELETE FROM auth_sessions")) {
@@ -598,7 +601,7 @@ describe("createFactorStore — replaceSecret", () => {
       await landedOnReplace({ owner: USER_ID, confirmed: true }),
       await landedOnReplace(null),
       await landedOnReplace({ owner: USER_ID, confirmed: false }),
-      await landedOnReplace({ owner: USER_ID, confirmed: true }, uuidv7()),
+      await landedOnReplace({ owner: USER_ID, confirmed: true }, generateUuidv7()),
     ]).toEqual([
       { replaced: true, recorded: 1, revoked: 2 },
       { replaced: false, recorded: 0, revoked: 0 },
@@ -668,8 +671,8 @@ function spendingRow(): [(sql: string, params: unknown[]) => number, (sql: strin
       updatedAt = at;
       return [
         {
-          id: uuidToBytes(OTHER_ID),
-          user_id: uuidToBytes(USER_ID),
+          id: convertUuidToBytes(OTHER_ID),
+          user_id: convertUuidToBytes(USER_ID),
           kind: "totp-app",
           secret: [9, 8, 7],
           last_counter: 41,

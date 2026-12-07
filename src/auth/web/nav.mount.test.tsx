@@ -11,7 +11,7 @@ import type { AppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { createAnonymousSession } from "../../session/anonymous";
 import { nullLogger } from "../../testing/context";
-import { attrsOf, elementOf, tagsOf } from "../../testing/markup";
+import { readAttributes, findElement, findTags } from "../../testing/markup";
 import { mapHandler } from "../../testing/route";
 import { Navbar } from "../../ui/chrome/navbar";
 import type { NavDefinition, NavGlyph } from "../../ui/chrome/types";
@@ -19,7 +19,7 @@ import { createIcon } from "../../ui/core/icon";
 import type { ForgeIcon } from "../../ui/core/types";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import { resolveAuth } from "./guards";
-import { AUTH_NAV_SIGNOUT_SLOT, authNav } from "./nav";
+import { AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import { createAuthPaths } from "./paths";
 import { registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
@@ -53,7 +53,7 @@ const paths = {
 const NAV: NavDefinition = { sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] };
 const NAV_ICON = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
 
-/** An app mounting auth at `/members`, whose shell puts `authNav` on every page it renders — its 404 and error pages included. */
+/** An app mounting auth at `/members`, whose shell puts `renderAuthNav` on every page it renders — its 404 and error pages included. */
 function memberApp(signedIn: boolean): Forge<MemberEnv> {
   const user = fakeAuthUser();
   const users = [user];
@@ -69,7 +69,7 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
     now: () => Date.now(),
     turnstile: FAKE_TESTING_TURNSTILE,
   };
-  const nav = authNav({ signoutPath: paths.auth.signout() });
+  const nav = renderAuthNav({ signoutPath: paths.auth.signout() });
   const shell: PageShell<MemberEnv> = async (c, content, slot) => {
     const state = await nav(c);
     return (
@@ -113,16 +113,16 @@ async function chromeOf(res: Response) {
   const html = await res.text();
   return {
     status: res.status,
-    signout: attrsOf(html, 'data-ref="signout"'),
-    signoutTag: tagsOf(html, 'data-ref="signout"').map((tag) => /^<([a-z]+)/.exec(tag)?.[1]),
-    forms: tagsOf(html, 'data-slot="form"').length,
-    tokens: tagsOf(html, 'name="_csrf"').length,
+    signout: readAttributes(html, 'data-ref="signout"'),
+    signoutTag: findTags(html, 'data-ref="signout"').map((tag) => /^<([a-z]+)/.exec(tag)?.[1]),
+    forms: findTags(html, 'data-slot="form"').length,
+    tokens: findTags(html, 'name="_csrf"').length,
   };
 }
 
 const LINK = { href: "/members/signout", "data-ref": "signout", "data-slot": "button" };
 
-describe("authNav in an app's shell, on a page under csrf.exclude", () => {
+describe("renderAuthNav in an app's shell, on a page under csrf.exclude", () => {
   it.each([
     ["a 404", "/public/missing", 404],
     ["an error page", "/public/boom", 500],
@@ -157,19 +157,19 @@ describe("authNav in an app's shell, on a page under csrf.exclude", () => {
     const { signout } = await chromeOf(await app.request("/public/missing", {}, BINDINGS));
     const confirm = await app.request(signout["href"] ?? "", {}, BINDINGS);
     const html = await confirm.text();
-    const card = elementOf(html, "main");
+    const card = findElement(html, "main");
 
     expect({
       status: confirm.status,
       title: /<title>([^<]*)<\/title>/.exec(html)?.[1],
-      action: attrsOf(card, 'data-slot="form"')["action"],
-      method: attrsOf(card, 'data-slot="form"')["method"],
-      tokenMinted: (attrsOf(card, 'name="_csrf"')["value"] ?? "") !== "",
+      action: readAttributes(card, 'data-slot="form"')["action"],
+      method: readAttributes(card, 'data-slot="form"')["method"],
+      tokenMinted: (readAttributes(card, 'name="_csrf"')["value"] ?? "") !== "",
     }).toEqual({ status: 200, title: "Sign out", action: "/members/signout", method: "post", tokenMinted: true });
   });
 });
 
-describe("authNav in an app's shell, on a page the CSRF policy covers", () => {
+describe("renderAuthNav in an app's shell, on a page the CSRF policy covers", () => {
   it.each([
     ["a 404", "/desk/missing", 404],
     ["an error page", "/desk/boom", 500],

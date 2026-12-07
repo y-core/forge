@@ -40,7 +40,7 @@ export function declaredPath(root: string, declared: string): DeclaredPath {
 }
 
 /** The `schemas` entry for a schema forge ships, as the package specifier that resolves to it wherever forge is installed. @public */
-export function forgeSchema(name: ForgeSchemaName): string {
+export function deriveForgeSchemaSpecifier(name: ForgeSchemaName): string {
   return `@y-core/forge/${name}/schema.sql`;
 }
 
@@ -87,5 +87,5 @@ export function migrationsDirRefusal(run: DbRunContext, migrationsDir: string | 
 /** What `compose` says when refusing to compose from no schema while history exists. @internal */
 export const NO_SCHEMAS =
   "config/db.config.ts names no `schemas` — every desired-state file is declared there, including a library's, so that nothing contributes DDL to this database without being asked for:\n" +
-  '  export default defineDbConfig({ schemas: [forgeSchema("auth"), "config/db/schema.sql"] });\n' +
+  '  export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });\n' +
   "Each entry is a file of plain `CREATE TABLE` text stating that schema once — write it, then compose.";

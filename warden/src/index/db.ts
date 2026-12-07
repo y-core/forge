@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { SCHEMA, SCHEMA_VERSION } from "./schema";
 
 /** Where the gate builds its own, separate so a developer's working index cannot change a verdict. @public */
-export function gateIndexPath(root: string): string {
+export function deriveGateIndexPath(root: string): string {
   return join(root, ".forge", "warden", "gate.sqlite");
 }
 
@@ -51,6 +51,6 @@ export function writeMeta(db: Database, key: string, value: string): void {
 }
 
 /** Stamps the schema version a database of another shape is recognised by. @public */
-export function stampSchemaVersion(db: Database): void {
+export function writeSchemaVersion(db: Database): void {
   writeMeta(db, "schema_version", SCHEMA_VERSION);
 }

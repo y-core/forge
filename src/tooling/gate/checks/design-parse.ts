@@ -1,4 +1,4 @@
-import { balancedSpan, blankSourceComments, lineAt } from "./source-scan";
+import { findClosingBracket, maskSourceComments, findLineAtIndex } from "./source-scan";
 import type { BarrelImport, ClassLiteral, CustomPropertyCitation, RuleMarker, SkippedClassPosition } from "./types";
 
 const RULE_ID_GRAMMAR = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
@@ -42,7 +42,7 @@ export function findSplitRuleMarkers(source: string): RuleMarker[] {
     const close = source.indexOf("-->", open + 4);
     const body = source.slice(open + 4, close === -1 ? source.length : close);
     const marker = /rule:\s*([^\s>]*)/.exec(body);
-    if (marker !== null && (close === -1 || body.includes("\n"))) found.push({ line: lineAt(source, open), id: marker[1] ?? "" });
+    if (marker !== null && (close === -1 || body.includes("\n"))) found.push({ line: findLineAtIndex(source, open), id: marker[1] ?? "" });
     open = close === -1 ? -1 : source.indexOf("<!--", close + 3);
   }
   return found;
@@ -82,7 +82,7 @@ export function findBarrelImports(source: string, packageName: string): BarrelIm
       .filter((name) => name.length > 0);
     if (symbols.length === 0) continue;
 
-    found.push({ line: lineAt(source, match.index), subpath: `.${specifier.slice(packageName.length)}`, symbols });
+    found.push({ line: findLineAtIndex(source, match.index), subpath: `.${specifier.slice(packageName.length)}`, symbols });
   }
   return found;
 }
@@ -188,7 +188,7 @@ function harvestSpan(scanned: string, start: number, end: number, lineOf: (index
       }
       if (scanned[j] === "`") break;
       if (scanned[j] !== "$" || scanned[j + 1] !== "{") continue;
-      const close = balancedSpan(scanned, j + 1);
+      const close = findClosingBracket(scanned, j + 1);
       if (close === -1) break;
       emit(chunk, j);
       consumed.push([cursor, j + 2]);
@@ -216,8 +216,8 @@ interface ClassScan {
 
 /** Every class position in `source` with the literals it contributes, `//`-commented ones excluded. */
 function scanClassGroups(source: string): ClassScan {
-  const scanned = blankSourceComments(source);
-  const lineOf = (index: number): number => lineAt(scanned, index);
+  const scanned = maskSourceComments(source);
+  const lineOf = (index: number): number => findLineAtIndex(scanned, index);
   const groups: ClassGroup[] = [];
   const skipped: SkippedClassPosition[] = [];
   const consumed: [number, number][] = [];
@@ -230,7 +230,7 @@ function scanClassGroups(source: string): ClassScan {
     // list and a `cva` variant map; an unbalanced span is skipped rather than guessed at.
     const open = match[0].endsWith("(") ? after - 1 : scanned[after] === "{" ? after : -1;
     if (open !== -1) {
-      const close = balancedSpan(scanned, open);
+      const close = findClosingBracket(scanned, open);
       if (close === -1) {
         skipped.push({ line: lineOf(match.index), text: scanned.slice(match.index, open + 1) });
         continue;

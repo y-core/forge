@@ -5,10 +5,10 @@ import {
   isBindAttrRefused,
   isBoundScriptUrl,
   parseBindAttr,
-  safeBindAttrValue,
+  sanitizeBindAttrValue,
 } from "../contracts/bind-contract";
 import { queryAcross } from "./dom";
-import { effect } from "./signal";
+import { createEffect } from "./signal";
 import type { SignalRecord } from "./types";
 import type { BindTextOptions } from "./types";
 
@@ -43,7 +43,7 @@ export function bindText<T extends Record<string, unknown>>(
   return bindEach(root, BIND_TEXT_ATTR, (el, field) => {
     const signal = resolve(signals, field, BIND_TEXT_ATTR);
     if (signal === undefined) return undefined;
-    return effect(() => {
+    return createEffect(() => {
       const next = format(signal.value);
       // Guarded rather than assigned unconditionally: writing `textContent` replaces the node even
       // when the string is identical, which collapses any selection the reader had inside it.
@@ -75,7 +75,7 @@ export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, s
     const signal = resolve(signals, parsed.field, BIND_ATTR_ATTR);
     if (signal === undefined) return undefined;
     let warnedScriptUrl = false;
-    return effect(() => {
+    return createEffect(() => {
       const value = signal.value;
       if (isBoundScriptUrl(parsed.attribute, String(value))) {
         el.removeAttribute(parsed.attribute);
@@ -86,7 +86,7 @@ export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, s
       const spelled = typeof value === "boolean" ? spellBoundBoolean(parsed.attribute, value) : undefined;
       if (spelled !== undefined) el.setAttribute(parsed.attribute, spelled);
       else if (value === false || value === null || value === undefined) el.removeAttribute(parsed.attribute);
-      else el.setAttribute(parsed.attribute, value === true ? "" : safeBindAttrValue(parsed.attribute, String(value)));
+      else el.setAttribute(parsed.attribute, value === true ? "" : sanitizeBindAttrValue(parsed.attribute, String(value)));
     });
   });
 }

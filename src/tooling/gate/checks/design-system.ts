@@ -18,7 +18,7 @@ export function hasTailwind(): boolean {
 }
 
 /** Turns a `file://` URL into a path, and leaves a path alone. @public */
-export const fileURLToPathish = (url: string): string => (url.startsWith("file://") ? new URL(url).pathname : url);
+export const convertFileUrlToPath = (url: string): string => (url.startsWith("file://") ? new URL(url).pathname : url);
 
 // `loadModule` throws rather than returning a stub: forge's stylesheet uses no `@plugin`/`@config`,
 // and a silent no-op would hide the day it does.
@@ -43,4 +43,4 @@ export async function loadDesignSystem(entry: string): Promise<DesignSystem> {
 }
 
 /** The comparable form of a generated module: layout removed, content kept. @public */
-export const canonical = (source: string): string => source.replace(/\s+/g, "").replace(/,([\]}])/g, "$1");
+export const canonicalizeModuleSource = (source: string): string => source.replace(/\s+/g, "").replace(/,([\]}])/g, "$1");

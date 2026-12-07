@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { resolveNamespaces } from "./namespace-graph";
 import { parseStaticImports } from "./namespace-graph-parse";
@@ -47,7 +47,7 @@ function resolveSpecifier(from: string, specifier: string, present: ReadonlySet<
 }
 
 /** Every walked module a relative specifier in `file` names. @public */
-export function moduleImports(root: string, file: string, present: ReadonlySet<string>): string[] {
+export function listModuleImports(root: string, file: string, present: ReadonlySet<string>): string[] {
   const source = readFileSync(resolve(root, file), "utf-8");
   const out: string[] = [];
   for (const match of source.matchAll(RELATIVE_SPECIFIER)) {
@@ -79,7 +79,7 @@ function entryModules(config: PackagingCheckConfig, present: ReadonlySet<string>
 }
 
 /** The name the convention gives a module only a test reaches. @public */
-export function fixtureName(file: string): string {
+export function deriveFixtureName(file: string): string {
   const base = file.slice(file.lastIndexOf("/") + 1);
   const ext = base.endsWith(".tsx") ? ".tsx" : ".ts";
   return `${base.slice(0, -ext.length)}.fixture${ext}`;
@@ -92,7 +92,7 @@ function singleFileNegations(files: readonly string[]): Finding[] {
   return files
     .filter((pattern) => pattern.startsWith("!") && !pattern.endsWith("/") && !NEGATION_CLASS.test(pattern))
     .map((pattern) =>
-      fail(`the \`files\` array negates \`${pattern.slice(1)}\`, a single file`, {
+      createFailure(`the \`files\` array negates \`${pattern.slice(1)}\`, a single file`, {
         file: "package.json",
         detail: [
           "negate a suffix class such as `!**/*.fixture.ts` or a whole tree such as `!src/tooling/dev/`, and give the file a home one already covers",
@@ -107,7 +107,7 @@ function outsideScripts(scripts: Readonly<Record<string, string>>): Finding[] {
   return Object.entries(scripts)
     .filter(([, command]) => command.includes("../"))
     .map(([name]) =>
-      fail(`script \`${name}\` reaches outside the checkout through \`../\``, {
+      createFailure(`script \`${name}\` reaches outside the checkout through \`../\``, {
         file: "package.json",
         detail: ["a gate or release run would then depend on a sibling checkout — run the command from inside this repository"],
       }),
@@ -120,11 +120,12 @@ const BUN_PIN = /^bun@(\d+\.\d+\.\d+)$/;
 function bunFloor(packageManager: string | undefined, engines: Readonly<Record<string, string>> | undefined): Finding[] {
   if (packageManager === undefined) return [];
   const version = BUN_PIN.exec(packageManager)?.[1];
-  if (version === undefined) return [fail(`\`packageManager\` is \`${packageManager}\`, not an exact \`bun@x.y.z\``, { file: "package.json" })];
+  if (version === undefined)
+    return [createFailure(`\`packageManager\` is \`${packageManager}\`, not an exact \`bun@x.y.z\``, { file: "package.json" })];
   const floor = `>=${version}`;
   if (engines?.["bun"] === floor) return [];
   return [
-    fail(`\`engines.bun\` is \`${engines?.["bun"] ?? "unset"}\`, not \`${floor}\`, the Bun \`packageManager\` pins`, {
+    createFailure(`\`engines.bun\` is \`${engines?.["bun"] ?? "unset"}\`, not \`${floor}\`, the Bun \`packageManager\` pins`, {
       file: "package.json",
       detail: ["the release workflow installs the pinned Bun, so a lower floor claims support nothing has run on"],
     }),
@@ -134,9 +135,9 @@ function bunFloor(packageManager: string | undefined, engines: Readonly<Record<s
 /** A finding for each required file that is missing on disk or that the `files` array leaves out. */
 function missingRequired(config: PackagingCheckConfig): Finding[] {
   return (config.required ?? []).flatMap((file) => {
-    if (!existsSync(resolve(config.root, file))) return [fail("a file the tarball must carry does not exist", { file })];
+    if (!existsSync(resolve(config.root, file))) return [createFailure("a file the tarball must carry does not exist", { file })];
     if (!isPacked(file, config.files))
-      return [fail("a file the tarball must carry is left out by the `files` array", { file, detail: [`add \`${file}\` to \`files\``] })];
+      return [createFailure("a file the tarball must carry is left out by the `files` array", { file, detail: [`add \`${file}\` to \`files\``] })];
     return [];
   });
 }
@@ -148,13 +149,14 @@ function missingNamespaceReadmes(config: PackagingCheckConfig): Finding[] {
       const readme = namespaceReadmeCandidates(dir, ns).find((file) => existsSync(resolve(config.root, file)));
       if (readme === undefined)
         return [
-          fail(`\`./${ns}\` is published with no README — write \`${dir}/${ns}/README.md\`, or one in a directory containing it below \`${dir}\``, {
-            file: `${dir}/${ns}/mod.ts`,
-          }),
+          createFailure(
+            `\`./${ns}\` is published with no README — write \`${dir}/${ns}/README.md\`, or one in a directory containing it below \`${dir}\``,
+            { file: `${dir}/${ns}/mod.ts` },
+          ),
         ];
       if (!isPacked(readme, config.files))
         return [
-          fail("the README a published namespace resolves to is left out by the `files` array", {
+          createFailure("the README a published namespace resolves to is left out by the `files` array", {
             file: readme,
             detail: [`add \`${readme}\` to \`files\``],
           }),
@@ -176,7 +178,7 @@ function reachedTestSources(reachable: ReadonlySet<string>, importers: ReadonlyM
   return [...reachable]
     .filter((file) => isTestSource(file))
     .map((file) =>
-      fail("a published subpath reaches this test-only module — library code imports it, and the tarball leaves it out", {
+      createFailure("a published subpath reaches this test-only module — library code imports it, and the tarball leaves it out", {
         file,
         detail: [
           `imported by: ${(importers.get(file) ?? []).filter((importer) => reachable.has(importer)).join(", ")}`,
@@ -239,7 +241,7 @@ function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<str
   }
 
   return [...reachedBy.values()].map(({ file, peer, line, subpaths }) =>
-    fail(`statically imports the optional peer \`${peer}\`, which \`${subpaths.join("`, `")}\` then loads`, {
+    createFailure(`statically imports the optional peer \`${peer}\`, which \`${subpaths.join("`, `")}\` then loads`, {
       file,
       line,
       detail: [
@@ -254,12 +256,12 @@ function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<str
 export function checkPackaging(config: PackagingCheckConfig): CheckResult {
   const sources = config.sources ?? ["src"];
   const walked = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => MODULE_EXTENSIONS.some((ext) => name.endsWith(ext))));
-  if (walked.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no module`, "packaging");
+  if (walked.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "packaging");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const present = new Set(walked);
-  const imports = new Map(walked.map((file) => [file, moduleImports(config.root, file, present)]));
+  const imports = new Map(walked.map((file) => [file, listModuleImports(config.root, file, present)]));
 
   const reachable = new Set<string>();
   const queue = entryModules(config, present);
@@ -286,11 +288,11 @@ export function checkPackaging(config: PackagingCheckConfig): CheckResult {
       .filter((file) => !isTestSource(file) && !reachable.has(file) && (importers.get(file) ?? []).length > 0)
       .filter((file) => isPacked(file, config.files))
       .map((file) =>
-        fail("no published subpath reaches this module — only a test does, and the tarball still carries it", {
+        createFailure("no published subpath reaches this module — only a test does, and the tarball still carries it", {
           file,
           detail: [
             `imported by: ${(importers.get(file) ?? []).join(", ")}`,
-            `rename it \`${fixtureName(file)}\` — the \`files\` array excludes every \`*.fixture.ts\` and nothing else`,
+            `rename it \`${deriveFixtureName(file)}\` — the \`files\` array excludes every \`*.fixture.ts\` and nothing else`,
           ],
         }),
       ),

@@ -12,7 +12,7 @@ import {
   AUTH_OTP_TTL_MS,
 } from "../config";
 import { summarizeAuthFailure } from "../errors";
-import { authNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
+import { deriveAuthNonceKey, authNonceTtlSeconds, authStandInToken, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import { authLimit } from "../limits";
 import type { AuthStoreResult } from "../types";
 import type { AuthFactorCaller, AuthFactorChallenge, AuthFactorReason, AuthFactorVerified, ImplicitFactorService } from "./types";
@@ -145,7 +145,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     const [subject, code] = decoded.data.payload.split(PAYLOAD_SEPARATOR);
     if (subject !== userId || code === undefined || !timingSafeEqual(code, presented)) return err("unrecognised");
 
-    const nonce = await authNonceKey(options.keys, counted.data.token);
+    const nonce = await deriveAuthNonceKey(options.keys, counted.data.token);
     if (!nonce.ok) return err("unrecognised");
     const fresh = await options.nonces.markConsumed(nonce.data, authNonceTtlSeconds(ttlMs));
     if (!fresh.ok) return unavailable("auth.email-otp.consume.failed", fresh.error);

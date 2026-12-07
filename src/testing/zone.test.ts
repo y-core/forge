@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { buildAllowExpression, buildAllowRule } from "../site/zone";
-import { zoneAllows } from "./zone";
+import { matchesAllowExpression } from "./zone";
 
 const wildcard = (pattern: string, path: string, strict: boolean): boolean =>
-  zoneAllows(`http.request.uri.path ${strict ? "strict " : ""}wildcard ${JSON.stringify(pattern)}`, path);
+  matchesAllowExpression(`http.request.uri.path ${strict ? "strict " : ""}wildcard ${JSON.stringify(pattern)}`, path);
 
 const allowPaths = (...paths: string[]): string => buildAllowExpression({ apex: "example.com", paths, prefixes: [], files: [] });
 
-describe("zoneAllows, against Cloudflare's documented wildcard semantics", () => {
+describe("matchesAllowExpression, against Cloudflare's documented wildcard semantics", () => {
   it("matches the documented example A, where * spans zero characters", () => {
     const pattern = "http*://example.com/a/*";
     for (const uri of [
@@ -48,32 +48,32 @@ describe("zoneAllows, against Cloudflare's documented wildcard semantics", () =>
   });
 
   it("reads contains and ends_with as case-sensitive literal substring and suffix tests", () => {
-    expect(zoneAllows('http.request.uri.path contains "//"', "/a//b")).toBe(true);
-    expect(zoneAllows('http.request.uri.path contains "/B"', "/a/b")).toBe(false);
-    expect(zoneAllows('ends_with(http.request.uri.path, "/")', "/a/")).toBe(true);
-    expect(zoneAllows('ends_with(http.request.uri.path, "*")', "/a/b")).toBe(false);
+    expect(matchesAllowExpression('http.request.uri.path contains "//"', "/a//b")).toBe(true);
+    expect(matchesAllowExpression('http.request.uri.path contains "/B"', "/a/b")).toBe(false);
+    expect(matchesAllowExpression('ends_with(http.request.uri.path, "/")', "/a/")).toBe(true);
+    expect(matchesAllowExpression('ends_with(http.request.uri.path, "*")', "/a/b")).toBe(false);
   });
 
   it("refuses a pattern Cloudflare would reject rather than guessing its meaning", () => {
     for (const pattern of ["/a/**", "/a/\\\\**", "/a\\", "/a\\b"]) expect(() => wildcard(pattern, "/a/b", true)).toThrow();
-    expect(() => zoneAllows('http.request.uri.path contains "/a\\n"', "/a")).toThrow(/undocumented escape/);
+    expect(() => matchesAllowExpression('http.request.uri.path contains "/a\\n"', "/a")).toThrow(/undocumented escape/);
   });
 });
 
-describe("zoneAllows, against every clause buildAllowExpression emits", () => {
+describe("matchesAllowExpression, against every clause buildAllowExpression emits", () => {
   it("answers the membership set of exact paths and root files", () => {
     const expression = buildAllowExpression({ apex: "example.com", paths: ["/", "/fica"], prefixes: [], files: ["/robots.txt"] });
     expect(expression).toContain('http.request.uri.path in {"/" "/fica" "/robots.txt"}');
-    for (const path of ["/", "/fica", "/robots.txt"]) expect(zoneAllows(expression, path)).toBe(true);
-    for (const path of ["/fica/", "/FICA", "/robots.txt/x", "/other"]) expect(zoneAllows(expression, path)).toBe(false);
+    for (const path of ["/", "/fica", "/robots.txt"]) expect(matchesAllowExpression(expression, path)).toBe(true);
+    for (const path of ["/fica/", "/FICA", "/robots.txt/x", "/other"]) expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 
   it("answers a starts_with clause per prefix, the reserved prefixes included", () => {
     const expression = buildAllowExpression({ apex: "example.com", paths: ["/"], prefixes: ["/assets/"], files: [] });
     expect(expression).toContain('starts_with(http.request.uri.path, "/assets/")');
     for (const path of ["/assets/app.css", "/assets/a//b", "/cdn-cgi/trace", "/.well-known/security.txt"])
-      expect(zoneAllows(expression, path)).toBe(true);
-    for (const path of ["/assets", "/Assets/app.css", "/x/assets/app.css"]) expect(zoneAllows(expression, path)).toBe(false);
+      expect(matchesAllowExpression(expression, path)).toBe(true);
+    for (const path of ["/assets", "/Assets/app.css", "/x/assets/app.css"]) expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 
   it("answers the bounded-wildcard clause, holding each param to one non-empty segment", () => {
@@ -81,23 +81,23 @@ describe("zoneAllows, against every clause buildAllowExpression emits", () => {
     expect(expression).toContain('(not http.request.uri.path contains "//" and (');
     expect(expression).toContain('and not http.request.uri.path wildcard "/*/*/*/*"');
     expect(expression).toContain('and not ends_with(http.request.uri.path, "/")');
-    for (const path of ["/admin/users/1", "/admin/users/1/edit"]) expect(zoneAllows(expression, path)).toBe(true);
+    for (const path of ["/admin/users/1", "/admin/users/1/edit"]) expect(matchesAllowExpression(expression, path)).toBe(true);
     for (const path of ["/admin/users/", "/admin/users/1/", "/admin/users/1/x", "/admin/users/1/edit/x", "/admin/users//edit", "/ADMIN/users/1"])
-      expect(zoneAllows(expression, path)).toBe(false);
+      expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 
   it("answers a bounded wildcard whose param shares its segment, which carries no ends_with clause", () => {
     const expression = allowPaths("/files/:name.pdf");
     expect(expression).not.toContain("ends_with");
-    expect(zoneAllows(expression, "/files/report.pdf")).toBe(true);
-    for (const path of ["/files/a/b.pdf", "/files/report.txt", "/files/report.pdf/x"]) expect(zoneAllows(expression, path)).toBe(false);
+    expect(matchesAllowExpression(expression, "/files/report.pdf")).toBe(true);
+    for (const path of ["/files/a/b.pdf", "/files/report.txt", "/files/report.pdf/x"]) expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 
   it("answers an unbounded splat clause across segments, still behind the empty-segment guard", () => {
     const expression = allowPaths("/files/*rest");
     expect(expression).toContain('(not http.request.uri.path contains "//" and (http.request.uri.path strict wildcard "/files/*"))');
-    for (const path of ["/files/a", "/files/a/b/c"]) expect(zoneAllows(expression, path)).toBe(true);
-    for (const path of ["/files//a", "/file/a"]) expect(zoneAllows(expression, path)).toBe(false);
+    for (const path of ["/files/a", "/files/a/b/c"]) expect(matchesAllowExpression(expression, path)).toBe(true);
+    for (const path of ["/files//a", "/file/a"]) expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 
   it("answers every clause type together in one surface", () => {
@@ -108,13 +108,13 @@ describe("zoneAllows, against every clause buildAllowExpression emits", () => {
       files: ["/favicon.ico"],
     });
     for (const path of ["/", "/docs/", "/favicon.ico", "/orgs/acme/repos/forge", "/files/a/b", "/assets/x", "/cdn-cgi//x"])
-      expect(zoneAllows(expression, path)).toBe(true);
+      expect(matchesAllowExpression(expression, path)).toBe(true);
     for (const path of ["/docs", "/orgs/acme/repos/forge/x", "/orgs/acme/repos/", "/files//a", "/unknown"])
-      expect(zoneAllows(expression, path)).toBe(false);
+      expect(matchesAllowExpression(expression, path)).toBe(false);
   });
 });
 
-describe("zoneAllows, on syntax it does not evaluate", () => {
+describe("matchesAllowExpression, on syntax it does not evaluate", () => {
   it("throws rather than answering allow or refuse", () => {
     for (const expression of [
       "",
@@ -129,11 +129,11 @@ describe("zoneAllows, on syntax it does not evaluate", () => {
       'http.request.uri.path in {"/"})',
       'starts_with(http.request.uri.path, "/a"',
     ])
-      expect(() => zoneAllows(expression, "/")).toThrow(/^zoneAllows: /);
+      expect(() => matchesAllowExpression(expression, "/")).toThrow(/^matchesAllowExpression: /);
   });
 
   it("throws on a whole buildAllowRule expression, which scopes by host as well as by path", () => {
     const rule = buildAllowRule({ apex: "example.com", paths: ["/"], prefixes: [], files: [] }, { action: "block" });
-    expect(() => zoneAllows(rule.expression, "/")).toThrow(/expected http\.request\.uri\.path, got http\.host/);
+    expect(() => matchesAllowExpression(rule.expression, "/")).toThrow(/expected http\.request\.uri\.path, got http\.host/);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { html as safeHtml } from "../../html/html";
-import { attrOf, elementOf, innerOf } from "../../testing/markup";
+import { readAttribute, findElement, readInnerMarkup } from "../../testing/markup";
 import { renderError, renderSuccess, renderValidationErrors } from "./fragment";
 
 const PREDEFINED_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -17,7 +17,7 @@ function decoded(value: string): string {
 
 /** What a browser reads back from a banner: the marker the announcer speaks, and the lead paragraph a sighted user sees. */
 function readBack(banner: string): { announced: string; shown: string } {
-  return { announced: decoded(attrOf(banner, "data-announce-failure")), shown: decoded(innerOf(elementOf(banner, "p"))) };
+  return { announced: decoded(readAttribute(banner, "data-announce-failure")), shown: decoded(readInnerMarkup(findElement(banner, "p"))) };
 }
 
 describe("renderSuccess", () => {
@@ -116,7 +116,7 @@ describe("renderError — the announced message", () => {
   it("announces markup in the message as text, emitting no element of its own", () => {
     const banner = String(renderError("<b>Bad</b> input"));
 
-    expect({ announced: readBack(banner).announced, bold: elementOf(banner, "b") }).toEqual({ announced: "<b>Bad</b> input", bold: "" });
+    expect({ announced: readBack(banner).announced, bold: findElement(banner, "b") }).toEqual({ announced: "<b>Bad</b> input", bold: "" });
   });
 
   it("refuses a SafeHtml message cast past the string signature, rather than splicing its markup into the marker", () => {

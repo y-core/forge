@@ -5,7 +5,7 @@ import type { AppContext } from "../../context/types";
 import { createLogger } from "../../logging/logger";
 import { createRequestLogger } from "../../logging/request-logger";
 import type { LogLevel, LogRecord } from "../../logging/types";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import { d1BindingSpec, resolveD1Client, validateD1Binding } from "./bindings";
@@ -272,7 +272,7 @@ describe("resolveD1Client — the request's query budget", () => {
   const binding = (c: AppContext<{ DB: D1Database }>) => c.env.DB;
 
   it("warns once at the eleventh run of one statement in a request, by default", async () => {
-    const db = fakeD1(() => [{ id: 1 }]);
+    const db = createFakeD1(() => [{ id: 1 }]);
     const { app, budget } = budgetApp(async (c, logger) => {
       const client = resolveD1Client(c, { binding, client: { logger } });
       for (let id = 0; id < 12; id += 1) await client?.queryOne(sql`SELECT * FROM users WHERE id = ${id}`);
@@ -291,9 +291,9 @@ describe("resolveD1Client — the request's query budget", () => {
       await resolveD1Client(c, options)?.execute(sql`DELETE FROM t WHERE id = ${2}`);
     });
     const warning = ["warn", { cause: "repeats", sql: "DELETE FROM t WHERE id = ?", runs: 2, queries: 2 }];
-    await app.request("/", {}, { DB: fakeD1() });
+    await app.request("/", {}, { DB: createFakeD1() });
     expect(budget()).toEqual([warning]);
-    await app.request("/", {}, { DB: fakeD1() });
+    await app.request("/", {}, { DB: createFakeD1() });
     expect(budget()).toEqual([warning, warning]);
   });
 
@@ -303,14 +303,14 @@ describe("resolveD1Client — the request's query budget", () => {
       for (const n of [1, 2]) await resolveD1Client(c, options)?.query(sql`SELECT ${n}`);
       await resolveD1Client(c, options)?.batch([sql`SELECT 3`, sql`SELECT 4`]);
     });
-    await app.request("/", {}, { DB: fakeD1() });
+    await app.request("/", {}, { DB: createFakeD1() });
     expect(budget()).toEqual([["warn", { cause: "queries", queries: 3 }]]);
   });
 
   it("counts nothing for a client made outside a request", async () => {
     const records: LogRecord[] = [];
     const logger = createLogger("storage/db", { channels: [{ write: (record) => void records.push(record) }] });
-    const client = createD1Client(fakeD1(), { logger, queryBudget: { repeats: 1, queries: 1 } });
+    const client = createD1Client(createFakeD1(), { logger, queryBudget: { repeats: 1, queries: 1 } });
     for (let i = 0; i < 3; i += 1) await client.query(sql`SELECT 1`);
     expect(records.filter((record) => record.message === "d1.request.budget")).toEqual([]);
   });
@@ -328,7 +328,7 @@ describe("resolveD1Client — the request's query budget", () => {
         const client = resolveD1Client(c, { binding });
         for (let id = 0; id < 11; id += 1) await client?.queryOne(sql`SELECT * FROM users WHERE id = ${id}`);
       });
-      await app.request("/", {}, { DB: fakeD1(() => [{ id: 1 }]) });
+      await app.request("/", {}, { DB: createFakeD1(() => [{ id: 1 }]) });
       expect(written().map(({ level, prefix, message, cause, runs }) => ({ level, prefix, message, cause, runs }))).toEqual([
         { level: "warn", prefix: "storage/db", message: "d1.request.budget", cause: "repeats", runs: 11 },
       ]);
@@ -339,7 +339,7 @@ describe("resolveD1Client — the request's query budget", () => {
       const { app } = budgetApp(async (c) => {
         await resolveD1Client(c, { binding })?.query(sql`SELECT 1`);
       });
-      await app.request("/", {}, { DB: fakeD1() });
+      await app.request("/", {}, { DB: createFakeD1() });
       expect(written()).toEqual([]);
     });
 
@@ -349,7 +349,7 @@ describe("resolveD1Client — the request's query budget", () => {
         const client = resolveD1Client(c, { binding });
         for (let n = 0; n < 900; n += 1) await client?.query(sql`SELECT ${n}`);
       });
-      await app.request("/", {}, { DB: fakeD1() });
+      await app.request("/", {}, { DB: createFakeD1() });
       expect(written().map(({ level, message, cause, queries }) => ({ level, message, cause, queries }))).toEqual([
         { level: "warn", message: "d1.request.budget", cause: "repeats", queries: 11 },
         { level: "warn", message: "d1.request.budget", cause: "queries", queries: 900 },
@@ -362,7 +362,7 @@ describe("resolveD1Client — the request's query budget", () => {
         const client = resolveD1Client(c, { binding, client: { logger } });
         for (let id = 0; id < 11; id += 1) await client?.query(sql`SELECT * FROM users WHERE id = ${id}`);
       });
-      await app.request("/", {}, { DB: fakeD1() });
+      await app.request("/", {}, { DB: createFakeD1() });
       expect([budget(), written()]).toEqual([[["warn", { cause: "repeats", sql: "SELECT * FROM users WHERE id = ?", runs: 11, queries: 11 }]], []]);
     });
   });

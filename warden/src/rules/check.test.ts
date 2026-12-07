@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
-import { compileDetector, detectorReaches, globMatcher, rgArgv, sweepRules } from "./check";
+import { compileDetector, detectorReaches, globMatcher, buildRgArgv, matchRulePatterns } from "./check";
 import { loadRegister } from "./load";
 import type { RegisteredRule, RgDetector } from "./types";
 
@@ -79,7 +79,7 @@ describe("compileDetector", () => {
   });
 });
 
-describe("rgArgv", () => {
+describe("buildRgArgv", () => {
   it("spells the detector as the rg command it stands for", () => {
     const detector: RgDetector = {
       kind: "rg",
@@ -91,13 +91,13 @@ describe("rgArgv", () => {
       ignoreCase: true,
       level: "fail",
     };
-    expect(rgArgv(detector)).toEqual(["rg", "-n", "-P", "-i", "-e", "x(?=y)", "src/", "--glob", "*.ts", "--glob", "!src/a/**"]);
+    expect(buildRgArgv(detector)).toEqual(["rg", "-n", "-P", "-i", "-e", "x(?=y)", "src/", "--glob", "*.ts", "--glob", "!src/a/**"]);
   });
 
   it("passes a pattern that opens with a dash as the pattern, never as a flag", () => {
     const root = fixture({ "src/a.ts": "// x -- see the note\nconst y = 1;\n" });
     const detector: RgDetector = { kind: "rg", pattern: String.raw`--\s*see`, paths: ["src/"], level: "warn" };
-    const [, ...args] = rgArgv(detector);
+    const [, ...args] = buildRgArgv(detector);
     const rg = spawnSync("rg", ["--no-heading", "--with-filename", ...args], { cwd: root, encoding: "utf-8" });
     expect([rg.status, rg.stdout.trim()]).toEqual([0, "src/a.ts:1:// x -- see the note"]);
   });
@@ -128,7 +128,7 @@ describe("detectorReaches", () => {
   });
 });
 
-describe("sweepRules", () => {
+describe("matchRulePatterns", () => {
   const FILES = {
     "src/a.ts": "const k = c.env.API_KEY;\nconst db = c.env.DB;\nok\n",
     "src/app/config.ts": "const k = c.env.API_KEY;\n",
@@ -144,7 +144,7 @@ describe("sweepRules", () => {
   const NEVER = rule("never-ok", { pattern: "^ok$", paths: ["src/"], level: "fail" });
 
   it("reports each matching line with its rule, level and match, and each named rule once with its triage", () => {
-    const result = sweepRules({ root: fixture(FILES), rules: [RAW_ENV, NEVER] });
+    const result = matchRulePatterns({ root: fixture(FILES), rules: [RAW_ENV, NEVER] });
     expect(result).toEqual({
       ok: true,
       data: {
@@ -164,16 +164,16 @@ describe("sweepRules", () => {
 
   it("checks only the named files, rules and level", () => {
     const root = fixture(FILES);
-    const byFile = sweepRules({ root, rules: [RAW_ENV, NEVER], files: ["src/app/config.ts"] });
+    const byFile = matchRulePatterns({ root, rules: [RAW_ENV, NEVER], files: ["src/app/config.ts"] });
     expect(byFile.ok && byFile.data.findings).toEqual([]);
-    const byRule = sweepRules({ root, rules: [RAW_ENV, NEVER], ids: ["never-ok"] });
+    const byRule = matchRulePatterns({ root, rules: [RAW_ENV, NEVER], ids: ["never-ok"] });
     expect(byRule.ok && byRule.data.findings.map((finding) => finding.rule)).toEqual(["never-ok"]);
-    const byLevel = sweepRules({ root, rules: [RAW_ENV, NEVER], level: "fail" });
+    const byLevel = matchRulePatterns({ root, rules: [RAW_ENV, NEVER], level: "fail" });
     expect(byLevel.ok && byLevel.data.findings.map((finding) => finding.rule)).toEqual(["never-ok"]);
   });
 
   it("refuses a rule id the register does not hold", () => {
-    expect(sweepRules({ root: fixture(FILES), rules: [RAW_ENV], ids: ["nope"] })).toEqual({
+    expect(matchRulePatterns({ root: fixture(FILES), rules: [RAW_ENV], ids: ["nope"] })).toEqual({
       ok: false,
       error: "no registered rule is named `nope`",
     });
@@ -181,7 +181,7 @@ describe("sweepRules", () => {
 
   it("refuses a detector whose pattern does not compile, naming its rule", () => {
     const broken = rule("broken", { pattern: "a(?=b)", paths: ["."], level: "fail" });
-    expect(sweepRules({ root: fixture(FILES), rules: [broken] })).toEqual({
+    expect(matchRulePatterns({ root: fixture(FILES), rules: [broken] })).toEqual({
       ok: false,
       error: "rule `broken`'s pattern uses lookaround or a backreference without `pcre: true`",
     });
@@ -196,9 +196,9 @@ describe("sweepRules", () => {
     writeFileSync(resolve(root, "src/edited.ts"), "ok\n");
     writeFileSync(resolve(root, "src/new.ts"), "ok\n");
 
-    const result = sweepRules({ root, rules: [NEVER], diff: "HEAD" });
+    const result = matchRulePatterns({ root, rules: [NEVER], diff: "HEAD" });
     expect(result.ok && result.data.findings.map((finding) => finding.file)).toEqual(["src/edited.ts", "src/new.ts"]);
-    expect(sweepRules({ root, rules: [NEVER], diff: "no-such-ref" }).ok).toBe(false);
+    expect(matchRulePatterns({ root, rules: [NEVER], diff: "no-such-ref" }).ok).toBe(false);
   });
 
   it("checks a diff from a root below the repository's top level, naming files from that root", () => {
@@ -210,7 +210,7 @@ describe("sweepRules", () => {
     writeFileSync(resolve(top, "app/src/old.ts"), "ok\n");
     writeFileSync(resolve(top, "other/src/x.ts"), "ok\n");
 
-    const result = sweepRules({ root: resolve(top, "app"), rules: [NEVER], diff: "HEAD" });
+    const result = matchRulePatterns({ root: resolve(top, "app"), rules: [NEVER], diff: "HEAD" });
     expect(result.ok && result.data.findings.map((finding) => finding.file)).toEqual(["src/old.ts"]);
   });
 });
@@ -255,7 +255,7 @@ const PLANTS = [
   'import { MatcherResourceError } from "@remix-run/route-pattern/match";',
   "const field = csrfFieldCtx.get(c);",
   'const user = c.get("user");',
-  "<a href={safeUrl(next)}>Continue</a>",
+  "<a href={sanitizeUrl(next)}>Continue</a>",
   '  fontSrc: ["\'self\'", "https://fonts.gstatic.com"],',
   'app.use("*", createCors(options));',
   "rateLimits: { LOGIN: { limit: 5, period: 60 } },",
@@ -282,7 +282,7 @@ const PLANTS = [
   "expect(spy).toHaveBeenCalled();",
   'describe("a suite", () => {});',
   '"sinon": "1.0.0",',
-  "steps.push(typeAwareLintStep({ sources }));",
+  "steps.push(createTypeAwareLintStep({ sources }));",
   'import { x } from "@y-core/forge/src/http/mod";',
   '"forge": "https://codeload.github.com/y/forge/tar.gz/v1",',
   'expect(res.headers.get("x-frame-options")).toContain("DENY");',
@@ -306,7 +306,7 @@ const PLANTS = [
   'preload = ["@happy-dom/global-registrator"]',
   'const track = getComputedStyle(el, "::-webkit-slider-runnable-track");',
   '/// <reference types="@cloudflare/workers-types" />',
-  'spyOn(fakeKV(), "put");',
+  'spyOn(createFakeKV(), "put");',
   'import type { TestD1 } from "./mod";',
   '<div data-selected="true">',
   "<div data-state={JSON.stringify(state)}>",
@@ -314,7 +314,7 @@ const PLANTS = [
   "const name = STATE_ATTRS[key];",
   'class={cn("field-chrome", "state-invalid", cls)}',
   '<div class={cn("p-4", "flex")} />',
-  "class={cn(buttonVariants({ tone }), cls)}",
+  "class={cn(resolveButtonClasses({ tone }), cls)}",
   'class={cn(cls, "p-4")}',
   "window.turnstile.ready(render);",
   "openPopoverAt(popup, x, y, { afterPointerUp: true });",
@@ -347,11 +347,11 @@ const PLANTS = [
   "A status colo\u0075r carries no meaning alone.",
   "// The header is normalised before the match.",
   "app.use(createSessionMiddleware(storage, cookie));",
-  "  return rawHtml(`<p>${message}</p>`);",
+  "  return markSafeHtml(`<p>${message}</p>`);",
   "  throw new Error(`Invalid environment: ${field}`);",
   "/** @deprecated Use createApp. */",
   '  target: c.req.query("target"),',
-  '  return rawHtml(`<button hx-on:click="${handler}">go</button>`);',
+  '  return markSafeHtml(`<button hx-on:click="${handler}">go</button>`);',
   '  "hx-on:click"?: string | undefined;',
   '  sync: "closest form:abort",',
   "  if (isHxRequest(c)) return fragment;",
@@ -376,7 +376,7 @@ const PLANTS = [
   '    "wrangler": "4.164.0",',
   'return { ok: false, reason: "timeout" };',
   "const contact = parsed.data as Contact;",
-  'return fragmentResponse(renderError("Please try again later."), 500);',
+  'return createFragmentResponse(renderError("Please try again later."), 500);',
   '<section class="bg-(--color-blue-50) py-16">',
   '<div style="color: rgb(12, 34, 56)">',
   "export type FieldResult = { ok: true; data: string } | { ok: false; errors: string[] };",
@@ -412,7 +412,7 @@ const PLANTS = [
   '<div class="w-14 shrink-0 has-[[data-slot~=navbar][open]]:w-64">',
   'const TEXTAREA_BASE = "field-sizing-content h-auto min-h-16 resize-y";',
   "  const node = document.getElementById(id);",
-  "  onRefuse: (_c, refusal) => jsonResponse({ reason: refusal.reason }, refusal.status),",
+  "  onRefuse: (_c, refusal) => createJsonResponse({ reason: refusal.reason }, refusal.status),",
   'const field = "_csrf";',
   '    const doc = html`<html lang="en">',
   '  renderSuccess(message, { successAttr: c.req.query("marker") })',
@@ -488,7 +488,7 @@ describe("parity with rg", () => {
     for (const entry of rules) {
       for (const detector of entry.detectors) {
         if (detector.kind !== "rg") continue;
-        const [, ...args] = rgArgv(detector);
+        const [, ...args] = buildRgArgv(detector);
         const rg = spawnSync("rg", ["--no-heading", "--with-filename", ...args], { cwd: root, encoding: "utf-8" });
         expect(rg.error).toBeUndefined();
         const expected = rg.stdout
@@ -497,7 +497,7 @@ describe("parity with rg", () => {
           .map((line) => line.split(":").slice(0, 2).join(":").replace(/^\.\//, "").replaceAll("//", "/"))
           .sort();
         // One detector at a time: a rule carrying a warn and a fail pattern is two comparisons, not one union.
-        const swept = sweepRules({ root, rules: [{ ...entry, detectors: [detector] }] });
+        const swept = matchRulePatterns({ root, rules: [{ ...entry, detectors: [detector] }] });
         const actual = swept.ok ? swept.data.findings.map((finding) => `${finding.file}:${finding.line}`).sort() : [];
         if (expected.length === 0) mismatches.push(`${entry.id}: the fixture plants nothing rg finds, so parity proves nothing`);
         compared += expected.length;
@@ -531,7 +531,7 @@ describe("workers-platform-gate-before-deploy", () => {
   function sweep() {
     if (entry === undefined) throw new Error("the register holds no workers-platform-gate-before-deploy");
     const root = fixture({ "package.json": PACKAGE, ".github/workflows/deploy.yml": WORKFLOW });
-    return sweepRules({ root, rules: [entry] });
+    return matchRulePatterns({ root, rules: [entry] });
   }
 
   it("fails wrangler run directly, its action and a passthrough, warns on a forge deploy without the gate, and passes the rest", () => {
@@ -543,7 +543,7 @@ describe("workers-platform-gate-before-deploy", () => {
 
   function levels(files: Record<string, string>): string[] {
     if (entry === undefined) throw new Error("the register holds no workers-platform-gate-before-deploy");
-    const swept = sweepRules({ root: fixture(files), rules: [entry] });
+    const swept = matchRulePatterns({ root: fixture(files), rules: [entry] });
     return swept.ok ? swept.data.findings.map((finding) => `${finding.level} ${finding.file}:${finding.line}`).sort() : [swept.error];
   }
 

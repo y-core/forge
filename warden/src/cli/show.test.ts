@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { WARDEN_ROOT } from "../paths";
-import { show, SUBJECTS } from "./show";
+import { printExample, SUBJECTS } from "./show";
 
 describe("SUBJECTS", () => {
   it("names a file the installed warden directory actually carries", () => {
@@ -11,7 +11,7 @@ describe("SUBJECTS", () => {
   });
 });
 
-describe("show()", () => {
+describe("printExample()", () => {
   it("writes the payload to stdout with no trailing newline of its own", () => {
     const written: string[] = [];
     const stdout = process.stdout as unknown as { write: (data: string) => boolean };
@@ -25,7 +25,7 @@ describe("show()", () => {
     console.error = (...args: unknown[]) => errors.push(args);
 
     try {
-      show("zed");
+      printExample("zed");
     } finally {
       stdout.write = original;
       console.error = consoleError;

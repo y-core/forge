@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { result } from "../../../result/result";
+import { captureResult } from "../../../result/result";
 import { deflate } from "../writer/deflate";
 import { inflatedDuring } from "./inflate.fixture";
 import { decodePdfBytes, decodePdfDocText, decodedPayloadOf, indexPdfObjects, parsePdfValue, topLevelObjects, unpackObjectStream } from "./parse";
@@ -46,7 +46,7 @@ describe("decodedPayloadOf", () => {
     const budget = budgetOf(MiB, 3 * MiB);
     const { settled, produced } = await inflatedDuring(async () => {
       for (let stream = 0; stream < 5; stream += 1) {
-        const decoded = await result(() => decodedPayloadOf("<< /Filter /FlateDecode >>", deflated, budget));
+        const decoded = await captureResult(() => decodedPayloadOf("<< /Filter /FlateDecode >>", deflated, budget));
         if (!decoded.ok) return { stream, error: decoded.error.message };
       }
       return { stream: 5, error: "" };

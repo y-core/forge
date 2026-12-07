@@ -1,6 +1,6 @@
 import { Box, pdfContainer } from "./components";
 import { roundedBoxCommands, transformCommands } from "./path";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { ImageProps, Ink, PanelProps, PathProps, PdfCursor, PdfElement, PdfPathCommand, PdfPathPaint, PdfShading } from "./types";
 
 function isShading(fill: Ink | PdfShading): fill is PdfShading {
@@ -92,7 +92,7 @@ export function Image(props: ImageProps): PdfElement {
 
 /** Draws a rounded panel behind its children, which it keeps whole rather than breaking. @public */
 export function Panel(props: PanelProps): PdfElement {
-  const children = toPdfElements(props.children);
+  const children = convertToPdfElements(props.children);
   const padding = props.padding ?? 0;
   const inner = Box({ children, gap: props.gap ?? 0, padding });
   const radius = props.radius ?? 0;

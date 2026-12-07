@@ -1,7 +1,7 @@
 import { splitLightDark } from "../../../ui/contracts/theme/theme-contract";
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import type { Finding } from "../types";
-import { blankComments, lineAt } from "./source-scan";
+import { maskComments, findLineAtIndex } from "./source-scan";
 import type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./types";
 
 /** How a mode is named in a finding, both modes now being declared in one `:root` block. */
@@ -31,22 +31,22 @@ function blockBodies(css: string, selector: string): { body: string; offset: num
 }
 
 // The light and dark maps are derived from one block rather than from two: a `light-dark()` value splits into
-// them, and a mode-free value lands in `light` alone, which `resolveStep` already falls back to.
+// them, and a mode-free value lands in `light` alone, which `resolveRoleStepDeclaration` already falls back to.
 /** Every custom-property declaration in the `:root` block of a stylesheet, split per mode. */
 export function parseThemeDeclarations(css: string): ParsedTheme {
-  const source = blankComments(css);
+  const source = maskComments(css);
   const parsed: ParsedTheme = { light: new Map(), dark: new Map() };
 
   // Only `:root`, and every `:root`: `@theme inline` re-declares these names as `var(--token)`
   // aliases, and a later block overwrites an earlier one, which is what the cascade paints.
   for (const block of blockBodies(source, ":root")) {
-    const lineBase = lineAt(source, block.offset);
+    const lineBase = findLineAtIndex(source, block.offset);
     for (const match of block.body.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:\s*([^;}]+)[;}]?/g)) {
       const property = match[1];
       const raw = match[2];
       if (property === undefined || raw === undefined) continue;
       const value = raw.trim().replace(/\s+/g, " ");
-      const line = lineBase + lineAt(block.body, match.index) - 1;
+      const line = lineBase + findLineAtIndex(block.body, match.index) - 1;
       const branches = splitLightDark(value);
       parsed.light.set(property, { value: branches?.[0] ?? value, line });
       if (branches !== undefined) parsed.dark.set(property, { value: branches[1], line });
@@ -57,7 +57,7 @@ export function parseThemeDeclarations(css: string): ParsedTheme {
 }
 
 function finding(file: string, line: number, message: string): Finding {
-  return fail(message, { file, line });
+  return createFailure(message, { file, line });
 }
 
 function at(declared: Declaration, fallback: string): string {
@@ -106,7 +106,7 @@ export function mergeThemes(parts: readonly { file: string; parsed: ParsedTheme 
 }
 
 /** What a role step is worth in one mode, following the cascade rather than the file layout. */
-export function resolveStep(parsed: ParsedTheme, mode: Mode, step: string): Declaration | undefined {
+export function resolveRoleStepDeclaration(parsed: ParsedTheme, mode: Mode, step: string): Declaration | undefined {
   // Only a per-mode step lands in `dark`, so a step written as one value holds in dark too.
   return parsed[mode].get(step) ?? (mode === "dark" ? parsed.light.get(step) : undefined);
 }
@@ -117,7 +117,7 @@ export function isRoleStep(property: string): boolean {
 }
 
 /** Fails every per-mode declaration that is not itself a role step. */
-export function checkDarkHoldsOnlySteps(parsed: ParsedTheme, file: string): Finding[] {
+export function checkDarkModeDeclarations(parsed: ParsedTheme, file: string): Finding[] {
   const findings: Finding[] = [];
   for (const [property, declared] of parsed.dark) {
     if (isRoleStep(property)) continue;
@@ -145,7 +145,7 @@ export function checkAccepted(parsed: ParsedTheme, accepted: readonly AcceptedRo
     findings.push(...checkSemanticHop(parsed, row, file));
 
     for (const mode of ["light", "dark"] as const) {
-      const declared = resolveStep(parsed, mode, row.step);
+      const declared = resolveRoleStepDeclaration(parsed, mode, row.step);
       const label = MODE_LABEL[mode];
       if (declared === undefined) {
         findings.push(

@@ -115,7 +115,7 @@ function collect(nodes: readonly CssNode[], into: Set<string>, scope: Declaratio
 const propertyOf = (token: string): string => token.split("@", 1)[0] as string;
 
 /** The `--tw-*` variables and CSS properties a compiled utility sets, each tagged `@` the at-rules and selector it is set under when those are not the utility's own class alone. */
-export function signature(nodes: readonly CssNode[]): string {
+export function deriveUtilitySignature(nodes: readonly CssNode[]): string {
   const properties = new Set<string>();
   collect(nodes, properties, { selector: "", atRules: "" });
   return [...properties]
@@ -138,7 +138,7 @@ function expandShorthand(property: string): ReadonlySet<string> {
 }
 
 /** Every property a group reaches once CSS shorthands are expanded, each keeping its selector context. */
-export function reach(group: string): ReadonlySet<string> {
+export function expandGroupProperties(group: string): ReadonlySet<string> {
   const out = new Set<string>();
   for (const token of group.split(",")) {
     const property = propertyOf(token);
@@ -195,7 +195,7 @@ const SCALE_PROBES: readonly string[] = ["0", "4"];
 const INTEGER_PROBES: readonly string[] = ["3", "13"];
 
 function deriveOverrides(groups: readonly string[]): Map<string, readonly string[]> {
-  const reaches = new Map(groups.map((group) => [group, reach(group)]));
+  const reaches = new Map(groups.map((group) => [group, expandGroupProperties(group)]));
   const out = new Map<string, readonly string[]>();
   for (const group of groups) {
     const own = reaches.get(group) as ReadonlySet<string>;
@@ -223,7 +223,7 @@ const stateRecipeGroup = (name: string): string => `forge:${name}`;
 export function deriveClassGroups(ds: DesignSystem, stateRecipes: readonly string[] = []): ClassGroupTable {
   const conditional = new Set(stateRecipes);
   const signatures = (candidates: string[]): (string | undefined)[] =>
-    ds.candidatesToAst(candidates).map((nodes) => (nodes !== null && nodes.length > 0 ? signature(nodes) : undefined));
+    ds.candidatesToAst(candidates).map((nodes) => (nodes !== null && nodes.length > 0 ? deriveUtilitySignature(nodes) : undefined));
 
   const statics = new Map<string, string>();
   const claim = (utility: string, group: string): void => {

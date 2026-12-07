@@ -8,24 +8,24 @@ export type { CarouselDotsOptions } from "./types";
 export { mountRovingFocus } from "./composite";
 export type { RovingFocusOptions } from "./types";
 export {
-  activeElement,
-  afterTransitions,
-  asElement,
-  closestAcross,
-  contains,
-  elementById,
-  eventTarget,
+  readActiveElement,
+  registerAfterTransitions,
+  convertToElement,
+  findClosestAcross,
+  hasDescendant,
+  findElementInTree,
+  readEventTarget,
   isRtl,
-  ownerDocument,
-  ownerWindow,
+  readOwnerDocument,
+  readOwnerWindow,
   queryAcross,
   queryTrees,
-  safeStorage,
-  shadowTrees,
+  readLocalStorage,
+  findShadowTrees,
 } from "./dom";
 export { mountNavDrawer } from "./drawer";
 export type { NavDrawerOptions } from "./types";
-export { lazy } from "./lazy";
+export { registerLazyImport } from "./lazy";
 export type { LazyImportOptions } from "./types";
 export { openPopoverAt } from "./popover-anchor";
 export type { OpenPopoverAtOptions } from "./types";
@@ -33,9 +33,9 @@ export { disposeScopesIn, registerScope, resume, resumeScope } from "./resume";
 export type { ResumeContext, ScopeDefinition } from "./types";
 export { mountScrollSpy } from "./scroll-spy";
 export type { ScrollSpyOptions } from "./types";
-export { computed, createSignal, effect } from "./signal";
+export { createComputed, createSignal, createEffect } from "./signal";
 export type { ReadonlySignal, Signal } from "./types";
-export { signalRecord, writeSignal } from "./signal-record";
+export { createSignalRecord, writeSignal } from "./signal-record";
 export type { SignalRecord } from "./types";
 export { mountViewportCollapse } from "./viewport-collapse";
 export type { ViewportCollapseOptions } from "./types";

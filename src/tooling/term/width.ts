@@ -156,7 +156,7 @@ function scan(input: string, limit: number, cfg: Metrics): { width: number; inde
 }
 
 /** The columns a terminal spends on `input`, ignoring escape sequences it never draws. @public */
-export function stringWidth(input: string, options?: WidthOptions): number {
+export function measureStringWidth(input: string, options?: WidthOptions): number {
   if (input.length === 0) return 0;
   return scan(input, Number.POSITIVE_INFINITY, metrics(options)).width;
 }

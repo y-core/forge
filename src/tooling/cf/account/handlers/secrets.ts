@@ -4,7 +4,7 @@ import type { SecretDefinitions } from "../../../../config/types";
 import { createCfClient } from "../../api/client";
 import { describeCfFailure } from "../../api/errors";
 import type { CfClient } from "../../api/types";
-import { applySecretsPlan, describeSecretsWriteFailure, planSecrets, readRemoteSecretNames, secretsTargets } from "../../secrets/remote";
+import { applySecretsPlan, describeSecretsWriteFailure, planSecrets, readRemoteSecretNames, resolveSecretsTargets } from "../../secrets/remote";
 import { pruneFlag, secretSetCommand } from "../../secrets/status";
 import type { SecretsHandlerOptions, SecretsPlan, SecretsPlanRow, SecretsTarget } from "../../secrets/types";
 import type { SyncResult } from "../../types";
@@ -144,7 +144,7 @@ export function createSecretsHandler(options?: SecretsHandlerOptions): ResourceH
     displayName: "Secrets",
     extract(config) {
       if (definitions === undefined) return [];
-      const targets = secretsTargets(config, options?.env);
+      const targets = resolveSecretsTargets(config, options?.env);
       return targets.ok ? [...targets.data] : [];
     },
     async reconcile(entries, ctx) {

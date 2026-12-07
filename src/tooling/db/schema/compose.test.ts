@@ -244,7 +244,7 @@ describe("composeMigration()", () => {
   describe("refuses an empty `schemas` over history, which composing nothing would drop", () => {
     const guidance =
       "config/db.config.ts names no `schemas` — every desired-state file is declared there, including a library's, so that nothing contributes DDL to this database without being asked for:\n" +
-      '  export default defineDbConfig({ schemas: [forgeSchema("auth"), "config/db/schema.sql"] });\n' +
+      '  export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });\n' +
       "Each entry is a file of plain `CREATE TABLE` text stating that schema once — write it, then compose.";
     const snapshot = formatSchemaSnapshot(buildSchemaSnapshot({ desired: { "schema.sql": "old" }, declared: {}, migrationsDigest: "old" }));
     const refusal = async (files: Record<string, string>) => {

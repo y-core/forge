@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
@@ -120,7 +120,11 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
                   <Form
                     csrfToken={csrfToken}
                     csrfHeader={csrfHeader}
-                    {...hxAttrs({ delete: paths.passkeyRemove({ id: credential.id }), target: `#${AUTH_PASSKEY_LIST_ID}`, swap: "outerHTML" })}>
+                    {...createHxAttrs({
+                      delete: paths.passkeyRemove({ id: credential.id }),
+                      target: `#${AUTH_PASSKEY_LIST_ID}`,
+                      swap: "outerHTML",
+                    })}>
                     <Button
                       type='submit'
                       tone='destructive'

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { execute } from "../../cli/execute";
 import type { CliIO } from "../../cli/types";
 import { PLAIN } from "../../term/color";
-import { terminalWidth } from "../../term/terminal";
+import { readTerminalWidth } from "../../term/terminal";
 import { createSecretCommand } from "./commands";
-import { localSecretStatus, renderSecretStatus } from "./status";
+import { assessLocalSecrets, renderSecretStatus } from "./status";
 import type { SecretCommandDeps, SecretStatusReport } from "./types";
 
 describe("createSecretCommand", () => {
@@ -125,14 +125,14 @@ describe("forge cf secret status — exit status", () => {
   it("exits 1 while a provided value is missing, printing the report with its source, sandbox note and egress step", async () => {
     const { app } = freshApp();
     const { exits, out } = await runStatus(app);
-    const report = localSecretStatus({
+    const report = assessLocalSecrets({
       configPath: join(app, "wrangler.jsonc"),
       definitions: (await import(join(app, "src/app/secrets.ts"))).default.definitions,
       config: { name: "app", vars: { APP_KEY_ACTIVE: "A" } },
     });
     expect([exits, out, report.rows.find((row) => row.name === "TURNSTILE_SECRET_KEY")?.next]).toEqual([
       [1],
-      [renderSecretStatus(report, { width: terminalWidth() })],
+      [renderSecretStatus(report, { width: readTerminalWidth() })],
       [
         "source: the Turnstile widget's settings page",
         "run `forge cf secret set TURNSTILE_SECRET_KEY`",
@@ -208,7 +208,7 @@ describe("forge cf secret status --json", () => {
         ["TURNSTILE_SECRET_KEY", "provided", "missing"],
       ],
       1,
-      [renderSecretStatus(parsed, { width: terminalWidth() })],
+      [renderSecretStatus(parsed, { width: readTerminalWidth() })],
       [],
     ]);
   });
@@ -390,7 +390,7 @@ describe("forge cf secret status --env — a deployed Worker", () => {
         ["OLD_KEY", "deployed", "stale"],
       ],
       [2, 1],
-      [renderSecretStatus(parsed, { style: PLAIN, width: terminalWidth() })],
+      [renderSecretStatus(parsed, { style: PLAIN, width: readTerminalWidth() })],
       [],
     ]);
   });

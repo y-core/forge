@@ -22,7 +22,7 @@ import { createPdfRenderer } from "@y-core/forge/render/pdf";
 
 ```ts
 import { createPdfRenderer } from "@y-core/forge/render/pdf";
-import { ContentDisposition, fragmentResponse, pdfResponse } from "@y-core/forge/http";
+import { ContentDisposition, createFragmentResponse, createPdfResponse } from "@y-core/forge/http";
 import { renderError } from "@y-core/forge/render/htmx";
 
 const renderer = createPdfRenderer({ maxPages: 8 });
@@ -31,10 +31,10 @@ async function download() {
   const rendered = await renderer.render(doc);
   if (!rendered.ok) {
     log.error("pdf render failed", { kind: rendered.error.kind, message: rendered.error.message });
-    return fragmentResponse(renderError("The document could not be produced."), 500);
+    return createFragmentResponse(renderError("The document could not be produced."), 500);
   }
 
-  return pdfResponse(rendered.data, 200, {
+  return createPdfResponse(rendered.data, 200, {
     "content-disposition": new ContentDisposition({ type: "attachment", filename: "declaration.pdf" }).toString(),
   });
 }
@@ -134,8 +134,8 @@ const contact = (
 answers with a `PdfElement`. `@y-core/forge/render/pdf/jsx-runtime` declares the namespace that admits one. It declares no intrinsic elements, so
 `<div>` in a document is a compile error rather than something that silently renders nothing.
 
-`content` takes either spelling, and the two produce the same display list. `render` lowers a JSX tree for you. Call `toPdfElements` yourself only
-when you need the elements before the render.
+`content` takes either spelling, and the two produce the same display list. `render` lowers a JSX tree for you. Call `convertToPdfElements` yourself
+only when you need the elements before the render.
 
 ---
 
@@ -391,7 +391,7 @@ async function readLetterhead() {
 }
 ```
 
-To convert an SVG outside the asset pipeline, call `svgToMark` from `@y-core/forge/render/pdf/build`, which is what the pipeline runs.
+To convert an SVG outside the asset pipeline, call `convertSvgToMark` from `@y-core/forge/render/pdf/build`, which is what the pipeline runs.
 
 A refusal has kind `"artwork"` and names the malformed field, never its value. **A render checks the mark the same way.** A mark built in code with
 a zero width, a non-finite number, an ink outside 0–1 or an unknown op is refused with kind `"artwork"` before anything is written. So is a
@@ -790,7 +790,7 @@ is a failure too**, not an empty list.
 ## See also
 
 - [`docs/NAMESPACES.md`][n-5j] §5j — why `render/pdf` is a child of the `render/` container, and the rulings on what it leaves out
-- [`src/http/README.md`][http-readme] — `pdfResponse`, which sends the rendered bytes
+- [`src/http/README.md`][http-readme] — `createPdfResponse`, which sends the rendered bytes
 - [`src/render/README.md`][render-readme] — the other renderers beside this one
 
 [http-readme]: ../../http/README.md

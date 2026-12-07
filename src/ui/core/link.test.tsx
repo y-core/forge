@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Link } from "./link";
 
@@ -25,7 +25,7 @@ describe("Link", () => {
   });
 
   it("stamps both axes as attributes, so a variant is readable without reading a class list", async () => {
-    expect(attrsOf(await anchor({ href: "/a" }))).toEqual({
+    expect(readAttributes(await anchor({ href: "/a" }))).toEqual({
       "data-slot": "link",
       "data-tone": "primary",
       "data-decoration": "underline",
@@ -34,7 +34,7 @@ describe("Link", () => {
   });
 
   it("names the tone it was given on the attribute a stylesheet and a reader both key on", async () => {
-    expect(attrsOf(await anchor({ tone: "warning", decoration: "hover" }))).toEqual({
+    expect(readAttributes(await anchor({ tone: "warning", decoration: "hover" }))).toEqual({
       "data-slot": "link",
       "data-tone": "warning",
       "data-decoration": "hover",
@@ -42,7 +42,7 @@ describe("Link", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await anchor({ tone: "warning" }), await anchor());
+    const { added, dropped } = diffClasses(await anchor({ tone: "warning" }), await anchor());
 
     expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -50,14 +50,14 @@ describe("Link", () => {
   });
 
   it("holds the underline back until hover rather than leaving the resting one in place", async () => {
-    expect(variantClasses(await anchor({ decoration: "hover" }), await anchor())).toEqual({
+    expect(diffClasses(await anchor({ decoration: "hover" }), await anchor())).toEqual({
       added: ["no-underline", "hover:underline"],
       dropped: ["underline", "underline-offset-4"],
     });
   });
 
   it("drops the underline outright for the plain decoration, which is what distinguishes it from hover", async () => {
-    expect(variantClasses(await anchor({ decoration: "plain" }), await anchor())).toEqual({
+    expect(diffClasses(await anchor({ decoration: "plain" }), await anchor())).toEqual({
       added: ["no-underline"],
       dropped: ["underline", "underline-offset-4"],
     });
@@ -72,8 +72,8 @@ describe("Link", () => {
       </Link>,
     );
 
-    expect(attrsOf(html)).toEqual({ href: "/c", "data-tone": "primary", "data-decoration": "underline", "data-slot": "link" });
-    expect(classesOf(html).at(-1)).toBe("block");
+    expect(readAttributes(html)).toEqual({ href: "/c", "data-tone": "primary", "data-decoration": "underline", "data-slot": "link" });
+    expect(readClasses(html).at(-1)).toBe("block");
     expect(html).toEndWith(">kid</a>");
   });
 

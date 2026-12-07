@@ -53,7 +53,7 @@ export const COLOR_NAMES: readonly AnsiColor[] = [
 export const STYLE_NAMES: readonly AnsiStyle[] = ["reset", "bold", "dim", "italic", "underline", "inverse", "hidden", "strikethrough"];
 
 /** The 3- or 6-digit hex string as RGB, falling back to black on anything unparseable. @public */
-export function hexToRgb(value: string): [number, number, number] {
+export function convertHexToRgb(value: string): [number, number, number] {
   const matched = HEX.exec(value)?.[1];
   if (matched === undefined) return [0, 0, 0];
   const full = matched.length === 3 ? [...matched].map((c) => c + c).join("") : matched;
@@ -62,7 +62,7 @@ export function hexToRgb(value: string): [number, number, number] {
 }
 
 /** The nearest of the 256 palette entries to an RGB triple. @public */
-export function rgbToAnsi256(r: number, g: number, b: number): number {
+export function convertRgbToAnsi256(r: number, g: number, b: number): number {
   if (r === g && g === b) {
     if (r < 8) return 16;
     if (r > 248) return 231;
@@ -72,7 +72,7 @@ export function rgbToAnsi256(r: number, g: number, b: number): number {
 }
 
 /** The nearest of the 16 basic foreground codes to a 256-palette entry. @public */
-export function ansi256To16(code: number): number {
+export function convertAnsi256To16(code: number): number {
   if (code < 8) return 30 + code;
   if (code < 16) return 90 + (code - 8);
 
@@ -137,18 +137,18 @@ export function createAnsiCodes(level: ColorLevel): AnsiCodes {
   let bgRgb = (r: number, g: number, b: number) => esc(`48;2;${r};${g};${b}`, BG_CLOSE);
 
   if (level === 1) {
-    ansi256 = (code) => esc(ansi256To16(code), FG_CLOSE);
-    bgAnsi256 = (code) => esc(ansi256To16(code) + BG_OFFSET, BG_CLOSE);
-    rgb = (r, g, b) => esc(ansi256To16(rgbToAnsi256(r, g, b)), FG_CLOSE);
-    bgRgb = (r, g, b) => esc(ansi256To16(rgbToAnsi256(r, g, b)) + BG_OFFSET, BG_CLOSE);
+    ansi256 = (code) => esc(convertAnsi256To16(code), FG_CLOSE);
+    bgAnsi256 = (code) => esc(convertAnsi256To16(code) + BG_OFFSET, BG_CLOSE);
+    rgb = (r, g, b) => esc(convertAnsi256To16(convertRgbToAnsi256(r, g, b)), FG_CLOSE);
+    bgRgb = (r, g, b) => esc(convertAnsi256To16(convertRgbToAnsi256(r, g, b)) + BG_OFFSET, BG_CLOSE);
   } else if (level === 2) {
-    rgb = (r, g, b) => ansi256(rgbToAnsi256(r, g, b));
-    bgRgb = (r, g, b) => bgAnsi256(rgbToAnsi256(r, g, b));
+    rgb = (r, g, b) => ansi256(convertRgbToAnsi256(r, g, b));
+    bgRgb = (r, g, b) => bgAnsi256(convertRgbToAnsi256(r, g, b));
   }
 
   return {
     colors,
     styles,
-    methods: { ansi256, bgAnsi256, rgb, bgRgb, hex: (value) => rgb(...hexToRgb(value)), bgHex: (value) => bgRgb(...hexToRgb(value)) },
+    methods: { ansi256, bgAnsi256, rgb, bgRgb, hex: (value) => rgb(...convertHexToRgb(value)), bgHex: (value) => bgRgb(...convertHexToRgb(value)) },
   };
 }

@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -21,7 +21,7 @@ export const Progress: FC<ProgressProps> = ({
   return (
     <progress
       data-slot={slotToken("progress", inherited)}
-      {...stateAttrs({ orientation })}
+      {...createStateAttrs({ orientation })}
       aria-label={resolvedAriaLabel}
       class={cn(
         orientation === "vertical" ? "h-full w-2 [direction:rtl] [writing-mode:vertical-lr]" : "h-2 w-full",

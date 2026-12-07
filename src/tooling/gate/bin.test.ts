@@ -226,11 +226,11 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
     expect(readReceipt(root)).toEqual(standing);
   });
 
-  it("refuses a module whose default is an array rather than a defineSteps table", async () => {
+  it("refuses a module whose default is an array rather than a defineStepsConfig table", async () => {
     const root = worktreeFixture({ "config/steps.config.ts": "export default [];\n" });
     roots.push(root);
 
-    expect(await runBin(root)).toEqual({ code: 1, errors: ["`config/steps.config.ts` must default-export defineSteps({ tiers: { … } })."] });
+    expect(await runBin(root)).toEqual({ code: 1, errors: ["`config/steps.config.ts` must default-export defineStepsConfig({ tiers: { … } })."] });
   });
 
   it("refuses a run with no table at the default path", async () => {

@@ -10,7 +10,7 @@ export interface CompatConnect {
   readonly headers?: Record<string, string>;
 }
 
-/** What `playwrightServers` reads off the environment. @public */
+/** What `readPlaywrightServers` reads off the environment. @public */
 export interface PlaywrightServers {
   /** The primary server's `--max-clients`, which a config sharing no dev server takes as its `workers`. */
   readonly maxClients: number;

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { checkPackaging, fixtureName, moduleImports } from "./packaging";
+import { checkPackaging, deriveFixtureName, listModuleImports } from "./packaging";
 import type { ExportsMap, PackagingCheckConfig } from "./types";
 
 const roots: string[] = [];
@@ -351,21 +351,21 @@ describe("checkPackaging() — optional peers", () => {
   });
 });
 
-describe("moduleImports()", () => {
+describe("listModuleImports()", () => {
   it("resolves a directory specifier to its barrel", () => {
     const root = fixtureRoot({ "src/ui/mod.ts": `import { core } from "../core";`, "src/core/mod.ts": "export const core = 1;" });
-    expect(moduleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/core/mod.ts"]))).toEqual(["src/core/mod.ts"]);
+    expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/core/mod.ts"]))).toEqual(["src/core/mod.ts"]);
   });
 
   it("drops a bare specifier, which no walked module answers", () => {
     const root = fixtureRoot({ "src/ui/mod.ts": `import * as v from "some-package";` });
-    expect(moduleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts"]))).toEqual([]);
+    expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts"]))).toEqual([]);
   });
 });
 
-describe("fixtureName()", () => {
+describe("deriveFixtureName()", () => {
   it("names the convention's spelling for a module, keeping a .tsx extension", () => {
-    expect(fixtureName("src/ui/gallery/coverage.ts")).toBe("coverage.fixture.ts");
-    expect(fixtureName("src/ui/gallery/demos.tsx")).toBe("demos.fixture.tsx");
+    expect(deriveFixtureName("src/ui/gallery/coverage.ts")).toBe("coverage.fixture.ts");
+    expect(deriveFixtureName("src/ui/gallery/demos.tsx")).toBe("demos.fixture.tsx");
   });
 });

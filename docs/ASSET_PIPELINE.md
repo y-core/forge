@@ -27,7 +27,7 @@ audience: consumer
 - §2a Build functions — orchestration: `buildAll`, the per-stage slice rule, and the absence of globs
 - §2b Hash and change detection: opt-in content hashing, and why the state helpers go unused
 - §2c The namespace orchestrates builders and is not one: the drives-one/is-one routing rule, and where the compute half went
-- §2d assetInputs reads what the build reads: every input traced from the builders with the build's own options, and why it rejects
+- §2d listAssetInputs reads what the build reads: every input traced from the builders with the build's own options, and why it rejects
 - §3 assets — the runtime namespace: resolving logical names to hashed paths
 - §3a createManifest — content-hashed paths: a record and a prefix, not a directory scan
 - §3b createSpriteRegistry — sprite sheet URL lookup: group name to sheet URL, and what it is not
@@ -124,20 +124,20 @@ namespace. `color.ts` shows this most plainly, because `ui/contracts/theme/color
 §2b). The compute half carries its own `./ui/assets/build` subpath rather than sitting behind `./ui/assets`, so a Node-API import cannot reach a
 consumer who took the parent barrel for runtime-safe.
 
-The PDF engine's two compute modules follow the same rule: `svgToMark`, which converts a letterhead mark, and `postScriptName`, which reads a
-face's `name` table, live under `src/render/pdf/build/` and are imported from `@y-core/forge/render/pdf/build`. `buildMarks` and the font build
-drive them.
+The PDF engine's two compute modules follow the same rule: `convertSvgToMark`, which converts a letterhead mark, and `readPostScriptName`, which
+reads a face's `name` table, live under `src/render/pdf/build/` and are imported from `@y-core/forge/render/pdf/build`. `buildMarks` and the font
+build drive them.
 
-`sprites.ts` sits on both sides of the line: `svgToSymbol` and its sanitizer compute, so they live with the rest of the compute half, while
+`sprites.ts` sits on both sides of the line: `convertSvgToSymbol` and its sanitizer compute, so they live with the rest of the compute half, while
 `buildSprites`, which fetches, hashes, writes and renames, is orchestration and stays in `src/tooling/assets`. Housing them together would make
 `ui/assets/build` and `tooling/assets` import each other at value, where today `ui/assets/build` imports `tooling/assets` for types only.
 
 **The routing question for anything new: does this drive an external builder, or is it one?** If it drives one, it goes to `src/tooling/assets`. If
 it is one, it goes to the namespace that owns the artifact.
 
-### 2d. assetInputs reads what the build reads
+### 2d. listAssetInputs reads what the build reads
 
-**`assetInputs(root, assetConfigPath, files)` answers which repository files an asset build reads**, so the gate can tell when what the browser
+**`listAssetInputs(root, assetConfigPath, files)` answers which repository files an asset build reads**, so the gate can tell when what the browser
 loads could have changed. It asks each builder rather than predicting it:
 
 - **A JS bundle and the service worker** are traced by esbuild with `write: false` and `metafile: true`, from the options the build itself uses.

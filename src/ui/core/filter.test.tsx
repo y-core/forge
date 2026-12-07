@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { FILTER_SCOPE } from "../contracts/toggle-contract";
 import { Button } from "./button";
@@ -34,8 +34,8 @@ describe("Filter", () => {
   it("is its own form by default, with no role competing with the group it holds", async () => {
     const html = await render(<Filter />);
 
-    expect(tagOf(html).startsWith("<form ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "filter", "data-scope": FILTER_SCOPE });
+    expect(findTag(html).startsWith("<form ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "filter", "data-scope": FILTER_SCOPE });
   });
 
   it("names the group the chips are one-of-N within, which is what a lone chip is announced against", async () => {
@@ -44,22 +44,22 @@ describe("Filter", () => {
     void unnamed;
     const html = await render(<Filter.Group label='Category' />);
 
-    expect(tagOf(html).startsWith("<div ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ role: "radiogroup", "aria-label": "Category", "data-slot": "filter-group" });
-    expect(classesOf(html)).toEqual(["flex", "min-w-0", "flex-wrap", "items-center", "gap-2"]);
+    expect(findTag(html).startsWith("<div ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ role: "radiogroup", "aria-label": "Category", "data-slot": "filter-group" });
+    expect(readClasses(html)).toEqual(["flex", "min-w-0", "flex-wrap", "items-center", "gap-2"]);
   });
 
   it("an item is a label wrapping a visually hidden radio, so the chip itself is the hit target", async () => {
     const html = await item();
 
-    expect(tagOf(html).startsWith("<label ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "filter-item" });
-    expect(attrsOf(html, 'data-slot="filter-input"')).toEqual({ "data-slot": "filter-input", type: "radio", name: "f", value: "a" });
-    expect(classesOf(html, 'data-slot="filter-input"')).toEqual(["sr-only"]);
+    expect(findTag(html).startsWith("<label ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "filter-item" });
+    expect(readAttributes(html, 'data-slot="filter-input"')).toEqual({ "data-slot": "filter-input", type: "radio", name: "f", value: "a" });
+    expect(readClasses(html, 'data-slot="filter-input"')).toEqual(["sr-only"]);
   });
 
   it("paints the chip as a ghost button plus the rules that clip the unchosen unless it holds focus, and light the chosen", async () => {
-    expect(variantClasses(await item(), await chip())).toEqual({
+    expect(diffClasses(await item(), await chip())).toEqual({
       added: [
         "cursor-pointer",
         "has-[:checked]:border-primary",
@@ -73,7 +73,7 @@ describe("Filter", () => {
   });
 
   it("checked stamps the native attribute, which is the server-rendered choice", async () => {
-    expect(attrsOf(await item({ checked: true }), 'data-slot="filter-input"')).toEqual({
+    expect(readAttributes(await item({ checked: true }), 'data-slot="filter-input"')).toEqual({
       "data-slot": "filter-input",
       type: "radio",
       name: "f",
@@ -83,8 +83,8 @@ describe("Filter", () => {
   });
 
   it("moves the chip along the button's own size and appearance scales rather than a second one", async () => {
-    expect(variantClasses(await item({ size: "md", appearance: "soft" }), await item())).toEqual(
-      variantClasses(await chip({ size: "md", appearance: "soft" }), await chip()),
+    expect(diffClasses(await item({ size: "md", appearance: "soft" }), await item())).toEqual(
+      diffClasses(await chip({ size: "md", appearance: "soft" }), await chip()),
     );
   });
 
@@ -95,8 +95,8 @@ describe("Filter", () => {
       </Filter.Item>,
     );
 
-    expect(classesOf(html).at(-1)).toBe("p-99");
-    expect(attrsOf(html, 'data-slot="filter-input chip"')).toEqual({
+    expect(readClasses(html).at(-1)).toBe("p-99");
+    expect(readAttributes(html, 'data-slot="filter-input chip"')).toEqual({
       "data-slot": "filter-input chip",
       type: "radio",
       name: "f",
@@ -110,37 +110,37 @@ describe("Filter", () => {
   it("the reset is a native type=reset, so with no script it still undoes a choice made on the page, named by an sr-only Clear beside a glyph no screen reader reads", async () => {
     const html = await reset();
 
-    expect(attrsOf(html)).toEqual({ type: "reset", "data-slot": "filter-reset" });
+    expect(readAttributes(html)).toEqual({ type: "reset", "data-slot": "filter-reset" });
     expect(textNodes(html)).toEqual(["Clear", "×"]);
-    expect(attrsOf(html, 'aria-hidden="true"')).toEqual({ "aria-hidden": "true" });
+    expect(readAttributes(html, 'aria-hidden="true"')).toEqual({ "aria-hidden": "true" });
   });
 
   it("keeps the reset out of the way until something is chosen, evicting the button's own display", async () => {
-    expect(variantClasses(await reset(), await chip({ shape: "circle" }))).toEqual({
+    expect(diffClasses(await reset(), await chip({ shape: "circle" }))).toEqual({
       added: ["hidden", "group-has-[:checked]/filter:inline-flex"],
       dropped: ["inline-flex"],
     });
   });
 
   it("sizes the reset on the button's own scale", async () => {
-    expect(variantClasses(await reset({ size: "lg" }), await reset())).toEqual(
-      variantClasses(await chip({ size: "lg", shape: "circle" }), await chip({ shape: "circle" })),
+    expect(diffClasses(await reset({ size: "lg" }), await reset())).toEqual(
+      diffClasses(await chip({ size: "lg", shape: "circle" }), await chip({ shape: "circle" })),
     );
   });
 
   it("an aria-label on the reset replaces the sr-only text rather than doubling it", async () => {
     const html = await reset({ "aria-label": `R&D's`, class: "p-99", "data-slot": "x", "data-note": "a&b" });
 
-    expect(attrsOf(html)).toEqual({ type: "reset", "data-slot": "filter-reset x", "aria-label": "R&amp;D&#39;s", "data-note": "a&amp;b" });
+    expect(readAttributes(html)).toEqual({ type: "reset", "data-slot": "filter-reset x", "aria-label": "R&amp;D&#39;s", "data-note": "a&amp;b" });
     expect(textNodes(html)).toEqual(["×"]);
-    expect(classesOf(html).at(-1)).toBe("p-99");
+    expect(readClasses(html).at(-1)).toBe("p-99");
   });
 
   it("caller children replace the reset's default content entirely", async () => {
     const html = await reset({ children: "Clear" });
 
     expect(textNodes(html)).toEqual(["Clear"]);
-    expect(attrsOf(html, 'aria-hidden="true"')).toEqual({});
+    expect(readAttributes(html, 'aria-hidden="true"')).toEqual({});
   });
 
   it("composes the reset beside the group rather than inside it, so the radiogroup owns radios and nothing else", async () => {

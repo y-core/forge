@@ -1,6 +1,6 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { bindingSchema, validateBindings } from "../../context/env-validation";
+import { createBindingSchema, validateBindings } from "../../context/env-validation";
 import type { AppContext, BindingSpec } from "../../context/types";
 import { createLogger } from "../../logging/logger";
 import { loggerFor } from "../../logging/request-logger";
@@ -31,7 +31,7 @@ export function d1BindingSpec(name: string): BindingSpec {
 /** Middleware that validates a D1 database binding exists on first request. @public */
 export function validateD1Binding(name: string): Middleware {
   const spec = d1BindingSpec(name);
-  return validateBindings(bindingSchema(spec.name, spec.methods, spec.label));
+  return validateBindings(createBindingSchema(spec.name, spec.methods, spec.label));
 }
 
 /** Resolves a D1Client from the current request context. @public */

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Table } from "./table";
 import { TONES } from "./utils/tone";
@@ -38,14 +38,14 @@ describe("Table", () => {
     );
 
     expect(slottedTags(html)).toEqual(["section:table-scroll", "table:table", "tbody:table-body", "tr:table-row", "td:table-cell"]);
-    expect(attrsOf(html, TABLE)).toEqual({ "data-slot": "table", "data-size": "md" });
+    expect(readAttributes(html, TABLE)).toEqual({ "data-slot": "table", "data-size": "md" });
   });
 
   it("leaves a cell bare, because the density it wears is written on the table above it", async () => {
     const html = await render(<Table.Cell>a</Table.Cell>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "table-cell" });
-    expect(classesOf(html)).toEqual([]);
+    expect(readAttributes(html)).toEqual({ "data-slot": "table-cell" });
+    expect(readClasses(html)).toEqual([]);
   });
 
   it("tightens the cell gutters and drops a type step at the sm density", async () => {
@@ -55,8 +55,8 @@ describe("Table", () => {
       </Table>,
     );
 
-    expect(attrOf(html, "data-size", TABLE)).toBe("sm");
-    expect(variantClasses(html, await render(<Table label='Projects'>x</Table>), TABLE)).toEqual({
+    expect(readAttribute(html, "data-size", TABLE)).toBe("sm");
+    expect(diffClasses(html, await render(<Table label='Projects'>x</Table>), TABLE)).toEqual({
       added: ["text-xs", "[&amp;_td]:px-3", "[&amp;_td]:py-1.5", "[&amp;_th]:px-3", "[&amp;_th]:py-1.5"],
       dropped: ["text-sm", "[&amp;_td]:px-4", "[&amp;_td]:py-2", "[&amp;_th]:px-4", "[&amp;_th]:py-2"],
     });
@@ -69,8 +69,8 @@ describe("Table", () => {
       </Table>,
     );
 
-    expect(attrOf(html, "data-size", TABLE)).toBe("lg");
-    expect(variantClasses(html, await render(<Table label='Projects'>x</Table>), TABLE)).toEqual({
+    expect(readAttribute(html, "data-size", TABLE)).toBe("lg");
+    expect(diffClasses(html, await render(<Table label='Projects'>x</Table>), TABLE)).toEqual({
       added: ["text-base", "[&amp;_td]:px-5", "[&amp;_td]:py-3", "[&amp;_th]:px-5", "[&amp;_th]:py-3"],
       dropped: ["text-sm", "[&amp;_td]:px-4", "[&amp;_td]:py-2", "[&amp;_th]:px-4", "[&amp;_th]:py-2"],
     });
@@ -78,7 +78,7 @@ describe("Table", () => {
 
   it("writes zebra striping and a pinned header as descendant rules on the table, which is the only place SSR can", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Table label='Projects' zebra pinRows>
             x
@@ -102,7 +102,7 @@ describe("Table", () => {
     const scroll = 'data-slot="table-scroll"';
 
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Table label='Projects' pinRows>
             x
@@ -116,7 +116,7 @@ describe("Table", () => {
 
   it("keeps its own slot token ahead of one handed down through props", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Table label='Projects' data-slot='inherited'>
             x
@@ -133,29 +133,29 @@ describe("Table.Row", () => {
   // `aria-selected` is meaningful inside a `grid`, and a `<tr>` in a plain `<table>` is a `row` in a
   // `table` — no selection model to report it to, so the attribute painted and announced nothing.
   it("paints a selected row without claiming a selection a plain table cannot report", async () => {
-    const selected = attrsOf(await render(<Table.Row selected>r</Table.Row>));
+    const selected = readAttributes(await render(<Table.Row selected>r</Table.Row>));
 
     expect(selected).toEqual({ "data-slot": "table-row", "data-selected": "" });
-    expect(attrsOf(await render(<Table.Row selected={false}>r</Table.Row>))).toEqual({ "data-slot": "table-row" });
-    expect(attrsOf(await render(<Table.Row>r</Table.Row>))).toEqual({ "data-slot": "table-row" });
+    expect(readAttributes(await render(<Table.Row selected={false}>r</Table.Row>))).toEqual({ "data-slot": "table-row" });
+    expect(readAttributes(await render(<Table.Row>r</Table.Row>))).toEqual({ "data-slot": "table-row" });
   });
 
   it("tints a selected row, which is the whole of what the state does", async () => {
     const html = await render(<Table.Row selected>r</Table.Row>);
 
-    expect(variantClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({ added: ["bg-primary-soft"], dropped: [] });
+    expect(diffClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({ added: ["bg-primary-soft"], dropped: [] });
   });
 
   it("paints no hover fill on a toned row in any tone, since the row takes no pointer action", async () => {
     const rows = await Promise.all(TONES.map((tone) => render(<Table.Row tone={tone}>r</Table.Row>)));
-    expect(rows.flatMap((html) => classesOf(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
+    expect(rows.flatMap((html) => readClasses(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
   });
 
   it("paints a toned row in that tone's soft palette and names the tone on the attribute", async () => {
     const html = await render(<Table.Row tone='success'>r</Table.Row>);
 
-    expect(attrOf(html, "data-tone")).toBe("success");
-    expect(variantClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({
+    expect(readAttribute(html, "data-tone")).toBe("success");
+    expect(diffClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({
       added: [
         "[--tone:var(--color-success)]",
         "[--tone-fg:var(--color-success-foreground)]",
@@ -179,7 +179,7 @@ describe("Table.Row", () => {
       </Table.Row>,
     );
 
-    expect(variantClasses(html, await render(<Table.Row tone='success'>r</Table.Row>))).toEqual({
+    expect(diffClasses(html, await render(<Table.Row tone='success'>r</Table.Row>))).toEqual({
       added: ["bg-primary-soft"],
       dropped: ["bg-(--tone-soft)"],
     });
@@ -219,7 +219,7 @@ describe("Table sections", () => {
       </Table.Row>,
     );
 
-    expect(classesOf(html, 'data-slot="table-head"').at(-1)).toBe("w-8");
-    expect(classesOf(html, 'data-slot="table-cell"')).toEqual(["text-end"]);
+    expect(readClasses(html, 'data-slot="table-head"').at(-1)).toBe("w-8");
+    expect(readClasses(html, 'data-slot="table-cell"')).toEqual(["text-end"]);
   });
 });

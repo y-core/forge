@@ -30,7 +30,7 @@
       "rules": ["canon:FORGE_CONSUMPTION.md#3d", "canon:CODE_REVIEW.md#3b"],
       "detector": {
         "kind": "rg",
-        "pattern": "^(?!.*safeRedirectPath\\()(?=.*(?:[Rr]edirect(?:Response)?\\(|\\bLocation['\"]?\\s*[,:])).*searchParams\\.get\\(['\"](?:next|return|returnTo|redirect|redirectTo|url)['\"]\\)",
+        "pattern": "^(?!.*sanitizeRedirectPath\\()(?=.*(?:[Rr]edirect(?:Response)?\\(|\\bLocation['\"]?\\s*[,:])).*searchParams\\.get\\(['\"](?:next|return|returnTo|redirect|redirectTo|url)['\"]\\)",
         "paths": ["src"],
         "pcre": true
       }

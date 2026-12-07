@@ -1,4 +1,4 @@
-import { chunkId } from "../corpus/ident";
+import { deriveChunkId } from "../corpus/ident";
 import type { Kind } from "../types";
 import type { RegisteredRule, RegisterProblem, RuleEntry, RuleMarkerSite, RuleSource } from "./types";
 
@@ -68,7 +68,7 @@ export function buildRegister(
         path: site.path,
         section: site.section,
         line: site.line,
-        chunk: chunkId(site.corpus, site.path, site.section),
+        chunk: deriveChunkId(site.corpus, site.path, site.section),
       },
       declaredIn: source.file,
     });

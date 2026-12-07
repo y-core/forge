@@ -266,10 +266,10 @@ export async function handleContact(c: AppContext): Promise<Response> {
   const config = configStore.get(c.env);
   const formData = await parseFormData(c);
   const parsed = validateContact(formData);
-  if (!parsed.ok) return fragmentResponse(renderValidationErrors(parsed.error), 422);
+  if (!parsed.ok) return createFragmentResponse(renderValidationErrors(parsed.error), 422);
   const sent = await emailService.send(parsed.data, config.services.email);
-  if (!sent.ok) return fragmentResponse(renderError("Something went wrong."), 503);
-  return fragmentResponse(renderSuccess("Message sent."));
+  if (!sent.ok) return createFragmentResponse(renderError("Something went wrong."), 503);
+  return createFragmentResponse(renderSuccess("Message sent."));
 }
 ```
 

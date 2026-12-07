@@ -1,17 +1,17 @@
-import { applyStateAttrs } from "../contracts/state-attrs";
+import { applyStateToElement } from "../contracts/state-attrs";
 import { TAB_SELECTOR, TABLIST_SELECTOR, TABS_MOUNTED_ATTR, TABS_SCOPE } from "../contracts/tabs-contract";
 import { isDisabled, mountRovingFocus } from "./composite";
-import { closestAcross, elementById, eventTarget } from "./dom";
+import { findClosestAcross, findElementInTree, readEventTarget } from "./dom";
 import type { TabsOptions } from "./types";
 
 const TABS_ROOT_SELECTOR = `[data-scope='${TABS_SCOPE}']`;
 
 function tabsIn(list: HTMLElement): HTMLElement[] {
-  return [...list.querySelectorAll<HTMLElement>(TAB_SELECTOR)].filter((tab) => (closestAcross(tab, TABLIST_SELECTOR) ?? list) === list);
+  return [...list.querySelectorAll<HTMLElement>(TAB_SELECTOR)].filter((tab) => (findClosestAcross(tab, TABLIST_SELECTOR) ?? list) === list);
 }
 
 function panelFor(tab: HTMLElement): HTMLElement | null {
-  return elementById(tab, tab.getAttribute("aria-controls") ?? "");
+  return findElementInTree(tab, tab.getAttribute("aria-controls") ?? "");
 }
 
 // `until-found` keeps an unselected panel searchable but leaves it focusable, so it also leaves the tab
@@ -26,11 +26,11 @@ function select(list: HTMLElement, chosen: HTMLElement): void {
   for (const tab of tabsIn(list)) {
     const isChosen = tab === chosen;
     tab.setAttribute("aria-selected", String(isChosen));
-    applyStateAttrs(tab, { selected: isChosen });
+    applyStateToElement(tab, { selected: isChosen });
     const panel = panelFor(tab);
     if (!panel) continue;
     showPanel(panel, tab, isChosen);
-    applyStateAttrs(panel, { selected: isChosen });
+    applyStateToElement(panel, { selected: isChosen });
   }
 }
 
@@ -44,14 +44,14 @@ function alignPanels(list: HTMLElement): void {
 /** Mounts a `Tabs` root and returns a disposer. */
 export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => void {
   const list =
-    [...root.querySelectorAll<HTMLElement>(TABLIST_SELECTOR)].find((l) => (closestAcross(l, TABS_ROOT_SELECTOR) ?? root) === root) ?? root;
+    [...root.querySelectorAll<HTMLElement>(TABLIST_SELECTOR)].find((l) => (findClosestAcross(l, TABS_ROOT_SELECTOR) ?? root) === root) ?? root;
   const vertical = list.getAttribute("aria-orientation") === "vertical";
   const activation = options.activation ?? (root.getAttribute("data-activation") === "manual" ? "manual" : "automatic");
 
   const disposeFocus = mountRovingFocus(list, { items: TAB_SELECTOR, orientation: vertical ? "vertical" : "horizontal", loop: true });
 
   const onActivate = (event: Event) => {
-    const tab = closestAcross(eventTarget(event) as Node | null, TAB_SELECTOR);
+    const tab = findClosestAcross(readEventTarget(event) as Node | null, TAB_SELECTOR);
     if (!tab || !list.contains(tab)) return;
     if (tab.getAttribute("aria-disabled") === "true") return;
     select(list, tab);
@@ -60,7 +60,7 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   // The tab is an `<a href="#panel">` so it works with no script, but once this controller is live
   // the fragment must not be followed: it would push a history entry and scroll the panel into view.
   const onClick = (event: Event) => {
-    const tab = closestAcross(eventTarget(event) as Node | null, TAB_SELECTOR);
+    const tab = findClosestAcross(readEventTarget(event) as Node | null, TAB_SELECTOR);
     if (tab && list.contains(tab)) event.preventDefault();
   };
 
@@ -69,7 +69,7 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   const onKeyDown = (event: Event) => {
     const keyEvent = event as KeyboardEvent;
     if (keyEvent.defaultPrevented || keyEvent.key !== " ") return;
-    const tab = closestAcross(eventTarget(keyEvent) as Node | null, TAB_SELECTOR);
+    const tab = findClosestAcross(readEventTarget(keyEvent) as Node | null, TAB_SELECTOR);
     if (!tab || !list.contains(tab)) return;
     keyEvent.preventDefault();
     onActivate(keyEvent);

@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode, PropsWithChildren } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { FieldDescribedByOptions, FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -79,46 +79,46 @@ export function derivable(name: string | undefined, scope?: string): name is str
 }
 
 /** The control's id, optionally separated from a same-named field by `scope`. */
-export function fieldId(name: string, scope?: string): string {
+export function deriveFieldId(name: string, scope?: string): string {
   return scope !== undefined && !ASCII_WS_ONLY.test(scope) ? `field-${scope}-${name}` : `field-${name}`;
 }
 
 /** The id a control renders under: its own `id`, else the one its field descriptor derives. @internal */
 export function fieldControlId(id: string | undefined, field: FieldDescriptor | undefined): string | undefined {
-  return id ?? (field !== undefined && derivable(field.name, field.scope) ? fieldId(field.name, field.scope) : undefined);
+  return id ?? (field !== undefined && derivable(field.name, field.scope) ? deriveFieldId(field.name, field.scope) : undefined);
 }
 
-/** The id of the field's description, derived from {@link fieldId} so the two always agree. */
-export function fieldDescriptionId(name: string, scope?: string): string {
-  return `${fieldId(name, scope)}-description`;
+/** The id of the field's description, derived from {@link deriveFieldId} so the two always agree. */
+export function deriveFieldDescriptionId(name: string, scope?: string): string {
+  return `${deriveFieldId(name, scope)}-description`;
 }
 
-/** The id of the field's error message, derived from {@link fieldId} so the two always agree. */
-export function fieldErrorId(name: string, scope?: string): string {
-  return `${fieldId(name, scope)}-error`;
+/** The id of the field's error message, derived from {@link deriveFieldId} so the two always agree. */
+export function deriveFieldErrorId(name: string, scope?: string): string {
+  return `${deriveFieldId(name, scope)}-error`;
 }
 
 /** The id of one item in a checkable group, `undefined` when either half cannot be derived. @internal */
 export function fieldItemId(name: string, value: string, scope?: string): string | undefined {
-  return derivable(name, scope) && derivable(value) && !FIELD_MESSAGE_SUFFIXES.has(value) ? `${fieldId(name, scope)}-${value}` : undefined;
+  return derivable(name, scope) && derivable(value) && !FIELD_MESSAGE_SUFFIXES.has(value) ? `${deriveFieldId(name, scope)}-${value}` : undefined;
 }
 
 /** The box a checkable group's item draws, per size — the same square in both groups. @internal */
 export const FIELD_ITEM_SIZE = { sm: "size-3.5", md: "size-4", lg: "size-5" } as const;
 
 /** The `aria-describedby` value for a field, or `undefined` when nothing to point at renders. @public */
-export function fieldDescribedBy(name: string, options: FieldDescribedByOptions = {}): string | undefined {
+export function deriveFieldDescribedBy(name: string, options: FieldDescribedByOptions = {}): string | undefined {
   const named = derivable(name, options.scope);
   return mergeIdRefs(options.existing, [
-    named && options.description ? fieldDescriptionId(name, options.scope) : undefined,
-    named && options.invalid ? fieldErrorId(name, options.scope) : undefined,
+    named && options.description ? deriveFieldDescriptionId(name, options.scope) : undefined,
+    named && options.invalid ? deriveFieldErrorId(name, options.scope) : undefined,
   ]);
 }
 
 /** Merges field descriptor wiring into control props. @public */
-export function fieldControlProps<T extends FieldControlProps>(props: T, field: FieldDescriptor): T {
+export function mergeFieldControlProps<T extends FieldControlProps>(props: T, field: FieldDescriptor): T {
   const invalid = !blankMessage(field.error);
-  const describedBy = fieldDescribedBy(field.name, {
+  const describedBy = deriveFieldDescribedBy(field.name, {
     ...(field.scope !== undefined ? { scope: field.scope } : {}),
     ...(field.description !== undefined ? { description: field.description } : {}),
     invalid,
@@ -155,7 +155,7 @@ export const FieldRoot: FC<PropsWithChildren<FieldProps>> = ({
       disabled={disabled}
       data-slot={slotToken("field", inherited)}
       {...(responsive ? { "data-responsive": "" } : {})}
-      {...stateAttrs({ disabled, invalid, orientation })}
+      {...createStateAttrs({ disabled, invalid, orientation })}
       class={fieldVariants({ orientation, class: cn(responsive && FIELD_RESPONSIVE, cls) })}
       {...props}>
       {children}
@@ -165,7 +165,7 @@ export const FieldRoot: FC<PropsWithChildren<FieldProps>> = ({
 
 /** The state hooks a control emits for its own `invalid` and `busy` props: the `data-` styling hook and the ARIA state beside it. @internal */
 export function fieldStateProps(invalid = false, busy = false): Record<string, string> {
-  return { ...stateAttrs({ invalid, busy }), ...(invalid ? { "aria-invalid": "true" } : {}), ...(busy ? { "aria-busy": "true" } : {}) };
+  return { ...createStateAttrs({ invalid, busy }), ...(invalid ? { "aria-invalid": "true" } : {}), ...(busy ? { "aria-busy": "true" } : {}) };
 }
 
 /** A `<label>` whose `for` is derived from the field's name and scope unless given explicitly. @internal */
@@ -181,7 +181,7 @@ export const FieldLabel: FC<PropsWithChildren<LabelProps & FieldNaming>> = ({
   <label
     data-slot={slotToken("field-label", inherited)}
     class={cn(FIELD_LABEL_CLASSES, cls)}
-    for={htmlFor ?? (derivable(name, scope) ? fieldId(name, scope) : undefined)}
+    for={htmlFor ?? (derivable(name, scope) ? deriveFieldId(name, scope) : undefined)}
     {...props}>
     {children}
   </label>
@@ -197,7 +197,7 @@ export const FieldDescription: FC<PropsWithChildren<DescriptionProps & FieldNami
   "data-slot": inherited,
   ...props
 }) => {
-  const resolvedId = id ?? (derivable(name, scope) ? fieldDescriptionId(name, scope) : undefined);
+  const resolvedId = id ?? (derivable(name, scope) ? deriveFieldDescriptionId(name, scope) : undefined);
   return (
     <p
       data-slot={slotToken("field-description", inherited)}
@@ -224,7 +224,7 @@ export const FieldError: FC<PropsWithChildren<ErrorProps & FieldNaming>> = ({
     return null;
   }
 
-  const resolvedId = id ?? (derivable(name, scope) ? fieldErrorId(name, scope) : undefined);
+  const resolvedId = id ?? (derivable(name, scope) ? deriveFieldErrorId(name, scope) : undefined);
   return (
     <p
       data-slot={slotToken("field-error", inherited)}

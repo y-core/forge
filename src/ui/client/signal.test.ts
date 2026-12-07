@@ -1,7 +1,7 @@
 // oxlint-disable eslint/no-unused-expressions -- a bare `.value` read is how a test registers a dependency inside an effect; the read is the assertion
 import { describe, expect, it } from "bun:test";
 
-import { computed, createSignal, effect, withOwner } from "./signal";
+import { createComputed, createSignal, createEffect, withOwner } from "./signal";
 import type { ReadonlySignal } from "./types";
 
 describe("createSignal", () => {
@@ -20,7 +20,7 @@ describe("createSignal", () => {
 describe("effect", () => {
   it("runs immediately on creation", () => {
     let ran = false;
-    effect(() => {
+    createEffect(() => {
       ran = true;
     });
     expect(ran).toBe(true);
@@ -29,7 +29,7 @@ describe("effect", () => {
   it("re-runs when a tracked signal changes", () => {
     const s = createSignal(0);
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       s.value;
       runs++;
     });
@@ -42,7 +42,7 @@ describe("effect", () => {
     const a = createSignal(0);
     const b = createSignal(0);
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       a.value;
       b.value;
       runs++;
@@ -57,7 +57,7 @@ describe("effect", () => {
   it("dispose stops the effect from re-running", () => {
     const s = createSignal(0);
     let runs = 0;
-    const dispose = effect(() => {
+    const dispose = createEffect(() => {
       s.value;
       runs++;
     });
@@ -69,7 +69,7 @@ describe("effect", () => {
   it("skips re-run when the same value is written (Object.is equality)", () => {
     const s = createSignal("hello");
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       s.value;
       runs++;
     });
@@ -84,7 +84,7 @@ describe("effect", () => {
     const b = createSignal(10);
     let result = 0;
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       runs++;
       result = condition.value ? a.value : b.value;
     });
@@ -108,10 +108,10 @@ describe("effect", () => {
     let innerRuns = 0;
     let disposeInner: (() => void) | null = null;
 
-    effect(() => {
+    createEffect(() => {
       a.value;
       if (disposeInner) disposeInner();
-      disposeInner = effect(() => {
+      disposeInner = createEffect(() => {
         b.value;
         innerRuns++;
       });
@@ -130,22 +130,22 @@ describe("effect", () => {
 describe("computed", () => {
   it("derives a value from a signal", () => {
     const a = createSignal(3);
-    const doubled = computed(() => a.value * 2);
+    const doubled = createComputed(() => a.value * 2);
     expect(doubled.value).toBe(6);
   });
 
   it("updates when its dependency changes", () => {
     const a = createSignal(1);
-    const doubled = computed(() => a.value * 2);
+    const doubled = createComputed(() => a.value * 2);
     a.value = 5;
     expect(doubled.value).toBe(10);
   });
 
   it("does not trigger downstream effects when the computed value is unchanged", () => {
     const a = createSignal(0);
-    const floored = computed(() => Math.floor(a.value));
+    const floored = createComputed(() => Math.floor(a.value));
     let sideEffectRuns = 0;
-    effect(() => {
+    createEffect(() => {
       floored.value;
       sideEffectRuns++;
     });
@@ -159,7 +159,7 @@ describe("computed", () => {
   it("does not evaluate its body until the value is read", () => {
     const a = createSignal(1);
     let evaluations = 0;
-    const doubled = computed(() => {
+    const doubled = createComputed(() => {
       evaluations++;
       return a.value * 2;
     });
@@ -172,17 +172,17 @@ describe("computed", () => {
   });
 
   it("throws on a computed that reads itself rather than overflowing the stack", () => {
-    const self: ReadonlySignal<number> = computed(() => self.value + 1);
+    const self: ReadonlySignal<number> = createComputed(() => self.value + 1);
     expect(() => self.value).toThrow("the graph is cyclic");
   });
 
   it("settles a two-level computed chain through to its reader", () => {
     const a = createSignal(1);
-    const doubled = computed(() => a.value * 2);
-    const plusOne = computed(() => doubled.value + 1);
+    const doubled = createComputed(() => a.value * 2);
+    const plusOne = createComputed(() => doubled.value + 1);
     let observed = 0;
 
-    effect(() => {
+    createEffect(() => {
       observed = plusOne.value;
     });
 
@@ -194,10 +194,10 @@ describe("computed", () => {
   it("never lets a reader observe a value inconsistent with its live sources", () => {
     const x = createSignal(0);
     const y = createSignal(0);
-    const sum = computed(() => x.value + y.value);
+    const sum = createComputed(() => x.value + y.value);
     const observations: Array<{ derived: number; live: number }> = [];
 
-    effect(() => {
+    createEffect(() => {
       observations.push({ derived: sum.value, live: x.value + y.value });
     });
     // Both sources moved by one handler: the shape an eager computed tears on, since it would push a
@@ -211,13 +211,13 @@ describe("computed", () => {
 
   it("re-runs a computed's reader after a flush an unrelated effect abandoned", () => {
     const s = createSignal(0);
-    const tenfold = computed(() => s.value * 10);
+    const tenfold = createComputed(() => s.value * 10);
     let observed = -1;
 
-    effect(() => {
+    createEffect(() => {
       if (s.value === 1) throw new Error("boom");
     });
-    effect(() => {
+    createEffect(() => {
       observed = tenfold.value;
     });
 
@@ -240,18 +240,18 @@ describe("the effects-paint rule", () => {
     const b = createSignal(0);
 
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         b.value = a.value + 1;
       }),
     ).toThrow(WRITE_REFUSED);
   });
 
-  // Never even warned before: `computed` tracked writes as reads, so a deriving function with a side
+  // Never even warned before: `createComputed` tracked writes as reads, so a deriving function with a side
   // effect corrupted the graph silently.
   it("throws when a computed writes a signal", () => {
     const a = createSignal(1);
     const other = createSignal(0);
-    const derived = computed(() => {
+    const derived = createComputed(() => {
       other.value = a.value;
       return a.value * 2;
     });
@@ -267,17 +267,17 @@ describe("the effects-paint rule", () => {
     const leaf = createSignal(0);
 
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         mid.value = root.value + 1;
       }),
     ).toThrow(WRITE_REFUSED);
 
-    effect(() => {
+    createEffect(() => {
       mid.value;
     });
 
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         leaf.value = mid.value;
       }),
     ).toThrow(WRITE_REFUSED);
@@ -285,7 +285,7 @@ describe("the effects-paint rule", () => {
 
   it("allows a computed to derive its own value", () => {
     const a = createSignal(1);
-    const doubled = computed(() => a.value * 2);
+    const doubled = createComputed(() => a.value * 2);
 
     expect(doubled.value).toBe(2);
     a.value = 3;
@@ -294,7 +294,7 @@ describe("the effects-paint rule", () => {
 
   it("allows a write from outside any effect, which is what a handler is", () => {
     const s = createSignal(0);
-    effect(() => {
+    createEffect(() => {
       s.value;
     });
 
@@ -306,7 +306,7 @@ describe("the effects-paint rule", () => {
   it("allows a write from a listener an effect installed", () => {
     const s = createSignal(0);
     const deferred: Array<() => void> = [];
-    effect(() => {
+    createEffect(() => {
       s.value;
       deferred.push(() => {
         s.value = 2;
@@ -322,7 +322,7 @@ describe("the effects-paint rule", () => {
   it("allows a write deferred to a microtask, and it still settles", async () => {
     const source = createSignal(0);
     const target = createSignal(0);
-    effect(() => {
+    createEffect(() => {
       const next = source.value;
       queueMicrotask(() => {
         target.value = next;
@@ -339,25 +339,25 @@ describe("the effects-paint rule", () => {
   it("runs every effect body exactly once per write, across an arbitrary DAG", () => {
     const a = createSignal(1);
     const b = createSignal(2);
-    const sum = computed(() => a.value + b.value);
-    const scaled = computed(() => sum.value * 10);
-    const mixed = computed(() => scaled.value + b.value);
+    const sum = createComputed(() => a.value + b.value);
+    const scaled = createComputed(() => sum.value * 10);
+    const mixed = createComputed(() => scaled.value + b.value);
 
     const runs = { one: 0, two: 0, three: 0, four: 0 };
-    effect(() => {
+    createEffect(() => {
       sum.value;
       runs.one += 1;
     });
-    effect(() => {
+    createEffect(() => {
       scaled.value;
       runs.two += 1;
     });
-    effect(() => {
+    createEffect(() => {
       mixed.value;
       sum.value;
       runs.three += 1;
     });
-    effect(() => {
+    createEffect(() => {
       a.value;
       mixed.value;
       runs.four += 1;
@@ -378,7 +378,7 @@ describe("withOwner", () => {
     const s = createSignal(0);
     let runs = 0;
     const owned = withOwner(() => {
-      effect(() => {
+      createEffect(() => {
         s.value;
         runs++;
       });
@@ -403,7 +403,7 @@ describe("withOwner", () => {
   it("leaves an effect created outside the owner untouched", () => {
     const s = createSignal(0);
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       s.value;
       runs++;
     });
@@ -420,12 +420,12 @@ describe("withOwner", () => {
     let innerRuns = 0;
 
     const outer = withOwner(() => {
-      effect(() => {
+      createEffect(() => {
         outerSignal.value;
         outerRuns++;
       });
       return withOwner(() => {
-        effect(() => {
+        createEffect(() => {
           innerSignal.value;
           innerRuns++;
         });
@@ -446,8 +446,8 @@ describe("withOwner", () => {
     const s = createSignal(0);
     let innerRuns = 0;
     const owned = withOwner(() => {
-      effect(() => {
-        effect(() => {
+      createEffect(() => {
+        createEffect(() => {
           s.value;
           innerRuns++;
         });
@@ -465,9 +465,9 @@ describe("withOwner", () => {
     let innerRuns = 0;
 
     const owned = withOwner(() => {
-      effect(() => {
+      createEffect(() => {
         a.value;
-        effect(() => {
+        createEffect(() => {
           b.value;
           innerRuns++;
         });
@@ -488,7 +488,7 @@ describe("withOwner", () => {
 
     expect(() =>
       withOwner(() => {
-        effect(() => {
+        createEffect(() => {
           s.value;
           runs++;
         });
@@ -507,7 +507,7 @@ describe("withOwner", () => {
 
     expect(() =>
       withOwner(() => {
-        effect(() => {
+        createEffect(() => {
           runs++;
           s.value;
           throw new Error("poison");
@@ -526,11 +526,11 @@ describe("withOwner", () => {
     const s = createSignal(0);
     let runs = 0;
     const owned = withOwner(() => {
-      effect(() => {
+      createEffect(() => {
         s.value;
         runs++;
       });
-      return computed(() => s.value + 1);
+      return createComputed(() => s.value + 1);
     });
     expect(owned.result.value).toBe(1);
     owned.dispose();
@@ -542,7 +542,7 @@ describe("withOwner", () => {
 
   it("collects a computed created inside the callback, freezing it at its last value", () => {
     const a = createSignal(1);
-    const owned = withOwner(() => computed(() => a.value * 2));
+    const owned = withOwner(() => createComputed(() => a.value * 2));
     expect(owned.result.value).toBe(2);
     owned.dispose();
     a.value = 5;
@@ -553,13 +553,13 @@ describe("withOwner", () => {
     const a = createSignal(1);
     let derives = 0;
     const owned = withOwner(() =>
-      computed(() => {
+      createComputed(() => {
         derives++;
         return a.value * 2;
       }),
     );
     let seen = 0;
-    effect(() => {
+    createEffect(() => {
       seen = owned.result.value;
     });
     expect(derives).toBe(1);
@@ -575,7 +575,7 @@ describe("withOwner", () => {
     const a = createSignal(1);
     let derives = 0;
     const owned = withOwner(() =>
-      computed(() => {
+      createComputed(() => {
         derives++;
         return a.value * 2;
       }),
@@ -589,9 +589,9 @@ describe("withOwner", () => {
 
   it("leaves a computed created outside the owner live after the owner is disposed", () => {
     const a = createSignal(1);
-    const doubled = computed(() => a.value * 2);
+    const doubled = createComputed(() => a.value * 2);
     const owned = withOwner(() =>
-      effect(() => {
+      createEffect(() => {
         doubled.value;
       }),
     );
@@ -606,13 +606,13 @@ describe("withOwner", () => {
 describe("batching", () => {
   it("coalesces a fan-out through one computed into exactly one downstream re-run", () => {
     const trigger = createSignal(0);
-    const a = computed(() => trigger.value);
-    const b = computed(() => trigger.value);
-    const c = computed(() => trigger.value);
+    const a = createComputed(() => trigger.value);
+    const b = createComputed(() => trigger.value);
+    const c = createComputed(() => trigger.value);
     let downstreamRuns = 0;
     let observed = 0;
 
-    effect(() => {
+    createEffect(() => {
       observed = a.value + b.value + c.value;
       downstreamRuns++;
     });
@@ -625,12 +625,12 @@ describe("batching", () => {
 
   it("flushes a shared downstream effect once across a chain of computeds", () => {
     const trigger = createSignal(0);
-    const mid = computed(() => trigger.value);
-    const leaf = computed(() => mid.value);
+    const mid = createComputed(() => trigger.value);
+    const leaf = createComputed(() => mid.value);
     let downstreamRuns = 0;
     let observed = "";
 
-    effect(() => {
+    createEffect(() => {
       observed = `${mid.value}/${leaf.value}`;
       downstreamRuns++;
     });
@@ -643,14 +643,14 @@ describe("batching", () => {
 
   it("never shows an effect a half-settled graph, whatever order the readers registered in", () => {
     const trigger = createSignal(0);
-    const mid = computed(() => trigger.value);
-    const leaf = computed(() => mid.value);
+    const mid = createComputed(() => trigger.value);
+    const leaf = createComputed(() => mid.value);
     const seen: string[] = [];
 
-    effect(() => {
+    createEffect(() => {
       seen.push(`early:${mid.value}/${leaf.value}`);
     });
-    effect(() => {
+    createEffect(() => {
       seen.push(`late:${leaf.value}/${mid.value}`);
     });
 
@@ -663,7 +663,7 @@ describe("batching", () => {
     const x = createSignal(0);
 
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         x.value = trigger.value;
       }),
     ).toThrow(WRITE_REFUSED);
@@ -676,11 +676,11 @@ describe("flush queue", () => {
     let laterRuns = 0;
     let disposeLater: (() => void) | null = null;
 
-    effect(() => {
+    createEffect(() => {
       s.value;
       disposeLater?.();
     });
-    disposeLater = effect(() => {
+    disposeLater = createEffect(() => {
       s.value;
       laterRuns++;
     });
@@ -698,14 +698,14 @@ describe("flush queue", () => {
     let behindRuns = 0;
     let otherRuns = 0;
 
-    effect(() => {
+    createEffect(() => {
       if (trigger.value > 0) throw new Error("boom");
     });
-    effect(() => {
+    createEffect(() => {
       trigger.value;
       behindRuns++;
     });
-    effect(() => {
+    createEffect(() => {
       other.value;
       otherRuns++;
     });
@@ -728,12 +728,12 @@ describe("flush queue", () => {
     let tail: ReadonlySignal<number> = head;
     for (let i = 0; i < 150; i += 1) {
       const previous = tail;
-      tail = computed(() => previous.value + 1);
+      tail = createComputed(() => previous.value + 1);
     }
 
     let observed = 0;
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       observed = tail.value;
       runs++;
     });
@@ -748,14 +748,14 @@ describe("flush queue", () => {
   it("refuses a self-writing effect outright, so the run cap is never what catches it", () => {
     const s = createSignal(0);
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         s.value = s.value + 1;
       }),
     ).toThrow(WRITE_REFUSED);
 
     const other = createSignal(0);
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       other.value;
       runs++;
     });
@@ -770,10 +770,10 @@ describe("effect that throws", () => {
     const other = createSignal(0);
     let otherRuns = 0;
 
-    effect(() => {
+    createEffect(() => {
       if (trigger.value > 0) throw new Error("boom");
     });
-    effect(() => {
+    createEffect(() => {
       other.value;
       otherRuns++;
     });
@@ -792,7 +792,7 @@ describe("effect that throws", () => {
   it("does not stay installed as the dependency-tracking target", () => {
     let deadRuns = 0;
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         deadRuns++;
         throw new Error("dead");
       }),
@@ -812,7 +812,7 @@ describe("effect that throws", () => {
     let runs = 0;
 
     expect(() =>
-      effect(() => {
+      createEffect(() => {
         runs++;
         s.value;
         throw new Error("poison");
@@ -835,12 +835,12 @@ describe("diamond dependency", () => {
     // A → b (computed), A → c (computed), b + c → effectD. The branches are derivations rather than
     // writing effects, which is the only shape the effects-paint rule leaves.
     const a = createSignal(0);
-    const b = computed(() => a.value);
-    const c = computed(() => a.value);
+    const b = createComputed(() => a.value);
+    const c = createComputed(() => a.value);
     let dRuns = 0;
     let observed = 0;
 
-    effect(() => {
+    createEffect(() => {
       observed = b.value + c.value;
       dRuns++;
     });
@@ -853,9 +853,9 @@ describe("diamond dependency", () => {
 
   it("does not re-run the reader when a branch re-derives to the same value", () => {
     const a = createSignal(0);
-    const parity = computed(() => a.value % 2);
+    const parity = createComputed(() => a.value % 2);
     let runs = 0;
-    effect(() => {
+    createEffect(() => {
       parity.value;
       runs++;
     });

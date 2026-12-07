@@ -1,12 +1,12 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
-import { nameAttrs } from "../contracts/naming";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createNameAttrs } from "../contracts/naming";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { TOGGLE_GROUP_SCOPE } from "../contracts/toggle-contract";
 import type { ContainerNaming, Orientation } from "../contracts/types";
 import type { Size } from "../contracts/types";
-import { buttonVariants } from "./button";
+import { resolveButtonClasses } from "./button";
 import type { ToggleGroupType } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -54,11 +54,11 @@ const ToggleGroupRoot: FC<PropsWithChildren<ToggleGroupProps>> = ({
   ...rest
 }) => (
   <fieldset
-    {...nameAttrs({ label, labelledby })}
+    {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("toggle-group", inherited)}
     data-scope={TOGGLE_GROUP_SCOPE}
     {...(type === "multiple" ? { "data-multiple": "" } : {})}
-    {...stateAttrs({ orientation })}
+    {...createStateAttrs({ orientation })}
     class={cn(GROUP_BASE, orientation === "vertical" && "flex-col", cls)}
     {...rest}>
     {fillPartProps(children, new Map([[ToggleGroupItem, { type }]]))}
@@ -78,7 +78,7 @@ const ToggleGroupItem: FC<PropsWithChildren<ToggleGroupItemProps>> = ({
 }) => (
   <label
     data-slot='toggle-group-item'
-    class={buttonVariants({ tone: "neutral", appearance: "ghost", size, class: cn(ITEM_BASE, PRESSED_PAINT, cls) })}>
+    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, class: cn(ITEM_BASE, PRESSED_PAINT, cls) })}>
     {/* A radio group is one tab stop with native arrow-key navigation; a checkbox group is not, which
         is why only `type="multiple"` mounts roving focus. */}
     <input

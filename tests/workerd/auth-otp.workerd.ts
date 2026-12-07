@@ -4,7 +4,7 @@ import { createOtpStateStore } from "../../src/auth/stores/otp-state";
 import { createUserStore } from "../../src/auth/stores/users";
 import type { OtpStateStore, UserStore } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
-import { uuidToBytes } from "../../src/storage/db/uuid";
+import { convertUuidToBytes } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
 import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -42,7 +42,7 @@ async function issued(binding: Uint8Array<ArrayBuffer>): Promise<string> {
 async function window(userId: string): Promise<{ attempts: number; window_started_at: number | null; token: string } | null> {
   return db.binding
     .prepare("SELECT attempts, window_started_at, token FROM auth_otp_state JOIN auth_otp_budget USING (user_id) WHERE user_id = ?")
-    .bind(uuidToBytes(userId))
+    .bind(convertUuidToBytes(userId))
     .first();
 }
 
@@ -125,7 +125,7 @@ test.describe("countAttempt", () => {
     const userId = await signedUp(db, OPENED_AT);
     const unbound = await db.binding
       .prepare("INSERT INTO auth_otp_state (user_id, token, issued_at, expires_at) VALUES (?, ?, ?, ?)")
-      .bind(uuidToBytes(userId), CODE.token, CODE.issuedAt, CODE.expiresAt)
+      .bind(convertUuidToBytes(userId), CODE.token, CODE.issuedAt, CODE.expiresAt)
       .run()
       .then(
         () => "written",
@@ -164,7 +164,7 @@ test("claimEmailChange accepts the first claim, refuses one inside the cooldown,
     (
       await db.binding
         .prepare("SELECT email_change_requested_at AS at FROM auth_users WHERE id = ?")
-        .bind(uuidToBytes(userId))
+        .bind(convertUuidToBytes(userId))
         .first<{ at: number | null }>()
     )?.at;
   expect(await users.claimEmailChange(userId, OPENED_AT, cooldownMs)).toEqual({ ok: true, data: true });

@@ -39,7 +39,7 @@ export interface FieldDescriptor {
   disabled?: boolean | undefined;
 }
 
-/** What {@link fieldDescribedBy} needs beyond the field's name. */
+/** What {@link deriveFieldDescribedBy} needs beyond the field's name. */
 export interface FieldDescribedByOptions {
   scope?: string | undefined;
   /** A description element renders for this field. */

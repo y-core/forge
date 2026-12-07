@@ -6,7 +6,7 @@ import { createSecurityEventStore } from "../../src/auth/stores/events";
 import { createUserStore } from "../../src/auth/stores/users";
 import type { AuthSecurityEvent } from "../../src/auth/types";
 import { createD1Client } from "../../src/storage/db/client";
-import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import { openTestD1, type TestD1 } from "../../src/testing/d1/mod";
 
 /** A private real D1 holding `src/auth/schema.sql`, its temporary root removed on dispose. */
@@ -33,7 +33,7 @@ export function tokenHash(): Uint8Array<ArrayBuffer> {
 
 /** A fresh account created at `at`, so a test owns every row it counts. */
 export async function signedUp(db: TestD1, at: number, account: { verifiedAt?: number; isAdmin?: boolean } = {}): Promise<string> {
-  const email = `${uuidv7()}@example.com`;
+  const email = `${generateUuidv7()}@example.com`;
   const created = await createUserStore(createD1Client(db.binding)).create(
     { email, emailKey: email, emailVerifiedAt: account.verifiedAt ?? null, isAdmin: account.isAdmin ?? false },
     at,
@@ -67,14 +67,21 @@ export interface SessionRow {
 export async function insertSession(db: TestD1, row: SessionRow): Promise<void> {
   await db.binding
     .prepare("INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, id, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(row.tokenHash, uuidToBytes(row.userId), row.signedInAt, row.expiresAt, uuidToBytes(row.id ?? uuidv7()), row.lastSeenAt ?? row.signedInAt)
+    .bind(
+      row.tokenHash,
+      convertUuidToBytes(row.userId),
+      row.signedInAt,
+      row.expiresAt,
+      convertUuidToBytes(row.id ?? generateUuidv7()),
+      row.lastSeenAt ?? row.signedInAt,
+    )
     .run();
 }
 
 export async function sessionCount(db: TestD1, userId: string): Promise<number> {
   const row = await db.binding
     .prepare("SELECT count(*) AS n FROM auth_sessions WHERE user_id = ?")
-    .bind(uuidToBytes(userId))
+    .bind(convertUuidToBytes(userId))
     .first<{ n: number }>();
   return row?.n ?? -1;
 }

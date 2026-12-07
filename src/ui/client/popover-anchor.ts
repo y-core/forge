@@ -1,5 +1,5 @@
 import { ANCHOR_X_PROPERTY, ANCHOR_Y_PROPERTY, POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
-import { afterTransitions, ownerDocument, ownerWindow } from "./dom";
+import { registerAfterTransitions, readOwnerDocument, readOwnerWindow } from "./dom";
 import type { OpenPopoverAtOptions } from "./types";
 
 /** Confines `value` to `low..high`, where an inverted range resolves to `high`. @internal */
@@ -53,12 +53,12 @@ function clearClosedPlacement(el: HTMLElement): void {
 function clearPlacementOnClose(event: Event): void {
   if ((event as Event & { newState?: string }).newState !== "closed") return;
   const el = event.currentTarget as HTMLElement;
-  const doc = ownerDocument(el);
+  const doc = readOwnerDocument(el);
   const clearBeforeSwap = () => clearClosedPlacement(el);
   // Deferred past the exit fade, which would otherwise play at the viewport's top-left corner,
   // unless a swap arrives first and would copy the attribute mid-fade.
   doc.addEventListener("htmx:before:swap", clearBeforeSwap, { once: true, capture: true });
-  afterTransitions(el, () => {
+  registerAfterTransitions(el, () => {
     doc.removeEventListener("htmx:before:swap", clearBeforeSwap, { capture: true });
     clearClosedPlacement(el);
   });
@@ -66,7 +66,7 @@ function clearPlacementOnClose(event: Event): void {
 
 /** Shows a native popover with its top-left corner at viewport coordinates `x`, `y`, clamped to keep the panel on screen, and returns a disposer. @public */
 export function openPopoverAt(el: HTMLElement, x: number, y: number, options: OpenPopoverAtOptions = {}): () => void {
-  const win = ownerWindow(el);
+  const win = readOwnerWindow(el);
   const margin = options.margin ?? 0;
   const flip = options.flip ?? false;
 
@@ -107,7 +107,7 @@ export function openPopoverAt(el: HTMLElement, x: number, y: number, options: Op
 
   // Firefox and WebKit light-dismiss on the `pointerup` that ends the opening right-click, so a
   // capture listener on the document shows the panel after that pass, within the same event.
-  const doc = ownerDocument(el);
+  const doc = readOwnerDocument(el);
   doc.addEventListener("pointerup", show, { once: true, capture: true });
 
   const cancel = () => {

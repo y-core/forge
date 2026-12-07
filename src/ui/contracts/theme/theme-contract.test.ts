@@ -2,35 +2,35 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { oklchToPaintedHex, parseOklch } from "../../../tooling/gate/checks/color";
+import { convertOklchToPaintedHex, parseOklch } from "../../../tooling/gate/checks/color";
 import { validateCommentBudget } from "../../../tooling/gate/checks/comment-budget-parse";
 import {
   buildTheme,
   DIALS,
-  dialQuery,
-  lightDark,
-  liveRatios,
+  formatDialQuery,
+  formatLightDark,
+  listLiveRatios,
   matchPreset,
   PRESET_CUSTOM,
   SCHEME_PRESETS,
   SHAPE_PROPERTIES,
-  scaleVars,
-  schemeCss,
-  shapeVars,
+  listScaleVars,
+  formatSchemeCss,
+  listShapeVars,
   splitLightDark,
-  stepProperty,
+  deriveStepProperty,
 } from "./theme-contract";
 import type { DialValues, ScaleFamily } from "./types";
 
 const DEFAULTS = { grayHue: 0, grayChroma: 0, accentHue: 267, accentChroma: 115, radius: 10, radiusField: 10, radiusBox: 16, controlH: 40 };
 
-describe("lightDark", () => {
+describe("formatLightDark", () => {
   it("writes both branches when the modes differ", () => {
-    expect(lightDark("oklch(98.21% 0 0)", "oklch(17.76% 0 0)")).toBe("light-dark(oklch(98.21% 0 0), oklch(17.76% 0 0))");
+    expect(formatLightDark("oklch(98.21% 0 0)", "oklch(17.76% 0 0)")).toBe("light-dark(oklch(98.21% 0 0), oklch(17.76% 0 0))");
   });
 
   it("collapses to the bare value when they agree, since there is nothing to select between", () => {
-    expect(lightDark("#00000000", "#00000000")).toBe("#00000000");
+    expect(formatLightDark("#00000000", "#00000000")).toBe("#00000000");
   });
 });
 
@@ -89,13 +89,13 @@ describe("preset derivation", () => {
   });
 });
 
-describe("scaleVars", () => {
-  const pairs = scaleVars("gray", buildTheme(DEFAULTS).gray);
+describe("listScaleVars", () => {
+  const pairs = listScaleVars("gray", buildTheme(DEFAULTS).gray);
 
   it("declares each of the twelve properties exactly once", () => {
     expect(pairs).toHaveLength(12);
     expect(new Set(pairs.map(([name]) => name)).size).toBe(12);
-    expect(pairs[0]?.[0]).toBe(stepProperty("gray", 0));
+    expect(pairs[0]?.[0]).toBe(deriveStepProperty("gray", 0));
   });
 
   it("writes a solid in the OKLCh the ramp is authored in, both modes in one value", () => {
@@ -103,31 +103,31 @@ describe("scaleVars", () => {
   });
 
   it("writes both branches for the accent solid step, which the two ramps no longer agree on", () => {
-    const accent = scaleVars("accent", buildTheme(DEFAULTS).accent);
+    const accent = listScaleVars("accent", buildTheme(DEFAULTS).accent);
     expect(accent[8]).toEqual(["--accent-9", "light-dark(oklch(52.00% 0.1150 267.0), oklch(50.75% 0.1150 267.0))"]);
   });
 });
 
-describe("liveRatios", () => {
+describe("listLiveRatios", () => {
   // No dial position fails a floor, so the failing branch is only reachable from a theme the
   // customiser cannot produce. Built here rather than swept for, so the branch stays covered.
   it("marks a pair that misses its floor with ✗", () => {
     const theme = buildTheme(DEFAULTS);
     (theme.accent.dark.solid as unknown as string[])[8] = "#fdfdfd";
 
-    const primary = liveRatios(theme).find((row) => row.token === "--primary-foreground" && row.mode === "dark");
+    const primary = listLiveRatios(theme).find((row) => row.token === "--primary-foreground" && row.mode === "dark");
     expect(primary?.text.endsWith("✗")).toBe(true);
     expect(primary?.value).toBeLessThan(primary?.floor ?? 0);
   });
 });
 
-describe("shapeVars", () => {
+describe("listShapeVars", () => {
   it("writes every shape property once, in the order SHAPE_PROPERTIES declares", () => {
-    expect(shapeVars(DEFAULTS).map(([name]) => name)).toEqual([...SHAPE_PROPERTIES]);
+    expect(listShapeVars(DEFAULTS).map(([name]) => name)).toEqual([...SHAPE_PROPERTIES]);
   });
 
   it("puts the two outer control heights 8px either side of the dialled middle one, in rem", () => {
-    expect(shapeVars({ ...DEFAULTS, controlH: 48 }).slice(2)).toEqual([
+    expect(listShapeVars({ ...DEFAULTS, controlH: 48 }).slice(2)).toEqual([
       ["--control-h-sm", "2.5rem"],
       ["--control-h-md", "3rem"],
       ["--control-h-lg", "3.5rem"],
@@ -135,7 +135,7 @@ describe("shapeVars", () => {
   });
 
   it("writes each radius as an offset from --radius, so it follows the corner radius", () => {
-    expect(shapeVars({ radius: 6, radiusField: 4, radiusBox: 12 }).slice(0, 2)).toEqual([
+    expect(listShapeVars({ radius: 6, radiusField: 4, radiusBox: 12 }).slice(0, 2)).toEqual([
       ["--radius-field", "calc(var(--radius) - 0.125rem)"],
       ["--radius-box", "calc(var(--radius) + 0.375rem)"],
     ]);
@@ -145,14 +145,14 @@ describe("shapeVars", () => {
     const base = readFileSync(join(import.meta.dir, "../../assets/css/theme-base.css"), "utf-8");
     const declared = (name: string) => base.match(new RegExp(`^\\s*${name}:\\s*([^;]+);`, "m"))?.[1];
 
-    expect(shapeVars({})).toEqual(SHAPE_PROPERTIES.map((name) => [name, declared(name)]));
+    expect(listShapeVars({})).toEqual(SHAPE_PROPERTIES.map((name) => [name, declared(name)]));
     expect(declared("--radius")).toBe("0.625rem");
   });
 });
 
-describe("schemeCss", () => {
+describe("formatSchemeCss", () => {
   it("emits a file forge's own stylesheet comment budget passes, with the layer waiver still on line 1", () => {
-    const css = schemeCss(buildTheme(DEFAULTS), DEFAULTS);
+    const css = formatSchemeCss(buildTheme(DEFAULTS), DEFAULTS);
 
     expect(validateCommentBudget("theme-custom.css", css)).toEqual([]);
     expect(css.split("\n")[0]?.startsWith("/* modern-css-allow: forge-ui-platform-layer — ")).toBe(true);
@@ -161,12 +161,12 @@ describe("schemeCss", () => {
   it("declares no shape token for color dials alone, or for shape dials at theme-base's values", () => {
     const color = { grayHue: 43, grayChroma: 11, accentHue: 120, accentChroma: 90 };
 
-    for (const dials of [color, DEFAULTS]) expect(schemeCss(buildTheme(dials), dials)).not.toMatch(/--radius|--control-h|Shape/);
+    for (const dials of [color, DEFAULTS]) expect(formatSchemeCss(buildTheme(dials), dials)).not.toMatch(/--radius|--control-h|Shape/);
   });
 
   it("declares the whole shape block, --radius included, once a shape dial moves", () => {
     const dials = { ...DEFAULTS, controlH: 44 };
-    const css = schemeCss(buildTheme(dials), dials);
+    const css = formatSchemeCss(buildTheme(dials), dials);
 
     expect(css.slice(css.indexOf("/* Shape"))).toBe(
       [
@@ -185,15 +185,15 @@ describe("schemeCss", () => {
   });
 });
 
-describe("dialQuery — a dial that is not a finite number", () => {
+describe("formatDialQuery — a dial that is not a finite number", () => {
   it("falls back for a NaN dial rather than writing it into the URL", () => {
     const dials: DialValues = {};
     for (const dial of DIALS) dials[dial.field] = Number.NaN;
 
-    const query = dialQuery(dials);
+    const query = formatDialQuery(dials);
 
     expect(query.includes("NaN")).toBe(false);
-    expect(query).toBe(dialQuery({}));
+    expect(query).toBe(formatDialQuery({}));
   });
 });
 
@@ -209,7 +209,7 @@ describe("buildTheme against what its own scheme file paints", () => {
           const { solid, oklch } = theme[family][mode];
           oklch.forEach((value, step) => {
             const point = parseOklch(value);
-            const painted = point === null ? `unparsed ${value}` : oklchToPaintedHex(point.l, point.c, point.h);
+            const painted = point === null ? `unparsed ${value}` : convertOklchToPaintedHex(point.l, point.c, point.h);
             if (painted !== solid[step])
               found.push(`${family} hue=${hue} chroma=${chroma} ${mode} step ${step + 1}: ${value} paints ${painted}, reported ${solid[step]}`);
           });

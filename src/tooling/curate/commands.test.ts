@@ -18,7 +18,7 @@ import { delimiter, join } from "node:path";
 import { CliError } from "../cli/errors";
 import { execute } from "../cli/execute";
 import type { CaptureResult, CliIO } from "../cli/types";
-import { createCurateCommand, curateTree, listWorkingTree } from "./commands";
+import { createCurateCommand, copyCuratedTree, listWorkingTree } from "./commands";
 import { CURATE_FIXTURE_FEATURES, CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "./curate.fixture";
 import type { CurateRequest, CurateRunner, FeatureManifest } from "./types";
 
@@ -63,7 +63,7 @@ function read(root: string, path: string): string {
 /** Curates into a fresh target that must stay unwritten, and answers the refusal's message once its kind is `invalid-args`. */
 function refused(request: Omit<CurateRequest, "target">): string {
   const target = freshTarget();
-  const error = refusal(() => curateTree({ ...request, target }));
+  const error = refusal(() => copyCuratedTree({ ...request, target }));
   expect(error.kind).toBe("invalid-args");
   expect(existsSync(target)).toBe(false);
   return error.message;
@@ -154,11 +154,11 @@ describe("listWorkingTree()", () => {
   });
 });
 
-describe("curateTree() — a plain copy", () => {
+describe("copyCuratedTree() — a plain copy", () => {
   it("copies every listed file byte for byte when nothing is dropped, and nothing git ignores, deleted or under node_modules", () => {
     const root = repo();
     const target = freshTarget();
-    const report = curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: [] } });
+    const report = copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: [] } });
 
     expect([...report.files].sort()).toEqual(listWorkingTree(root).sort());
     expect(report.dropped).toEqual([]);
@@ -179,7 +179,7 @@ describe("curateTree() — a plain copy", () => {
 
   it("copies the manifest verbatim and reports it kept when nothing is dropped", () => {
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root: repo(CURATE_FIXTURE_MANIFEST),
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -192,10 +192,10 @@ describe("curateTree() — a plain copy", () => {
   });
 });
 
-describe("curateTree() — dropping features", () => {
+describe("copyCuratedTree() — dropping features", () => {
   it("drops one feature's directory, reported without its trailing slash, and keeps the other feature's", () => {
     const target = freshTarget();
-    const report = curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    const report = copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(report.dropped).toEqual(["showcase"]);
     expect(report.directories).toEqual(["src/showcase"]);
@@ -206,7 +206,7 @@ describe("curateTree() — dropping features", () => {
 
   it("leaves out the file a dropped feature owns and removes its script from the middle of package.json's scripts", () => {
     const target = freshTarget();
-    const report = curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
+    const report = copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
 
     expect(report.ownedFiles).toEqual(["config/contact.toml"]);
     expect(report.scripts).toEqual(["contact:send"]);
@@ -219,7 +219,7 @@ describe("curateTree() — dropping features", () => {
 
   it("keeps the file a remaining feature owns, and removes a dropped feature's last script with the comma before it", () => {
     const target = freshTarget();
-    const report = curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    const report = copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(report.ownedFiles).toEqual([]);
     expect(report.scripts).toEqual(["showcase:demo"]);
@@ -231,7 +231,7 @@ describe("curateTree() — dropping features", () => {
 
   it("removes every dropped feature's script, leaving the ones no feature names", () => {
     const target = freshTarget();
-    const report = curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
+    const report = copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
 
     expect(report.scripts).toEqual(["showcase:demo", "contact:send"]);
     expect(read(target, "package.json")).toBe('{\n  "name": "app",\n  "scripts": {\n    "build": "tsc"\n  },\n  "private": true\n}\n');
@@ -245,7 +245,7 @@ describe("curateTree() — dropping features", () => {
       },
     };
     const target = freshTarget();
-    const report = curateTree({ root: repo(), target, config, selection: { drop: ["contact"] } });
+    const report = copyCuratedTree({ root: repo(), target, config, selection: { drop: ["contact"] } });
 
     expect(report.dropped).toEqual(["showcase", "contact"]);
     expect(report.ownedFiles).toEqual(["README.md"]);
@@ -257,8 +257,8 @@ describe("curateTree() — dropping features", () => {
     const plain = freshTarget();
     const dropping = freshTarget();
 
-    curateTree({ root: repo(), target: plain, config, selection: { drop: [] } });
-    const report = curateTree({ root: repo(), target: dropping, config, selection: { drop: ["contact"] } });
+    copyCuratedTree({ root: repo(), target: plain, config, selection: { drop: [] } });
+    const report = copyCuratedTree({ root: repo(), target: dropping, config, selection: { drop: ["contact"] } });
 
     expect(read(plain, "config/app.toml")).toBe(TOML.join("\n"));
     expect(report.ownedFiles).toEqual(["config/app.toml"]);
@@ -268,14 +268,14 @@ describe("curateTree() — dropping features", () => {
 
   it("removes the dropped feature's `//` and `/* */` lines and keeps a line shared with a feature that remains", () => {
     const target = freshTarget();
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(read(target, "src/app.ts")).toBe(lines(APP, [1, 2, 4, 5]));
   });
 
   it("removes the other feature's `//` and `#` lines and keeps the same shared line", () => {
     const target = freshTarget();
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
 
     expect(read(target, "src/app.ts")).toBe(lines(APP, [0, 2, 3, 4, 5]));
     expect(read(target, "config/app.toml")).toBe(lines(TOML, [0, 2]));
@@ -283,27 +283,27 @@ describe("curateTree() — dropping features", () => {
 
   it("removes a shared line once every feature it names is dropped", () => {
     const target = freshTarget();
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
 
     expect(read(target, "src/app.ts")).toBe("export const app = 1;\n");
   });
 
   it("removes a dropped feature's `<!-- -->` region with both its markers", () => {
     const target = freshTarget();
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(read(target, "README.md")).toBe("# app\nStart here.\n");
   });
 
   it("keeps a region whose feature remains, its markers included", () => {
     const target = freshTarget();
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["contact"] } });
 
     expect(read(target, "README.md")).toBe(README.join("\n"));
   });
 
   it("reports each file that lost lines with the count it lost, and the dropped features' directories", () => {
-    const report = curateTree({
+    const report = copyCuratedTree({
       root: repo(),
       target: freshTarget(),
       config: CURATE_FIXTURE_FEATURES,
@@ -321,7 +321,7 @@ describe("curateTree() — dropping features", () => {
 
   it("leaves the source tree untouched", () => {
     const root = repo();
-    curateTree({ root, target: freshTarget(), config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
+    copyCuratedTree({ root, target: freshTarget(), config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "contact"] } });
 
     expect(read(root, "src/app.ts")).toBe(APP.join("\n"));
     expect(read(root, "README.md")).toBe(README.join("\n"));
@@ -330,7 +330,7 @@ describe("curateTree() — dropping features", () => {
 
   it("writes into a target that exists and is empty", () => {
     const target = tracked(mkdtempSync(join(tmpdir(), "forge-curate-empty-")));
-    curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(read(target, "notes.txt")).toBe("untracked, not ignored\n");
   });
@@ -344,7 +344,7 @@ describe("curateTree() — dropping features", () => {
     );
     const target = freshTarget();
     const config = withSeam("src/doc.ts", ["showcase"]);
-    const report = curateTree({ root, target, config, selection: { drop: ["showcase"] } });
+    const report = copyCuratedTree({ root, target, config, selection: { drop: ["showcase"] } });
 
     expect(read(target, "src/doc.ts")).toBe('const doc = "lines ending /* feature:showcase */ go";\n');
     expect(report.seams).toContainEqual({ file: "src/doc.ts", removed: 1 });
@@ -354,7 +354,7 @@ describe("curateTree() — dropping features", () => {
     const root = repo();
     writeFileSync(join(root, "src/both.ts"), "a;\n// feature:showcase,contact:begin\nb;\n// feature:contact,showcase:end\nc;\n", "utf-8");
     const target = freshTarget();
-    curateTree({ root, target, config: withSeam("src/both.ts"), selection: { drop: ["contact", "showcase"] } });
+    copyCuratedTree({ root, target, config: withSeam("src/both.ts"), selection: { drop: ["contact", "showcase"] } });
 
     expect(read(target, "src/both.ts")).toBe("a;\nc;\n");
   });
@@ -370,7 +370,7 @@ describe("curateTree() — dropping features", () => {
       const root = repo();
       writeFileSync(join(root, "src/both.ts"), TWO_FEATURE_REGION, "utf-8");
       const target = freshTarget();
-      curateTree({ root, target, config: withSeam("src/both.ts"), selection: { drop } });
+      copyCuratedTree({ root, target, config: withSeam("src/both.ts"), selection: { drop } });
 
       expect(read(target, "src/both.ts")).toBe(expected);
     });
@@ -386,7 +386,7 @@ describe("curateTree() — dropping features", () => {
       const root = repo();
       writeFileSync(join(root, "src/nested.ts"), NESTED_LINE, "utf-8");
       const target = freshTarget();
-      curateTree({ root, target, config: withSeam("src/nested.ts"), selection: { drop } });
+      copyCuratedTree({ root, target, config: withSeam("src/nested.ts"), selection: { drop } });
 
       expect(read(target, "src/nested.ts")).toBe(expected);
     });
@@ -397,7 +397,7 @@ describe("curateTree() — dropping features", () => {
     const binary = "\0other(); // feature:unknown\n";
     writeFileSync(join(root, "blob.bin"), binary, "utf-8");
     const target = freshTarget();
-    curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(read(target, "blob.bin")).toBe(binary);
   });
@@ -407,7 +407,7 @@ describe("curateTree() — dropping features", () => {
     const bytes = new Uint8Array([0xff, 0xfe, ...new TextEncoder().encode("other(); // feature:unknown\n")]);
     writeFileSync(join(root, "latin.txt"), bytes);
     const target = freshTarget();
-    curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect([...readFileSync(join(target, "latin.txt"))]).toEqual([...bytes]);
   });
@@ -416,17 +416,17 @@ describe("curateTree() — dropping features", () => {
     const root = repo();
     symlinkSync("../README.md", join(root, "src/readme.md"));
     const target = freshTarget();
-    curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
+    copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } });
 
     expect(readlinkSync(join(target, "src/readme.md"))).toBe("../README.md");
   });
 });
 
-describe("curateTree() — the manifest", () => {
+describe("copyCuratedTree() — the manifest", () => {
   it("keeps the manifest while a feature remains, and removes the dropped feature's line from it", () => {
     const root = repo(CURATE_FIXTURE_MANIFEST);
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root,
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -443,7 +443,7 @@ describe("curateTree() — the manifest", () => {
   it("keeps the manifest while a feature remains, and removes the dropped feature's region from it", () => {
     const root = repo(CURATE_FIXTURE_MANIFEST);
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root,
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -459,7 +459,7 @@ describe("curateTree() — the manifest", () => {
   it("leaves the manifest out once every feature is dropped, reports it, and leaves the source's copy as it was", () => {
     const root = repo(CURATE_FIXTURE_MANIFEST);
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root,
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -477,7 +477,7 @@ describe("curateTree() — the manifest", () => {
   it("recognises the manifest by an absolute path inside the root", () => {
     const root = repo(CURATE_FIXTURE_MANIFEST);
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root,
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -492,7 +492,7 @@ describe("curateTree() — the manifest", () => {
   it("leaves out nothing for a manifest outside the root", () => {
     const outside = tracked(mkdtempSync(join(tmpdir(), "forge-curate-manifest-")));
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root: repo(),
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -513,7 +513,7 @@ describe("curateTree() — the manifest", () => {
   });
 });
 
-describe("curateTree() — refusals, each before anything is written", () => {
+describe("copyCuratedTree() — refusals, each before anything is written", () => {
   it("refuses to drop a feature the manifest does not name", () => {
     expect(refused({ root: repo(), config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase", "blog"] } })).toBe(
       "cannot drop unknown feature `blog` — the manifest names `showcase`, `contact`",
@@ -649,7 +649,7 @@ describe("curateTree() — refusals, each before anything is written", () => {
     it(`refuses ${kind} beneath a symbolic link to a directory, writing nothing inside the target or through the link`, () => {
       const { base, root } = linkedParent();
       const target = join(base, "deep/out");
-      const error = refusal(() => curateTree({ root, target, config, selection: { drop: [] } }, () => ["src", "src/worker.ts", "lib/x.ts"]));
+      const error = refusal(() => copyCuratedTree({ root, target, config, selection: { drop: [] } }, () => ["src", "src/worker.ts", "lib/x.ts"]));
 
       expect(error.kind).toBe("invalid-args");
       expect(error.message).toBe("`src/worker.ts` lies under `src`, a symbolic link — forge curate reads and writes only through real directories");
@@ -762,7 +762,7 @@ describe("curateTree() — refusals, each before anything is written", () => {
   it("refuses a target directory that already holds something, and leaves what it holds", () => {
     const target = tracked(mkdtempSync(join(tmpdir(), "forge-curate-full-")));
     writeFileSync(join(target, "keep.txt"), "mine\n", "utf-8");
-    const error = refusal(() => curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }));
+    const error = refusal(() => copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }));
 
     expect(error.kind).toBe("invalid-args");
     expect(error.message).toBe(`${target} is not empty — forge curate writes only into a fresh directory`);
@@ -774,7 +774,7 @@ describe("curateTree() — refusals, each before anything is written", () => {
     const parent = tracked(mkdtempSync(join(tmpdir(), "forge-curate-file-")));
     const target = join(parent, "skeleton");
     writeFileSync(target, "", "utf-8");
-    const error = refusal(() => curateTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }));
+    const error = refusal(() => copyCuratedTree({ root: repo(), target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }));
 
     expect(error.kind).toBe("invalid-args");
     expect(error.message).toBe(`${target} is not a directory`);
@@ -782,7 +782,7 @@ describe("curateTree() — refusals, each before anything is written", () => {
   });
 });
 
-describe("curateTree() — a copy failing partway", () => {
+describe("copyCuratedTree() — a copy failing partway", () => {
   /** The working tree's listing with a FIFO, which cannot be copied, placed between its real files. */
   function withPipe(root: string): (from: string) => string[] {
     spawnSync("mkfifo", [join(root, "pipe")]);
@@ -802,7 +802,7 @@ describe("curateTree() — a copy failing partway", () => {
     const target = freshTarget();
 
     expect(
-      failure(() => curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
+      failure(() => copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
     ).toBe(pipeFailure(target));
     expect(existsSync(target)).toBe(false);
   });
@@ -813,7 +813,7 @@ describe("curateTree() — a copy failing partway", () => {
     const target = join(base, "p1/p2/out");
 
     expect(
-      failure(() => curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
+      failure(() => copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
     ).toBe(pipeFailure(target));
     expect(readdirSync(base)).toEqual([]);
   });
@@ -823,13 +823,13 @@ describe("curateTree() — a copy failing partway", () => {
     const target = tracked(mkdtempSync(join(tmpdir(), "forge-curate-empty-")));
 
     expect(
-      failure(() => curateTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
+      failure(() => copyCuratedTree({ root, target, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } }, withPipe(root))).message,
     ).toBe(pipeFailure(target));
     expect(readdirSync(target)).toEqual([]);
   });
 });
 
-describe("curateTree() — the feature graph", () => {
+describe("copyCuratedTree() — the feature graph", () => {
   const SHOWCASE = CURATE_FIXTURE_FEATURES.features.showcase!;
   const CONTACT = CURATE_FIXTURE_FEATURES.features.contact!;
   const BLOG = { directories: ["src/blog"], seams: [] };
@@ -870,7 +870,7 @@ describe("curateTree() — the feature graph", () => {
   it("drops what requires a dropped feature, its directory and its markers with it, and reports why", () => {
     const target = freshTarget();
     const config = { features: { ...withFeature("contact", { ...CONTACT, requires: ["showcase"] }).features, blog: BLOG } };
-    const report = curateTree({ root: blogRepo(), target, config, selection: { drop: ["showcase"] } });
+    const report = copyCuratedTree({ root: blogRepo(), target, config, selection: { drop: ["showcase"] } });
 
     expect(report.kept).toEqual(["blog"]);
     expect(report.dropped).toEqual(["showcase", "contact"]);
@@ -885,7 +885,7 @@ describe("curateTree() — the feature graph", () => {
   it("keeps what a kept feature requires, drops every other feature, and reports why", () => {
     const target = freshTarget();
     const config = { features: { ...withFeature("showcase", { ...SHOWCASE, requires: ["contact"] }).features, blog: BLOG } };
-    const report = curateTree({ root: blogRepo(), target, config, selection: { keep: ["showcase"] } });
+    const report = copyCuratedTree({ root: blogRepo(), target, config, selection: { keep: ["showcase"] } });
 
     expect(report.kept).toEqual(["showcase", "contact"]);
     expect(report.dropped).toEqual(["blog"]);
@@ -898,7 +898,7 @@ describe("curateTree() — the feature graph", () => {
 
   it("drops every feature and leaves the manifest out when it keeps none", () => {
     const target = freshTarget();
-    const report = curateTree({
+    const report = copyCuratedTree({
       root: repo(CURATE_FIXTURE_MANIFEST),
       target,
       config: CURATE_FIXTURE_FEATURES,
@@ -920,14 +920,14 @@ describe("curateTree() — the feature graph", () => {
     it(`reads a line shared by a feature and the one it requires when --drop is ${drop.join(",")}`, () => {
       const target = freshTarget();
       const config = withFeature("contact", { ...CONTACT, requires: ["showcase"] });
-      curateTree({ root: repo(), target, config, selection: { drop } });
+      copyCuratedTree({ root: repo(), target, config, selection: { drop } });
 
       expect(read(target, "src/app.ts")).toBe(expected);
     });
   }
 });
 
-describe("curateTree() — regeneration", () => {
+describe("copyCuratedTree() — regeneration", () => {
   const SHOWCASE = CURATE_FIXTURE_FEATURES.features.showcase!;
   const CONTACT = CURATE_FIXTURE_FEATURES.features.contact!;
   const COMPOSE: [string, ...string[]] = ["forge", "db", "migrate", "compose"];
@@ -975,7 +975,7 @@ describe("curateTree() — regeneration", () => {
     const root = migrationRepo();
     const target = freshTarget();
     const { run, calls } = composer();
-    const report = curateTree({ root, target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run);
+    const report = copyCuratedTree({ root, target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run);
 
     expect(calls).toEqual([{ argv: COMPOSE, cwd: target, appRoot: target, path: calls[0]!.path, history: [], linked: true }]);
     expect(calls[0]!.path.startsWith(`${join(root, "node_modules", ".bin")}${delimiter}`)).toBe(true);
@@ -995,7 +995,7 @@ describe("curateTree() — regeneration", () => {
     it(`regenerates nothing and copies the history as it is for ${kind}`, () => {
       const target = freshTarget();
       const { run, calls } = composer();
-      const report = curateTree({ root: migrationRepo(), target, config: REGENERATING, selection }, listWorkingTree, run);
+      const report = copyCuratedTree({ root: migrationRepo(), target, config: REGENERATING, selection }, listWorkingTree, run);
 
       expect(calls).toEqual([]);
       expect(report.regenerated).toEqual([]);
@@ -1015,7 +1015,7 @@ describe("curateTree() — regeneration", () => {
       },
     };
     const { run, calls } = composer();
-    const report = curateTree({ root, target: freshTarget(), config, selection: { drop: ["blog"] } }, listWorkingTree, run);
+    const report = copyCuratedTree({ root, target: freshTarget(), config, selection: { drop: ["blog"] } }, listWorkingTree, run);
 
     expect(calls.map((call) => call.argv)).toEqual([["contact-gen", "--fresh"], ["showcase-gen"]]);
     expect(report.regenerated).toEqual(["contact", "showcase"]);
@@ -1027,14 +1027,14 @@ describe("curateTree() — regeneration", () => {
   it("runs the manifest's regeneration once a copy drops every feature, though no kept feature regenerates", () => {
     const { run, calls } = composer();
     const target = freshTarget();
-    const report = curateTree({ root: migrationRepo(), target, config: WITH_MANIFEST_STEP, selection: { keep: [] } }, listWorkingTree, run);
+    const report = copyCuratedTree({ root: migrationRepo(), target, config: WITH_MANIFEST_STEP, selection: { keep: [] } }, listWorkingTree, run);
 
     expect([calls.map((call) => [call.argv, call.cwd, call.linked]), report.regenerated]).toEqual([[[GEN_ENV, target, true]], ["(manifest)"]]);
   });
 
   it("runs the manifest's regeneration after a partial drop, after the kept features' own", () => {
     const { run, calls } = composer();
-    const report = curateTree(
+    const report = copyCuratedTree(
       { root: migrationRepo(), target: freshTarget(), config: WITH_MANIFEST_STEP, selection: { drop: ["contact"] } },
       listWorkingTree,
       run,
@@ -1048,7 +1048,7 @@ describe("curateTree() — regeneration", () => {
 
   it("runs no regeneration, the manifest's included, when the copy drops nothing", () => {
     const { run, calls } = composer();
-    const report = curateTree(
+    const report = copyCuratedTree(
       { root: migrationRepo(), target: freshTarget(), config: WITH_MANIFEST_STEP, selection: { drop: [] } },
       listWorkingTree,
       run,
@@ -1061,7 +1061,7 @@ describe("curateTree() — regeneration", () => {
     const { run, calls } = composer();
     const config: FeatureManifest = { ...CURATE_FIXTURE_FEATURES, regenerate: { remove: ["src/app/env.schema.ts"], run: GEN_ENV } };
     const target = freshTarget();
-    const error = refusal(() => curateTree({ root: repo(), target, config, selection: { drop: ["contact"] } }, listWorkingTree, run));
+    const error = refusal(() => copyCuratedTree({ root: repo(), target, config, selection: { drop: ["contact"] } }, listWorkingTree, run));
 
     expect([error.kind, error.message]).toEqual([
       "invalid-args",
@@ -1074,7 +1074,7 @@ describe("curateTree() — regeneration", () => {
     const { run, calls } = composer();
     const config = withFeature("showcase", { ...SHOWCASE, regenerate: { remove: ["config/migrations/"], run: COMPOSE } });
     const target = freshTarget();
-    const error = refusal(() => curateTree({ root: repo(), target, config, selection: { drop: ["contact"] } }, listWorkingTree, run));
+    const error = refusal(() => copyCuratedTree({ root: repo(), target, config, selection: { drop: ["contact"] } }, listWorkingTree, run));
 
     expect(error.kind).toBe("invalid-args");
     expect(error.message).toBe("feature `showcase` regenerates by removing `config/migrations/`, which names nothing in the working tree");
@@ -1087,7 +1087,7 @@ describe("curateTree() — regeneration", () => {
     rmSync(join(root, "node_modules"), { recursive: true });
     const { run, calls } = composer();
     const target = freshTarget();
-    const error = refusal(() => curateTree({ root, target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run));
+    const error = refusal(() => copyCuratedTree({ root, target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run));
 
     expect(error.kind).toBe("invalid-args");
     expect(error.message).toBe(
@@ -1103,7 +1103,7 @@ describe("curateTree() — regeneration", () => {
     const base = tracked(mkdtempSync(join(tmpdir(), "forge-curate-regen-")));
     const target = join(base, "p1/out");
     const error = refusal(() =>
-      curateTree({ root: migrationRepo(), target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run),
+      copyCuratedTree({ root: migrationRepo(), target, config: REGENERATING, selection: { drop: ["contact"] } }, listWorkingTree, run),
     );
 
     expect(error.kind).toBe("external");
@@ -1113,7 +1113,7 @@ describe("curateTree() — regeneration", () => {
 });
 
 describe("createCurateCommand()", () => {
-  /** A report row, its term padded to the longest term the report prints, as `definitionList` aligns them. */
+  /** A report row, its term padded to the longest term the report prints, as `renderDefinitionList` aligns them. */
   function row(term: string, description: string): string {
     return `  ${term.padEnd("regenerated:".length)} ${description}`;
   }

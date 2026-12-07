@@ -1,13 +1,13 @@
 import { announceToast } from "./announce";
 import { programmaticStop, removeRehomingFocus } from "./dismiss";
-import { asElement, contains, ownerWindow } from "./dom";
+import { convertToElement, hasDescendant, readOwnerWindow } from "./dom";
 
 /** Where focus goes when the toast holding it leaves: a surviving toast's dismiss button, else the region; a fading toast is not surviving. */
 function rehomeTarget(root: HTMLElement): HTMLElement | null {
   const container = root.closest<HTMLElement>("[data-slot~='toast-container']");
   if (!container) return null;
   for (const button of container.querySelectorAll<HTMLElement>("[data-slot~='toast-close']")) {
-    if (!contains(root, button) && !button.closest("[inert]")) return button;
+    if (!hasDescendant(root, button) && !button.closest("[inert]")) return button;
   }
   // The region is not otherwise focusable, so focus has to be let in deliberately: `<body>` announces
   // nothing.
@@ -27,7 +27,7 @@ type PauseReason = "pointer" | "focus" | "hidden";
 export function scheduleToastDismissal(root: HTMLElement, ms: number): () => void {
   // The toast's own realm schedules its own dismissal — a bare `setTimeout` would fire on the
   // top-level window's clock, which an iframe can have torn down underneath it.
-  const win = ownerWindow(root);
+  const win = readOwnerWindow(root);
   const doc = win.document;
   const reasons = new Set<PauseReason>();
   let remaining = ms;
@@ -57,7 +57,7 @@ export function scheduleToastDismissal(root: HTMLElement, ms: number): () => voi
   };
   const onFocusOut = (event: Event) => {
     const next = (event as FocusEvent).relatedTarget as Node | null;
-    if (!next || !contains(root, next)) resume("focus");
+    if (!next || !hasDescendant(root, next)) resume("focus");
   };
 
   const lifetime = new AbortController();
@@ -86,7 +86,7 @@ function toastText(toast: Element): string {
 }
 
 function toastsAt(node: Node): Element[] {
-  const el = asElement(node);
+  const el = convertToElement(node);
   if (!el) return [];
   return el.matches(TOAST_SELECTOR) ? [el] : Array.from(el.querySelectorAll(TOAST_SELECTOR));
 }
@@ -98,7 +98,7 @@ export function mountToastAnnouncements(container: HTMLElement): () => void {
     if (text) announceToast(text, container);
   };
   speak(Array.from(container.querySelectorAll(TOAST_SELECTOR)));
-  const Observer = (ownerWindow(container) as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const Observer = (readOwnerWindow(container) as { MutationObserver?: typeof MutationObserver }).MutationObserver;
   if (typeof Observer !== "function") return () => {};
   const observer = new Observer((records) => speak(records.flatMap((record) => Array.from(record.addedNodes, toastsAt).flat())));
   observer.observe(container, { childList: true, subtree: true });

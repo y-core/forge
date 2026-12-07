@@ -5,7 +5,7 @@ import type { AppContext } from "../../context/types";
 import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { collectExecutionContext } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import {
   checkSchemaHealth,
@@ -24,7 +24,7 @@ const USERS_ROW = { type: "table", name: "users", tbl_name: "users", sql: "CREAT
 
 function db(rows: Record<string, unknown>[] | null, inventory: Record<string, unknown>[] = [USERS_ROW]) {
   const reads: string[] = [];
-  const database = fakeD1(
+  const database = createFakeD1(
     (sql) => {
       reads.push(sql);
       if (sql === RECORDED_FINGERPRINT_SELECT) return rows ?? [];
@@ -62,7 +62,7 @@ function heldOpen(database: D1DatabaseLike) {
 }
 
 function locked() {
-  return fakeD1(() => [], { failOn: () => new Error("D1_ERROR: database is locked") });
+  return createFakeD1(() => [], { failOn: () => new Error("D1_ERROR: database is locked") });
 }
 
 function capturingLogger() {
@@ -115,7 +115,7 @@ describe("checkSchemaHealth()", () => {
   });
 
   it("propagates any error other than a missing migrations table", async () => {
-    const database = fakeD1(() => [], { failOn: () => new Error("D1_ERROR: database is locked") });
+    const database = createFakeD1(() => [], { failOn: () => new Error("D1_ERROR: database is locked") });
     await expect(checkSchemaHealth(database)).rejects.toThrow("D1_ERROR: database is locked");
   });
 });
@@ -153,7 +153,7 @@ describe("createSchemaHealthCheck()", () => {
   it("recovers once a migration repairs the schema, without waiting for the isolate to recycle", async () => {
     const reads: string[] = [];
     let recorded = EMPTY_FINGERPRINT;
-    const database = fakeD1((sql) => {
+    const database = createFakeD1((sql) => {
       reads.push(sql);
       if (sql === RECORDED_FINGERPRINT_SELECT) return [{ fingerprint: recorded }];
       if (sql === INVENTORY_SELECT) return [USERS_ROW];
@@ -174,7 +174,7 @@ describe("createSchemaHealthCheck()", () => {
   it("forgets a rejected probe, so the next request under the same env reads again rather than failing for the isolate's life", async () => {
     const reads: string[] = [];
     let failures = 1;
-    const database = fakeD1(
+    const database = createFakeD1(
       (sql) => {
         reads.push(sql);
         if (sql === RECORDED_FINGERPRINT_SELECT) return [{ fingerprint: USERS_FINGERPRINT }];
@@ -262,7 +262,7 @@ describe("createSchemaHealthMemo()", () => {
   it("reuses a cached mismatch only for a caller that accepts one, and then serves both callers the new read", async () => {
     let recorded = EMPTY_FINGERPRINT;
     const reads: string[] = [];
-    const database = fakeD1((sql) => {
+    const database = createFakeD1((sql) => {
       reads.push(sql);
       return sql === RECORDED_FINGERPRINT_SELECT ? [{ fingerprint: recorded }] : [USERS_ROW];
     });
@@ -328,7 +328,7 @@ describe("createSchemaHealthMemo()", () => {
   it("forgets a lone rejected read, so the next one under the same env reads again", async () => {
     const reads: string[] = [];
     let failures = 1;
-    const database = fakeD1(
+    const database = createFakeD1(
       (sql) => {
         reads.push(sql);
         return sql === RECORDED_FINGERPRINT_SELECT ? [{ fingerprint: USERS_FINGERPRINT }] : [USERS_ROW];
@@ -487,7 +487,7 @@ describe("createSchemaHealthMonitor()", () => {
   it("warns and serves when the read throws", async () => {
     const { logger, records } = capturingLogger();
     const error = new Error("D1_ERROR: database is locked");
-    const res = await app(logger).request("/", {}, { DB: fakeD1(() => [], { failOn: () => error }) });
+    const res = await app(logger).request("/", {}, { DB: createFakeD1(() => [], { failOn: () => error }) });
     expect(res.status).toBe(200);
     expect(records).toEqual([
       { level: "warn", message: "d1.schema.health.failed", data: { thrown: { type: "Error", detail: error.message, stack: error.stack } } },

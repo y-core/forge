@@ -8,7 +8,7 @@ import { execute } from "../../../src/tooling/cli/execute";
 import type { CliIO } from "../../../src/tooling/cli/types";
 import { CLAUDE_ROOT } from "../paths";
 import { MUST_IGNORE } from "../sync/check";
-import { layerTree, syncFiles, syncTrees } from "../sync/sync";
+import { mergeLayeredTree, syncFiles, syncTrees } from "../sync/sync";
 import { createWardenCommands } from "./commands";
 
 const roots: string[] = [];
@@ -73,7 +73,7 @@ async function syncedRepo(kind: "libs" | "apps" = "libs"): Promise<string> {
 /** Every file the corpus would place in a repository, as a repository-relative path. */
 function shipped(kind: "libs" | "apps"): string[] {
   return [
-    ...syncTrees(CLAUDE_ROOT, kind).flatMap(({ tree, from }) => [...layerTree(from, "forge").keys()].map((file) => `${tree}/${file}`)),
+    ...syncTrees(CLAUDE_ROOT, kind).flatMap(({ tree, from }) => [...mergeLayeredTree(from, "forge").keys()].map((file) => `${tree}/${file}`)),
     ...syncFiles(CLAUDE_ROOT).map(({ file }) => file),
   ].sort();
 }

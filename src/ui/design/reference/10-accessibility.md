@@ -64,7 +64,7 @@ import { Alert } from "@y-core/forge/ui/core";
 
 ## 2. ARIA alongside data attributes, never instead of
 
-Forge publishes state twice, on purpose. `stateAttrs` (SSR) and `applyStateAttrs` (browser) write the `data-*` attributes registered in
+Forge publishes state twice, on purpose. `createStateAttrs` (SSR) and `applyStateToElement` (browser) write the `data-*` attributes registered in
 `STATE_ATTRS` — `data-pressed`, `data-selected`, `data-checked`, `data-invalid` and the rest. Those attributes drive **styling and the client
 runtime**.
 The ARIA attribute beside them drives **assistive technology**. Neither substitutes for the other.
@@ -94,10 +94,10 @@ styling and whose announcement disagree.
 <!-- rule:forge-ui-a11y-label-element --> A visible label is reviewable by anyone who can see the page. An `aria-label` is reviewable only by
 someone who reads the source or runs a screen reader. That is why an `aria-label` drifts.
 
-Field id and `aria-describedby` wiring is owned by [`06-forms.md`][forms] — `forge-ui-form-id-helpers` for deriving ids through `fieldId` /
-`fieldDescriptionId` / `fieldErrorId` / `fieldDescribedBy` rather than as literals, and `forge-ui-form-control-props` for passing a `field`
-descriptor. Those rules exist for an accessibility reason: the helpers return `undefined` when nothing that could be described renders. The markup
-therefore never carries a dangling IDREF, which assistive technology treats as an error rather than ignoring.
+Field id and `aria-describedby` wiring is owned by [`06-forms.md`][forms] — `forge-ui-form-id-helpers` for deriving ids through `deriveFieldId` /
+`deriveFieldDescriptionId` / `deriveFieldErrorId` / `deriveFieldDescribedBy` rather than as literals, and `forge-ui-form-control-props` for passing
+a `field` descriptor. Those rules exist for an accessibility reason: the helpers return `undefined` when nothing that could be described renders.
+The markup therefore never carries a dangling IDREF, which assistive technology treats as an error rather than ignoring.
 
 ```tsx
 import { FormField, Input } from "@y-core/forge/ui/core";

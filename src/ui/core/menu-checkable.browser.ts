@@ -89,14 +89,14 @@ test.describe("Menu checkable rows", { tag: "@cross-engine" }, () => {
 
   // A client-built row is the only shape that can be `aria-disabled` — the SSR rows take the native
   // `disabled` — and where `command` would close the menu before a listener forge owns got a say.
-  test("a disabled row built from menuItemAttrs neither flips its state nor closes the menu", async ({ page }) => {
+  test("a disabled row built from createMenuItemAttrs neither flips its state nor closes the menu", async ({ page }) => {
     await open(page);
     await page.evaluate(() => {
       const row = document.createElement("button");
       row.type = "button";
       row.id = "inert";
       row.textContent = "Wrap (unavailable)";
-      const attrs = window.forgeMenuContract.menuItemAttrs({ role: "menuitemcheckbox", disabled: true, closes: "m" });
+      const attrs = window.forgeMenuContract.createMenuItemAttrs({ role: "menuitemcheckbox", disabled: true, closes: "m" });
       for (const [name, value] of Object.entries(attrs)) row.setAttribute(name, value);
       document.querySelector("#m")?.append(row);
     });

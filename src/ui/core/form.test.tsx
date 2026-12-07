@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../form/constants";
-import { attrOf, attrsOf, classesOf, tagOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Form } from "./form";
 
@@ -24,7 +24,7 @@ describe("Form component", () => {
   });
 
   it("defaults to post, which is the method its CSRF protection assumes", async () => {
-    expect(attrsOf(await render(<Form />))).toEqual({ "data-slot": "form", method: "post" });
+    expect(readAttributes(await render(<Form />))).toEqual({ "data-slot": "form", method: "post" });
   });
 
   it("renders the children it was given and nothing around them", async () => {
@@ -40,7 +40,7 @@ describe("Form component", () => {
   });
 
   it("forwards an id and the htmx attributes a caller drives the submit with", async () => {
-    expect(attrsOf(await render(<Form id='contact-form' hx-post='/api/contact' hx-target='#result' />))).toEqual({
+    expect(readAttributes(await render(<Form id='contact-form' hx-post='/api/contact' hx-target='#result' />))).toEqual({
       "data-slot": "form",
       method: "post",
       id: "contact-form",
@@ -50,13 +50,13 @@ describe("Form component", () => {
   });
 
   it("merges the CSRF header into an hx-headers object the caller already wrote", async () => {
-    expect(attrOf(await render(<Form csrfToken='abc123' hx-headers='{"X-Custom":"val"}' />), "hx-headers")).toBe(
+    expect(readAttribute(await render(<Form csrfToken='abc123' hx-headers='{"X-Custom":"val"}' />), "hx-headers")).toBe(
       "{&quot;X-Custom&quot;:&quot;val&quot;,&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}",
     );
   });
 
   it("keeps a non-string header entry, which htmx serialises just as it does a string", async () => {
-    expect(attrOf(await render(<Form csrfToken='abc123' hx-headers='{"X-Retry":3,"X-Live":true}' />), "hx-headers")).toBe(
+    expect(readAttribute(await render(<Form csrfToken='abc123' hx-headers='{"X-Retry":3,"X-Live":true}' />), "hx-headers")).toBe(
       "{&quot;X-Retry&quot;:3,&quot;X-Live&quot;:true,&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}",
     );
   });
@@ -74,17 +74,17 @@ describe("Form component", () => {
       </Form>,
     );
 
-    expect(attrOf(html, "hx-headers")).toBe("js:window.headers");
+    expect(readAttribute(html, "hx-headers")).toBe("js:window.headers");
     expect(bodyOf(html)).toBe('<input name="x">');
   });
 
   // An `hx-delete` request carries no body, so a header name the app renamed is the only token
   // the CSRF policy can read — a mismatch 403s with nothing on the page to explain it.
   it("writes the app's own header name into hx-headers when it renamed one, on its own or merged", async () => {
-    expect(attrOf(await render(<Form csrfToken='abc123' csrfHeader='X-App-Csrf' />), "hx-headers")).toBe(
+    expect(readAttribute(await render(<Form csrfToken='abc123' csrfHeader='X-App-Csrf' />), "hx-headers")).toBe(
       "{&quot;X-App-Csrf&quot;:&quot;abc123&quot;}",
     );
-    expect(attrOf(await render(<Form csrfToken='abc123' csrfHeader='X-App-Csrf' hx-headers='{"X-Custom":"val"}' />), "hx-headers")).toBe(
+    expect(readAttribute(await render(<Form csrfToken='abc123' csrfHeader='X-App-Csrf' hx-headers='{"X-Custom":"val"}' />), "hx-headers")).toBe(
       "{&quot;X-Custom&quot;:&quot;val&quot;,&quot;X-App-Csrf&quot;:&quot;abc123&quot;}",
     );
   });
@@ -96,7 +96,7 @@ describe("Form component", () => {
   });
 
   it("names the CSRF input after the constant the form parser validates", async () => {
-    expect(attrsOf(await render(<Form csrfToken='abc123' />), CSRF_FIELD)).toEqual({
+    expect(readAttributes(await render(<Form csrfToken='abc123' />), CSRF_FIELD)).toEqual({
       "data-slot": "form-csrf",
       type: "hidden",
       name: CSRF_FIELD_DEFAULT,
@@ -105,11 +105,11 @@ describe("Form component", () => {
   });
 
   it("an explicit csrfField overrides the default", async () => {
-    expect(attrOf(await render(<Form csrfToken='abc123' csrfField='authenticity_token' />), "name", CSRF_FIELD)).toBe("authenticity_token");
+    expect(readAttribute(await render(<Form csrfToken='abc123' csrfField='authenticity_token' />), "name", CSRF_FIELD)).toBe("authenticity_token");
   });
 
   it("passes through hx-disable and novalidate, the selector's quotes escaped", async () => {
-    expect(attrsOf(await render(<Form hx-disable="find [data-ref='submit']" novalidate={true} />))).toEqual({
+    expect(readAttributes(await render(<Form hx-disable="find [data-ref='submit']" novalidate={true} />))).toEqual({
       "data-slot": "form",
       method: "post",
       "hx-disable": "find [data-ref=&#39;submit&#39;]",
@@ -126,7 +126,7 @@ describe("Form — method=get", () => {
       </Form>,
     );
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "form", method: "get" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "form", method: "get" });
     expect(bodyOf(html)).toBe('<input name="q">');
   });
 
@@ -135,7 +135,7 @@ describe("Form — method=get", () => {
   });
 
   it("passes htmx attributes through on GET just as it does on POST", async () => {
-    expect(attrsOf(await render(<Form method='get' hx-get='/search' hx-target='#results' />))).toEqual({
+    expect(readAttributes(await render(<Form method='get' hx-get='/search' hx-target='#results' />))).toEqual({
       "data-slot": "form",
       method: "get",
       "hx-get": "/search",
@@ -146,15 +146,15 @@ describe("Form — method=get", () => {
 
 describe("Form — class composition", () => {
   it("emits no class attribute at all when no class is passed", async () => {
-    expect(tagOf(await render(<Form />))).toBe('<form data-slot="form" method="post">');
+    expect(findTag(await render(<Form />))).toBe('<form data-slot="form" method="post">');
   });
 
   it("emits a caller's class verbatim when it holds no conflict", async () => {
-    expect(classesOf(await render(<Form class='p-8' />))).toEqual(["p-8"]);
+    expect(readClasses(await render(<Form class='p-8' />))).toEqual(["p-8"]);
   });
 
   it("resolves a conflict within the caller's own class, proving the prop passes through cn", async () => {
-    expect(classesOf(await render(<Form class='p-4 p-8' />))).toEqual(["p-8"]);
+    expect(readClasses(await render(<Form class='p-4 p-8' />))).toEqual(["p-8"]);
   });
 });
 
@@ -164,7 +164,7 @@ describe("Form — a verb htmx sends its fields in the URL for", () => {
       const html = await render(<Form csrfToken='abc123' {...{ [verb]: "/items/1" }} />);
 
       expect(html).not.toContain(CSRF_FIELD);
-      expect(attrOf(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
+      expect(readAttribute(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
     });
   }
 
@@ -172,7 +172,7 @@ describe("Form — a verb htmx sends its fields in the URL for", () => {
     const html = await render(<Form csrfToken='abc123' csrfHeader='X-App-Csrf' hx-delete='/items/1' />);
 
     expect(html).not.toContain(CSRF_FIELD);
-    expect(attrOf(html, "hx-headers")).toBe("{&quot;X-App-Csrf&quot;:&quot;abc123&quot;}");
+    expect(readAttribute(html, "hx-headers")).toBe("{&quot;X-App-Csrf&quot;:&quot;abc123&quot;}");
   });
 
   for (const [prefix, method] of [
@@ -187,7 +187,7 @@ describe("Form — a verb htmx sends its fields in the URL for", () => {
       const html = await render(<Form csrfToken='abc123' {...{ [`${prefix}action`]: "/items/1", [`${prefix}method`]: method }} />);
 
       expect(html).not.toContain(CSRF_FIELD);
-      expect(attrOf(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
+      expect(readAttribute(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
     });
   }
 
@@ -195,26 +195,26 @@ describe("Form — a verb htmx sends its fields in the URL for", () => {
     const html = await render(<Form method='get' csrfToken='abc123' />);
 
     expect(html).not.toContain(CSRF_FIELD);
-    expect(attrOf(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
+    expect(readAttribute(html, "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}");
   });
 
   it("keeps the hidden token when hx-post sits beside hx-method=delete without hx-action, because the verb attribute wins", async () => {
     const html = await render(<Form csrfToken='abc123' hx-post='/items/1' {...{ "hx-method": "delete" }} />);
-    expect(attrOf(html, "value", CSRF_FIELD)).toBe("abc123");
+    expect(readAttribute(html, "value", CSRF_FIELD)).toBe("abc123");
   });
 
   it("keeps the hidden token when hx-action sets hx-delete aside and the form's own method is post", async () => {
     const html = await render(<Form csrfToken='abc123' method='post' hx-delete='/items/1' {...{ "hx-action": "/items/1" }} />);
-    expect(attrOf(html, "value", CSRF_FIELD)).toBe("abc123");
+    expect(readAttribute(html, "value", CSRF_FIELD)).toBe("abc123");
   });
 
   it("keeps the hidden token on an hx-query form, whose fields travel in the body", async () => {
-    expect(attrOf(await render(<Form csrfToken='abc123' {...{ "hx-query": "/items" }} />), "value", CSRF_FIELD)).toBe("abc123");
+    expect(readAttribute(await render(<Form csrfToken='abc123' {...{ "hx-query": "/items" }} />), "value", CSRF_FIELD)).toBe("abc123");
   });
 
   for (const verb of ["hx-post", "hx-patch"] as const) {
     it(`keeps the hidden token on an ${verb} form, whose fields travel in the body`, async () => {
-      expect(attrOf(await render(<Form csrfToken='abc123' {...{ [verb]: "/items/1" }} />), "value", CSRF_FIELD)).toBe("abc123");
+      expect(readAttribute(await render(<Form csrfToken='abc123' {...{ [verb]: "/items/1" }} />), "value", CSRF_FIELD)).toBe("abc123");
     });
   }
 });

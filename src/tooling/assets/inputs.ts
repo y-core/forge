@@ -5,7 +5,7 @@ import { importClosure } from "./closure";
 import { loadConfig } from "./config";
 import { isCssSourceCovered, readCssDeclaration } from "./css-declaration";
 import { jsBuildOptions, jsBuildShape } from "./js";
-import { safeJoin } from "./paths";
+import { joinWithinBase } from "./paths";
 import { bundler } from "./peers";
 import { SERVICE_WORKER_FILE, serviceWorkerBuildOptions } from "./service-worker";
 import type { EsbuildBuildOptions, ResolvedConfig } from "./types";
@@ -32,7 +32,7 @@ async function jsInputs(config: ResolvedConfig): Promise<string[]> {
     bundleInputs(config.root, "js.bundles", {
       ...jsBuildOptions(jsBuildShape(bundle, undefined)),
       entryPoints: [bundle.entry],
-      outdir: safeJoin(config.paths.publicDir, bundle.outdir),
+      outdir: joinWithinBase(config.paths.publicDir, bundle.outdir),
     }),
   );
   const serviceWorker = config.js.serviceWorker;
@@ -75,7 +75,7 @@ function statedInputs(config: ResolvedConfig): string[] {
 }
 
 /** Every repository file the asset build under `assetConfigPath` reads, relative to `root` and without `node_modules`, matched against the work-tree listing `files`; rejects on an input that does not resolve. @public */
-export async function assetInputs(root: string, assetConfigPath: string, files: readonly string[]): Promise<string[]> {
+export async function listAssetInputs(root: string, assetConfigPath: string, files: readonly string[]): Promise<string[]> {
   const config = await loadConfig({ root, configPath: assetConfigPath });
   const [closure, js, css] = await Promise.all([importClosure(root, [resolve(root, assetConfigPath)]), jsInputs(config), cssInputs(config, files)]);
   const inputs = [...closure, ...js, ...css, ...statedInputs(config)].map((path) => repoRelative(root, path));

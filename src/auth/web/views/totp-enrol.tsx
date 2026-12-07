@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Badge } from "../../../ui/core/badge";
@@ -125,7 +125,7 @@ export const TotpEnrolView: FC<TotpEnrolViewProps> = ({
             csrfToken={csrfToken}
             csrfHeader={csrfHeader}
             class='flex flex-col items-start gap-2'
-            {...hxAttrs({ delete: removePath, target: `#${AUTH_TOTP_ID}`, swap: "outerHTML" })}>
+            {...createHxAttrs({ delete: removePath, target: `#${AUTH_TOTP_ID}`, swap: "outerHTML" })}>
             {mandatory ? (
               <span id={MANDATORY_ID} data-ref='totp-mandatory' class='text-sm text-muted-foreground'>
                 {MANDATORY_REASON}

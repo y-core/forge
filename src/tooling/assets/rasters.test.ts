@@ -80,7 +80,7 @@ describe("buildRasters()", () => {
     });
   });
 
-  it("throws when the destination escapes publicDir (safeJoin guard)", async () => {
+  it("throws when the destination escapes publicDir (joinWithinBase guard)", async () => {
     await stubSharp();
     await withTmp("escape", async ({ tmpDir, publicDir, from }) => {
       mkdirSync(publicDir, { recursive: true });

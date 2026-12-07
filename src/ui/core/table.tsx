@@ -1,13 +1,13 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Size, Tone } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
-import { toneSurface } from "./utils/tone";
+import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type TableProps = JSX.IntrinsicElements["table"] & {
   size?: Size | undefined;
@@ -55,7 +55,7 @@ const TableRoot: FC<TableProps> = ({
     class={cn("overflow-auto rounded-box border-field border-border focus-ring", pinRows && "max-h-[inherit]")}>
     <table
       data-slot={slotToken("table", inherited)}
-      {...presentationAttrs({ size })}
+      {...createPresentationAttrs({ size })}
       class={cn(
         tableBox({ size }),
         zebra && "[&_tbody_tr:nth-child(even):not([data-selected],[data-tone])]:bg-muted/40",
@@ -91,9 +91,14 @@ const TableFooter: FC<JSX.IntrinsicElements["tfoot"]> = ({ class: cls, children,
 const TableRow: FC<TableRowProps> = ({ tone, selected, class: cls, children, "data-slot": inherited, ...rest }) => (
   <tr
     data-slot={slotToken("table-row", inherited)}
-    {...presentationAttrs({ tone })}
-    {...stateAttrs({ selected: selected ?? false })}
-    class={cn("border-b border-border last:border-b-0", tone ? toneSurface({ tone, appearance: "soft" }) : "", selected && "bg-primary-soft", cls)}
+    {...createPresentationAttrs({ tone })}
+    {...createStateAttrs({ selected: selected ?? false })}
+    class={cn(
+      "border-b border-border last:border-b-0",
+      tone ? resolveToneSurfaceClasses({ tone, appearance: "soft" }) : "",
+      selected && "bg-primary-soft",
+      cls,
+    )}
     {...rest}>
     {children}
   </tr>

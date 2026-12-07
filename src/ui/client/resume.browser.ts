@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 
 import { jsx } from "../../render/jsx/jsx-runtime";
 import { render } from "../../testing/render";
-import { scopeAttrs } from "../contracts/scope-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
 import { SCOPE_EVENTS } from "../contracts/scope-events";
 import type { ScopeAttrsProps } from "../contracts/types";
 import { Resumable } from "../server/resumable";
@@ -24,7 +24,11 @@ const HTMX_EXPOSE = { expose: { ...EXPOSE.expose, forgeHtmx: "./ui/client/htmx" 
 /** One scope root with a single `data-on-click` button, rendered through the real SSR components. */
 function scopeMarkup(name: string, action: string, state?: Record<string, unknown>): Promise<string> {
   return render(
-    Resumable({ name, ...(state ? { state } : {}), children: jsx("button", { id: "btn", ...scopeAttrs({ onClick: action }), children: "go" }) }),
+    Resumable({
+      name,
+      ...(state ? { state } : {}),
+      children: jsx("button", { id: "btn", ...createScopeAttrs({ onClick: action }), children: "go" }),
+    }),
   );
 }
 
@@ -113,7 +117,7 @@ test.describe("resume — delegation", () => {
   for (const type of SCOPE_EVENTS) {
     test(`delegates the "${type}" event to its data-on-${type} action`, async ({ page }) => {
       const key = `on${type.charAt(0).toUpperCase()}${type.slice(1)}` as keyof ScopeAttrsProps;
-      const attrs = scopeAttrs({ [key]: "act" } as ScopeAttrsProps);
+      const attrs = createScopeAttrs({ [key]: "act" } as ScopeAttrsProps);
       const html = await render(Resumable({ name: "demo", children: jsx("span", { id: "target", ...attrs, children: "x" }) }));
       await mount(page, html, EXPOSE);
 
@@ -132,7 +136,7 @@ test.describe("resume — delegation", () => {
 
 test.describe("resume — scope resolution", () => {
   test("an action the inner scope does not own bubbles to the enclosing scope", async ({ page }) => {
-    const inner = Resumable({ name: "inner", children: jsx("button", { id: "btn", ...scopeAttrs({ onClick: "act" }), children: "go" }) });
+    const inner = Resumable({ name: "inner", children: jsx("button", { id: "btn", ...createScopeAttrs({ onClick: "act" }), children: "go" }) });
     await mount(page, await render(Resumable({ name: "outer", children: inner })), EXPOSE);
 
     const log = await page.evaluate(() => {
@@ -148,7 +152,7 @@ test.describe("resume — scope resolution", () => {
   });
 
   test("the inner scope wins when it owns the action", async ({ page }) => {
-    const inner = Resumable({ name: "inner", children: jsx("button", { id: "btn", ...scopeAttrs({ onClick: "act" }), children: "go" }) });
+    const inner = Resumable({ name: "inner", children: jsx("button", { id: "btn", ...createScopeAttrs({ onClick: "act" }), children: "go" }) });
     await mount(page, await render(Resumable({ name: "outer", children: inner })), EXPOSE);
 
     const log = await page.evaluate(() => {
@@ -278,7 +282,7 @@ test.describe("resume — the disposer contract", () => {
       window.forgeResume.registerScope("demo", {
         eager: true,
         setup: ({ root, state }) => {
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
         },
@@ -303,7 +307,7 @@ test.describe("resume — the disposer contract", () => {
     const result = await page.evaluate((html) => {
       window.forgeResume.registerScope("demo", {
         setup: ({ root, state }) => {
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
         },
@@ -335,7 +339,7 @@ test.describe("resume — the disposer contract", () => {
       window.forgeResume.registerScope("demo", {
         eager: true,
         setup: ({ root, state }) => {
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
           return () => {
@@ -358,7 +362,7 @@ test.describe("resume — the disposer contract", () => {
       window.forgeResume.registerScope("demo", {
         eager: true,
         setup: ({ root, state }) => {
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
         },
@@ -386,7 +390,7 @@ test.describe("resume — the disposer contract", () => {
           const generation = attempts;
           const n = state.n;
           if (n) abandoned.push(n);
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = `${generation}:${state.n?.value}`;
           });
           if (generation === 1) throw new Error("boom");
@@ -779,7 +783,7 @@ test.describe("resume — an inert element's action never runs", () => {
     const html = await render(
       Resumable({
         name: "demo",
-        children: jsx("button", { id: "btn", "aria-disabled": "true", ...scopeAttrs({ onClick: "act" }), children: "go" }),
+        children: jsx("button", { id: "btn", "aria-disabled": "true", ...createScopeAttrs({ onClick: "act" }), children: "go" }),
       }),
     );
     await mount(page, html, EXPOSE);
@@ -1003,7 +1007,7 @@ test.describe("resume — installing listeners and resuming a tree are two jobs"
       window.forgeResume.registerScope("demo", {
         setup: ({ root, state }) => {
           signal = state.n;
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
         },
@@ -1035,7 +1039,7 @@ test.describe("resume — installing listeners and resuming a tree are two jobs"
       window.forgeResume.registerScope("demo", {
         setup: ({ root, state }) => {
           signal = state.n;
-          window.forgeSignal.effect(() => {
+          window.forgeSignal.createEffect(() => {
             root.dataset.out = String(state.n?.value);
           });
         },

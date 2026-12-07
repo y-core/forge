@@ -11,7 +11,7 @@ import {
   isBoundScriptUrl,
   isHandlerAttr,
   parseBindAttr,
-  safeBindAttrValue,
+  sanitizeBindAttrValue,
   URL_BOUND_ATTRS,
 } from "./bind-contract";
 
@@ -180,7 +180,7 @@ describe("ENUMERATED_BOUND_ATTRS", () => {
   });
 });
 
-describe("safeBindAttrValue", () => {
+describe("sanitizeBindAttrValue", () => {
   // Read from the renderer rather than restated, so an attribute added to one side and not the other
   // fails here instead of leaving the client write weaker than the server write of the same name.
   it("holds exactly the attributes the JSX renderer sanitizes", async () => {
@@ -188,31 +188,31 @@ describe("safeBindAttrValue", () => {
     expect([...URL_BOUND_ATTRS].sort()).toEqual([...URL_ATTRS].sort());
   });
 
-  // The shared table `src/html/escape.test.ts` asserts against `safeUrl`: `ui/contracts` is a leaf
+  // The shared table `src/html/escape.test.ts` asserts against `sanitizeUrl`: `ui/contracts` is a leaf
   // and may not import `html`, so this is what stops this copy of the rule drifting from that one.
   it("applies the shared scheme rule to href for every case in the table", () => {
     for (const { input, expected } of URL_SCHEME_CASES) {
-      expect(safeBindAttrValue("href", input)).toBe(expected);
+      expect(sanitizeBindAttrValue("href", input)).toBe(expected);
     }
   });
 
   it("neutralizes a javascript: scheme on every URL-bound attribute", () => {
     for (const attribute of URL_BOUND_ATTRS) {
-      expect(safeBindAttrValue(attribute, "javascript:alert(1)")).toBe("#");
+      expect(sanitizeBindAttrValue(attribute, "javascript:alert(1)")).toBe("#");
     }
   });
 
   it("neutralizes a javascript: scheme on a mixed-case attribute name", () => {
-    expect(safeBindAttrValue("HREF", "javascript:alert(1)")).toBe("#");
+    expect(sanitizeBindAttrValue("HREF", "javascript:alert(1)")).toBe("#");
   });
 
   it("leaves a non-URL attribute value untouched", () => {
-    expect(safeBindAttrValue("title", "javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(sanitizeBindAttrValue("title", "javascript:alert(1)")).toBe("javascript:alert(1)");
   });
 
   it("leaves every hx-* value untouched — `#` would be a live same-origin request (docs/HTMX.md §7a)", () => {
-    expect(safeBindAttrValue("hx-get", "javascript:alert(1)")).toBe("javascript:alert(1)");
-    expect(safeBindAttrValue("hx-push-url", "javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(sanitizeBindAttrValue("hx-get", "javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(sanitizeBindAttrValue("hx-push-url", "javascript:alert(1)")).toBe("javascript:alert(1)");
   });
 });
 

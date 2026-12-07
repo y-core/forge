@@ -19,7 +19,7 @@ function sorted(names: Set<string>): string[] {
 
 describe("parseBarrelExports() — export star ban", () => {
   it("flags the namespaced `export * as ns from` form", () => {
-    const path = fixture(['export * as patterns from "./patterns";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['export * as patterns from "./patterns";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
 
     expect(parseBarrelExports(path).hasExportStar).toBe(true);
   });
@@ -33,7 +33,7 @@ describe("parseBarrelExports() — export star ban", () => {
   it("leaves a barrel of named exports unflagged", () => {
     const path = fixture(
       [
-        'export { hxAttrs } from "./htmx-attrs";',
+        'export { createHxAttrs } from "./htmx-attrs";',
         'export type { HxAttrs } from "./htmx-attrs";',
         'export { isHxRequest } from "./hx-request";',
         "",
@@ -42,7 +42,7 @@ describe("parseBarrelExports() — export star ban", () => {
     const result = parseBarrelExports(path);
 
     expect(result.hasExportStar).toBe(false);
-    expect(result.values).toEqual(["hxAttrs", "isHxRequest"]);
+    expect(result.values).toEqual(["createHxAttrs", "isHxRequest"]);
     expect(result.hasTypeExports).toBe(true);
   });
 
@@ -53,25 +53,25 @@ describe("parseBarrelExports() — export star ban", () => {
   });
 
   it("leaves a star re-export that is commented out unflagged", () => {
-    const path = fixture(['// export * as patterns from "./patterns";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['// export * as patterns from "./patterns";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
 
     expect(parseBarrelExports(path).hasExportStar).toBe(false);
   });
 
   it("flags the type-only `export type * from` form", () => {
-    const path = fixture(['export type * from "./types";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['export type * from "./types";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
 
     expect(parseBarrelExports(path).hasExportStar).toBe(true);
   });
 
   it("flags the type-only namespaced `export type * as ns from` form", () => {
-    const path = fixture(['export type * as types from "./types";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['export type * as types from "./types";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
 
     expect(parseBarrelExports(path).hasExportStar).toBe(true);
   });
 
   it("leaves a named type re-export unflagged — only the star form is banned", () => {
-    const path = fixture(['export type { HxAttrs, HxRequest } from "./types";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['export type { HxAttrs, HxRequest } from "./types";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
     const result = parseBarrelExports(path);
 
     expect(result.hasExportStar).toBe(false);
@@ -79,7 +79,7 @@ describe("parseBarrelExports() — export star ban", () => {
   });
 
   it("leaves a type-only star re-export that is commented out unflagged", () => {
-    const path = fixture(['// export type * from "./types";', 'export { hxAttrs } from "./htmx-attrs";', ""].join("\n"));
+    const path = fixture(['// export type * from "./types";', 'export { createHxAttrs } from "./htmx-attrs";', ""].join("\n"));
 
     expect(parseBarrelExports(path).hasExportStar).toBe(false);
   });

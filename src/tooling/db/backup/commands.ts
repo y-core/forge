@@ -3,7 +3,7 @@ import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
-import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
+import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import { isRemotePlace } from "../target";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
@@ -206,7 +206,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           detail: `${plan.rows} row(s), ${plan.backedUpBy === null ? "no dump relied on" : `backed up by ${plan.backedUpBy}`}`,
           consequence: "Its local state files are removed and miniflare recreates it empty. Nothing here restores them.",
           yes: run.yes,
-          print: confirmPrinter(run),
+          print: resolveConfirmPrinter(run),
           cancelMessage: "Reset cancelled; the database is unchanged.",
         });
         const outcome = await executeReset(run, plan);
@@ -251,7 +251,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           detail: `${plan.from.name} is kept as it was, as the fallback`,
           consequence: "Once you deploy, every request reads the restored database.",
           yes: run.yes,
-          print: confirmPrinter(run),
+          print: resolveConfirmPrinter(run),
           cancelMessage: "Promotion cancelled; the config is unchanged.",
         });
         executePromotion(run, plan);

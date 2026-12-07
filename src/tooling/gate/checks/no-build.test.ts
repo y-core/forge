@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { typecheckStep } from "../builders";
+import { createTypecheckStep } from "../builders";
 import type { CommandStep } from "../types";
 import { checkNoBuild } from "./no-build";
 
@@ -8,7 +8,7 @@ const row = (label: string, cmd: readonly [string, ...string[]]): CommandStep =>
 
 describe("checkNoBuild()", () => {
   it("passes a table whose rows check the source and build nothing", () => {
-    expect(checkNoBuild([typecheckStep(), row("lint", ["oxlint", "src"])])).toEqual({
+    expect(checkNoBuild([createTypecheckStep(), row("lint", ["oxlint", "src"])])).toEqual({
       ok: true,
       findings: [],
       summary: "2 rows, none of them a build",
@@ -16,7 +16,7 @@ describe("checkNoBuild()", () => {
   });
 
   it("fails a row a builder returns as well as one written out, whatever argument names the build", () => {
-    const built: CommandStep = { ...typecheckStep(), cmd: ["tsc", "-p", "tsconfig.build.json"] };
+    const built: CommandStep = { ...createTypecheckStep(), cmd: ["tsc", "-p", "tsconfig.build.json"] };
     const result = checkNoBuild([built, row("bundle", ["bun", "x", "esbuild", "src/mod.ts"]), row("assets", ["bun", "run", "build:assets"])]);
 
     expect(result.findings.map((finding) => [finding.message, finding.rule])).toEqual([

@@ -25,12 +25,12 @@ import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config
 import { locateWorkerConfig } from "../dev/deploy";
 import { renderTable } from "../table";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, flipSelectorConfig, judgeSecretsConfig } from "./config";
+import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig } from "./config";
 import { loadSecretDeclaration } from "./declaration";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { localSecretPaths, rotateGeneratedSlot } from "./local";
-import { randomSecret } from "./random";
-import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, secretsTargets, writeSecrets } from "./remote";
+import { generateSecret } from "./random";
+import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, resolveSecretsTargets, writeSecrets } from "./remote";
 import { describeLocalSecretsProblem } from "./set";
 import { BUILD_DEPLOY_STEP } from "./status";
 import type {
@@ -131,7 +131,7 @@ async function readRootFlip(
     samples.push(samples.length === 0 ? { ...sample.data, selector: current } : sample.data);
     if (sample.data.selector !== current) break;
   }
-  return ok(selectorFlip(samples as [SelectorSample, ...SelectorSample[]]));
+  return ok(findSelectorFlip(samples as [SelectorSample, ...SelectorSample[]]));
 }
 
 /** The selector each root's serving deployment binds and when it last changed, read from Cloudflare's deployment history and never a secret value. @internal */
@@ -166,7 +166,7 @@ export async function readDeployedRoots(
 }
 
 /** When the selector of `samples[0]`, the serving deployment, last changed, walking its history newest first. @public */
-export function selectorFlip(samples: readonly [SelectorSample, ...SelectorSample[]]): SelectorFlip {
+export function findSelectorFlip(samples: readonly [SelectorSample, ...SelectorSample[]]): SelectorFlip {
   const [first, ...rest] = samples;
   let oldest = first;
   for (const sample of rest) {
@@ -178,7 +178,7 @@ export function selectorFlip(samples: readonly [SelectorSample, ...SelectorSampl
 }
 
 /** How long the active slot has been live at `now`: exact from a known flip, else a lower bound from the oldest readable deployment, since a history showing no flip may be cut short. @public */
-export function rootAge(flip: SelectorFlip, now: number): RootAge {
+export function computeRootAge(flip: SelectorFlip, now: number): RootAge {
   return { ms: now - Date.parse(flip.kind === "never" ? flip.since : flip.at), lowerBound: flip.kind !== "flipped" };
 }
 
@@ -204,7 +204,7 @@ function datedFlip(flip: SelectorFlip): DatedFlip {
 function ttlVerdict(guard: Extract<RootGuard, { kind: "ttl" }>, readFlip: SelectorFlip, now: number, force: boolean): GuardVerdict {
   const flip = datedFlip(readFlip);
   const wait = Math.max(...guard.ttlMs);
-  const age = rootAge(flip, now);
+  const age = computeRootAge(flip, now);
   if (age.ms >= wait) {
     return {
       kind: "ttl",
@@ -248,12 +248,12 @@ function assertionVerdict(guard: AssertionGuard, scriptName: string, readFlip: S
 
 function atRestUntil(definition: RootSecretDefinition): string {
   return definition.domain === "auth"
-    ? "`authKeysRetirable` answers true in that Worker; `purgeStaleTotpSecrets` bounds the wait"
-    : "the app's `atRestKeyId` sweep finds no row under the inactive key in that Worker";
+    ? "`checkAuthKeysRetirable` answers true in that Worker; `purgeStaleTotpSecrets` bounds the wait"
+    : "the app's `deriveAtRestKeyId` sweep finds no row under the inactive key in that Worker";
 }
 
 /** Each declared guard's verdict for rotating `root` on `scriptName`, judged against the deployed flip; `force` waives an unmet `ttl` and nothing else. @public */
-export function judgeRootGuards(input: {
+export function assessRootGuards(input: {
   readonly root: string;
   readonly definition: RootSecretDefinition;
   readonly scriptName: string;
@@ -351,7 +351,7 @@ function declaredRoot(name: string, definitions: SecretDefinitions): RootSecretD
 }
 
 function resolveTarget(config: WranglerConfig, flags: RotateFlags): SecretsTarget {
-  const targets = secretsTargets(config, flags.env ?? null);
+  const targets = resolveSecretsTargets(config, flags.env ?? null);
   const target = targets.ok ? targets.data[0] : undefined;
   return target ?? refuse(`\`${flags.env}\` is not an environment the wrangler config declares`);
 }
@@ -379,7 +379,7 @@ function refuseCommittedProblems(
   target: SecretsTarget,
   keepSelectors: boolean,
 ): void {
-  const problems = judgeSecretsConfig(config, definitions).filter(
+  const problems = assessSecretsConfig(config, definitions).filter(
     (problem) =>
       problem.prefix === target.prefix && roots.some((root) => concernsRoot(problem, root)) && !(keepSelectors && problem.kind === "bad-selector"),
   );
@@ -458,13 +458,13 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
     );
   }
   const now = deps.now?.() ?? Date.now();
-  const verdicts = judgeRootGuards({ root: name, definition, scriptName: target.scriptName, flip: state.flip, now, force: flags.force });
+  const verdicts = assessRootGuards({ root: name, definition, scriptName: target.scriptName, flip: state.flip, now, force: flags.force });
   refuseUnmetGuards(name, verdicts);
   const to = other(state.selector);
   const slot = `${name}_${to}`;
   const selector = selectorOf(name);
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [target.prefix], selector, to));
-  const written = await writeSecrets(client, auth.accountId, target, { [slot]: randomSecret() }, { draft: false });
+  const written = await writeSecrets(client, auth.accountId, target, { [slot]: generateSecret() }, { draft: false });
   if (!written.ok) {
     const detail = describeSecretsWriteFailure(written.error, target);
     const message = mayHaveLanded(written.error)
@@ -552,7 +552,7 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
     const state = deployed.get(root) as DeployedRootState;
     const committed = committedSelector(loaded.config, target.prefix, root);
     const pending = committed !== state.selector;
-    const age = rootAge(state.flip, now);
+    const age = computeRootAge(state.flip, now);
     const maxAge = (definitions[root] as RootSecretDefinition).maxAgeMs ?? SECRET_ROOT_MAX_AGE_MS;
     const late = age.ms > maxAge;
     overdue ||= late;

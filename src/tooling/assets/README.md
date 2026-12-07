@@ -73,11 +73,11 @@ names its own directory. `icons.outDir` works the same way.
 
 **`fonts.subsets` and `fonts.emit` build the faces a PDF embeds.** [Choosing fonts][pdf-fonts] in the `render/pdf` README teaches both.
 
-**A `define` value may be deferred to the build environment.** Write a literal for a constant that never varies, `env("NAME")` for a string read at
-`loadConfig` time, and `flag("NAME")` for a boolean — `"true"` or `"1"` is `true`, anything else is `false`:
+**A `define` value may be deferred to the build environment.** Write a literal for a constant that never varies, `createBuildEnvRef("NAME")` for a
+string read at `loadConfig` time, and `createBuildFlagRef("NAME")` for a boolean — `"true"` or `"1"` is `true`, anything else is `false`:
 
 ```ts
-import { defineAssetsConfig, env, flag } from "@y-core/forge/tooling/assets";
+import { createBuildEnvRef, createBuildFlagRef, defineAssetsConfig } from "@y-core/forge/tooling/assets";
 
 export default defineAssetsConfig({
   js: {
@@ -87,14 +87,14 @@ export default defineAssetsConfig({
         outdir: "js",
         format: "esm",
         splitting: true,
-        define: { "import.meta.env.DEBUG": flag("DEBUG"), "import.meta.env.API_URL": env("API_URL") },
+        define: { "import.meta.env.DEBUG": createBuildFlagRef("DEBUG"), "import.meta.env.API_URL": createBuildEnvRef("API_URL") },
       },
     ],
   },
 });
 ```
 
-An unset `env()` variable substitutes `undefined` rather than failing, so a bundle can branch on its absence.
+An unset `createBuildEnvRef()` variable substitutes `undefined` rather than failing, so a bundle can branch on its absence.
 
 A bundle's own `minify` overrides `--minify` for that bundle's code; content hashing still follows the build-wide flag.
 
@@ -248,19 +248,19 @@ changes only when a human edits the list:
 
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
-import { forgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
+import { listForgeUiSpriteSources } from "@y-core/forge/ui/assets/build";
 
 export default defineAssetsConfig({
   sprites: {
     ui: {
       target: "sprites/ui.svg",
-      sources: [...forgeUiSpriteSources(), { path: "src/assets/svg/", files: ["arrow-right.svg", { key: "x", file: "close.svg" }] }],
+      sources: [...listForgeUiSpriteSources(), { path: "src/assets/svg/", files: ["arrow-right.svg", { key: "x", file: "close.svg" }] }],
     },
   },
 });
 ```
 
-**Spread `forgeUiSpriteSources()` first in any group your forge components draw from.** It returns absolute paths to every forge UI glyph, so a
+**Spread `listForgeUiSpriteSources()` first in any group your forge components draw from.** It returns absolute paths to every forge UI glyph, so a
 forge upgrade that adds icons never requires editing a hand-written `node_modules/` path — see [src/ui/README.md][ui-readme].
 
 A bare filename takes its basename as the symbol key; a `{ key, file }` pair names the key itself. The symbol id is `<prefix><key>`, where `prefix`
@@ -290,7 +290,7 @@ Each source SVG is normalized on the way in, so an icon set authored at mixed or
 
 Sanitization is an allowlist: it keeps only what an icon draws with and drops every element and attribute it does not know, so `script`,
 `foreignObject`, `on*` handlers and an external `href` never reach the sprite. What it writes is always well-formed XML, so one bad icon cannot
-break a standalone sprite. The allowlists are `sanitizeSVG`'s, in `src/ui/assets/build/svg-symbols.ts`.
+break a standalone sprite. The allowlists are `sanitizeSpriteSvg`'s, in `src/ui/assets/build/svg-symbols.ts`.
 
 The kept references decide what an icon can point at. An `href` or `xlink:href` stays only when it names a `#fragment`, so a `use` that points
 at another file loses its `href`. A `url()` in any attribute stays only when it names a `#fragment` too.
@@ -463,14 +463,15 @@ await buildAll(config, { minify: true, assetsPath: "src/generated/assets.ts" });
 ```
 
 `root` is required. `configPath` resolves against `root`, and an omitted `configPath` is `config/assets.config.ts`. `env` is the source that
-`env()` and `flag()` read; it defaults to an empty record rather than to `process.env`, so a caller states what the build may see.
+`createBuildEnvRef()` and `createBuildFlagRef()` read; it defaults to an empty record rather than to `process.env`, so a caller states what the
+build may see.
 
 **The paths the config reads from come back absolute, except a mark's and a font subset's `from`.** The mark build resolves its `from` against
 `root`; a font subset's `from` is read as written, so a relative one resolves against the working directory. A CSS `input`, a bundle `entry`, a copy
 or raster `from`, and a local sprite or cursor source are resolved against `root`, so a build run from a subdirectory reads the tree `--root` names
-rather than its own working directory; an already-absolute path — what `forgeUiSpriteSources()` returns — and a remote sprite source are left alone.
-The directories `paths.sourceDir`, `paths.publicDir`, `icons.outDir` and `site.outDir` come back absolute too. An output path inside the asset tree
-— a CSS `output`, a bundle `outdir`, a raster or mark `to` — stays relative to `publicDir`.
+rather than its own working directory; an already-absolute path — what `listForgeUiSpriteSources()` returns — and a remote sprite source are left
+alone. The directories `paths.sourceDir`, `paths.publicDir`, `icons.outDir` and `site.outDir` come back absolute too. An output path inside the
+asset tree — a CSS `output`, a bundle `outdir`, a raster or mark `to` — stays relative to `publicDir`.
 
 Each stage is also exported on its own, taking its own slice of the config rather than the whole config
 ([`ASSET_PIPELINE.md`][ap-2a] §2a). `createAssetsCommands` returns the `forge assets` subtree, for registering inside a CLI of your own.
@@ -529,9 +530,9 @@ what they do, and the error names the config key that demanded the package, the 
 [forge-assets] icons.outputs asks for a rasterized PNG, which needs the optional peer "sharp". Install it: bun add -d sharp
 ```
 
-**Output paths are contained; local source paths are not.** `safeJoin` throws when a config-supplied output path resolves outside the asset root,
-while a local read is deliberately unrestricted. **A remote read is not**: the build refuses a font `url` or a remote sprite source that is not
-`https://` or pins no full SHA-256, and it re-verifies a cached copy against that digest on every build.
+**Output paths are contained; local source paths are not.** `joinWithinBase` throws when a config-supplied output path resolves outside the asset
+root, while a local read is deliberately unrestricted. **A remote read is not**: the build refuses a font `url` or a remote sprite source that is
+not `https://` or pins no full SHA-256, and it re-verifies a cached copy against that digest on every build.
 
 ---
 
@@ -540,7 +541,7 @@ while a local read is deliberately unrestricted. **A remote read is not**: the b
 - [`@y-core/forge/assets`][assets-readme] — the two request-time lookups the generated module calls, and the only asset code a Worker may import
 - [`@y-core/forge/tooling/cli`][cli-readme] — the command framework `createAssetsCommands` builds on
 - [`@y-core/forge/render/pdf`][pdf-fonts] — the font subsets and emitted faces that `fonts.subsets` and `fonts.emit` build
-- [`src/ui/README.md`][ui-readme] — `forgeUiSpriteSources`, `buildCursors` and the rest of the compute half this namespace orchestrates
+- [`src/ui/README.md`][ui-readme] — `listForgeUiSpriteSources`, `buildCursors` and the rest of the compute half this namespace orchestrates
 - [`ASSET_PIPELINE.md`][ap-1] §1, §2 and §4 — the rulings behind the config, the pipeline and the generated module
 
 [ap-1]: ../../../docs/ASSET_PIPELINE.md#1-declaring-the-assets-config

@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Badge } from "../../../ui/core/badge";
@@ -54,7 +54,7 @@ const STATE_BADGE: Readonly<Record<AuthFactorRow["state"], { readonly tone: "suc
 /** The control that fetches the panel, replacing itself with what comes back. @public */
 export const AuthFactorsTrigger: FC<AuthFactorsTriggerProps> = ({ loadPath, label, class: cls }) => (
   <Button asChild tone='neutral' appearance='outline' size='sm' class={cn("self-start", cls)}>
-    <a href={loadPath} data-ref='factors-trigger' {...hxAttrs({ get: loadPath, swap: "outerHTML" })}>
+    <a href={loadPath} data-ref='factors-trigger' {...createHxAttrs({ get: loadPath, swap: "outerHTML" })}>
       {label ?? "Show factors"}
     </a>
   </Button>
@@ -193,7 +193,7 @@ export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
             action={reset.path}
             csrfToken={reset.csrfToken}
             csrfHeader={reset.csrfHeader}
-            {...hxAttrs({ post: reset.path, confirm: RESET_CONFIRM })}
+            {...createHxAttrs({ post: reset.path, confirm: RESET_CONFIRM })}
             class='flex flex-col gap-2'>
             <p class='max-w-prose text-sm text-pretty text-muted-foreground'>{RESET_NOTE}</p>
             <Button type='submit' tone='destructive' class='self-start' data-ref='factors-reset'>

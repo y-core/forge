@@ -1,4 +1,4 @@
-import { DEFAULT_BACKUP_PREFIX, latestD1Backup } from "../../../storage/backup/list";
+import { DEFAULT_BACKUP_PREFIX, findLatestD1Backup } from "../../../storage/backup/list";
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import type { BackupBucket, D1BackupSidecar } from "../../../storage/backup/types";
 import { readDeployment } from "../../cf/config/environment";
@@ -96,7 +96,7 @@ export async function readLocalDump(run: DbRunContext, source: DumpSource, key: 
     }
     return sidecar;
   }
-  const latest = await latestD1Backup(bucket, { databaseId: source.databaseId, prefix: source.prefix });
+  const latest = await findLatestD1Backup(bucket, { databaseId: source.databaseId, prefix: source.prefix });
   const sidecar = latest === null ? null : await readD1Backup(bucket, latest.key);
   if (sidecar === null) {
     throw new CliError("invalid-args", `no complete dump of ${run.home.database} under ${where(source)} — run \`forge db backup\` first`);

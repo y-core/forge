@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
-import { hxAttrs } from "../../render/htmx/htmx-attrs";
-import { oobSwap, SWAP } from "../../render/htmx/htmx-patterns";
+import { createHxAttrs } from "../../render/htmx/htmx-attrs";
+import { createOobSwapAttrs, SWAP } from "../../render/htmx/htmx-patterns";
 import type { FC } from "../../render/jsx/types";
 import { ANNOUNCE_FAILURE_ATTR } from "../../ui/contracts/announcer-contract";
 import type { Tone } from "../../ui/contracts/types";
@@ -81,7 +81,7 @@ interface LogFilterBarProps {
 export const LogFilterBar: FC<LogFilterBarProps> = ({ level, q, targetId, formAction, icon }) => (
   <form
     class='flex flex-wrap items-end gap-2 sm:flex-nowrap'
-    {...hxAttrs({
+    {...createHxAttrs({
       get: formAction,
       target: `#${targetId}`,
       swap: SWAP.outerHtml,
@@ -183,7 +183,7 @@ export const LogLoadMoreRow: FC<LogLoadMoreRowProps> = ({ cursor, complete, load
           tone='neutral'
           appearance='ghost'
           size='sm'
-          {...hxAttrs({
+          {...createHxAttrs({
             get: nextPageHref(loadMoreAction, cursor, level, q),
             target: `#${LOG_TBODY_ID}`,
             swap: SWAP.beforeEnd,
@@ -228,7 +228,7 @@ const LogRowPair: FC<{ row: LogRow; loadMoreAction: string }> = ({ row, loadMore
             size='sm'
             aria-expanded='false'
             aria-controls={detailId}
-            {...hxAttrs({
+            {...createHxAttrs({
               get: `${loadMoreAction}?detail=${encodeURIComponent(row.key)}`,
               target: `#${detailId}`,
               swap: SWAP.outerHtml,
@@ -295,7 +295,7 @@ const LogEmptyRow: FC<{ level?: string | undefined; q?: string | undefined; clea
               tone='neutral'
               appearance='outline'
               size='sm'
-              {...hxAttrs({
+              {...createHxAttrs({
                 get: clearAction,
                 target: `#${LOG_TBODY_ID}`,
                 swap: SWAP.outerHtml,
@@ -323,7 +323,7 @@ const LogErrorRow: FC<{ level?: string | undefined; q?: string | undefined; retr
           tone='neutral'
           appearance='outline'
           size='sm'
-          {...hxAttrs({
+          {...createHxAttrs({
             get: filteredHref(retryAction, level, q),
             target: `#${LOG_TBODY_ID}`,
             swap: SWAP.outerHtml,
@@ -348,7 +348,7 @@ export const LogAppendFragment: FC<{ data: LogViewerLoaderData }> = ({ data }) =
       level={data.level}
       q={data.q}
       failed={data.failed}
-      {...oobSwap({ selector: `#${LOG_LOAD_MORE_ID}` })}
+      {...createOobSwapAttrs({ selector: `#${LOG_LOAD_MORE_ID}` })}
     />
   </>
 );

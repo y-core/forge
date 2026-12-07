@@ -1,65 +1,72 @@
 import { describe, expect, it } from "bun:test";
 
 import { ContentDisposition } from "./headers";
-import { createRedirectResponse, fragmentResponse, htmlResponse, jsonResponse, pdfResponse, problemResponse } from "./response";
+import {
+  createRedirectResponse,
+  createFragmentResponse,
+  createHtmlResponse,
+  createJsonResponse,
+  createPdfResponse,
+  problemResponse,
+} from "./response";
 
-describe("htmlResponse", () => {
+describe("createHtmlResponse", () => {
   it("defaults to status 200", () => {
-    const res = htmlResponse("<p>hello</p>");
+    const res = createHtmlResponse("<p>hello</p>");
     expect(res.status).toBe(200);
   });
 
   it("sets content-type to text/html; charset=utf-8 (normalized, even without a headers arg)", () => {
-    const res = htmlResponse("<p>hello</p>");
+    const res = createHtmlResponse("<p>hello</p>");
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
   it("accepts a custom status code", () => {
-    const res = htmlResponse("<p>not found</p>", 404);
+    const res = createHtmlResponse("<p>not found</p>", 404);
     expect(res.status).toBe(404);
   });
 
   it("passes the HTML body through unchanged", async () => {
-    const res = htmlResponse("<h1>Title</h1>");
+    const res = createHtmlResponse("<h1>Title</h1>");
     expect(await res.text()).toBe("<!DOCTYPE html><h1>Title</h1>");
   });
 
   it("prepends a leading <!DOCTYPE html> for full pages", async () => {
-    const body = await htmlResponse("<html></html>").text();
+    const body = await createHtmlResponse("<html></html>").text();
     expect(body.startsWith("<!DOCTYPE html>")).toBe(true);
   });
 
   it("does not double-prefix a body that already carries a DOCTYPE", async () => {
-    expect(await htmlResponse("<!DOCTYPE html><html></html>").text()).toBe("<!DOCTYPE html><html></html>");
+    expect(await createHtmlResponse("<!DOCTYPE html><html></html>").text()).toBe("<!DOCTYPE html><html></html>");
   });
 
   it("treats a lowercase doctype as already present", async () => {
-    expect(await htmlResponse("<!doctype html><html></html>").text()).toBe("<!doctype html><html></html>");
+    expect(await createHtmlResponse("<!doctype html><html></html>").text()).toBe("<!doctype html><html></html>");
   });
 
   it("tolerates leading whitespace before the doctype", async () => {
-    expect(await htmlResponse("\n  <!DOCTYPE html><html></html>").text()).toBe("\n  <!DOCTYPE html><html></html>");
+    expect(await createHtmlResponse("\n  <!DOCTYPE html><html></html>").text()).toBe("\n  <!DOCTYPE html><html></html>");
   });
 });
 
-describe("fragmentResponse", () => {
+describe("createFragmentResponse", () => {
   it("defaults to status 200", () => {
-    const res = fragmentResponse("<div>x</div>");
+    const res = createFragmentResponse("<div>x</div>");
     expect(res.status).toBe(200);
   });
 
   it("sets content-type to text/html; charset=utf-8 (lowercase)", () => {
-    const res = fragmentResponse("<div>x</div>");
+    const res = createFragmentResponse("<div>x</div>");
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
   it("passes the body through with no <!DOCTYPE html> prepended", async () => {
-    const res = fragmentResponse("<div>x</div>");
+    const res = createFragmentResponse("<div>x</div>");
     expect(await res.text()).toBe("<div>x</div>");
   });
 
   it("accepts a custom status code", () => {
-    const res = fragmentResponse("<div>error</div>", 422);
+    const res = createFragmentResponse("<div>error</div>", 422);
     expect(res.status).toBe(422);
   });
 });
@@ -102,72 +109,72 @@ describe("createRedirectResponse", () => {
   });
 });
 
-describe("fragmentResponse — content-type is fixed", () => {
+describe("createFragmentResponse — content-type is fixed", () => {
   it("throws when a caller supplies a lowercase content-type key", () => {
-    expect(() => fragmentResponse("<div>ok</div>", 200, { "content-type": "application/json" })).toThrow(
-      "fragmentResponse: content-type is fixed for HTML responses — remove it from headers",
+    expect(() => createFragmentResponse("<div>ok</div>", 200, { "content-type": "application/json" })).toThrow(
+      "createFragmentResponse: content-type is fixed for HTML responses — remove it from headers",
     );
   });
 
   it("throws when a caller supplies a mixed-case Content-Type key", () => {
-    expect(() => fragmentResponse("<div>ok</div>", 200, { "Content-Type": "application/json" })).toThrow(
-      "fragmentResponse: content-type is fixed for HTML responses — remove it from headers",
+    expect(() => createFragmentResponse("<div>ok</div>", 200, { "Content-Type": "application/json" })).toThrow(
+      "createFragmentResponse: content-type is fixed for HTML responses — remove it from headers",
     );
   });
 });
 
-describe("htmlResponse — content-type is fixed", () => {
+describe("createHtmlResponse — content-type is fixed", () => {
   it("throws when a caller supplies a lowercase content-type key", () => {
-    expect(() => htmlResponse("<p>ok</p>", 200, { "content-type": "application/json" })).toThrow(
-      "htmlResponse: content-type is fixed for HTML responses — remove it from headers",
+    expect(() => createHtmlResponse("<p>ok</p>", 200, { "content-type": "application/json" })).toThrow(
+      "createHtmlResponse: content-type is fixed for HTML responses — remove it from headers",
     );
   });
 
   it("throws when a caller supplies a mixed-case Content-Type key", () => {
-    expect(() => htmlResponse("<p>ok</p>", 200, { "Content-Type": "application/json" })).toThrow(
-      "htmlResponse: content-type is fixed for HTML responses — remove it from headers",
+    expect(() => createHtmlResponse("<p>ok</p>", 200, { "Content-Type": "application/json" })).toThrow(
+      "createHtmlResponse: content-type is fixed for HTML responses — remove it from headers",
     );
   });
 });
 
-describe("jsonResponse", () => {
+describe("createJsonResponse", () => {
   it("defaults to status 200 and the JSON content type", () => {
-    const res = jsonResponse({ ok: true });
+    const res = createJsonResponse({ ok: true });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 
   it("serialises the body with JSON.stringify", async () => {
-    expect(await jsonResponse({ id: 7, name: "aurora" }).text()).toBe('{"id":7,"name":"aurora"}');
+    expect(await createJsonResponse({ id: 7, name: "aurora" }).text()).toBe('{"id":7,"name":"aurora"}');
   });
 
   it("serialises a bare array, string and null", async () => {
-    expect(await jsonResponse([1, 2]).text()).toBe("[1,2]");
-    expect(await jsonResponse("hello").text()).toBe('"hello"');
-    expect(await jsonResponse(null).text()).toBe("null");
+    expect(await createJsonResponse([1, 2]).text()).toBe("[1,2]");
+    expect(await createJsonResponse("hello").text()).toBe('"hello"');
+    expect(await createJsonResponse(null).text()).toBe("null");
   });
 
   it("honours an explicit status", () => {
-    expect(jsonResponse({ error: "nope" }, 422).status).toBe(422);
+    expect(createJsonResponse({ error: "nope" }, 422).status).toBe(422);
   });
 
   it("merges caller headers alongside the fixed content type", () => {
-    const res = jsonResponse({}, 200, { "cache-control": "no-store" });
+    const res = createJsonResponse({}, 200, { "cache-control": "no-store" });
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 });
 
-describe("jsonResponse — content-type is fixed", () => {
+describe("createJsonResponse — content-type is fixed", () => {
   it("throws on a lowercase caller-supplied content-type", () => {
-    expect(() => jsonResponse({}, 200, { "content-type": "text/html" })).toThrow(
-      "jsonResponse: content-type is fixed for JSON responses — remove it from headers",
+    expect(() => createJsonResponse({}, 200, { "content-type": "text/html" })).toThrow(
+      "createJsonResponse: content-type is fixed for JSON responses — remove it from headers",
     );
   });
 
   it("throws on any casing of a caller-supplied content-type", () => {
-    expect(() => jsonResponse({}, 200, { "Content-Type": "text/html" })).toThrow(
-      "jsonResponse: content-type is fixed for JSON responses — remove it from headers",
+    expect(() => createJsonResponse({}, 200, { "Content-Type": "text/html" })).toThrow(
+      "createJsonResponse: content-type is fixed for JSON responses — remove it from headers",
     );
   });
 });
@@ -192,40 +199,40 @@ describe("problemResponse", () => {
   });
 });
 
-describe("pdfResponse", () => {
+describe("createPdfResponse", () => {
   const BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
 
   it("sets the PDF content type and returns the bytes unchanged", async () => {
-    const res = pdfResponse(BYTES);
+    const res = createPdfResponse(BYTES);
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(BYTES);
   });
 
   it("defaults to 200 and honours an explicit status", () => {
-    expect(pdfResponse(BYTES).status).toBe(200);
-    expect(pdfResponse(BYTES, 201).status).toBe(201);
+    expect(createPdfResponse(BYTES).status).toBe(200);
+    expect(createPdfResponse(BYTES, 201).status).toBe(201);
   });
 
   it("carries a ContentDisposition through headers rather than an option of its own", () => {
     const disposition = new ContentDisposition({ type: "attachment", filename: "declaration.pdf" }).toString();
-    const res = pdfResponse(BYTES, 200, { "content-disposition": disposition });
+    const res = createPdfResponse(BYTES, 200, { "content-disposition": disposition });
     expect(res.headers.get("content-disposition")).toBe("attachment; filename=declaration.pdf");
     expect(res.headers.get("content-type")).toBe("application/pdf");
   });
 });
 
-describe("pdfResponse — content-type is fixed", () => {
+describe("createPdfResponse — content-type is fixed", () => {
   const BYTES = new Uint8Array([0x25]);
 
   it("throws on a lowercase caller-supplied content-type", () => {
-    expect(() => pdfResponse(BYTES, 200, { "content-type": "text/html" })).toThrow(
-      "pdfResponse: content-type is fixed for PDF responses — remove it from headers",
+    expect(() => createPdfResponse(BYTES, 200, { "content-type": "text/html" })).toThrow(
+      "createPdfResponse: content-type is fixed for PDF responses — remove it from headers",
     );
   });
 
   it("throws on any casing of a caller-supplied content-type", () => {
-    expect(() => pdfResponse(BYTES, 200, { "Content-Type": "text/html" })).toThrow(
-      "pdfResponse: content-type is fixed for PDF responses — remove it from headers",
+    expect(() => createPdfResponse(BYTES, 200, { "Content-Type": "text/html" })).toThrow(
+      "createPdfResponse: content-type is fixed for PDF responses — remove it from headers",
     );
   });
 });

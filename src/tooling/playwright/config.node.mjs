@@ -143,7 +143,7 @@ function parseHeaders(raw) {
   if (!valid) throw new Error("PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values");
   return parsed;
 }
-function playwrightServers(env) {
+function readPlaywrightServers(env) {
   if (!env["PW_TEST_CONNECT_WS_ENDPOINT"]) {
     throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");
   }
@@ -158,20 +158,20 @@ function playwrightServers(env) {
   const compat = { wsEndpoint, ...exposeNetwork ? { exposeNetwork } : {}, ...headers ? { headers: parseHeaders(headers) } : {} };
   return { maxClients, compat };
 }
-function chromiumProject(use = {}, fields = {}) {
+function createChromiumProject(use = {}, fields = {}) {
   return { name: PROJECTS.chromium, ...fields, use: { ...devices["Desktop Chrome"], channel: "chromium", ...use } };
 }
-function crossEngineProjects(compat, use = {}, fields = {}) {
+function createCrossEngineProjects(compat, use = {}, fields = {}) {
   if (compat === void 0) return [];
   return [
     { name: PROJECTS.firefox, ...fields, use: { ...devices["Desktop Firefox"], ...use, connectOptions: compat } },
     { name: PROJECTS.webkit, ...fields, use: { ...devices["Desktop Safari"], ...use, connectOptions: compat } }
   ];
 }
-function workerdProject(fields = {}) {
+function createWorkerdProject(fields = {}) {
   return { name: PROJECTS.workerd, testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false, ...fields };
 }
-function runsOnlyWorkerd(argv) {
+function isWorkerdOnlyRun(argv) {
   const named = argv.flatMap((arg, index) => {
     if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
     return arg === "--project" ? [argv[index + 1] ?? ""] : [];
@@ -187,10 +187,10 @@ function readTestServer(root = process.cwd()) {
 }
 export {
   PROJECTS,
-  chromiumProject,
-  crossEngineProjects,
-  playwrightServers,
-  readTestServer,
-  runsOnlyWorkerd,
-  workerdProject
+  createChromiumProject,
+  createCrossEngineProjects,
+  createWorkerdProject,
+  isWorkerdOnlyRun,
+  readPlaywrightServers,
+  readTestServer
 };

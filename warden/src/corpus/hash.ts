@@ -1,5 +1,5 @@
 /** FNV-1a over the UTF-16 code units of `text`, as eight hex digits. @public */
-export function fnv1a(text: string): string {
+export function hashFnv1a(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i) & 0xff;

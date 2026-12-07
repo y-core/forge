@@ -2,21 +2,21 @@ import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { forgeUiSpriteSources } from "./glyph-sources";
+import { listForgeUiSpriteSources } from "./glyph-sources";
 
-describe("forgeUiSpriteSources", () => {
+describe("listForgeUiSpriteSources", () => {
   it("returns two sources", () => {
-    expect(forgeUiSpriteSources()).toHaveLength(2);
+    expect(listForgeUiSpriteSources()).toHaveLength(2);
   });
 
   it("source paths exist on disk", () => {
-    for (const source of forgeUiSpriteSources()) {
+    for (const source of listForgeUiSpriteSources()) {
       expect(existsSync(source.path)).toBe(true);
     }
   });
 
   it("core source has the expected files", () => {
-    const sources = forgeUiSpriteSources();
+    const sources = listForgeUiSpriteSources();
     expect(sources[0]?.files).toEqual([
       "spinner.svg",
       "chevron-down.svg",
@@ -31,12 +31,12 @@ describe("forgeUiSpriteSources", () => {
   });
 
   it("theme source has the expected files", () => {
-    const sources = forgeUiSpriteSources();
+    const sources = listForgeUiSpriteSources();
     expect(sources[1]?.files).toEqual(["sun.svg", "moon.svg", "monitor.svg"]);
   });
 
   it("every named glyph has a real svg file on disk", () => {
-    for (const source of forgeUiSpriteSources()) {
+    for (const source of listForgeUiSpriteSources()) {
       for (const entry of source.files) {
         const filename = typeof entry === "string" ? entry : entry.file;
         expect(existsSync(join(source.path, filename))).toBe(true);

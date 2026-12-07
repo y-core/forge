@@ -3,17 +3,17 @@ import { describe, expect, it } from "bun:test";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import { createNonceStore } from "./nonces";
 
 const TTL = 900;
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rowsWritten: (sql: string, params: unknown[]) => number = () => 1, options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(() => [], { rowsWritten, ...options });
+  const db = createFakeD1(() => [], { rowsWritten, ...options });
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 

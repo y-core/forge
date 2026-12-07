@@ -41,8 +41,8 @@ instant, so a listing sorts by age without reading anything. It carries the Time
 
 **The sidecar is written after the dump, and its presence is what makes the dump complete.** R2 fixes an object's custom metadata when the object
 is written, and the checksums are only known once the dump has passed through. So the facts go in `<same name>.json`, beside the dump. A dump with
-no sidecar is a run that never finished: `listD1Backups` marks it incomplete, and `latestD1Backup`, a restore, `reset` and `--rehearse` each pass
-over it or refuse it. What the sidecar holds is `D1BackupSidecar` in `src/storage/backup/types.ts`.
+no sidecar is a run that never finished: `listD1Backups` marks it incomplete, and `findLatestD1Backup`, a restore, `reset` and `--rehearse` each
+pass over it or refuse it. What the sidecar holds is `D1BackupSidecar` in `src/storage/backup/types.ts`.
 
 **The size, md5 and sha256 are computed as the dump passes through to R2.** A download that stalls fails the run. A dump whose measured size is
 zero, or differs from the length the download announced, is deleted from the bucket before the run fails, so it never sits there looking whole.
@@ -189,7 +189,7 @@ is held to the sidecar as a restore is (§4b), and the dump shall have been take
 
 ## 6. What an app may expose over HTTP
 
-**An app may expose reading, and only reading.** `storage/backup` ships `listD1Backups`, `latestD1Backup` and `readD1Backup`, and an app may
+**An app may expose reading, and only reading.** `storage/backup` ships `listD1Backups`, `findLatestD1Backup` and `readD1Backup`, and an app may
 mount them behind its admin guard ([`AUTH_MOUNTING.md`][am-2] §2). None of them changes anything, so a listing page or a health check that alerts
 on a stale dump is safe to serve.
 

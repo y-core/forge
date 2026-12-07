@@ -7,7 +7,7 @@ import MARKDOWN from "../../../config/markdown";
 import { checkMarkdown } from "../../../src/tooling/gate/checks/markdown";
 import { WARDEN_ROOT } from "../paths";
 import type { SyncPlan, SyncTree } from "../types";
-import { layerTree, mergeOverlay, render, sync, syncFiles, syncPlan, syncTrees, walk, writeTree } from "./sync";
+import { mergeLayeredTree, mergeOverlay, render, sync, syncFiles, syncPlan, syncTrees, walk, writeTree } from "./sync";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -141,7 +141,7 @@ describe("mergeOverlay()", () => {
   }
 });
 
-describe("layerTree()", () => {
+describe("mergeLayeredTree()", () => {
   it("layers sources in order, renders the slug, and merges an overlay into the body an earlier source holds", () => {
     const shared = tree(
       { "cc-dev.md": "{{slot:intro}}\nLedger /mcp/{{repo}}\n", "cc-tester.md": "tester", "nested/b.md": "b" },
@@ -152,7 +152,7 @@ describe("layerTree()", () => {
       "warden-layer-kind-",
     );
 
-    expect(Object.fromEntries(layerTree([shared, kind], "starter"))).toEqual({
+    expect(Object.fromEntries(mergeLayeredTree([shared, kind], "starter"))).toEqual({
       "cc-dev.md": "For starter apps.\nLedger /mcp/starter\n",
       "cc-tester.md": "tester",
       [join("nested", "b.md")]: "kind b",
@@ -163,8 +163,8 @@ describe("layerTree()", () => {
     const orphan = tree({ "cc-dev.overlay.md": "" }, "warden-layer-orphan-");
     const unfilled = tree({ "cc-dev.md": "{{slot:intro}}\n" }, "warden-layer-unfilled-");
 
-    expect(() => layerTree([orphan], "forge")).toThrow("overlays cc-dev.md, which no earlier source holds");
-    expect(() => layerTree([unfilled], "forge")).toThrow("cc-dev.md has no overlay filling {{slot:intro}}");
+    expect(() => mergeLayeredTree([orphan], "forge")).toThrow("overlays cc-dev.md, which no earlier source holds");
+    expect(() => mergeLayeredTree([unfilled], "forge")).toThrow("cc-dev.md has no overlay filling {{slot:intro}}");
   });
 });
 
@@ -240,7 +240,10 @@ describe("sync()", () => {
 describe("the shipped agent definitions", () => {
   // What a repository of each kind receives, merged — the overlays mean no source file is a whole agent on its own.
   const agents = (["apps", "libs"] as const).flatMap((kind) =>
-    [...layerTree(syncTrees(join(WARDEN_ROOT, "claude"), kind)[0]?.from ?? [], "forge")].map(([file, text]) => ({ name: `${kind}/${file}`, text })),
+    [...mergeLayeredTree(syncTrees(join(WARDEN_ROOT, "claude"), kind)[0]?.from ?? [], "forge")].map(([file, text]) => ({
+      name: `${kind}/${file}`,
+      text,
+    })),
   );
 
   it("are merged for both kinds, every slot filled", () => {
@@ -275,7 +278,7 @@ describe("the shipped agent definitions", () => {
     for (const kind of ["apps", "libs"] as const) {
       const root = mkdtempSync(join(tmpdir(), `warden-agents-markdown-${kind}-`));
       roots.push(root);
-      writeTree(root, layerTree(syncTrees(join(WARDEN_ROOT, "claude"), kind)[0]?.from ?? [], "forge"));
+      writeTree(root, mergeLayeredTree(syncTrees(join(WARDEN_ROOT, "claude"), kind)[0]?.from ?? [], "forge"));
 
       const result = checkMarkdown({ root, sources: ["."], rules: MARKDOWN.rules });
       expect([kind, result.findings.map((finding) => `${finding.file}:${finding.line} ${finding.message}`)]).toEqual([kind, []]);
@@ -296,7 +299,7 @@ describe("the shipped agents and skills, after warden's MCP server was removed",
   // Merged per kind, so an overlay that brings a removed name back is caught as well as a shared source.
   const synced = (["apps", "libs"] as const).flatMap((kind) =>
     syncTrees(claude, kind).flatMap(({ tree: target, from }) =>
-      [...layerTree(from, "forge")].map(([file, text]) => ({ name: `${kind}/${target}/${file}`, text })),
+      [...mergeLayeredTree(from, "forge")].map(([file, text]) => ({ name: `${kind}/${target}/${file}`, text })),
     ),
   );
   const enabled: string[] = JSON.parse(readFileSync(join(claude, "settings.json"), "utf-8")).enabledMcpjsonServers;
@@ -356,7 +359,7 @@ describe("the shipped session skills", () => {
   });
 
   it("render the repository's own checkout into cc-reviewer, which reviews in place", () => {
-    const text = layerTree(syncTrees(join(WARDEN_ROOT, "claude"), "libs")[0]?.from ?? [], "cornellaw").get("cc-reviewer.md") ?? "";
+    const text = mergeLayeredTree(syncTrees(join(WARDEN_ROOT, "claude"), "libs")[0]?.from ?? [], "cornellaw").get("cc-reviewer.md") ?? "";
     expect([text.includes("`/src/cornellaw`"), text.includes("/src/forge"), text.includes("~/work/")]).toEqual([true, false, false]);
   });
 

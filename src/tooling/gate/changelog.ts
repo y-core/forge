@@ -45,7 +45,7 @@ function sectionEnd(lines: readonly string[], line: number): number {
 // FNV-1a over the section's own prose, and not a cryptographic digest: this catches a hand edit,
 // which is an accident rather than an attacker, and it answers without making the check async.
 /** A released section's prose as the digest a manifest records it under. @public */
-export function changelogSectionDigest(body: readonly string[]): string {
+export function deriveChangelogSectionDigest(body: readonly string[]): string {
   let hash = 0xcbf29ce484222325n;
   for (const code of new TextEncoder().encode(body.join("\n"))) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(code)) * 0x100000001b3n);

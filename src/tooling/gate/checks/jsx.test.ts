@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { checkJsx, resolveJsxSources, validateJsxSource } from "./jsx";
 
 const PRAGMAS = ["@jsxRuntime automatic", "@jsxImportSource @y-core/forge/render/jsx"];
@@ -91,7 +91,7 @@ describe("checkJsx()", () => {
     const result = checkJsx({ root: fixtureRoot({ "src/only.ts": "export const x = 1;" }) });
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src` matched no `.tsx` file — refusing to report a green jsx gate that scanned nothing")]);
+    expect(result.findings).toEqual([createFailure("`src` matched no `.tsx` file — refusing to report a green jsx gate that scanned nothing")]);
     expect(result.summary).toBe("");
   });
 

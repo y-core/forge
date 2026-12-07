@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import type { AppContext } from "../../context/types";
-import { mintCsrf } from "../../form/csrf";
+import { issueCsrfToken } from "../../form/csrf";
 import { isPartial } from "../../render/htmx/htmx-headers";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
@@ -35,10 +35,10 @@ import {
   authTurnstileWidget,
 } from "./options";
 import { AUTH_FACTOR_PARAM, AUTH_RECOVERED_PARAM, AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM } from "./paths";
-import { authEnrolTarget, authEnrolmentPaths, authWithQuery } from "./paths";
+import { authEnrolTarget, listAuthEnrolmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_VIEWS } from "./render";
-import { authAdminSearchSchema } from "./schemas";
+import { createAuthAdminSearchSchema } from "./schemas";
 import type { AuthIdentity } from "./types";
 import type { AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
 import type { AuthViewName, AuthViewProps } from "./types";
@@ -180,7 +180,7 @@ async function afterFactorTarget<Bindings>(
   const resolved = resolution === undefined ? await services.factors.resolve(identity.userId) : ok(resolution);
   if (!resolved.ok) return err(unavailable());
   const owed = resolved.data.status === "enrolment-required" ? resolved.data.kinds.filter((kind) => kind !== enrolled) : [];
-  if (owed.length > 0) return ok(authEnrolTarget(authEnrolmentPaths(options.paths.auth), owed) ?? authSettledPath(options));
+  if (owed.length > 0) return ok(authEnrolTarget(listAuthEnrolmentPaths(options.paths.auth), owed) ?? authSettledPath(options));
   const standing = await standingOf(services, identity.userId, heldSecondKinds(resolved.data));
   if (standing === null) return err(unavailable());
   const recoverable = standing.recoverable || enrolled !== null;
@@ -219,7 +219,7 @@ export function authAfterEnrolTarget<Bindings>(
 export function authVerifyDetour<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, demand: AuthVerifyDemand): Response | null {
   if (demand.owed === null || demand.owed === "step-up") return null;
   if (demand.owed === "unknown") return unavailable();
-  const enrolment = authEnrolTarget(authEnrolmentPaths(options.paths.auth), demand.kinds) ?? authSettledPath(options);
+  const enrolment = authEnrolTarget(listAuthEnrolmentPaths(options.paths.auth), demand.kinds) ?? authSettledPath(options);
   return createAuthRedirect(c, enrolment);
 }
 
@@ -271,7 +271,7 @@ async function resolveSignin<Bindings>(
     // token to the path alone, so a query on the minted path is a 403 on every submission.
     submitPath: authReturnQuery(c, options, submitPath),
     signupPath: auth.signup(),
-    csrfToken: await mintCsrf(c, submitPath),
+    csrfToken: await issueCsrfToken(c, submitPath),
     ...authCsrfHeader(c),
     email: state.email,
     fieldError: state.fieldError,
@@ -301,7 +301,7 @@ async function resolveSignup<Bindings>(
     submitPath: authReturnQuery(c, options, submitPath),
     signinPath: auth.signin(),
     addsSecondFactor,
-    csrfToken: await mintCsrf(c, submitPath),
+    csrfToken: await issueCsrfToken(c, submitPath),
     ...authCsrfHeader(c),
     email: state.email,
     fieldError: state.fieldError,
@@ -318,7 +318,7 @@ async function resolveSignoutConfirm<Bindings>(
   _state: AuthPageState,
 ): Promise<Result<AuthViewProps["signoutConfirm"], Response>> {
   const submitPath = options.paths.auth.signout();
-  return ok({ submitPath, csrfToken: await mintCsrf(c, submitPath), ...authCsrfHeader(c) });
+  return ok({ submitPath, csrfToken: await issueCsrfToken(c, submitPath), ...authCsrfHeader(c) });
 }
 
 const RESENT_STAMP = /^\d{1,15}$/;
@@ -376,9 +376,9 @@ async function resolveVerify<Bindings>(
     submitPath: stepUp === null ? authReturnQuery(c, options, submitPath) : asking(submitPath, demand.factor),
     ...(resendPath === undefined ? {} : { resendPath: authReturnQuery(c, options, resendPath) }),
     signinPath: auth.signin(),
-    csrfToken: await mintCsrf(c, submitPath),
+    csrfToken: await issueCsrfToken(c, submitPath),
     // Its own token: the CSRF policy binds one to the path it was minted for, and this page posts to two.
-    ...(resendPath === undefined ? {} : { resendToken: await mintCsrf(c, resendPath) }),
+    ...(resendPath === undefined ? {} : { resendToken: await issueCsrfToken(c, resendPath) }),
     resent: c.url.searchParams.has(AUTH_RESENT_PARAM),
     ...(reproof && c.method === "GET" && !c.url.searchParams.has(AUTH_RESENT_PARAM) ? { codeSent: false } : {}),
     // The factor's own number, so the page cannot promise a wait it does not enforce.
@@ -408,7 +408,7 @@ async function resolveEnrolPasskey<Bindings>(
   if (!redirect.ok) return err(redirect.error);
   return ok({
     contract: await authPasskeyContract(c, "registration", auth.enrol.ceremony.begin(), auth.enrol.ceremony.finish(), redirect.data),
-    exit: { kind: "signout", path: auth.signout(), csrfToken: await mintCsrf(c, auth.signout()) },
+    exit: { kind: "signout", path: auth.signout(), csrfToken: await issueCsrfToken(c, auth.signout()) },
     ...authCsrfHeader(c),
     email: identity.email,
     error: state.error,
@@ -466,7 +466,7 @@ async function passkeyPage<Bindings>(
         credential,
         // `passkeyRename` and `passkeyRemove` are one pathname under two methods, and
         // The CSRF policy keys on the pathname, so this token authorises both writes on this row.
-        csrfToken: await mintCsrf(c, account.passkeyRemove({ id: credential.id })),
+        csrfToken: await issueCsrfToken(c, account.passkeyRemove({ id: credential.id })),
       })),
     ),
     mandatory: listed.data.length === 1 && services.factors.mandatory.includes("passkey"),
@@ -520,7 +520,7 @@ async function resolvePasskeyEdit<Bindings>(
     credential,
     renamePath: account.passkeyRename({ id }),
     cancelPath: account.passkeys(),
-    csrfToken: await mintCsrf(c, account.passkeyRename({ id })),
+    csrfToken: await issueCsrfToken(c, account.passkeyRename({ id })),
     ...authCsrfHeader(c),
     fieldError: state.fieldError,
     icon: options.icon,
@@ -555,7 +555,7 @@ async function totpViewProps<Bindings>(
     enrolPath: targets.enrolPath,
     ...(targets.removePath === undefined ? {} : { removePath: targets.removePath }),
     ...(targets.replacePath === undefined ? {} : { replacePath: targets.replacePath }),
-    csrfToken: await mintCsrf(c, posts),
+    csrfToken: await issueCsrfToken(c, posts),
     ...authCsrfHeader(c),
     mandatory,
     // Read off the factor, never restated here: a page asking for a width or promising a refresh
@@ -678,7 +678,7 @@ async function resolveEmailChange<Bindings>(
     currentEmail: identity.email,
     submitPath,
     accountPath: account.passkeys(),
-    csrfToken: await mintCsrf(c, submitPath),
+    csrfToken: await issueCsrfToken(c, submitPath),
     ...authCsrfHeader(c),
     email: state.email,
     fieldError: state.fieldError,
@@ -756,7 +756,7 @@ async function resolveAdminUserFactors<Bindings>(
   if (viewer.userId === found.data.id) return factorsPanel(c, options, found.data.id, {});
 
   const path = options.paths.admin.users.resetFactors({ id: found.data.id });
-  return factorsPanel(c, options, found.data.id, { reset: { path, csrfToken: await mintCsrf(c, path), ...authCsrfHeader(c) } });
+  return factorsPanel(c, options, found.data.id, { reset: { path, csrfToken: await issueCsrfToken(c, path), ...authCsrfHeader(c) } });
 }
 
 async function resolveRecoveryCodes<Bindings>(
@@ -777,10 +777,10 @@ async function resolveRecoveryCodes<Bindings>(
   return ok({
     remaining: standing.confirmed ? (standing.remaining ?? 0) : null,
     generatePath: authReturnQuery(c, options, generatePath),
-    generateToken: await mintCsrf(c, generatePath),
+    generateToken: await issueCsrfToken(c, generatePath),
     ...(state.issuedCodes === undefined ? {} : { issued: state.issuedCodes }),
     confirmPath: authReturnQuery(c, options, confirmPath),
-    confirmToken: await mintCsrf(c, confirmPath),
+    confirmToken: await issueCsrfToken(c, confirmPath),
     ...authCsrfHeader(c),
     fieldError: state.fieldError,
     icon: options.icon,
@@ -803,9 +803,9 @@ async function resolveAccountSessions<Bindings>(
     rows: listed.data,
     currentId: identity.sessionId,
     revokePath,
-    revokeToken: await mintCsrf(c, revokePath),
+    revokeToken: await issueCsrfToken(c, revokePath),
     revokeOthersPath,
-    revokeOthersToken: await mintCsrf(c, revokeOthersPath),
+    revokeOthersToken: await issueCsrfToken(c, revokeOthersPath),
     ...authCsrfHeader(c),
   });
 }
@@ -819,7 +819,7 @@ async function resolveAdminUsers<Bindings>(
 
   const asked = c.url.searchParams;
   const parsed = v.safeParse(
-    authAdminSearchSchema(),
+    createAuthAdminSearchSchema(),
     { ...(asked.has("q") ? { q: asked.get("q") } : {}), ...(asked.has("after") ? { after: asked.get("after") } : {}) },
     { abortEarly: true },
   );
@@ -864,7 +864,7 @@ async function adminUserPage<Bindings>(
     self: viewer.userId === found.data.id,
     outcome: state.outcome ?? null,
     paths: admin,
-    csrfToken: await mintCsrf(c, admin.users.update({ id })),
+    csrfToken: await issueCsrfToken(c, admin.users.update({ id })),
     ...authCsrfHeader(c),
     icon: options.icon,
   });
@@ -884,7 +884,7 @@ async function resolveAdminElevate<Bindings>(
   return ok({
     adminCount: counted.data,
     paths: admin,
-    csrfToken: await mintCsrf(c, admin.elevate.submit()),
+    csrfToken: await issueCsrfToken(c, admin.elevate.submit()),
     ...authCsrfHeader(c),
     icon: options.icon,
   });

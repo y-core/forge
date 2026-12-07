@@ -1,7 +1,17 @@
 import { MENU_GROUP_SELECTOR, MENU_ITEM_SELECTOR, MENU_KEEP_OPEN_ATTR, MENU_RADIO_SELECTOR } from "../contracts/menu-contract";
-import { applyStateAttrs } from "../contracts/state-attrs";
+import { applyStateToElement } from "../contracts/state-attrs";
 import { canTakeFocus, isDisabled, mountRovingFocus } from "./composite";
-import { activeElement, asElement, closestAcross, contains, elementById, eventTarget, isRtl, ownerDocument, ownerWindow } from "./dom";
+import {
+  readActiveElement,
+  convertToElement,
+  findClosestAcross,
+  hasDescendant,
+  findElementInTree,
+  readEventTarget,
+  isRtl,
+  readOwnerDocument,
+  readOwnerWindow,
+} from "./dom";
 import type { MenuOptions } from "./types";
 
 const SUBMENU_TRIGGER_SELECTOR = '[data-slot~="menu-submenu-trigger"]';
@@ -18,12 +28,12 @@ function* chainOut<T>(from: T | null, next: (at: T) => T | null): Generator<T> {
 function isNested(popup: HTMLElement): boolean {
   // Climbing from `parentNode` rather than the popup keeps `closest` from matching the popup itself,
   // and rather than `parentElement` because a slotted popup's parent can be a `ShadowRoot`.
-  return closestAcross(popup.parentNode, MENU_POPUP_SELECTOR) != null;
+  return findClosestAcross(popup.parentNode, MENU_POPUP_SELECTOR) != null;
 }
 
 function setChecked(item: HTMLElement, checked: boolean): void {
   item.setAttribute("aria-checked", String(checked));
-  applyStateAttrs(item, { checked });
+  applyStateToElement(item, { checked });
 }
 
 /** Flips a checkable menu row, clearing the radio siblings it is mutually exclusive with. */
@@ -35,11 +45,11 @@ export function checkMenuItem(item: HTMLElement, scope: HTMLElement): void {
   }
   // Bounded to the scope: a menu rendered inside an unrelated `role=group` would otherwise clear
   // radio rows belonging to a different menu entirely.
-  const group = closestAcross<HTMLElement>(item, MENU_GROUP_SELECTOR);
-  const within = group && contains(scope, group) ? group : scope;
-  const owner = closestAcross<HTMLElement>(item, MENU_POPUP_SELECTOR);
+  const group = findClosestAcross<HTMLElement>(item, MENU_GROUP_SELECTOR);
+  const within = group && hasDescendant(scope, group) ? group : scope;
+  const owner = findClosestAcross<HTMLElement>(item, MENU_POPUP_SELECTOR);
   for (const sibling of within.querySelectorAll<HTMLElement>(MENU_RADIO_SELECTOR)) {
-    if (closestAcross(sibling, MENU_POPUP_SELECTOR) === owner) setChecked(sibling, false);
+    if (findClosestAcross(sibling, MENU_POPUP_SELECTOR) === owner) setChecked(sibling, false);
   }
   setChecked(item, true);
 }
@@ -55,7 +65,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
 
   const onBeforeToggle = (event: Event) => {
     if ((event as Event & { newState?: string }).newState !== "open") return;
-    opener = asElement(activeElement(popup));
+    opener = convertToElement(readActiveElement(popup));
     armDocument();
   };
 
@@ -74,8 +84,8 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
       return;
     }
     disarmDocument();
-    const active = activeElement(popup);
-    if (active && active !== ownerDocument(popup).body && !contains(popup, active)) return;
+    const active = readActiveElement(popup);
+    if (active && active !== readOwnerDocument(popup).body && !hasDescendant(popup, active)) return;
     opener?.focus();
   };
 
@@ -92,12 +102,12 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
     const towardSubmenu = isRtl(popup) ? "ArrowLeft" : "ArrowRight";
 
     if (key === towardSubmenu) {
-      const row = closestAcross<HTMLElement>(activeElement(popup), SUBMENU_TRIGGER_SELECTOR);
-      if (!row || !contains(popup, row)) return;
+      const row = findClosestAcross<HTMLElement>(readActiveElement(popup), SUBMENU_TRIGGER_SELECTOR);
+      if (!row || !hasDescendant(popup, row)) return;
       keyEvent.preventDefault();
       // The row's command is `toggle-popover`, and ARIA specifies this key as open-and-enter, never
       // as close, so an already-open submenu must not be clicked again.
-      const target = elementById(row, row.getAttribute("commandfor") ?? "");
+      const target = findElementInTree(row, row.getAttribute("commandfor") ?? "");
       if (target?.matches(":popover-open")) return;
       row.click();
       return;
@@ -110,57 +120,57 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
 
   function openerOf(panel: HTMLElement): HTMLElement | null {
     if (!panel.id) return null;
-    return ownerDocument(popup).querySelector<HTMLElement>(`[commandfor="${CSS.escape(panel.id)}"]`);
+    return readOwnerDocument(popup).querySelector<HTMLElement>(`[commandfor="${CSS.escape(panel.id)}"]`);
   }
 
   function parentPanelOf(panel: HTMLElement): HTMLElement | null {
-    const nested = closestAcross<HTMLElement>(panel.parentNode, MENU_POPUP_SELECTOR);
+    const nested = findClosestAcross<HTMLElement>(panel.parentNode, MENU_POPUP_SELECTOR);
     if (nested) return nested;
     const invoker = openerOf(panel);
-    return invoker ? closestAcross<HTMLElement>(invoker, MENU_POPUP_SELECTOR) : null;
+    return invoker ? findClosestAcross<HTMLElement>(invoker, MENU_POPUP_SELECTOR) : null;
   }
 
   function openerOutside(node: Node): Node | null {
-    const panel = closestAcross<HTMLElement>(node, MENU_POPUP_SELECTOR);
+    const panel = findClosestAcross<HTMLElement>(node, MENU_POPUP_SELECTOR);
     return panel === null ? null : openerOf(panel);
   }
 
   // A submenu panel need not be a DOM descendant of the one it belongs to; `commandfor` is the
   // relationship, and following it is what keeps a parent open while its submenu holds focus.
   function withinMenu(node: Node): boolean {
-    for (const at of chainOut<Node>(node, openerOutside)) if (contains(popup, at)) return true;
+    for (const at of chainOut<Node>(node, openerOutside)) if (hasDescendant(popup, at)) return true;
     return false;
   }
 
   // An `<a>` cannot be an invoker, so a link row has no `command="hide-popover"` of its own: a
   // same-document href would otherwise scroll the page and leave the menu standing open behind it.
   const onActivateLink = (event: Event) => {
-    const link = closestAcross<HTMLElement>(eventTarget(event) as Node | null, LINK_ROW_SELECTOR);
-    if (!link || !contains(popup, link) || link.hasAttribute(MENU_KEEP_OPEN_ATTR)) return;
+    const link = findClosestAcross<HTMLElement>(readEventTarget(event) as Node | null, LINK_ROW_SELECTOR);
+    if (!link || !hasDescendant(popup, link) || link.hasAttribute(MENU_KEEP_OPEN_ATTR)) return;
     if (popup.matches(":popover-open")) popup.hidePopover();
   };
 
   function closeMenuToward(next: Node): void {
     for (const panel of chainOut(popup, parentPanelOf)) {
-      if (contains(panel, next)) break;
+      if (hasDescendant(panel, next)) break;
       if (panel.matches(":popover-open")) panel.hidePopover();
     }
   }
 
   let pressingInvoker = false;
   let settleTimer = 0;
-  const win = ownerWindow(popup);
+  const win = readOwnerWindow(popup);
 
   const onPointerDown = (event: Event) => {
     win.clearTimeout(settleTimer);
-    pressingInvoker = contains(openerOf(popup), eventTarget(event) as Node | null);
+    pressingInvoker = hasDescendant(openerOf(popup), readEventTarget(event) as Node | null);
   };
 
   const settleInvokerPress = () => {
     if (!pressingInvoker) return;
     pressingInvoker = false;
-    const active = activeElement(popup);
-    if (!active || active === ownerDocument(popup).body || withinMenu(active)) return;
+    const active = readActiveElement(popup);
+    if (!active || active === readOwnerDocument(popup).body || withinMenu(active)) return;
     closeMenuToward(active);
   };
 
@@ -168,7 +178,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
   // lifts; only the release point says whether it lifted there.
   function releasedOnInvoker(event: Event): boolean {
     const { clientX, clientY } = event as PointerEvent;
-    return contains(openerOf(popup), ownerDocument(popup).elementFromPoint(clientX, clientY));
+    return hasDescendant(openerOf(popup), readOwnerDocument(popup).elementFromPoint(clientX, clientY));
   }
 
   const onPointerUp = (event: Event) => {
@@ -176,7 +186,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
       pressingInvoker = false;
       return;
     }
-    if (!contains(openerOf(popup), eventTarget(event) as Node | null)) {
+    if (!hasDescendant(openerOf(popup), readEventTarget(event) as Node | null)) {
       settleInvokerPress();
       return;
     }
@@ -185,7 +195,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
   };
 
   const onInvokerClick = (event: Event) => {
-    if (!contains(openerOf(popup), eventTarget(event) as Node | null)) return;
+    if (!hasDescendant(openerOf(popup), readEventTarget(event) as Node | null)) return;
     win.clearTimeout(settleTimer);
     pressingInvoker = false;
   };
@@ -215,7 +225,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
     if (armed) return;
     armed = new AbortController();
     const listening = { capture: true, signal: armed.signal };
-    const doc = ownerDocument(popup);
+    const doc = readOwnerDocument(popup);
     doc.addEventListener("pointerdown", onPointerDown, listening);
     doc.addEventListener("pointerup", onPointerUp, listening);
     doc.addEventListener("pointercancel", settleInvokerPress, listening);

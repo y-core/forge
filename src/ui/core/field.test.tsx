@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSX, JSXNode } from "../../render/jsx/types";
-import { attrOf, attrsOf, elementOf, innerOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, findElement, readInnerMarkup, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { CheckboxGroup } from "./checkbox-group";
 import {
@@ -9,11 +9,11 @@ import {
   FieldError,
   FieldLabel,
   fieldControlId,
-  fieldControlProps,
-  fieldDescribedBy,
-  fieldDescriptionId,
-  fieldErrorId,
-  fieldId,
+  mergeFieldControlProps,
+  deriveFieldDescribedBy,
+  deriveFieldDescriptionId,
+  deriveFieldErrorId,
+  deriveFieldId,
   fieldItemId,
 } from "./field";
 import { FormField } from "./field-layout";
@@ -33,21 +33,21 @@ function slotsOf(html: string): string[] {
   return [...html.matchAll(/data-slot="([^"]*)"/g)].map((match) => match[1] ?? "");
 }
 
-describe("fieldId helpers", () => {
-  it("fieldId returns field-{name}", () => {
-    expect(fieldId("email")).toBe("field-email");
+describe("deriveFieldId helpers", () => {
+  it("deriveFieldId returns field-{name}", () => {
+    expect(deriveFieldId("email")).toBe("field-email");
   });
 
-  it("fieldDescriptionId returns field-{name}-description", () => {
-    expect(fieldDescriptionId("email")).toBe("field-email-description");
+  it("deriveFieldDescriptionId returns field-{name}-description", () => {
+    expect(deriveFieldDescriptionId("email")).toBe("field-email-description");
   });
 
-  it("fieldErrorId returns field-{name}-error", () => {
-    expect(fieldErrorId("email")).toBe("field-email-error");
+  it("deriveFieldErrorId returns field-{name}-error", () => {
+    expect(deriveFieldErrorId("email")).toBe("field-email-error");
   });
 
   it("a scope separates two fields that share a name", () => {
-    expect([fieldId("email", "signup"), fieldDescriptionId("email", "signup"), fieldErrorId("email", "signup")]).toEqual([
+    expect([deriveFieldId("email", "signup"), deriveFieldDescriptionId("email", "signup"), deriveFieldErrorId("email", "signup")]).toEqual([
       "field-signup-email",
       "field-signup-email-description",
       "field-signup-email-error",
@@ -55,8 +55,8 @@ describe("fieldId helpers", () => {
   });
 
   it("the description and error ids are derived from the control id, scoped or not", () => {
-    expect(fieldDescriptionId("email", "signup")).toBe(`${fieldId("email", "signup")}-description`);
-    expect(fieldErrorId("email")).toBe(`${fieldId("email")}-error`);
+    expect(deriveFieldDescriptionId("email", "signup")).toBe(`${deriveFieldId("email", "signup")}-description`);
+    expect(deriveFieldErrorId("email")).toBe(`${deriveFieldId("email")}-error`);
   });
 });
 
@@ -123,7 +123,7 @@ describe("Field primitives", () => {
       </FormField>,
     );
 
-    expect([attrOf(html, "for", LABEL), attrOf(html, "id", INPUT)]).toEqual(["field-email", "field-email"]);
+    expect([readAttribute(html, "for", LABEL), readAttribute(html, "id", INPUT)]).toEqual(["field-email", "field-email"]);
     expect(slotsOf(html)).toEqual(["field", "field-label", "field-content", "input"]);
   });
 
@@ -138,8 +138,8 @@ describe("Field primitives", () => {
       </FormField>,
     );
 
-    expect(attrsOf(html, ROOT)).toEqual({ "data-slot": "field", "data-invalid": "", "data-orientation": "vertical" });
-    expect(attrsOf(html, INPUT)).toEqual({
+    expect(readAttributes(html, ROOT)).toEqual({ "data-slot": "field", "data-invalid": "", "data-orientation": "vertical" });
+    expect(readAttributes(html, INPUT)).toEqual({
       ...CONTROL,
       id: "field-email",
       name: "email",
@@ -160,7 +160,7 @@ describe("Field primitives", () => {
       </FormField>,
     );
 
-    expect(attrOf(html, "aria-describedby", INPUT)).toBe("field-message-description field-message-error");
+    expect(readAttribute(html, "aria-describedby", INPUT)).toBe("field-message-description field-message-error");
     expect(declaredIds(html)).toEqual(["field-message", "field-message-description", "field-message-error"]);
   });
 
@@ -174,8 +174,8 @@ describe("Field primitives", () => {
       </FormField>,
     );
 
-    expect(attrsOf(html, ROOT)).toEqual({ disabled: "", "data-slot": "field", "data-disabled": "", "data-orientation": "vertical" });
-    expect(attrsOf(html, INPUT)).toEqual({ ...CONTROL, id: "field-name", name: "name", disabled: "" });
+    expect(readAttributes(html, ROOT)).toEqual({ disabled: "", "data-slot": "field", "data-disabled": "", "data-orientation": "vertical" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...CONTROL, id: "field-name", name: "name", disabled: "" });
   });
 
   it("preserves explicit control props over field defaults, appending its own IDREF rather than replacing", async () => {
@@ -188,7 +188,7 @@ describe("Field primitives", () => {
       </FormField>,
     );
 
-    expect(attrsOf(html, INPUT)).toEqual({
+    expect(readAttributes(html, INPUT)).toEqual({
       ...CONTROL,
       id: "custom-id",
       "aria-describedby": "custom-help field-name-error",
@@ -209,7 +209,7 @@ describe("Field primitives", () => {
       </FormField.Group>,
     );
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field-group" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "field-group" });
     expect(slotsOf(html)).toEqual(["field-group", "field", "field-label", "field-content", "input"]);
   });
 
@@ -221,8 +221,8 @@ describe("Field primitives", () => {
     );
 
     expect(slotsOf(html)).toEqual(["field-set", "field-legend"]);
-    expect(attrsOf(html, 'data-slot="field-legend"')).toEqual({ "data-slot": "field-legend", "data-as": "legend" });
-    expect(innerOf(elementOf(html, "legend"))).toBe("Contact details");
+    expect(readAttributes(html, 'data-slot="field-legend"')).toEqual({ "data-slot": "field-legend", "data-as": "legend" });
+    expect(readInnerMarkup(findElement(html, "legend"))).toBe("Contact details");
   });
 
   it("renders Field.Title and Field.Separator with explicit slots, the separator carrying its own content", async () => {
@@ -248,16 +248,19 @@ describe("Field primitives", () => {
       "separator",
       "field-separator-content",
     ]);
-    expect(attrsOf(html, 'data-slot="field-separator"')).toEqual({ "data-content": "true", "data-slot": "field-separator" });
-    expect(innerOf(elementOf(html, "span"))).toBe("or");
+    expect(readAttributes(html, 'data-slot="field-separator"')).toEqual({ "data-content": "true", "data-slot": "field-separator" });
+    expect(readInnerMarkup(findElement(html, "span"))).toBe("or");
   });
 
   it("renders an error with no live-region role, because `announce()` speaks a failed submission's first error", async () => {
-    expect(attrsOf(await render(<FieldError name='email'>Required</FieldError>))).toEqual({ "data-slot": "field-error", id: "field-email-error" });
+    expect(readAttributes(await render(<FieldError name='email'>Required</FieldError>))).toEqual({
+      "data-slot": "field-error",
+      id: "field-email-error",
+    });
   });
 
   it("still takes a role the caller passes", async () => {
-    expect(attrsOf(await render(<FieldError role='note'>Required</FieldError>))).toEqual({ "data-slot": "field-error", role: "note" });
+    expect(readAttributes(await render(<FieldError role='note'>Required</FieldError>))).toEqual({ "data-slot": "field-error", role: "note" });
   });
 });
 
@@ -282,11 +285,11 @@ describe("FormField — the members and the control carry the name, never the ro
       </FormField.Group>,
     );
 
-    expect([attrOf(html, "for", LABEL), attrOf(html, "aria-describedby", INPUT)]).toEqual([
-      attrOf(html, "id", INPUT),
-      attrOf(html, "id", DESCRIPTION),
+    expect([readAttribute(html, "for", LABEL), readAttribute(html, "aria-describedby", INPUT)]).toEqual([
+      readAttribute(html, "id", INPUT),
+      readAttribute(html, "id", DESCRIPTION),
     ]);
-    expect(referencedIds(html)).toEqual([fieldId("email"), fieldDescriptionId("email")]);
+    expect(referencedIds(html)).toEqual([deriveFieldId("email"), deriveFieldDescriptionId("email")]);
     expect(referencedIds(html).filter((id) => !declaredIds(html).includes(id))).toEqual([]);
   });
 });
@@ -297,7 +300,7 @@ function idsAndRefs(html: string): string[] {
 
 describe("Field ids — aria-describedby names only what renders", () => {
   it("a control with no description emits no aria-describedby at all", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "email" }} />))).toEqual({ ...CONTROL, id: "field-email", name: "email" });
+    expect(readAttributes(await render(<Input field={{ name: "email" }} />))).toEqual({ ...CONTROL, id: "field-email", name: "email" });
   });
 
   it("a declared description wires the IDREF, and the description element carries that id", async () => {
@@ -310,12 +313,12 @@ describe("Field ids — aria-describedby names only what renders", () => {
       </FormField>,
     );
 
-    expect(attrOf(html, "aria-describedby", INPUT)).toBe("field-email-description");
-    expect(attrsOf(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-email-description" });
+    expect(readAttribute(html, "aria-describedby", INPUT)).toBe("field-email-description");
+    expect(readAttributes(html, DESCRIPTION)).toEqual({ "data-slot": "field-description", id: "field-email-description" });
   });
 
   it("an invalid field with no description names the error alone", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "email", error: "Required" }} />))).toEqual({
+    expect(readAttributes(await render(<Input field={{ name: "email", error: "Required" }} />))).toEqual({
       ...CONTROL,
       id: "field-email",
       name: "email",
@@ -325,7 +328,7 @@ describe("Field ids — aria-describedby names only what renders", () => {
   });
 
   it("a caller's own aria-describedby survives when the field adds nothing", async () => {
-    expect(attrsOf(await render(<Input aria-describedby='custom-help' field={{ name: "email" }} />))).toEqual({
+    expect(readAttributes(await render(<Input aria-describedby='custom-help' field={{ name: "email" }} />))).toEqual({
       ...CONTROL,
       "aria-describedby": "custom-help",
       id: "field-email",
@@ -399,28 +402,28 @@ function referencedIds(html: string): string[] {
 
 describe("Field ids — the empty string is not a missing value", () => {
   it("an empty caller-supplied aria-describedby does not become the whole value", () => {
-    expect(fieldDescribedBy("email", { existing: "" })).toBe(undefined);
+    expect(deriveFieldDescribedBy("email", { existing: "" })).toBe(undefined);
   });
 
   it("a field that declares neither a description nor an error points at nothing", () => {
     expect([
-      fieldDescribedBy("email"),
-      fieldDescribedBy("email", { description: false, invalid: false }),
-      fieldDescribedBy("email", { description: false, invalid: false, existing: "" }),
+      deriveFieldDescribedBy("email"),
+      deriveFieldDescribedBy("email", { description: false, invalid: false }),
+      deriveFieldDescribedBy("email", { description: false, invalid: false, existing: "" }),
     ]).toEqual([undefined, undefined, undefined]);
   });
 
   it("an empty scope derives the same three ids as no scope at all", () => {
-    expect([fieldId("email", ""), fieldDescriptionId("email", ""), fieldErrorId("email", "")]).toEqual([
+    expect([deriveFieldId("email", ""), deriveFieldDescriptionId("email", ""), deriveFieldErrorId("email", "")]).toEqual([
       "field-email",
       "field-email-description",
       "field-email-error",
     ]);
-    expect(fieldDescribedBy("email", { scope: "", description: true, invalid: true })).toBe("field-email-description field-email-error");
+    expect(deriveFieldDescribedBy("email", { scope: "", description: true, invalid: true })).toBe("field-email-description field-email-error");
   });
 
-  it("fieldControlProps omits the aria-describedby key entirely rather than setting it undefined", () => {
-    expect(fieldControlProps({}, { name: "email" })).toStrictEqual({
+  it("mergeFieldControlProps omits the aria-describedby key entirely rather than setting it undefined", () => {
+    expect(mergeFieldControlProps({}, { name: "email" })).toStrictEqual({
       id: "field-email",
       name: "email",
       disabled: undefined,
@@ -429,11 +432,11 @@ describe("Field ids — the empty string is not a missing value", () => {
   });
 
   it("a blank caller aria-describedby with no derived ids renders no attribute", async () => {
-    expect(attrsOf(await render(<Input aria-describedby='  ' field={{ name: "email" }} />))).not.toHaveProperty("aria-describedby");
+    expect(readAttributes(await render(<Input aria-describedby='  ' field={{ name: "email" }} />))).not.toHaveProperty("aria-describedby");
   });
 
-  it("fieldControlProps removes an empty caller aria-describedby key rather than passing it through", () => {
-    expect(fieldControlProps({ "aria-describedby": "" }, { name: "email" })).toStrictEqual({
+  it("mergeFieldControlProps removes an empty caller aria-describedby key rather than passing it through", () => {
+    expect(mergeFieldControlProps({ "aria-describedby": "" }, { name: "email" })).toStrictEqual({
       id: "field-email",
       name: "email",
       disabled: undefined,
@@ -474,8 +477,8 @@ const fullField = (name: string) =>
   );
 
 describe("Field ids — an empty or whitespace-only name is no name at all", () => {
-  it("fieldControlProps derives neither an id nor an aria-describedby for an empty name", () => {
-    expect(fieldControlProps({}, { name: "", description: true, error: "Required" })).toStrictEqual({
+  it("mergeFieldControlProps derives neither an id nor an aria-describedby for an empty name", () => {
+    expect(mergeFieldControlProps({}, { name: "", description: true, error: "Required" })).toStrictEqual({
       name: "",
       disabled: undefined,
       "aria-invalid": true,
@@ -483,7 +486,7 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
   });
 
   it("a whitespace-only name is the same no-name as the empty string", () => {
-    expect(fieldControlProps({}, { name: " ", description: true, error: "Required" })).toStrictEqual({
+    expect(mergeFieldControlProps({}, { name: " ", description: true, error: "Required" })).toStrictEqual({
       name: " ",
       disabled: undefined,
       "aria-invalid": true,
@@ -491,34 +494,39 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
   });
 
   it("an explicit caller id survives an empty name — only the derived id is suppressed", () => {
-    expect(fieldControlProps({ id: "mine" }, { name: "" })).toStrictEqual({ id: "mine", name: "", disabled: undefined, "aria-invalid": undefined });
+    expect(mergeFieldControlProps({ id: "mine" }, { name: "" })).toStrictEqual({
+      id: "mine",
+      name: "",
+      disabled: undefined,
+      "aria-invalid": undefined,
+    });
   });
 
-  it("fieldDescribedBy derives nothing from a blank name however much the field declares", () => {
-    expect([fieldDescribedBy("", { description: true, invalid: true }), fieldDescribedBy(" ", { description: true, invalid: true })]).toEqual([
-      undefined,
-      undefined,
-    ]);
+  it("deriveFieldDescribedBy derives nothing from a blank name however much the field declares", () => {
+    expect([
+      deriveFieldDescribedBy("", { description: true, invalid: true }),
+      deriveFieldDescribedBy(" ", { description: true, invalid: true }),
+    ]).toEqual([undefined, undefined]);
   });
 
   it("a caller's own reference still survives an unnamed field", () => {
-    expect(fieldDescribedBy("", { existing: "custom-help", description: true })).toBe("custom-help");
+    expect(deriveFieldDescribedBy("", { existing: "custom-help", description: true })).toBe("custom-help");
   });
 
   it("an empty existing contributes no token, so no leading space survives the join", () => {
-    expect(fieldDescribedBy("email", { existing: "", description: true })).toBe("field-email-description");
+    expect(deriveFieldDescribedBy("email", { existing: "", description: true })).toBe("field-email-description");
   });
 
   it("a multi-token existing is re-joined with single spaces", () => {
-    expect(fieldDescribedBy("email", { existing: "a  b ", description: true })).toBe("a b field-email-description");
+    expect(deriveFieldDescribedBy("email", { existing: "a  b ", description: true })).toBe("a b field-email-description");
   });
 
   it("a control with a blank name renders no id, and its name attribute passes through as given", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "" }} />))).toEqual({ ...CONTROL, name: "" });
+    expect(readAttributes(await render(<Input field={{ name: "" }} />))).toEqual({ ...CONTROL, name: "" });
   });
 
   it("aria-invalid still rides on a blank-named control, because invalidity is not an IDREF", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "", description: true, error: "Required" }} />))).toEqual({
+    expect(readAttributes(await render(<Input field={{ name: "", description: true, error: "Required" }} />))).toEqual({
       ...CONTROL,
       name: "",
       "aria-invalid": "true",
@@ -527,9 +535,9 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
 
   it("FieldLabel renders no for, and FieldDescription and FieldError no id, for a blank name", async () => {
     expect([
-      attrsOf(await render(<FieldLabel name=''>hi</FieldLabel>)),
-      attrsOf(await render(<FieldDescription name=''>hi</FieldDescription>)),
-      attrsOf(await render(<FieldError name=''>bad</FieldError>)),
+      readAttributes(await render(<FieldLabel name=''>hi</FieldLabel>)),
+      readAttributes(await render(<FieldDescription name=''>hi</FieldDescription>)),
+      readAttributes(await render(<FieldError name=''>bad</FieldError>)),
     ]).toEqual([{ "data-slot": "field-label" }, { "data-slot": "field-description" }, { "data-slot": "field-error" }]);
   });
 
@@ -555,7 +563,7 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
   });
 
   it("an empty caller aria-describedby leaves no leading space on the rendered attribute", async () => {
-    expect(attrOf(await render(<Input aria-describedby='' field={{ name: "email", description: true }} />), "aria-describedby")).toBe(
+    expect(readAttribute(await render(<Input aria-describedby='' field={{ name: "email", description: true }} />), "aria-describedby")).toBe(
       "field-email-description",
     );
   });
@@ -573,8 +581,8 @@ const ASCII_WS_CHARS: ReadonlyArray<readonly [label: string, ws: string]> = [
 ];
 
 describe("Field ids — a name or scope must be a single id token", () => {
-  it("fieldControlProps derives neither an id nor an aria-describedby for a name with a space", () => {
-    expect(fieldControlProps({}, { name: "first name", description: true, error: "Required" })).toStrictEqual({
+  it("mergeFieldControlProps derives neither an id nor an aria-describedby for a name with a space", () => {
+    expect(mergeFieldControlProps({}, { name: "first name", description: true, error: "Required" })).toStrictEqual({
       name: "first name",
       disabled: undefined,
       "aria-invalid": true,
@@ -582,18 +590,24 @@ describe("Field ids — a name or scope must be a single id token", () => {
   });
 
   it("every other ASCII whitespace character suppresses derivation exactly as a space does", () => {
-    const derived = ASCII_WS_CHARS.map(([label, ws]) => [label, fieldControlProps({}, { name: `a${ws}b`, description: true, error: "Required" })]);
+    const derived = ASCII_WS_CHARS.map(([label, ws]) => [
+      label,
+      mergeFieldControlProps({}, { name: `a${ws}b`, description: true, error: "Required" }),
+    ]);
 
     expect(derived).toStrictEqual(ASCII_WS_CHARS.map(([label, ws]) => [label, { name: `a${ws}b`, disabled: undefined, "aria-invalid": true }]));
   });
 
-  it("fieldDescribedBy derives nothing from a name containing a tab or a newline", () => {
-    expect([fieldDescribedBy("a\tb", { description: true }), fieldDescribedBy("a\nb", { description: true })]).toEqual([undefined, undefined]);
+  it("deriveFieldDescribedBy derives nothing from a name containing a tab or a newline", () => {
+    expect([deriveFieldDescribedBy("a\tb", { description: true }), deriveFieldDescribedBy("a\nb", { description: true })]).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it("a scope containing whitespace suppresses derivation as surely as the name does", () => {
-    expect(fieldDescribedBy("email", { scope: "sign up", description: true })).toBe(undefined);
-    expect(fieldControlProps({}, { name: "email", scope: "sign up", description: true })).toStrictEqual({
+    expect(deriveFieldDescribedBy("email", { scope: "sign up", description: true })).toBe(undefined);
+    expect(mergeFieldControlProps({}, { name: "email", scope: "sign up", description: true })).toStrictEqual({
       name: "email",
       disabled: undefined,
       "aria-invalid": undefined,
@@ -601,18 +615,18 @@ describe("Field ids — a name or scope must be a single id token", () => {
   });
 
   it("a blank scope is no scope, not an unresolvable one", () => {
-    expect(fieldId("email", " ")).toBe("field-email");
-    expect(fieldDescribedBy("email", { scope: " ", description: true })).toBe("field-email-description");
+    expect(deriveFieldId("email", " ")).toBe("field-email");
+    expect(deriveFieldDescribedBy("email", { scope: " ", description: true })).toBe("field-email-description");
   });
 
   it("an empty scope still derives the unscoped id", () => {
-    expect(fieldId("email", "")).toBe("field-email");
+    expect(deriveFieldId("email", "")).toBe("field-email");
   });
 
   it("a non-breaking space is a legal id character, so it derives and the two halves agree", async () => {
-    const describedBy = fieldDescribedBy(`a${NBSP}b`, { description: true });
+    const describedBy = deriveFieldDescribedBy(`a${NBSP}b`, { description: true });
 
-    expect(attrsOf(await render(<FieldDescription name={`a${NBSP}b`}>Work address</FieldDescription>))).toEqual({
+    expect(readAttributes(await render(<FieldDescription name={`a${NBSP}b`}>Work address</FieldDescription>))).toEqual({
       "data-slot": "field-description",
       id: `field-a${NBSP}b-description`,
     });
@@ -620,7 +634,7 @@ describe("Field ids — a name or scope must be a single id token", () => {
   });
 
   it("a name of nothing but a non-breaking space is a present name", () => {
-    expect(fieldControlProps({}, { name: NBSP })).toStrictEqual({
+    expect(mergeFieldControlProps({}, { name: NBSP })).toStrictEqual({
       id: `field-${NBSP}`,
       name: NBSP,
       disabled: undefined,
@@ -629,22 +643,22 @@ describe("Field ids — a name or scope must be a single id token", () => {
   });
 
   it("a caller token containing a non-breaking space is one token, not two", () => {
-    expect(fieldDescribedBy("email", { existing: `a${NBSP}b`, description: true })).toBe(`a${NBSP}b field-email-description`);
+    expect(deriveFieldDescribedBy("email", { existing: `a${NBSP}b`, description: true })).toBe(`a${NBSP}b field-email-description`);
   });
 
   it("ASCII whitespace runs in a caller's existing value still collapse", () => {
-    expect(fieldDescribedBy("email", { existing: "a  b ", description: true })).toBe("a b field-email-description");
+    expect(deriveFieldDescribedBy("email", { existing: "a  b ", description: true })).toBe("a b field-email-description");
   });
 
   it("a control named with a space renders no id, and its name attribute passes through as given", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "first name" }} />))).toEqual({ ...CONTROL, name: "first name" });
+    expect(readAttributes(await render(<Input field={{ name: "first name" }} />))).toEqual({ ...CONTROL, name: "first name" });
   });
 
   it("FieldLabel renders no for, and FieldDescription and FieldError no id, for a name with a space", async () => {
     expect([
-      attrsOf(await render(<FieldLabel name='first name'>Name</FieldLabel>)),
-      attrsOf(await render(<FieldDescription name='first name'>Work address</FieldDescription>)),
-      attrsOf(await render(<FieldError name='first name'>Required</FieldError>)),
+      readAttributes(await render(<FieldLabel name='first name'>Name</FieldLabel>)),
+      readAttributes(await render(<FieldDescription name='first name'>Work address</FieldDescription>)),
+      readAttributes(await render(<FieldError name='first name'>Required</FieldError>)),
     ]).toEqual([{ "data-slot": "field-label" }, { "data-slot": "field-description" }, { "data-slot": "field-error" }]);
   });
 });
@@ -657,7 +671,7 @@ describe("Field — arbitrary attribute pass-through", () => {
       </Field>,
     );
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       "data-slot": "field-stack",
       "data-orientation": "vertical",
       "data-test-hook": "email-field",
@@ -669,14 +683,14 @@ describe("Field — arbitrary attribute pass-through", () => {
 
 describe("FormField — orientation and responsive", () => {
   it("lays out vertically by default and stamps no data-responsive", async () => {
-    expect(attrsOf(await render(<FormField />))).toEqual({ "data-slot": "field", "data-orientation": "vertical" });
+    expect(readAttributes(await render(<FormField />))).toEqual({ "data-slot": "field", "data-orientation": "vertical" });
   });
 
   it("orientation='horizontal' stamps the horizontal axis and swaps the column layout for a row", async () => {
     const html = await render(<FormField orientation='horizontal' />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field", "data-orientation": "horizontal" });
-    expect(variantClasses(html, await render(<FormField />))).toEqual({
+    expect(readAttributes(html)).toEqual({ "data-slot": "field", "data-orientation": "horizontal" });
+    expect(diffClasses(html, await render(<FormField />))).toEqual({
       added: ["flex-row", "items-start", "[&amp;&gt;[data-slot~=field-content]]:flex-1", "[&amp;&gt;[data-slot~=field-label]]:flex-auto"],
       dropped: ["flex-col"],
     });
@@ -685,8 +699,8 @@ describe("FormField — orientation and responsive", () => {
   it("responsive stamps data-responsive and layers the container-query row on the vertical layout", async () => {
     const html = await render(<FormField responsive />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "field", "data-responsive": "", "data-orientation": "vertical" });
-    expect(variantClasses(html, await render(<FormField />))).toEqual({
+    expect(readAttributes(html)).toEqual({ "data-slot": "field", "data-responsive": "", "data-orientation": "vertical" });
+    expect(diffClasses(html, await render(<FormField />))).toEqual({
       added: [
         "@md/field-group:flex-row",
         "@md/field-group:items-start",
@@ -726,7 +740,7 @@ describe("FormField.Error — a blank message renders no element, so nothing nam
     );
 
     expect(slotsOf(html)).toEqual(["field", "field-label", "input"]);
-    expect(attrsOf(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
     expect(referencedIds(html).filter((id) => !declaredIds(html).includes(id))).toEqual([]);
   });
 
@@ -740,7 +754,7 @@ describe("FormField.Error — a blank message renders no element, so nothing nam
     );
 
     expect(slotsOf(html)).toEqual(["field", "field-label", "input"]);
-    expect(attrsOf(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
+    expect(readAttributes(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
     expect(referencedIds(html).filter((id) => !declaredIds(html).includes(id))).toEqual([]);
   });
 
@@ -768,7 +782,10 @@ describe("FormField.Error — a blank message renders no element, so nothing nam
     it(`still renders the error paragraph for ${label}, its content intact`, async () => {
       const html = await render(element);
 
-      expect([attrsOf(html), innerOf(elementOf(html, "p"))]).toEqual([{ "data-slot": "field-error", id: "field-email-error" }, content]);
+      expect([readAttributes(html), readInnerMarkup(findElement(html, "p"))]).toEqual([
+        { "data-slot": "field-error", id: "field-email-error" },
+        content,
+      ]);
     });
   }
 
@@ -783,7 +800,7 @@ describe("FormField.Error — a blank message renders no element, so nothing nam
       </FormField>,
     );
 
-    expect([attrsOf(html, ROOT), attrsOf(html, INPUT)]).toEqual([
+    expect([readAttributes(html, ROOT), readAttributes(html, INPUT)]).toEqual([
       { "data-slot": "field", "data-invalid": "", "data-orientation": "vertical" },
       { ...CONTROL, id: "field-email", name: "email" },
     ]);
@@ -823,7 +840,7 @@ describe("FieldDescriptor.error — the control marks and describes only a messa
       const html = await render(wired(error));
 
       expect(slotsOf(html)).toEqual(["field", "field-label", "input"]);
-      expect(attrsOf(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
+      expect(readAttributes(html, INPUT)).toEqual({ ...CONTROL, id: "field-email", name: "email" });
       expect(referencedIds(html).filter((id) => !declaredIds(html).includes(id))).toEqual([]);
     });
   }
@@ -838,7 +855,7 @@ describe("FieldDescriptor.error — the control marks and describes only a messa
     it(`a rendered error (${label}) marks the control invalid and describes it by the message's id`, async () => {
       const html = await render(wired(error));
 
-      expect(attrsOf(html, INPUT)).toEqual({
+      expect(readAttributes(html, INPUT)).toEqual({
         ...CONTROL,
         id: "field-email",
         name: "email",
@@ -853,7 +870,7 @@ describe("FieldDescriptor.error — the control marks and describes only a messa
   for (const { label, message } of MESSAGES) {
     it(`the control is invalid exactly when the error renders, for ${label}`, async () => {
       const renders = (await render(<FormField.Error name='email'>{message}</FormField.Error>)) !== "";
-      const marked = attrOf(await render(<Input field={{ name: "email", error: message }} />), "aria-invalid", INPUT) === "true";
+      const marked = readAttribute(await render(<Input field={{ name: "email", error: message }} />), "aria-invalid", INPUT) === "true";
 
       expect(marked).toBe(renders);
     });
@@ -862,7 +879,7 @@ describe("FieldDescriptor.error — the control marks and describes only a messa
   it("a stale descriptor carrying only invalid: true marks nothing", () => {
     const stale: FieldDescriptor = Object.assign({ name: "email" }, { invalid: true });
 
-    expect(fieldControlProps({}, stale)).toStrictEqual({ id: "field-email", name: "email", disabled: undefined, "aria-invalid": undefined });
+    expect(mergeFieldControlProps({}, stale)).toStrictEqual({ id: "field-email", name: "email", disabled: undefined, "aria-invalid": undefined });
   });
 });
 
@@ -912,7 +929,7 @@ describe("CheckboxGroup and RadioGroup — the fieldset marks and describes only
     for (const { label, error } of blank) {
       it(`${group} with a blank error (${label}) renders no message, so the fieldset is neither marked nor described`, async () => {
         const html = await render(wired(error));
-        const attrs = attrsOf(html, root);
+        const attrs = readAttributes(html, root);
 
         expect(slotsOf(html)).toEqual([...slots]);
         expect(["aria-describedby" in attrs, "data-invalid" in attrs]).toEqual([false, false]);
@@ -923,7 +940,7 @@ describe("CheckboxGroup and RadioGroup — the fieldset marks and describes only
     for (const { label, error } of shown) {
       it(`${group} with a rendered error (${label}) marks the fieldset and describes it by the message's id`, async () => {
         const html = await render(wired(error));
-        const attrs = attrsOf(html, root);
+        const attrs = readAttributes(html, root);
 
         expect([attrs["aria-describedby"], "data-invalid" in attrs]).toEqual(["field-opts-error", true]);
         expect(declaredIds(html)).toContain("field-opts-error");
@@ -934,7 +951,7 @@ describe("CheckboxGroup and RadioGroup — the fieldset marks and describes only
     for (const { label, message } of MESSAGES) {
       it(`${group} is marked and described exactly when the error renders, for ${label}`, async () => {
         const renders = (await render(<FieldError name='opts'>{message}</FieldError>)) !== "";
-        const attrs = attrsOf(await render(wired(message)), root);
+        const attrs = readAttributes(await render(wired(message)), root);
 
         expect(["data-invalid" in attrs, attrs["aria-describedby"] === "field-opts-error"]).toEqual([renders, renders]);
       });
@@ -943,8 +960,8 @@ describe("CheckboxGroup and RadioGroup — the fieldset marks and describes only
 
   it("a stale root carrying only invalid: true marks and describes neither group", async () => {
     const stale = Object.assign({ name: "opts" }, { invalid: true });
-    const checkboxAttrs = attrsOf(await render(<CheckboxGroup {...stale} />), 'data-slot="checkbox-group"');
-    const radioAttrs = attrsOf(await render(<RadioGroup {...stale} />), 'data-slot="radio-group"');
+    const checkboxAttrs = readAttributes(await render(<CheckboxGroup {...stale} />), 'data-slot="checkbox-group"');
+    const radioAttrs = readAttributes(await render(<RadioGroup {...stale} />), 'data-slot="radio-group"');
 
     expect([checkboxAttrs, radioAttrs].map((attrs) => ["data-invalid" in attrs, "aria-describedby" in attrs])).toEqual([
       [false, false],
@@ -953,8 +970,8 @@ describe("CheckboxGroup and RadioGroup — the fieldset marks and describes only
   });
 });
 
-describe("fieldDescribedBy — an existing id that forge also derives", () => {
+describe("deriveFieldDescribedBy — an existing id that forge also derives", () => {
   it("names the derived id once, where the caller put it", () => {
-    expect(fieldDescribedBy("email", { existing: "field-email-description", description: true })).toBe("field-email-description");
+    expect(deriveFieldDescribedBy("email", { existing: "field-email-description", description: true })).toBe("field-email-description");
   });
 });

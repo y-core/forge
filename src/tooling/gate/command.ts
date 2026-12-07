@@ -32,7 +32,7 @@ import {
   formatSummary,
   formatUntouched,
 } from "./report";
-import { failsWhenAbsent, isCheckStep, requirementsOf, selectSteps } from "./steps";
+import { failsWhenAbsent, isCheckStep, requirementsOf, selectStepRuns } from "./steps";
 import { isStepsConfig, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
@@ -75,7 +75,7 @@ const BIN_FLAGS = {
   ...GATE_FLAGS,
   config: {
     type: "string" as const,
-    description: `Step table module, default-exporting defineSteps({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
+    description: `Step table module, default-exporting defineStepsConfig({ tiers }) (default: ${DEFAULT_STEPS_CONFIG})`,
   },
   root: {
     type: "string" as const,
@@ -328,7 +328,7 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
       }
 
       const files = worktreeFiles(cwd);
-      const selection = selectSteps(table.data, {
+      const selection = selectStepRuns(table.data, {
         tier,
         ...(flags.only === undefined ? {} : { only: flags.only }),
         ...(changed === undefined ? {} : { changed }),
@@ -576,7 +576,7 @@ export function createGateBinCommand(root?: string): Command<typeof BIN_FLAGS> {
         quit(1);
       }
       if (!isStepsConfig(loaded.value)) {
-        console.error(`\`${path}\` must default-export defineSteps({ tiers: { … } }).`);
+        console.error(`\`${path}\` must default-export defineStepsConfig({ tiers: { … } }).`);
         quit(1);
       }
 

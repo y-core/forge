@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createCheckableGroup } from "./checkable-group";
 import { FieldDescription, FieldError } from "./field";
@@ -14,11 +14,11 @@ const ROOT = { "data-size": "md", "data-orientation": "vertical" };
 
 describe("createCheckableGroup — the root", () => {
   it("a radio group is a radiogroup", async () => {
-    expect(attrsOf(await render(<Radio name='plan' />))).toEqual({ ...ROOT, "data-slot": "radio-group", role: "radiogroup" });
+    expect(readAttributes(await render(<Radio name='plan' />))).toEqual({ ...ROOT, "data-slot": "radio-group", role: "radiogroup" });
   });
 
   it("a checkbox group carries no role, leaving the fieldset's own group role", async () => {
-    expect(attrsOf(await render(<Checkbox name='plan' />))).toEqual({ ...ROOT, "data-slot": "checkbox-group" });
+    expect(readAttributes(await render(<Checkbox name='plan' />))).toEqual({ ...ROOT, "data-slot": "checkbox-group" });
   });
 });
 
@@ -27,7 +27,7 @@ describe("createCheckableGroup — the item", () => {
     it(`a ${input} group's item input has that type`, async () => {
       const Group = createCheckableGroup(input);
 
-      expect(attrOf(await render(<Group.Item name='plan' value='free' />), "type", 'name="plan"')).toBe(input);
+      expect(readAttribute(await render(<Group.Item name='plan' value='free' />), "type", 'name="plan"')).toBe(input);
     });
   }
 
@@ -35,7 +35,7 @@ describe("createCheckableGroup — the item", () => {
     const radio = await render(<Radio.Item name='plan' value='free' />);
     const checkbox = await render(<Checkbox.Item name='plan' value='free' />);
 
-    expect(variantClasses(radio, checkbox, 'name="plan"')).toEqual({ added: ["rounded-full"], dropped: ["rounded-sm"] });
+    expect(diffClasses(radio, checkbox, 'name="plan"')).toEqual({ added: ["rounded-full"], dropped: ["rounded-sm"] });
   });
 });
 
@@ -72,8 +72,8 @@ describe("createCheckableGroup — the root's size reaches its own Item", () => 
       const sizedAlone = await render(<Group.Item name='plan' value='free' size='lg' />);
       const unsized = await render(<Group.Item name='plan' value='free' />);
 
-      expect(classesOf(grouped, 'name="plan"')).toEqual(classesOf(sizedAlone, 'name="plan"'));
-      expect(classesOf(grouped, 'name="plan"')).not.toEqual(classesOf(unsized, 'name="plan"'));
+      expect(readClasses(grouped, 'name="plan"')).toEqual(readClasses(sizedAlone, 'name="plan"'));
+      expect(readClasses(grouped, 'name="plan"')).not.toEqual(readClasses(unsized, 'name="plan"'));
     });
   }
 
@@ -84,7 +84,7 @@ describe("createCheckableGroup — the root's size reaches its own Item", () => 
       </Radio>,
     );
 
-    expect(classesOf(html, 'name="plan"')).toEqual(classesOf(await render(<Checkbox.Item name='plan' value='free' />), 'name="plan"'));
+    expect(readClasses(html, 'name="plan"')).toEqual(readClasses(await render(<Checkbox.Item name='plan' value='free' />), 'name="plan"'));
   });
 });
 

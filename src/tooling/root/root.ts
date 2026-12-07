@@ -1,6 +1,6 @@
 import { createAssetsCommands } from "../assets/commands";
 import { createCfCommands } from "../cf/commands";
-import { installedAppRoot } from "../cli/app-root";
+import { findInstalledAppRoot } from "../cli/app-root";
 import { addCommand, createCommand } from "../cli/command";
 import { loadConfigModule } from "../cli/config-module";
 import type { CommandBase } from "../cli/types";
@@ -32,7 +32,7 @@ export async function createRootCommand(root?: string): Promise<CommandBase> {
   addCommand(tree, createAssetsCommands());
   addCommand(tree, createDbCommands());
 
-  const appRoot = root ?? installedAppRoot();
+  const appRoot = root ?? findInstalledAppRoot();
   if (appRoot === undefined) return tree;
   const commands = await loadConfigModule<readonly CommandBase[]>({
     root: appRoot,

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { buildIcons, iconLinks, iconTarget } from "./icons";
+import { buildIcons, listIconLinks, resolveIconTarget } from "./icons";
 import type { IconsConfig } from "./types";
 
 async function stubSharp(): Promise<{ inputs: string[] }> {
@@ -254,35 +254,35 @@ describe("buildIcons() — manifest", () => {
   });
 });
 
-describe("iconTarget()", () => {
+describe("resolveIconTarget()", () => {
   const base = { src: "icon.svg", outDir: "public", lightColor: "#000", outputs: [] };
 
   it("serves from the asset root when no prefix is configured", () => {
-    expect(iconTarget(base, { kind: "svg", file: "favicon.svg" })).toEqual({ dir: resolve("public"), path: "/favicon.svg" });
+    expect(resolveIconTarget(base, { kind: "svg", file: "favicon.svg" })).toEqual({ dir: resolve("public"), path: "/favicon.svg" });
   });
 
   it("normalises a prefix given without a leading slash or with a trailing one", () => {
-    expect(iconTarget({ ...base, publicPrefix: "static/" }, { kind: "svg", file: "favicon.svg" })).toEqual({
+    expect(resolveIconTarget({ ...base, publicPrefix: "static/" }, { kind: "svg", file: "favicon.svg" })).toEqual({
       dir: resolve("public", "static"),
       path: "/static/favicon.svg",
     });
   });
 
   it("pins a root output to the asset root even under a prefix", () => {
-    expect(iconTarget({ ...base, publicPrefix: "/static" }, { kind: "ico", file: "favicon.ico", sizes: [16], root: true })).toEqual({
+    expect(resolveIconTarget({ ...base, publicPrefix: "/static" }, { kind: "ico", file: "favicon.ico", sizes: [16], root: true })).toEqual({
       dir: resolve("public"),
       path: "/favicon.ico",
     });
   });
 
   it("refuses a publicPrefix that escapes the asset root", () => {
-    expect(() => iconTarget({ ...base, publicPrefix: "../../etc" }, { kind: "svg", file: "favicon.svg" })).toThrow(
+    expect(() => resolveIconTarget({ ...base, publicPrefix: "../../etc" }, { kind: "svg", file: "favicon.svg" })).toThrow(
       'escapes the asset root "public"',
     );
   });
 });
 
-describe("iconLinks()", () => {
+describe("listIconLinks()", () => {
   it("derives one head link per output that declares one, skipping a bare manifest png", () => {
     const config: IconsConfig = {
       src: "icon.svg",
@@ -298,7 +298,7 @@ describe("iconLinks()", () => {
       ],
     };
 
-    expect(iconLinks(config)).toEqual([
+    expect(listIconLinks(config)).toEqual([
       { rel: "icon", href: "/favicon.ico", sizes: "16x16 32x32 48x48" },
       { rel: "icon", href: "/static/favicon.svg", type: "image/svg+xml" },
       { rel: "apple-touch-icon", href: "/static/apple-touch-icon.png" },

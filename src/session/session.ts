@@ -1,13 +1,13 @@
 import type { Middleware } from "@remix-run/fetch-router";
 import type { Session, SessionStorage } from "@remix-run/session";
 
-import { contextVar } from "../context/accessor";
+import { createContextVar } from "../context/accessor";
 import { setPendingHeader } from "../context/pending-headers";
 import { trackSessionId } from "./tracked";
 import type { SessionCookieOptions, SessionMiddleware, SignedCookie } from "./types";
 
 /** Typed accessor for the session variable set by `createSessionMiddleware`. @public */
-export const sessionCtx = contextVar<Session>("session");
+export const sessionCtx = createContextVar<Session>("session");
 
 /** Types `middleware` as the chain's session slot, carrying its cookie's `maxAge`. @internal */
 export function brandSessionMiddleware(middleware: Middleware, maxAge: number | undefined): SessionMiddleware {

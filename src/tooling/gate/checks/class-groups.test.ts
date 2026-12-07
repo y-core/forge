@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { checkClassGroups, compareClassGroups, FORGE_STATE_RECIPES, writeClassGroups } from "./class-groups";
 import { renderClassGroups } from "./class-groups-parse";
-import { canonical, hasTailwind } from "./design-system";
+import { canonicalizeModuleSource, hasTailwind } from "./design-system";
 import type { ClassGroupsCheckConfig, ClassGroupTable } from "./types";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -87,6 +87,8 @@ describe("writeClassGroups", () => {
     const table = resolve(scratchDir(), "class-groups.ts");
 
     await writeClassGroups({ ...CONFIG, table });
-    expect(canonical(readFileSync(table, "utf-8"))).toBe(canonical(readFileSync(resolve(ROOT, CONFIG.table), "utf-8")));
+    expect(canonicalizeModuleSource(readFileSync(table, "utf-8"))).toBe(
+      canonicalizeModuleSource(readFileSync(resolve(ROOT, CONFIG.table), "utf-8")),
+    );
   });
 });

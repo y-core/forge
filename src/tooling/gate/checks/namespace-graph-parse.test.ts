@@ -6,7 +6,7 @@ import {
   buildGraph,
   diffEdgeModules,
   findEnumerations,
-  namespaceOf,
+  resolveOwningNamespace,
   parseImports,
   parseStaticImports,
   publishedSubpaths,
@@ -184,21 +184,21 @@ describe("parseImports() — a comment inside the statement (the masked interior
   });
 });
 
-describe("namespaceOf() — attribution (nested namespaces)", () => {
+describe("resolveOwningNamespace() — attribution (nested namespaces)", () => {
   it("attributes a file to the longest matching namespace, so a nested one is not merged into its parent", () => {
-    expect(namespaceOf("src/core/one/x.ts", ["core", "core/one"])).toEqual("core/one");
+    expect(resolveOwningNamespace("src/core/one/x.ts", ["core", "core/one"])).toEqual("core/one");
   });
 
   it("attributes a path that is exactly a namespace directory to that namespace", () => {
-    expect(namespaceOf("src/alpha", ["alpha", "beta"])).toEqual("alpha");
+    expect(resolveOwningNamespace("src/alpha", ["alpha", "beta"])).toEqual("alpha");
   });
 
   it("returns null for a file under src that belongs to no declared namespace", () => {
-    expect(namespaceOf("src/gamma/x.ts", ["alpha", "beta"])).toEqual(null);
+    expect(resolveOwningNamespace("src/gamma/x.ts", ["alpha", "beta"])).toEqual(null);
   });
 
   it("returns null for a file outside src, which is never part of the namespace graph", () => {
-    expect(namespaceOf("config/alpha/x.ts", ["alpha"])).toEqual(null);
+    expect(resolveOwningNamespace("config/alpha/x.ts", ["alpha"])).toEqual(null);
   });
 });
 

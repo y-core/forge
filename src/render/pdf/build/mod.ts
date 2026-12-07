@@ -1,3 +1,3 @@
-export { postScriptName } from "./font-name";
-export { svgPathCommands, svgToMark } from "./mark";
+export { readPostScriptName } from "./font-name";
+export { parseSvgPathCommands, convertSvgToMark } from "./mark";
 export type { MarkCommandData, MarkData, MarkPathData } from "./types";

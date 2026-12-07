@@ -3,7 +3,7 @@ import { LOG_REDACTION_FAILED } from "./log-clone";
 import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "./redact";
 import { serializeError } from "./serialize-error";
 import type { LogChannel, Logger, LoggerOptions, LogLevel, LogRecord, LogRedactionOff, LogRedactionPolicy } from "./types";
-import { levelAtLeast } from "./types";
+import { isLevelAtLeast } from "./types";
 
 const PENDING_CAP = 1000;
 const REDACTION_OFF: LogRedactionOff = "allow-unredacted-logs";
@@ -66,7 +66,7 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
   }
 
   function dispatch(level: LogLevel, message: string, data?: Record<string, unknown>): void {
-    if (minLevel !== undefined && !levelAtLeast(level, minLevel)) return;
+    if (minLevel !== undefined && !isLevelAtLeast(level, minLevel)) return;
     const record: LogRecord = { level, prefix, message, timestamp: new Date().toISOString(), ...safeData(data) };
     for (const channel of channels) {
       try {

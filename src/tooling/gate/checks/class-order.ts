@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { cn } from "../../../ui/core/utils/cn";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassLiterals, findSkippedClassPositions } from "./design-parse";
 import { resolveSources, unresolvedSourceEntries } from "./source-scan";
@@ -11,7 +11,7 @@ import type { ClassOrderCheckConfig } from "./types";
 const SCANNED = (name: string): boolean => /\.tsx?$/.test(name);
 
 /** The token `cn` drops from `literal`, or `null` when the literal is already a fixed point. */
-export function droppedToken(literal: string): string | null {
+export function findDroppedToken(literal: string): string | null {
   const resolved = cn(literal);
   if (resolved === literal) return null;
   const kept = resolved.split(/\s+/).filter(Boolean);
@@ -31,7 +31,7 @@ export function validateClassOrder(file: string, source: string): Finding[] {
 
   for (const skipped of findSkippedClassPositions(source)) {
     findings.push(
-      fail("class position could not be read — refusing to report a green class-order gate that skipped it", {
+      createFailure("class position could not be read — refusing to report a green class-order gate that skipped it", {
         file,
         line: skipped.line,
         detail: [`\`${skipped.text}\``, "the span never closes, so every class literal in it went unjudged"],
@@ -40,13 +40,13 @@ export function validateClassOrder(file: string, source: string): Finding[] {
   }
 
   for (const literal of findClassLiterals(source)) {
-    const dropped = droppedToken(literal.text);
+    const dropped = findDroppedToken(literal.text);
     if (dropped === null) continue;
     const key = `${literal.line}:${literal.text}`;
     if (seen.has(key)) continue;
     seen.add(key);
     findings.push(
-      fail("class literal is not a fixed point of `cn`", {
+      createFailure("class literal is not a fixed point of `cn`", {
         file,
         line: literal.line,
         detail: [
@@ -64,7 +64,7 @@ export function checkClassOrder(config: ClassOrderCheckConfig): CheckResult {
   const { root, sources } = config;
   const files = resolveSources(root, sources, SCANNED);
 
-  if (files.length === 0) return scannedNothing(`\`${sources.join("`, `")}\` matched no source`, "class-order");
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "class-order");
   const unresolved = unresolvedSourceEntries(root, sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
 

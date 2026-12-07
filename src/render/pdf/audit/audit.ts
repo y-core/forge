@@ -4,7 +4,7 @@ import { pdfWritableInfo } from "../metadata";
 import { resolvePdfPage } from "../page";
 import { paginateWithin } from "../paginate";
 import { attachmentFaults } from "../prepare";
-import { toPdfElements } from "../tree";
+import { convertToPdfElements } from "../tree";
 import type { PdfDocument, PdfElement, PdfRendererOptions } from "../types";
 import { resolveTypesetting } from "../typesetting";
 import type { PdfAuditFinding } from "./types";
@@ -89,7 +89,7 @@ function archivalFindings(document: PdfDocument, options: PdfRendererOptions): P
   return conformanceViolations(pages, options, options.archival).map((broken) => ({ rule: broken.rule, message: broken.message }));
 }
 
-// `toPdfElements` stops at the first built element, so a container's children are reachable only
+// `convertToPdfElements` stops at the first built element, so a container's children are reachable only
 // through what it declares — and a Table inside a Stack is otherwise audited as if it were not there.
 function* walk(of: readonly PdfElement[]): Generator<PdfElement> {
   for (const element of of) {
@@ -104,7 +104,7 @@ function* walk(of: readonly PdfElement[]): Generator<PdfElement> {
 function structuralFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (!pdfTaggingOn(options)) return [];
   const findings: PdfAuditFinding[] = [];
-  const elements = [...walk(toPdfElements(document.content))];
+  const elements = [...walk(convertToPdfElements(document.content))];
 
   if (elements.some((element) => element.audit?.table?.header === false)) {
     findings.push({

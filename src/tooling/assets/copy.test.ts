@@ -67,7 +67,7 @@ describe("copyAssets()", () => {
     }
   });
 
-  it("throws when the destination escapes publicDir (safeJoin guard)", () => {
+  it("throws when the destination escapes publicDir (joinWithinBase guard)", () => {
     const tmpDir = join(tmpdir(), `forge-copy-escape-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public");
     mkdirSync(publicDir, { recursive: true });

@@ -1,6 +1,6 @@
 import { findSubpathCitations } from "../checks/docs-parse";
 import { type Chunk, type Corpus, CORPORA, type Relation, type SourceDoc } from "../types";
-import { sourceId } from "./ident";
+import { deriveSourceId } from "./ident";
 
 const DEFERS = /^>\s*Defers to:/;
 // What closes a link around the document name, either way it is written: an inline link ends `)`
@@ -38,7 +38,7 @@ export function resolveCitation(cited: string, sources: readonly SourceDoc[], fr
   if (matches.length === 0 && from?.corpus === "dependency" && cited.startsWith(DOCS_PREFIX)) matches = find(cited.slice(DOCS_PREFIX.length));
   const only = matches[0];
   if (only === undefined) return { kind: "none" };
-  if (matches.length === 1) return { kind: "resolved", id: sourceId(only.corpus, only.path) };
+  if (matches.length === 1) return { kind: "resolved", id: deriveSourceId(only.corpus, only.path) };
 
   // The list is built from the citing document, so a spelling with no citing document has no list
   // and stays ambiguous — there is nothing to prefer it towards.
@@ -56,9 +56,9 @@ export function resolveCitation(cited: string, sources: readonly SourceDoc[], fr
   for (const tier of tiers) {
     const candidates = matches.filter(tier);
     const candidate = candidates[0];
-    if (candidates.length === 1 && candidate !== undefined) return { kind: "resolved", id: sourceId(candidate.corpus, candidate.path) };
+    if (candidates.length === 1 && candidate !== undefined) return { kind: "resolved", id: deriveSourceId(candidate.corpus, candidate.path) };
   }
-  return { kind: "ambiguous", ids: matches.map((doc) => sourceId(doc.corpus, doc.path)).sort() };
+  return { kind: "ambiguous", ids: matches.map((doc) => deriveSourceId(doc.corpus, doc.path)).sort() };
 }
 
 /** The source id a cited spelling names, or `undefined` when it names none or more than one. @public */
@@ -79,7 +79,7 @@ function deferralOf(header: string): string | undefined {
 }
 
 /** Every edge one document's chunks declare: its `> Defers to:` header, every `§N` citation, and every subpath its prose governs. @public */
-export function relationsOf(
+export function extractRelations(
   doc: SourceDoc,
   chunks: readonly Chunk[],
   header: string,
@@ -88,7 +88,7 @@ export function relationsOf(
   definitions: ReadonlyMap<string, string> = new Map(),
 ): Relation[] {
   const relations: Relation[] = [];
-  const docId = sourceId(doc.corpus, doc.path);
+  const docId = deriveSourceId(doc.corpus, doc.path);
 
   const deferral = deferralOf(header);
   if (deferral !== undefined) {
@@ -142,14 +142,14 @@ export function relationsOf(
 }
 
 /** The header block of a document — everything before its first `## `. @public */
-export function headerOf(source: string): string {
+export function readHeaderBlock(source: string): string {
   const lines = source.split("\n");
   const first = lines.findIndex((line) => line.startsWith("## "));
   return (first === -1 ? lines : lines.slice(0, first)).join("\n");
 }
 
 /** The chunk id a `[tree/]DOC.md §N` citation names, for a corpus that resolves it. @public */
-export function citationTarget(cited: string, section: string, sources: readonly SourceDoc[], from?: SourceDoc): string | undefined {
+export function resolveCitationTarget(cited: string, section: string, sources: readonly SourceDoc[], from?: SourceDoc): string | undefined {
   const id = resolveDoc(cited, sources, from);
   return id === undefined ? undefined : `${id}#${section}`;
 }

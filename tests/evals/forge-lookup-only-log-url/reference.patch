@@ -43,7 +43,7 @@ index dd0f755e..1e8983dd 100644
    RequestLoggerOptions,
 +  SlowRequestLogOptions,
  } from "./types";
- export { LOG_LEVELS, levelAtLeast, parseLogLevel, parseLogLevels } from "./types";
+ export { LOG_LEVELS, isLevelAtLeast, parseLogLevel, parseLogLevels } from "./types";
 diff --git a/src/logging/slow-request-log.test.ts b/src/logging/slow-request-log.test.ts
 new file mode 100644
 index 00000000..0863ca9e

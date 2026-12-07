@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { JSXNode } from "../../render/jsx/types";
-import { attrOf, attrsOf, classesOf, innerOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, readInnerMarkup, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Dialog } from "./dialog";
 
@@ -24,7 +24,7 @@ describe("Dialog", () => {
 
   it("names a heading it has not seen and opts into light dismiss, both derived from the one written id", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Dialog id='confirm' titled>
             Body
@@ -37,7 +37,7 @@ describe("Dialog", () => {
   // Both attributes together is the one markup `showModal()` throws `InvalidStateError` on, and the
   // reader is left with no dialog at all — so `openModal` wins and `open` never reaches the markup.
   it("drops the non-modal open attribute when the caller asks for a modal as well", async () => {
-    const attrs = attrsOf(await render(<Dialog id='confirm' titled open openModal />));
+    const attrs = readAttributes(await render(<Dialog id='confirm' titled open openModal />));
 
     expect(attrs["data-open-modal"]).toBe("");
     expect(attrs["data-scope"]).toBe("dialog");
@@ -45,18 +45,18 @@ describe("Dialog", () => {
   });
 
   it("still renders a plain open dialog non-modal, with neither scope nor modal marker", async () => {
-    const attrs = attrsOf(await render(<Dialog id='confirm' titled open />));
+    const attrs = readAttributes(await render(<Dialog id='confirm' titled open />));
 
     expect(attrs.open).toBe("");
     expect(attrs["data-scope"]).toBeUndefined();
   });
 
   it("leaves a plain open dialog without closedby, so an outside click or a stray Escape cannot dismiss it", async () => {
-    expect(attrsOf(await render(<Dialog id='confirm' titled open />)).closedby).toBeUndefined();
+    expect(readAttributes(await render(<Dialog id='confirm' titled open />)).closedby).toBeUndefined();
   });
 
   it("dismisses an alert dialog on a close request only, never on a backdrop click", async () => {
-    expect(attrsOf(await render(<Dialog id='confirm' titled alert />)).closedby).toBe("closerequest");
+    expect(readAttributes(await render(<Dialog id='confirm' titled alert />)).closedby).toBe("closerequest");
   });
 });
 
@@ -68,8 +68,8 @@ describe("Dialog.Title", () => {
       </Dialog>,
     );
 
-    expect(attrOf(html, "id", 'data-slot="dialog-title"')).toBe("confirm-title");
-    expect(attrOf(html, "aria-labelledby", 'data-slot="dialog"')).toBe("confirm-title");
+    expect(readAttribute(html, "id", 'data-slot="dialog-title"')).toBe("confirm-title");
+    expect(readAttribute(html, "aria-labelledby", 'data-slot="dialog"')).toBe("confirm-title");
   });
 
   it("renders each level as its own tag, leaving the slot token, the derived id and the class untouched", async () => {
@@ -82,10 +82,10 @@ describe("Dialog.Title", () => {
         </Dialog.Title>,
       );
 
-      expect(tagOf(html).startsWith(`<h${level} `)).toBe(true);
-      expect(attrsOf(html)).toEqual({ "data-slot": "dialog-title", id: "confirm-title" });
-      expect(classesOf(html)).toEqual(classesOf(base));
-      expect(innerOf(html)).toBe("t");
+      expect(findTag(html).startsWith(`<h${level} `)).toBe(true);
+      expect(readAttributes(html)).toEqual({ "data-slot": "dialog-title", id: "confirm-title" });
+      expect(readClasses(html)).toEqual(readClasses(base));
+      expect(readInnerMarkup(html)).toBe("t");
     }
   });
 });
@@ -94,14 +94,14 @@ describe("Dialog.Trigger", () => {
   it("opens the dialog as a modal through an invoker command, needing no script of its own", async () => {
     const html = await render(<Dialog.Trigger for='confirm'>Open</Dialog.Trigger>);
 
-    expect(attrsOf(html)).toEqual({ type: "button", "data-slot": "dialog-trigger", command: "show-modal", commandfor: "confirm" });
-    expect(innerOf(html)).toBe("Open");
+    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "dialog-trigger", command: "show-modal", commandfor: "confirm" });
+    expect(readInnerMarkup(html)).toBe("Open");
   });
 });
 
 describe("Dialog.Close", () => {
   it("closes the dialog outright by default, through the same invoker mechanism", async () => {
-    expect(attrsOf(await render(<Dialog.Close for='confirm'>Cancel</Dialog.Close>))).toEqual({
+    expect(readAttributes(await render(<Dialog.Close for='confirm'>Cancel</Dialog.Close>))).toEqual({
       type: "button",
       "data-slot": "dialog-close",
       command: "close",
@@ -111,7 +111,7 @@ describe("Dialog.Close", () => {
 
   it("runs the cancelable close-request algorithm instead when the caller asks for one", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Dialog.Close for='confirm' request>
             Cancel
@@ -128,7 +128,7 @@ describe("Dialog.Trigger and Dialog.Close — the sm button box", () => {
 
   it("clears the Floor bare, with the sm height, a focus ring and an unpainted border", async () => {
     for (const Invoker of invokers) {
-      const classes = classesOf(await render(<Invoker for='confirm'>Go</Invoker>));
+      const classes = readClasses(await render(<Invoker for='confirm'>Go</Invoker>));
 
       for (const token of ["h-control-sm", "focus-ring", "border-transparent"]) expect(classes).toContain(token);
     }
@@ -136,7 +136,7 @@ describe("Dialog.Trigger and Dialog.Close — the sm button box", () => {
 
   it("lets a caller's conflicting class evict the box's own while the height stays", async () => {
     for (const Invoker of invokers) {
-      const classes = classesOf(
+      const classes = readClasses(
         await render(
           <Invoker for='confirm' class='px-6 text-base'>
             Go
@@ -157,28 +157,28 @@ describe("Dialog.Trigger and Dialog.Close — the sm button box", () => {
           <svg class='size-4' />
         </Invoker>,
       );
-      const classes = classesOf(html);
+      const classes = readClasses(html);
 
       for (const token of ["w-control-sm", "px-0", "h-control-sm", "focus-ring"]) expect(classes).toContain(token);
       expect(classes).not.toContain("px-3");
-      expect(attrsOf(html)).not.toHaveProperty("shape");
+      expect(readAttributes(html)).not.toHaveProperty("shape");
     }
   });
 });
 
 describe("Dialog sections", () => {
   it("renders the three bands as divs under their own slot tokens", async () => {
-    expect(attrsOf(await render(<Dialog.Header>Delete project</Dialog.Header>))).toEqual({ "data-slot": "dialog-header" });
-    expect(attrsOf(await render(<Dialog.Content>This cannot be undone.</Dialog.Content>))).toEqual({ "data-slot": "dialog-content" });
-    expect(attrsOf(await render(<Dialog.Footer>Actions</Dialog.Footer>))).toEqual({ "data-slot": "dialog-footer" });
+    expect(readAttributes(await render(<Dialog.Header>Delete project</Dialog.Header>))).toEqual({ "data-slot": "dialog-header" });
+    expect(readAttributes(await render(<Dialog.Content>This cannot be undone.</Dialog.Content>))).toEqual({ "data-slot": "dialog-content" });
+    expect(readAttributes(await render(<Dialog.Footer>Actions</Dialog.Footer>))).toEqual({ "data-slot": "dialog-footer" });
   });
 
   it("rules the header off below and the footer off above, so the body reads as the panel between them", async () => {
-    expect(classesOf(await render(<Dialog.Header>h</Dialog.Header>)).filter((token) => token.startsWith("border-"))).toEqual([
+    expect(readClasses(await render(<Dialog.Header>h</Dialog.Header>)).filter((token) => token.startsWith("border-"))).toEqual([
       "border-b",
       "border-border",
     ]);
-    expect(classesOf(await render(<Dialog.Footer>f</Dialog.Footer>)).filter((token) => token.startsWith("border-"))).toEqual([
+    expect(readClasses(await render(<Dialog.Footer>f</Dialog.Footer>)).filter((token) => token.startsWith("border-"))).toEqual([
       "border-t",
       "border-border",
     ]);
@@ -186,7 +186,7 @@ describe("Dialog sections", () => {
 
   it("lets a caller's padding evict the section default rather than stacking a second one", async () => {
     expect(
-      variantClasses(await render(<Dialog.Content class='p-2'>Body</Dialog.Content>), await render(<Dialog.Content>Body</Dialog.Content>)),
+      diffClasses(await render(<Dialog.Content class='p-2'>Body</Dialog.Content>), await render(<Dialog.Content>Body</Dialog.Content>)),
     ).toEqual({ added: ["p-2"], dropped: ["px-6", "py-5"] });
   });
 });
@@ -202,13 +202,13 @@ describe("Dialog — the alert-dialog shape", () => {
       </Dialog>,
     );
 
-    expect(attrOf(html, "role", 'data-slot="dialog"')).toBe("alertdialog");
-    expect(attrOf(html, "aria-describedby", 'data-slot="dialog"')).toBe("confirm-description");
-    expect(attrOf(html, "id", 'data-slot="dialog-description"')).toBe("confirm-description");
+    expect(readAttribute(html, "role", 'data-slot="dialog"')).toBe("alertdialog");
+    expect(readAttribute(html, "aria-describedby", 'data-slot="dialog"')).toBe("confirm-description");
+    expect(readAttribute(html, "id", 'data-slot="dialog-description"')).toBe("confirm-description");
   });
 
   it("is an ordinary dialog with no description reference unless asked for both", async () => {
-    const attrs = attrsOf(await render(<Dialog id='confirm' titled />));
+    const attrs = readAttributes(await render(<Dialog id='confirm' titled />));
 
     expect(attrs).not.toHaveProperty("role");
     expect(attrs).not.toHaveProperty("aria-describedby");
@@ -227,22 +227,22 @@ describe("Dialog composition", () => {
       </>,
     );
 
-    expect(attrOf(html, "id", 'data-slot="dialog"')).toBe("confirm");
-    expect(attrOf(html, "commandfor", 'data-slot="dialog-trigger"')).toBe("confirm");
-    expect(attrOf(html, "commandfor", 'data-slot="dialog-close"')).toBe("confirm");
+    expect(readAttribute(html, "id", 'data-slot="dialog"')).toBe("confirm");
+    expect(readAttribute(html, "commandfor", 'data-slot="dialog-trigger"')).toBe("confirm");
+    expect(readAttribute(html, "commandfor", 'data-slot="dialog-close"')).toBe("confirm");
   });
 });
 
 describe("Dialog — the name the root resolves to", () => {
   it("takes the caller's own name and drops the derived reference, which would name a heading they did not write", async () => {
-    const byRef = attrsOf(
+    const byRef = readAttributes(
       await render(
         <Dialog id='confirm' labelledby='filters-trigger'>
           Body
         </Dialog>,
       ),
     );
-    const byLabel = attrsOf(
+    const byLabel = readAttributes(
       await render(
         <Dialog id='confirm' label='Filters'>
           Body
@@ -259,7 +259,7 @@ describe("Dialog — the name the root resolves to", () => {
   // a `.js` consumer — so the mechanism is asserted where the type is not the thing holding it.
   it("emits no reference at all when the caller asserted nothing, reached through a widened type", async () => {
     const widened = Dialog as unknown as (props: { id: string }) => JSXNode;
-    const attrs = attrsOf(await render(widened({ id: "confirm" })));
+    const attrs = readAttributes(await render(widened({ id: "confirm" })));
 
     expect(attrs).not.toHaveProperty("aria-labelledby");
     expect(attrs).not.toHaveProperty("aria-label");
@@ -277,17 +277,17 @@ describe("Dialog — the name the root resolves to", () => {
         <Dialog.Title for='confirm'>Delete project?</Dialog.Title>
       </Dialog>,
     );
-    const named = attrOf(html, "aria-labelledby", 'data-slot="dialog"');
+    const named = readAttribute(html, "aria-labelledby", 'data-slot="dialog"');
 
     expect(named).toBe("confirm-title");
-    expect(tagOf(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
+    expect(findTag(html, `id="${named}"`).startsWith("<h2 ")).toBe(true);
   });
 });
 
 describe("Dialog — a caller's aria-describedby joins the description reference rather than replacing it", () => {
   it("lists the caller's id ahead of the description it renders", async () => {
     expect(
-      attrOf(
+      readAttribute(
         await render(
           <Dialog id='confirm' titled described aria-describedby='hint'>
             <Dialog.Title for='confirm'>Delete project?</Dialog.Title>
@@ -301,22 +301,26 @@ describe("Dialog — a caller's aria-describedby joins the description reference
   });
 
   it("keeps the caller's id alone when the dialog renders no description", async () => {
-    expect(attrOf(await render(<Dialog id='confirm' titled aria-describedby='hint' />), "aria-describedby", 'data-slot="dialog"')).toBe("hint");
+    expect(readAttribute(await render(<Dialog id='confirm' titled aria-describedby='hint' />), "aria-describedby", 'data-slot="dialog"')).toBe(
+      "hint",
+    );
   });
 
   it("emits no reference for a blank caller id when the dialog renders no description", async () => {
-    expect(attrsOf(await render(<Dialog id='confirm' titled aria-describedby='  ' />))).not.toHaveProperty("aria-describedby");
+    expect(readAttributes(await render(<Dialog id='confirm' titled aria-describedby='  ' />))).not.toHaveProperty("aria-describedby");
   });
 });
 
 describe("Dialog — a caller's aria-labelledby joins the derived name rather than replacing it", () => {
   it("lists the caller's id ahead of the title reference", async () => {
-    expect(attrOf(await render(<Dialog id='confirm' titled aria-labelledby='extra' />), "aria-labelledby", 'data-slot="dialog"')).toBe(
+    expect(readAttribute(await render(<Dialog id='confirm' titled aria-labelledby='extra' />), "aria-labelledby", 'data-slot="dialog"')).toBe(
       "extra confirm-title",
     );
   });
 
   it("lists an id once when the caller repeats the one they named the dialog by", async () => {
-    expect(attrOf(await render(<Dialog id='confirm' labelledby='t' aria-labelledby='t' />), "aria-labelledby", 'data-slot="dialog"')).toBe("t");
+    expect(readAttribute(await render(<Dialog id='confirm' labelledby='t' aria-labelledby='t' />), "aria-labelledby", 'data-slot="dialog"')).toBe(
+      "t",
+    );
   });
 });

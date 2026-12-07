@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
 import { ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import type { AuthAlgorithm, AuthChallenge, AuthCredential, AuthUser, ChallengeStore, CredentialStore, UserStore } from "../types";
 import { verifyPasskeyAuthentication } from "./authenticate";
 import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyAssertion } from "./passkey.fixture";
@@ -12,8 +12,8 @@ import type { PasskeyKeyPair } from "./types";
 const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const SESSION_ID = "session-1";
-const USER_ID = uuidv7();
-const CREDENTIAL_ROW_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const CREDENTIAL_ROW_ID = generateUuidv7();
 const CREDENTIAL_ID = base64urlEncode(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
 const CHALLENGE = base64urlEncode(new Uint8Array(32).fill(3));
 const CHALLENGE_KEY = `passkey:authenticate:${SESSION_ID}`;
@@ -489,7 +489,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
   });
 
   it("refuses a handle naming an account the credential does not belong to", async () => {
-    const other = userRow({ id: uuidv7(), webauthnId: new Uint8Array(64).fill(0x7f) as Uint8Array<ArrayBuffer> });
+    const other = userRow({ id: generateUuidv7(), webauthnId: new Uint8Array(64).fill(0x7f) as Uint8Array<ArrayBuffer> });
     const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
     const assertion = await fakePasskeyAssertion({
       ...base(),
@@ -551,7 +551,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
   it("refuses when the challenge was bound to a different user than the ceremony resolved", async () => {
     const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
-    const challenges = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID, userId: uuidv7() });
+    const challenges = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID, userId: generateUuidv7() });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
       { sessionId: SESSION_ID, credential: assertion },

@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
-import { compositeOver } from "../../tooling/gate/checks/color";
+import { computeCompositeColor } from "../../tooling/gate/checks/color";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
-import { contrastRatio } from "../contracts/theme/color";
+import { computeContrastRatio } from "../contracts/theme/color";
 import { CRITERION } from "../contracts/theme/contrast-pairs";
 import { Alert } from "./alert";
 import { TONES } from "./utils/tone";
@@ -108,7 +108,7 @@ for (const dark of [false, true]) {
         const hovered = await readDismissPaint(page, button);
         const glyph = await paintedHex(page, hovered.glyph);
         const panel = await paintedHex(page, hovered.panel);
-        const ratio = Number(contrastRatio(glyph, panel).toFixed(2));
+        const ratio = Number(computeContrastRatio(glyph, panel).toFixed(2));
         if (hovered.panel !== rest.panel || ratio < CRITERION["1.4.3"].floor)
           failing.push(`${id} ${rest.panel} -> ${hovered.panel}: ${glyph} on ${panel} = ${ratio}`);
       }
@@ -142,7 +142,7 @@ for (const dark of [false, true]) {
         }, tone);
         const fg = await paintedHex(page, read.fg);
         const bg = await paintedHex(page, read.bg);
-        const ratio = Number(contrastRatio(fg, bg).toFixed(2));
+        const ratio = Number(computeContrastRatio(fg, bg).toFixed(2));
         if (read.opacity !== "1" || ratio < CRITERION["1.4.3"].floor) failing.push(`${tone} opacity=${read.opacity} ${fg} on ${bg} = ${ratio}`);
       }
 
@@ -171,8 +171,8 @@ for (const dark of [false, true]) {
         await page.hover(button);
         const hovered = await readDismissPaint(page, button);
         const panel = await paintedHex(page, hovered.panel);
-        const ring = Number(contrastRatio(await paintedHex(page, hovered.ring), panel).toFixed(2));
-        const glyph = Number(contrastRatio(await paintedHex(page, hovered.glyph), panel).toFixed(2));
+        const ring = Number(computeContrastRatio(await paintedHex(page, hovered.ring), panel).toFixed(2));
+        const glyph = Number(computeContrastRatio(await paintedHex(page, hovered.glyph), panel).toFixed(2));
         const shown = hovered.outline !== rest.outline && !hovered.outline.startsWith("none");
         if (!shown || ring < CRITERION["1.4.11"].floor || glyph < CRITERION["1.4.3"].floor)
           failing.push(`${id} ${rest.outline} -> ${hovered.outline}: ring ${ring}, glyph ${glyph}`);
@@ -214,8 +214,8 @@ for (const dark of [false, true]) {
           return { opacity: style.opacity, effective, fg: style.color, bg: getComputedStyle(panel).backgroundColor };
         }, tone);
         const bg = await paintedHex(page, read.bg);
-        const fg = compositeOver(await paintedHex(page, read.fg), bg, read.effective);
-        const ratio = Number(contrastRatio(fg, bg).toFixed(2));
+        const fg = computeCompositeColor(await paintedHex(page, read.fg), bg, read.effective);
+        const ratio = Number(computeContrastRatio(fg, bg).toFixed(2));
         if (read.opacity !== "1" || ratio < CRITERION["1.4.3"].floor) failing.push(`${tone} opacity=${read.opacity} ${fg} on ${bg} = ${ratio}`);
       }
 

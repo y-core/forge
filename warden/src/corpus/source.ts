@@ -4,12 +4,12 @@ import { posix, relative, resolve, sep } from "node:path";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import { CANON_ROOT } from "../paths";
 import type { SourceDoc, Tree } from "../types";
-import { librarySources } from "./dependency";
+import { listLibrarySources } from "./dependency";
 
 const CANON_TREES: readonly Tree[] = ["shared", "libs", "apps"];
 
 /** The canon documents of the trees a repository of `kind` is subject to — `shared` and its own. @public */
-export function canonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
+export function listCanonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
   const trees = CANON_TREES.filter((tree) => tree === "shared" || tree === kind);
   return trees.flatMap((tree) =>
     collectFiles(canonRoot, tree, (name) => name.endsWith(".md")).map((entry) => {
@@ -20,7 +20,7 @@ export function canonSources(kind: Tree, canonRoot = CANON_ROOT): SourceDoc[] {
 }
 
 /** The repository's own indexable documents: `docs/`, the design corpus, every source README, and warden's own. @public */
-export function localSources(root: string, kind: Tree, docsDir = "docs"): SourceDoc[] {
+export function listLocalSources(root: string, kind: Tree, docsDir = "docs"): SourceDoc[] {
   const paths = [
     ...collectFiles(root, docsDir, (name) => name.endsWith(".md")),
     ...collectFiles(root, "src/ui/design", (name) => name.endsWith(".md")),
@@ -33,13 +33,13 @@ export function localSources(root: string, kind: Tree, docsDir = "docs"): Source
 
 /** Every document one index covers, canon first, each path posix-spelled so an id is host-independent. @public */
 export function discover(root: string, kind: Tree, options: { canonRoot?: string; docsDir?: string; dependencyRoot?: string } = {}): SourceDoc[] {
-  const canon = canonSources(kind, options.canonRoot ?? CANON_ROOT);
-  const local = localSources(root, kind, options.docsDir ?? "docs");
-  const library = options.dependencyRoot === undefined ? [] : librarySources(options.dependencyRoot);
+  const canon = listCanonSources(kind, options.canonRoot ?? CANON_ROOT);
+  const local = listLocalSources(root, kind, options.docsDir ?? "docs");
+  const library = options.dependencyRoot === undefined ? [] : listLibrarySources(options.dependencyRoot);
   return [...canon, ...local, ...library].map((doc) => ({ ...doc, path: doc.path.split(sep).join(posix.sep) }));
 }
 
 /** A repository-relative, posix-spelled path. @public */
-export function repoRelative(root: string, file: string): string {
+export function deriveRepoRelativePath(root: string, file: string): string {
   return relative(root, file).split(sep).join(posix.sep);
 }

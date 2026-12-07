@@ -8,7 +8,7 @@ import type { AppContext, Refusal, RefuseHook } from "../context/types";
 import { renderError, renderValidationErrors } from "../render/htmx/fragment";
 import { defaultRefusalResponse } from "../security/refusal";
 import { createTestContext } from "../testing/context";
-import { attrOf } from "../testing/markup";
+import { readAttribute } from "../testing/markup";
 import { ANNOUNCE_FAILURE_ATTR } from "../ui/contracts/announcer-contract";
 import { refuseAsFragment, refuseAsProblem } from "./refusal";
 import type { RefusalPanel } from "./types";
@@ -90,7 +90,10 @@ describe("refuseAsFragment", () => {
       messages.map(async (message) => {
         const hook = refuseAsFragment({ target: "#form-errors", render: () => ({ message, panel: <p>Try again.</p> }) });
         const refused = await (await answered(hook, contextFor(HTMX), CSRF_REFUSAL)).text();
-        return { refusal: attrOf(refused, ANNOUNCE_FAILURE_ATTR), banner: attrOf(String(renderError(message)), ANNOUNCE_FAILURE_ATTR) };
+        return {
+          refusal: readAttribute(refused, ANNOUNCE_FAILURE_ATTR),
+          banner: readAttribute(String(renderError(message)), ANNOUNCE_FAILURE_ATTR),
+        };
       }),
     );
 
@@ -110,7 +113,7 @@ describe("refuseAsFragment", () => {
     });
     const refused = await (await answered(hook, contextFor(HTMX), CSRF_REFUSAL)).text();
 
-    expect(attrOf(refused, "data-announce-failure")).toBe(attrOf(String(renderValidationErrors(["name"])), "data-announce-failure"));
+    expect(readAttribute(refused, "data-announce-failure")).toBe(readAttribute(String(renderValidationErrors(["name"])), "data-announce-failure"));
   });
 
   it("awaits an async render and hands it the context and the refusal it answers", async () => {

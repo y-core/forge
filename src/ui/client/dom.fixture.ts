@@ -246,7 +246,7 @@ export class FakeElement {
   }
 }
 
-/** Just enough document for `ownerDocument`, `ownerWindow` and `elementById`. */
+/** Just enough document for `readOwnerDocument`, `readOwnerWindow` and `findElementInTree`. */
 export class FakeDocument {
   readonly nodeType = 9;
   activeElement: FakeElement | null = null;

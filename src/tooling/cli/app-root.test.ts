@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { findAppRoot, installedAppRoot, resolveAppRoot } from "./app-root";
+import { findAppRoot, findInstalledAppRoot, resolveAppRoot } from "./app-root";
 
 describe("findAppRoot() — deriving the app root from an install path", () => {
   it("returns the directory holding node_modules", () => {
@@ -32,9 +32,9 @@ describe("findAppRoot() — deriving the app root from an install path", () => {
   });
 });
 
-describe("installedAppRoot()", () => {
+describe("findInstalledAppRoot()", () => {
   it("is undefined while forge is being developed rather than consumed", () => {
-    expect(installedAppRoot()).toBeUndefined();
+    expect(findInstalledAppRoot()).toBeUndefined();
   });
 });
 

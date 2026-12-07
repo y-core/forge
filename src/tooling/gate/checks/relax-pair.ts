@@ -2,11 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { DEV_CONDITION } from "../../cf/dev/conditions";
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { resolveSpecifier } from "./namespace-graph-parse";
 import { conditionTarget, deployTarget } from "./package-imports";
-import { blankSourceComments, lineAt, resolveModuleFile } from "./source-scan";
+import { maskSourceComments, findLineAtIndex, resolveModuleFile } from "./source-scan";
 import type { PackageImports, RelaxPair } from "./types";
 
 /** The alias's file pair, or `null` when the manifest maps no deployable target for it. @internal */
@@ -21,7 +21,7 @@ export function judgeStrictImport(root: string, pair: RelaxPair, file: string, s
   if (file === pair.strict) return null;
   const module = resolveSpecifier(file, specifier);
   if (module === null || (resolveModuleFile(root, module) ?? module) !== pair.strict) return null;
-  return fail(`\`${specifier}\` imports \`${pair.strict}\` by path, around the \`${pair.alias}\` alias`, {
+  return createFailure(`\`${specifier}\` imports \`${pair.strict}\` by path, around the \`${pair.alias}\` alias`, {
     file,
     line,
     detail: [
@@ -42,11 +42,11 @@ interface DeclaredExport {
 }
 
 function declaredExports(source: string): DeclaredExport[] {
-  return [...blankSourceComments(source).matchAll(DECLARED_EXPORT)].map((match) => ({
+  return [...maskSourceComments(source).matchAll(DECLARED_EXPORT)].map((match) => ({
     name: match[2] ?? "",
     form: match[1] ?? "",
     end: match.index + match[0].length,
-    line: lineAt(source, match.index),
+    line: findLineAtIndex(source, match.index),
   }));
 }
 
@@ -60,7 +60,7 @@ function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: 
     return module !== null && (resolveModuleFile(root, module) ?? module) === pair.strict;
   };
   const operands = new Map<string, string>();
-  const masked = blankSourceComments(source);
+  const masked = maskSourceComments(source);
   for (const [, clause = "", specifier = ""] of masked.matchAll(NAMED_CLAUSE)) {
     if (!fromStrict(specifier)) continue;
     for (const member of clause.split(",")) {
@@ -93,7 +93,7 @@ export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
     const operand = /^(?:const|let|var)$/.test(form) ? TYPEOF_ANNOTATION.exec(source.slice(end))?.[1] : undefined;
     if (operand !== undefined && operands.get(operand) === name) return [];
     return [
-      fail(`dev export \`${name}\` is not annotated \`typeof\` its strict twin in \`${pair.strict}\``, {
+      createFailure(`dev export \`${name}\` is not annotated \`typeof\` its strict twin in \`${pair.strict}\``, {
         file: dev,
         line,
         detail: [

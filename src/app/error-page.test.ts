@@ -82,7 +82,7 @@ describe("createErrorPage — page structure", () => {
     expect(fragment(body, "<a ", "</a>")).toBe('<a href="/">Back to safety</a>');
   });
 
-  it("collapses a javascript: home or stylesheet href, since the `html` tag leaves `safeUrl` to its caller", async () => {
+  it("collapses a javascript: home or stylesheet href, since the `html` tag leaves `sanitizeUrl` to its caller", async () => {
     const page = createErrorPage({ stylesheetHref: "javascript:alert(1)", homeHref: "javascript:alert(1)" });
     const body = await page(new Error("x"), createTestContext(new Request("http://test/"))).text();
     expect(fragment(body, "<link", "/>")).toBe('<link rel="stylesheet" href="#" />');

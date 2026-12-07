@@ -2,10 +2,10 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { nameAttrs } from "../contracts/naming";
+import { createNameAttrs } from "../contracts/naming";
 import { FILTER_SCOPE } from "../contracts/toggle-contract";
 import type { ContainerNaming, Size } from "../contracts/types";
-import { buttonVariants } from "./button";
+import { resolveButtonClasses } from "./button";
 import type { FilterAppearance } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -64,7 +64,12 @@ const FilterRoot: FC<FilterOwnProps> = ({ nested = false, class: cls, children, 
 // The chips are one-of-N radios, and a `form` or `fieldset` role leaves them announced as loose
 // radios belonging to nothing named — so the group is named, as APG asks a `radiogroup` to be.
 const FilterGroup: FC<FilterGroupProps> = ({ label, labelledby, class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div role='radiogroup' {...nameAttrs({ label, labelledby })} data-slot={slotToken("filter-group", inherited)} class={cn(GROUP, cls)} {...rest}>
+  <div
+    role='radiogroup'
+    {...createNameAttrs({ label, labelledby })}
+    data-slot={slotToken("filter-group", inherited)}
+    class={cn(GROUP, cls)}
+    {...rest}>
     {children}
   </div>
 );
@@ -80,7 +85,7 @@ const FilterItem: FC<FilterItemProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  <label data-slot='filter-item' class={buttonVariants({ tone: "neutral", appearance, size, class: cn(ITEM_STATE, PRESSED_PAINT, cls) })}>
+  <label data-slot='filter-item' class={resolveButtonClasses({ tone: "neutral", appearance, size, class: cn(ITEM_STATE, PRESSED_PAINT, cls) })}>
     <input
       data-slot={slotToken("filter-input", inherited)}
       type='radio'
@@ -99,7 +104,7 @@ const FilterReset: FC<FilterResetProps> = ({ size = "sm", class: cls, children, 
     type='reset'
     data-slot={slotToken("filter-reset", inherited)}
     aria-label={ariaLabel}
-    class={buttonVariants({ tone: "neutral", appearance: "ghost", size, shape: "circle", class: cn(RESET_STATE, cls) })}
+    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, shape: "circle", class: cn(RESET_STATE, cls) })}
     {...rest}>
     {children ?? [ariaLabel === undefined ? <span class='sr-only'>{LABEL_DEFAULTS.filterReset}</span> : null, <span aria-hidden='true'>×</span>]}
   </button>

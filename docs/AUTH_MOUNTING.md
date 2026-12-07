@@ -143,7 +143,7 @@ with no cross-origin defense at all and telling nobody. `admin` never reaches th
 **`rateLimit` is keyed by the group's own dotted path** — the `path.join(".")` of each `AUTH_ROUTE_GROUPS` entry. Forge picks no numbers and ships
 no binding, since a window right for the sign-in POST is wrong for the admin console. Omit `rateLimit` and no group gets a limit. Pass it and
 **a group with no key of its own inherits its nearest keyed ancestor's limit, keyed per route**: every options object, stacked ones included,
-gets the matched route pattern appended to its key (`routeKeySuffix`, or `${key(c)}:<pattern>` for a custom `key`), so `auth.verify`'s and
+gets the matched route pattern appended to its key (`deriveRouteKeySuffix`, or `${key(c)}:<pattern>` for a custom `key`), so `auth.verify`'s and
 `auth.enrol`'s routes each spend a budget of their own and never the parent's, and a request is charged once
 ([`SECURITY_HARDENING.md`][sh-4e] §4e). `false` mounts a group, and every keyless group under it, with no limit. A group holding a route of its
 own with no keyed ancestor throws, so a dropped key cannot leave a ceremony unlimited unnoticed. A guard-less group keyed a limit is emitted for
@@ -229,7 +229,7 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | `EmailOtpOptions.address` | The address a code is sent to. It is a `UserStore` read, so build the factor per request alongside the stores. |
 | `PasskeyFactorOptions.subject` | How the account is shown in the authenticator's own picker. Also a `UserStore` read, and also per request. |
 | Session middleware — `createAnonymousSession` from [`@y-core/forge/session`][session-readme] | An action with no session throws by design rather than writing an identity nothing can read back. Back it with **`storage: "cookie"`**: the session carries only the row token and visitor state, so an anonymous request writes nothing server-side, and deleting the row ends a sign-in under either storage (§1). |
-| A `csrf` policy on `applyMiddlewareChain`, taking [`@y-core/forge/form`][form-readme]'s `CsrfPolicyOptions` | `mintCsrf` has no minter without it, so every rendered form carries no token. Pass it as `csrf` on the chain, never in `globals`. |
+| A `csrf` policy on `applyMiddlewareChain`, taking [`@y-core/forge/form`][form-readme]'s `CsrfPolicyOptions` | `issueCsrfToken` has no minter without it, so every rendered form carries no token. Pass it as `csrf` on the chain, never in `globals`. |
 | `import "@y-core/forge/auth/client"` before `resume()` | Nothing registers the passkey scope otherwise, and every ceremony button renders correctly and does nothing. |
 | For `AuthWebOptions.turnstile`, which every mount sets: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `NONCE` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
 | `@import "@y-core/forge/auth/sources.css";` in your stylesheet | `forge.css` does not scan the auth views, so their utility classes are not generated in your build. The file carries the `@source` lines for `src/auth/`; [`src/auth/README.md`][auth-readme] has the detail. |
@@ -360,7 +360,7 @@ statements one signed-in request issues" holds the order: inside the interval, t
 session read, the `last_seen_at` touch, then the confirmed-kinds read.
 
 **A Sessions item in your navbar.** `defineAccountRoutes` carries a `sessions` page, where a user sees their live sessions and signs one out, or
-every other one; what it shows and guards is [`AUTH_FLOWS.md`][af-7] §7. `authNav` links no account page, so add a Sessions item to your own
+every other one; what it shows and guards is [`AUTH_FLOWS.md`][af-7] §7. `renderAuthNav` links no account page, so add a Sessions item to your own
 `Navbar` definition, as you do for passkeys, the authenticator app and recovery codes. The factors page links it too.
 
 **A stylesheet rebuild.** The `sources.css` import in §3 changes what Tailwind scans, so your CSS build depends on the installed package's contents
@@ -406,8 +406,8 @@ lie about your own route.
 **Your route needs the same CSRF configuration the path the form posts to is verified with.** The token a rendered auth form carries is minted for
 the action path — `defineAuthRoutes`' `signinSubmit` for the sign-in view — and CSRF binds a token to its subject as well as its path. So a route
 embedding an auth view shall sit inside the chain `csrf` policy's `paths` and outside its `exclude`: a route the policy does not cover has no
-minter, and `mintCsrf` throws before anything renders. The policy covers every path unless its `paths` narrow it, and widening them is the whole
-fix.
+minter, and `issueCsrfToken` throws before anything renders. The policy covers every path unless its `paths` narrow it, and widening them is the
+whole fix.
 
 **A page you route yourself that serves auth content sets `Cache-Control: no-store` and `robots: "noindex"`.** forge's own auth pages default
 to both, so that no cache keeps one visitor's account page and no search result lands on one ([`ROUTING_AND_MIDDLEWARE.md`][ram-6d] §6d). The
@@ -451,7 +451,7 @@ it is sealed at enrollment and opened by the kid in its own frame, however old t
 
 **A `totpWrap` secret is droppable once no factor is sealed under it, and that is a condition you can test.** A successful verification re-seals the
 secret under the active kid when its frame names an older one, riding the write that already records the verification — so the population under a
-retiring key shrinks as its holders sign in. `authKeysRetirable`, asked about `totp-app`, is true exactly when that population is empty;
+retiring key shrinks as its holders sign in. `checkAuthKeysRetirable`, asked about `totp-app`, is true exactly when that population is empty;
 `FactorStore.countSecretsNotUnder` is the same figure for a dashboard.
 
 **Dropping the secret early costs each affected user a recovery code and a replacement of their app, not the account.** Their authenticator app
@@ -469,11 +469,11 @@ and the mandatory ones as plain values rather than the registry, because a sched
 
 **A cipher-suite change is migrated exactly as a rotation.** A successor suite arrives as a key id under a new label
 ([`CRYPTOGRAPHY.md`][c-7b] §7b owns that ruling), so everything made under the old suite names a key id other
-than the active one. A verification re-seals the TOTP secret, `countSecretsNotUnder` and `authKeysRetirable` measure what is left,
+than the active one. A verification re-seals the TOTP secret, `countSecretsNotUnder` and `checkAuthKeysRetirable` measure what is left,
 `purgeStaleTotpSecrets` bounds the wait, and the session middleware re-signs each cookie that names an old key id, signed expiry included
 ([`src/session/README.md`][session-rotate] "Rotating a signing secret"). The tests that pin today's auth labels are `src/auth/keys/ring.test.ts`
-"authKeyId — the known answer", `src/auth/keys/token.test.ts` "the auth token known answer", `src/auth/web/guards.test.ts` "the approval digest
-known answer", and `src/auth/factors/totp-secret.test.ts` "a TOTP frame sealed before the keyring namespace existed", which opens an old TOTP
+"deriveAuthKeyId — the known answer", `src/auth/keys/token.test.ts` "the auth token known answer", `src/auth/web/guards.test.ts` "the approval
+digest known answer", and `src/auth/factors/totp-secret.test.ts` "a TOTP frame sealed before the keyring namespace existed", which opens an old TOTP
 frame byte for byte.
 
 The mechanism of a rotation, and what `importAuthKeyRing` demands of each secret, is [`src/auth/README.md`][auth-readme] section “Rotating the

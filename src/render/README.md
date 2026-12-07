@@ -17,8 +17,8 @@ is no top-level `render` barrel.** Import from the subpath for what you are prod
 - [`@y-core/forge/render/pdf`][pdf-readme] — builds a PDF document from components in the same style, then measures, paginates and writes it in the
   Worker
 
-Each renderer's README teaches its use. To send what a renderer produced, use [`@y-core/forge/http`][http-readme]: `htmlResponse`,
-`fragmentResponse` and `pdfResponse` take the result without knowing which renderer made it.
+Each renderer's README teaches its use. To send what a renderer produced, use [`@y-core/forge/http`][http-readme]: `createHtmlResponse`,
+`createFragmentResponse` and `createPdfResponse` take the result without knowing which renderer made it.
 
 ---
 

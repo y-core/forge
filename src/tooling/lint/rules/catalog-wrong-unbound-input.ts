@@ -5,7 +5,7 @@ import { BOUND_CONTROL_NAMES, barrelOf, importedName } from "./control-barrel.ts
 
 const CONTROLS_SOURCE = /\/ui\/controls\/[^/]+$/;
 
-/** Whether an attribute spreads a call to one of `fieldAttrNames` — `{...fieldAttr("email")}`. */
+/** Whether an attribute spreads a call to one of `fieldAttrNames` — `{...createFieldAttr("email")}`. */
 function spreadsFieldAttr(attribute: AstNode, fieldAttrNames: ReadonlySet<string>): boolean {
   if (attribute.type !== "JSXSpreadAttribute") return false;
   const argument = (attribute as { argument?: AstNode & { callee?: AstNode } }).argument;
@@ -22,7 +22,7 @@ export const catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-u
     },
   },
   create(context, report) {
-    const fieldAttrNames = new Set(["fieldAttr"]);
+    const fieldAttrNames = new Set(["createFieldAttr"]);
     const namespaces = new Set<string>();
     const shadowed = new Map<string, string>();
     const inControls = CONTROLS_SOURCE.test((context.filename ?? "").replaceAll("\\", "/"));
@@ -34,7 +34,7 @@ export const catalogWrongUnboundInput = defineLintRule("forge-ui-catalog-wrong-u
         const specifiers = (declaration.specifiers ?? []) as readonly SpecifierNode[];
         for (const specifier of specifiers) {
           const local = specifier.local?.name;
-          if (local !== undefined && importedName(specifier) === "fieldAttr") fieldAttrNames.add(local);
+          if (local !== undefined && importedName(specifier) === "createFieldAttr") fieldAttrNames.add(local);
         }
         if (barrelOf(source) !== "ui/core" || (inControls && source.startsWith("../core/"))) return;
         for (const specifier of specifiers) {

@@ -306,7 +306,7 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
 }
 
 /** Judges whether a deploy command runs only its scope's forge verbs and never wrangler's upload verbs. @public */
-export function judgeDeployCommand(command: string, scripts: PackageScripts, scope: DeployScope): DeployCommandVerdict {
+export function assessDeployCommand(command: string, scripts: PackageScripts, scope: DeployScope): DeployCommandVerdict {
   const findings: Findings = { scope, forge: false };
   walk(command, scripts, undefined, findings, new Set());
 

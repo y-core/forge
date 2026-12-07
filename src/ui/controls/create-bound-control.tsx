@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { ComponentFn, FC, JSXElement } from "../../render/jsx/types";
 import { aliasPart } from "../core/utils/part-props";
-import { fieldAttr } from "../server/field-attr";
+import { createFieldAttr } from "../server/field-attr";
 
 /** A `ui/core` component and the statics hung off it. @internal */
 type Compound<P, S> = ((props: P) => JSXElement | null) & S;
@@ -16,7 +16,7 @@ export function createBoundControl<P, S extends object, O extends object = Recor
   Core: Compound<P, S>,
   overrides: O = {} as O,
 ): FC<P & { bind: string }> & Omit<S, keyof O> & O {
-  const Bound: FC<P & { bind: string }> = ({ bind, ...props }) => <Core {...(props as unknown as P)} {...fieldAttr(bind)} />;
+  const Bound: FC<P & { bind: string }> = ({ bind, ...props }) => <Core {...(props as unknown as P)} {...createFieldAttr(bind)} />;
   return carry(Bound, Core, overrides);
 }
 
@@ -38,6 +38,6 @@ export function createBoundItem<P extends { name: string; value: string }>(
   Item: FC<P>,
 ): FC<Omit<P, "name"> & { bind: string; name?: string | undefined }> {
   return ({ bind, value, name, ...props }) => (
-    <Item {...(props as unknown as P)} name={name ?? bind} value={value} {...fieldAttr(bind)} data-value={value} />
+    <Item {...(props as unknown as P)} name={name ?? bind} value={value} {...createFieldAttr(bind)} data-value={value} />
   );
 }

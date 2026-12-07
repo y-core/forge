@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import { v } from "../../validation/mod";
 import { loadConfigModule } from "../cli/config-module";
-import { iconTarget } from "./icons";
+import { resolveIconTarget } from "./icons";
 import { assetUrlBase } from "./paths";
 import type {
   AssetsConfig,
@@ -23,12 +23,12 @@ export function defineAssetsConfig(config: AssetsConfig): AssetsConfig {
 }
 
 /** Defers a bundle define to the named build-environment variable. @public */
-export function env(name: string): EnvRef {
+export function createBuildEnvRef(name: string): EnvRef {
   return { __env: name };
 }
 
 /** Defers a bundle define to the named build-environment variable, coerced to a boolean. @public */
-export function flag(name: string): FlagRef {
+export function createBuildFlagRef(name: string): FlagRef {
   return { __flag: name };
 }
 
@@ -56,7 +56,7 @@ function resolveSource(root: string, path: string): string {
 export function assertIconPrefixOutsideAssets(publicPrefix: string, icons: IconsConfig | null): void {
   if (icons === null) return;
   const assetsBase = `${assetUrlBase(publicPrefix)}/`;
-  const overlapping = icons.outputs.map((output) => iconTarget(icons, output).path).find((path) => path.startsWith(assetsBase));
+  const overlapping = icons.outputs.map((output) => resolveIconTarget(icons, output).path).find((path) => path.startsWith(assetsBase));
   if (overlapping === undefined) return;
   throw new Error(
     `[forge-assets] icon ${JSON.stringify(overlapping)} (icons.publicPrefix ${JSON.stringify(icons.publicPrefix ?? "")}) is inside paths.publicPrefix ${JSON.stringify(publicPrefix)} — ` +
@@ -81,7 +81,7 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
   const serviceWorker: ResolvedServiceWorkerBuild | null = parsed.js?.serviceWorker === undefined ? null : resolveEntry(parsed.js.serviceWorker);
 
   // A read path resolves against the root, so a run from a subdirectory reads where `--root` says. A
-  // written one stays relative: it is the manifest key, and `safeJoin` contains it at build time.
+  // written one stays relative: it is the manifest key, and `joinWithinBase` contains it at build time.
   const icons = parsed.icons ?? null;
   const publicPrefix = parsed.paths?.publicPrefix ?? "/assets";
   assertIconPrefixOutsideAssets(publicPrefix, icons);

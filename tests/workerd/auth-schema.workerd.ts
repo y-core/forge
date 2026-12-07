@@ -1,10 +1,10 @@
-// `fakeD1` answers what it is told to answer, so these questions stay open until real D1 is asked;
+// `createFakeD1` answers what it is told to answer, so these questions stay open until real D1 is asked;
 // `src/auth/schema.sql` is posted rather than imported, so what runs is the build a consumer takes.
 import { readFileSync } from "node:fs";
 
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createD1Client } from "../../src/storage/db/client";
-import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
 import { openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 import { expect, harnessTest } from "./harness.fixture";
@@ -411,8 +411,8 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
 
   /** One row in every auth table that references `auth_users`, owned by `userId`. */
   async function withEveryChild(userId: string): Promise<void> {
-    const owner = uuidToBytes(userId);
-    const id = () => uuidToBytes(uuidv7());
+    const owner = convertUuidToBytes(userId);
+    const id = () => convertUuidToBytes(generateUuidv7());
     await d1.binding.batch([
       d1.binding
         .prepare("INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, created_at) VALUES (?, ?, ?, 'cli', '[]', 1)")
@@ -421,11 +421,11 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
         .prepare(
           "INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, created_at, updated_at) VALUES (?, ?, ?, ?, -7, 1, 1)",
         )
-        .bind(id(), owner, `credential-${uuidv7()}`, new Uint8Array(65)),
+        .bind(id(), owner, `credential-${generateUuidv7()}`, new Uint8Array(65)),
       d1.binding.prepare("INSERT INTO auth_factors (id, user_id, kind, created_at, updated_at) VALUES (?, ?, 'passkey', 1, 1)").bind(id(), owner),
       d1.binding
         .prepare("INSERT INTO auth_identity_links (id, user_id, provider, subject, created_at, updated_at) VALUES (?, ?, 'github', ?, 1, 1)")
-        .bind(id(), owner, uuidv7()),
+        .bind(id(), owner, generateUuidv7()),
       d1.binding
         .prepare("INSERT INTO auth_otp_state (user_id, binding, token, issued_at, expires_at) VALUES (?, ?, 'otp', 1, 2)")
         .bind(owner, new Uint8Array(32)),
@@ -439,7 +439,7 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
   }
 
   async function heldBy(userId: string): Promise<Record<string, number>> {
-    const owner = uuidToBytes(userId);
+    const owner = convertUuidToBytes(userId);
     const counted: Record<string, number> = {};
     for (const table of ["auth_users", ...CHILDREN]) {
       const column = table === "auth_users" ? "id" : "user_id";
@@ -475,7 +475,7 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
     await d1.binding.prepare("CREATE TABLE app_devices (sid BLOB PRIMARY KEY REFERENCES auth_users (id) ON DELETE SET NULL) STRICT").run();
     const member = await signedUp(d1, 1, { verifiedAt: 1 });
     await withEveryChild(member);
-    await d1.binding.prepare("INSERT INTO app_devices (sid) VALUES (?)").bind(uuidToBytes(member)).run();
+    await d1.binding.prepare("INSERT INTO app_devices (sid) VALUES (?)").bind(convertUuidToBytes(member)).run();
     const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove(member);
     const [device] = await d1.rows<{ n: number }>("SELECT count(*) AS n FROM app_devices WHERE sid IS NOT NULL");
     expect({ outcome, member: await heldBy(member), device: device?.n }).toEqual({

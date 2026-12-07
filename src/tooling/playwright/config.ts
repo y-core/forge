@@ -7,7 +7,7 @@ import type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, P
 
 export type { BrowserProject, CompatConnect, PlaywrightEnv, PlaywrightServers, ProjectFields, ProjectUse, TestServer } from "./types";
 
-/** The project names `browserStep`, `crossEngineStep` and `workerdStep` pass to `--project`. @public */
+/** The project names `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` pass to `--project`. @public */
 export const PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" } as const;
 
 function parseHeaders(raw: string): Record<string, string> {
@@ -19,7 +19,7 @@ function parseHeaders(raw: string): Record<string, string> {
 }
 
 /** Reads the primary and compat Playwright servers off `env`, throwing when the primary is unnamed, its client limit is not a positive integer, or a compat server is named with a `PW_TEST_CONNECT_HEADERS` that is not a JSON object of string values. @public */
-export function playwrightServers(env: PlaywrightEnv): PlaywrightServers {
+export function readPlaywrightServers(env: PlaywrightEnv): PlaywrightServers {
   if (!env["PW_TEST_CONNECT_WS_ENDPOINT"]) {
     throw new Error("PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL");
   }
@@ -38,12 +38,12 @@ export function playwrightServers(env: PlaywrightEnv): PlaywrightServers {
 }
 
 /** The Chromium project: `Desktop Chrome` on the full browser, never the headless shell, which resolves no CSS anchor positioning. @public */
-export function chromiumProject(use: ProjectUse = {}, fields: ProjectFields = {}): BrowserProject {
+export function createChromiumProject(use: ProjectUse = {}, fields: ProjectFields = {}): BrowserProject {
   return { name: PROJECTS.chromium, ...fields, use: { ...devices["Desktop Chrome"], channel: "chromium", ...use } };
 }
 
 /** The Firefox and WebKit projects on the compat server, or none when no compat server is named. @public */
-export function crossEngineProjects(compat: CompatConnect | undefined, use: ProjectUse = {}, fields: ProjectFields = {}): BrowserProject[] {
+export function createCrossEngineProjects(compat: CompatConnect | undefined, use: ProjectUse = {}, fields: ProjectFields = {}): BrowserProject[] {
   if (compat === undefined) return [];
   return [
     { name: PROJECTS.firefox, ...fields, use: { ...devices["Desktop Firefox"], ...use, connectOptions: compat } },
@@ -52,12 +52,12 @@ export function crossEngineProjects(compat: CompatConnect | undefined, use: Proj
 }
 
 /** The workerd project over `tests/workerd/**\/*.workerd.ts`: a file's tests run one at a time in one worker and share its Worker, and files run side by side. @public */
-export function workerdProject(fields: ProjectFields = {}): BrowserProject {
+export function createWorkerdProject(fields: ProjectFields = {}): BrowserProject {
   return { name: PROJECTS.workerd, testDir: "tests/workerd", testMatch: "**/*.workerd.ts", fullyParallel: false, ...fields };
 }
 
 /** Whether `argv` selects the workerd project and nothing else, so a config can skip the dev server only that run has no use for. @public */
-export function runsOnlyWorkerd(argv: readonly string[]): boolean {
+export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
   const named = argv.flatMap((arg, index) => {
     if (arg.startsWith("--project=")) return [arg.slice("--project=".length)];
     return arg === "--project" ? [argv[index + 1] ?? ""] : [];

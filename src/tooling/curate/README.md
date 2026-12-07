@@ -269,9 +269,9 @@ The manifest says which feature may reach which, and the import-boundary row of 
 ([Starting from a preset][gate-preset]) can hold your source to it:
 
 ```ts
-import { cloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+import { createCloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
 
-cloudflareWorkerSteps({ importBoundary: { guarded: [], features: true } /* … */ });
+createCloudflareWorkerSteps({ importBoundary: { guarded: [], features: true } /* … */ });
 ```
 
 `features: true` guards every feature's directory against the core as well, and fails a feature's source that imports a feature it does not

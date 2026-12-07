@@ -13,7 +13,7 @@ export type MenuAction = "check" | "select";
 /** The action the navbar's drawer backdrop names in `data-on-click`. @public */
 export type NavbarAction = "closeNav";
 
-/** What {@link menuItemAttrs} needs to know about the row it is describing. */
+/** What {@link createMenuItemAttrs} needs to know about the row it is describing. */
 export interface MenuItemAttrsOptions {
   // Omit for a disabled row or a submenu header: the platform runs an invoker command regardless
   // of `aria-disabled`, so such a row would dismiss a menu that must stay open.
@@ -27,7 +27,7 @@ export interface MenuItemAttrsOptions {
   readonly checked?: boolean;
 }
 
-/** The attributes {@link menuItemAttrs} returns for one row. @public */
+/** The attributes {@link createMenuItemAttrs} returns for one row. @public */
 export interface MenuItemAttrs {
   readonly role: NonNullable<MenuItemAttrsOptions["role"]>;
   readonly "data-slot": "menu-item" | "menu-checkbox-item" | "menu-radio-item";

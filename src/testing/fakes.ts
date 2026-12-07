@@ -31,7 +31,7 @@ function resolveExpiration(now: number, options?: KVPutOptions): number | undefi
 }
 
 /** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honouring `expirationTtl` and `expiration` against an injectable clock. @public */
-export function fakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {}): KVNamespace {
+export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {}): KVNamespace {
   const data = new Map<string, StoredEntry>(Object.entries(seed ?? {}).map(([k, v]) => [k, { bytes: TEXT_ENCODER.encode(v) }]));
   const clock = now ?? Date.now;
   const seconds = (): number => Math.floor(clock() / 1000);
@@ -106,7 +106,7 @@ export function fakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {
 type FakeAsset = string | Uint8Array | { body: string | Uint8Array; type?: string };
 
 /** `AssetsFetcher` fake serving an in-memory path→asset map with a content type, `404` for anything else, recording each path on `requests`. @public */
-export function fakeAssetsFetcher(files: Record<string, FakeAsset>): AssetsFetcher & { requests: readonly string[] } {
+export function createFakeAssetsFetcher(files: Record<string, FakeAsset>): AssetsFetcher & { requests: readonly string[] } {
   const requests: string[] = [];
   return {
     requests,
@@ -126,7 +126,7 @@ export function fakeAssetsFetcher(files: Record<string, FakeAsset>): AssetsFetch
 }
 
 /** In-memory `CacheStorage` fake for `attachPrecache`, whose `addAll` fetches through `fetch` and stores nothing unless every response is ok. @public */
-export function fakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeCacheStorageOptions = {}): CacheStorageLike {
+export function createFakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeCacheStorageOptions = {}): CacheStorageLike {
   const caches = new Map<string, Map<string, Response>>();
   const network =
     fetch ??
@@ -250,7 +250,7 @@ function resolveRange(key: string, size: number, range?: R2GetLike["range"]): { 
 }
 
 /** Functional in-memory `R2BucketLike` fake supporting `put`/`get`/`head`/`delete`/`list` with ranged reads and cursor pagination. @public */
-export function fakeR2(seed?: Record<string, string>): R2BucketLike {
+export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
   const data = new Map<string, StoredR2Entry>(
     Object.entries(seed ?? {}).map(([k, v]) => {
       const bytes = TEXT_ENCODER.encode(v);
@@ -383,7 +383,7 @@ interface FakeD1Statement extends D1PreparedStatement {
 }
 
 /** Programmable `D1DatabaseLike` stub whose `query` responder supplies results and whose `calls` array records every bound statement. @public */
-export function fakeD1(
+export function createFakeD1(
   query: (sql: string, params: unknown[]) => unknown[] = () => [],
   options?: FakeD1Options,
 ): D1DatabaseLike & { calls: { sql: string; params: unknown[] }[]; sessions: string[] } {

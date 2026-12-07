@@ -1,6 +1,6 @@
 import type { Refusal, RefuseHook } from "../context/types";
-import { fragmentResponse, problemResponse } from "../http/response";
-import { hxHeaders } from "../render/htmx/htmx-response";
+import { createFragmentResponse, problemResponse } from "../http/response";
+import { createHxHeaders } from "../render/htmx/htmx-response";
 import { isHxRequest } from "../render/htmx/hx-request";
 import { jsx } from "../render/jsx/jsx-runtime";
 import { renderToString } from "../render/jsx/render-to-string";
@@ -22,8 +22,8 @@ export function refuseAsFragment<Bindings = Record<string, unknown>>(options: Re
   return async (c, refusal) => {
     const { message, panel } = await render(c, refusal);
     const body = await renderToString(jsx("div", { [ANNOUNCE_FAILURE_ATTR]: message, children: panel }));
-    const retarget = isHxRequest(c) ? hxHeaders({ retarget: target, reswap: swap }) : {};
-    return fragmentResponse(body, refusal.status, { ...retarget, [FAILURE_FRAGMENT_HEADER]: "1" });
+    const retarget = isHxRequest(c) ? createHxHeaders({ retarget: target, reswap: swap }) : {};
+    return createFragmentResponse(body, refusal.status, { ...retarget, [FAILURE_FRAGMENT_HEADER]: "1" });
   };
 }
 

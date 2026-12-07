@@ -3,7 +3,7 @@
 
 import journeySecrets from "../../tests/fixtures/auth-web/src/app/secrets";
 import { Forge } from "../app/forge-app";
-import { metaTags } from "../app/meta";
+import { renderMetaTags } from "../app/meta";
 import { applyMiddlewareChain } from "../app/middleware-chain";
 import type { PageShell } from "../app/types";
 import { createConfig } from "../config/config";
@@ -22,8 +22,8 @@ import { v } from "../validation/validation";
 import { importAuthKeyRing } from "./keys/ring";
 import type { AuthNotifier } from "./types";
 import { createAuthGuards, resolveAuth } from "./web/guards";
-import { AUTH_NAV_SIGNOUT_SLOT, authNav } from "./web/nav";
-import { authEnrolmentPaths, createAuthPaths } from "./web/paths";
+import { AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./web/nav";
+import { listAuthEnrolmentPaths, createAuthPaths } from "./web/paths";
 import { registerAccount, registerAdmin, registerAuth } from "./web/register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./web/routes";
 import { createAuthRequestServices } from "./web/services";
@@ -117,7 +117,7 @@ const resolveServices = createAuthRequestServices<JourneyEnv>({
   },
 });
 
-const nav = authNav({ signoutPath: paths.auth.signout() });
+const nav = renderAuthNav({ signoutPath: paths.auth.signout() });
 
 function signoutControl(state: NavState): JSXNode {
   const slot = state.slots[AUTH_NAV_SIGNOUT_SLOT];
@@ -128,7 +128,7 @@ const shell: PageShell<JourneyEnv> = async (c, content, slot) => (
   <html lang='en'>
     <head>
       <meta charset='utf-8' />
-      {metaTags(slot.meta)}
+      {renderMetaTags(slot.meta)}
       <script type='module' src={JOURNEY_SCRIPT} />
     </head>
     <body>
@@ -178,7 +178,7 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
         auth: { services: resolveServices, signinPath: paths.auth.signin() },
         enrolment: {
           factors: async (c) => (await resolveServices(c)).factors,
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },

@@ -6,7 +6,7 @@ import { v } from "./validation";
 const VOUCHED = new WeakMap<object, string>();
 
 /** A `v.check` whose message states the requirement and never the value, so a refusal may show it. @public */
-export function safeCheck<TInput>(requirement: (input: TInput) => boolean, message: string): v.CheckAction<TInput, string> {
+export function createVouchedCheck<TInput>(requirement: (input: TInput) => boolean, message: string): v.CheckAction<TInput, string> {
   VOUCHED.set(requirement, message);
   return v.check(requirement, message);
 }

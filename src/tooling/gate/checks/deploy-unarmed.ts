@@ -6,7 +6,7 @@ import { DEV_ONLY_BINDINGS, isArmedDirectory, isArmedFile } from "../../cf/dev/a
 import { DEV_CONDITION, FORGE_DEV_DEFINE } from "../../cf/dev/conditions";
 import { configHazards, environmentHazards, UNARMED_DETAIL } from "../../cf/dev/unarmed";
 import type { DeployHazard, ForgeDeployRun, WranglerConfig } from "../../cf/types";
-import { checkResult, fail } from "../finding";
+import { checkResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import type { DeployUnarmedCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -17,11 +17,11 @@ const ARGS_RULE = "forge-cf-wrangler-args-forge-owned";
 
 /** A refusal under the rule no option relaxes. */
 function refuse(message: string, at: Pick<Finding, "file" | "line">): Finding {
-  return fail(message, { ...at, rule: ARMED_RULE, detail: [UNARMED_DETAIL] });
+  return createFailure(message, { ...at, rule: ARMED_RULE, detail: [UNARMED_DETAIL] });
 }
 
 function toFinding(hazard: DeployHazard): Finding {
-  return fail(hazard.message, {
+  return createFailure(hazard.message, {
     ...(hazard.file === undefined ? {} : { file: hazard.file }),
     ...(hazard.line === undefined ? {} : { line: hazard.line }),
     rule: hazard.rule,
@@ -77,7 +77,11 @@ function wrongArguments(what: string, command: string, at: Pick<Finding, "file" 
     if (refused.length === 0) return [];
     const message = `${what} passes ${JSON.stringify(refused.join(" "))} to \`forge cf ${verb}\`, which refuses them before deploying anything`;
     return [
-      fail(message, { ...at, rule: ARGS_RULE, detail: [`\`forge cf ${verb}\` takes only ${listForgeVerbFlags(verb).join(", ")}; drop the rest`] }),
+      createFailure(message, {
+        ...at,
+        rule: ARGS_RULE,
+        detail: [`\`forge cf ${verb}\` takes only ${listForgeVerbFlags(verb).join(", ")}; drop the rest`],
+      }),
     ];
   });
 }
@@ -170,7 +174,7 @@ const deployMessage = (what: string): string => `${what} deploys with a developm
 const bareMessage = (what: string): string => `${what} deploys with \`wrangler\` directly, around \`forge cf deploy\``;
 
 function bare(message: string, at: Pick<Finding, "file" | "line">, detail: readonly string[] = [BARE_DETAIL, UNARMED_DETAIL]): Finding {
-  return fail(message, { ...at, rule: THROUGH_FORGE_RULE, detail });
+  return createFailure(message, { ...at, rule: THROUGH_FORGE_RULE, detail });
 }
 
 /** An exported `WRANGLER_BUILD_CONDITIONS` carrying `forge-dev`, which a later deploy step in the same workflow inherits. */

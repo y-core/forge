@@ -1,13 +1,13 @@
 import type { Middleware } from "@remix-run/fetch-router";
 
-import { bindingSchema, validateBindings } from "../../context/env-validation";
+import { createBindingSchema, validateBindings } from "../../context/env-validation";
 import type { AppContext } from "../../context/types";
 import { createKVStore } from "./store";
 import type { KVBindingOptions, KVNamespace, KVNamespaceLike, KVStore } from "./types";
 
 /** Middleware that validates a KV namespace binding exists on first request. @public */
 export function validateKVBinding(name: string): Middleware {
-  return validateBindings(bindingSchema(name, ["get", "put"], "a KV namespace binding"));
+  return validateBindings(createBindingSchema(name, ["get", "put"], "a KV namespace binding"));
 }
 
 /** Resolves a KVStore from the current request context. @public */

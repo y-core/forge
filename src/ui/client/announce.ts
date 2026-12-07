@@ -9,7 +9,7 @@ import {
   ANNOUNCER_REGION_SLOTS,
 } from "../contracts/announcer-contract";
 import type { AnnouncePoliteness } from "../contracts/types";
-import { ownerDocument, ownerWindow } from "./dom";
+import { readOwnerDocument, readOwnerWindow } from "./dom";
 import type { AnnounceOptions } from "./types";
 
 interface AnnounceChannel {
@@ -53,13 +53,13 @@ function appendMessage(doc: Document, region: HTMLElement, message: string): voi
   const node = doc.createElement("div");
   node.textContent = message;
   region.appendChild(node);
-  ownerWindow(doc).setTimeout(() => node.remove(), ANNOUNCE_LINGER_MS);
+  readOwnerWindow(doc).setTimeout(() => node.remove(), ANNOUNCE_LINGER_MS);
 }
 
 function queueAnnouncement(text: string, options: AnnounceOptions, keepQueued: boolean): void {
   const { channel = "default", politeness = "polite", repeat = false, within } = options;
-  const doc = ownerDocument(within);
-  const win = ownerWindow(doc);
+  const doc = readOwnerDocument(within);
+  const win = readOwnerWindow(doc);
   const announcer = announcerOf(doc);
   const pending = channelOf(announcer, channel);
   win.clearTimeout(pending.timer);

@@ -2,7 +2,7 @@ import type { Route } from "@remix-run/fetch-router/routes";
 import type { RequestMethod } from "@remix-run/fetch-router/routes";
 import type { MatchParams } from "@remix-run/route-pattern/match";
 
-/** Attribute filter for {@link routePaths}. @public */
+/** Attribute filter for {@link listRoutePaths}. @public */
 export interface RouteFilter {
   /** Restrict to routes serving this HTTP method; omit to match all. */
   method?: RequestMethod | "ANY";

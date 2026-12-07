@@ -339,7 +339,7 @@ export interface DeclaredPath {
   readonly declared: string;
 }
 
-/** A schema forge ships, which `forgeSchema` names for `DbHostConfig.schemas`. @public */
+/** A schema forge ships, which `deriveForgeSchemaSpecifier` names for `DbHostConfig.schemas`. @public */
 export type ForgeSchemaName = "auth";
 
 /** The `config/db.config.ts` default export: every position `forge db` reads, each named on purpose. @public */

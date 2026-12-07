@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf } from "../../testing/markup";
+import { readAttributes, readClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Card } from "./card";
 
@@ -24,7 +24,7 @@ describe("Card", () => {
   it("wraps its children in one slotted surface and nothing else", async () => {
     const html = await render(<Card>content</Card>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "card" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "card" });
     expect(textNodes(html)).toEqual(["content"]);
   });
 
@@ -43,7 +43,7 @@ describe("Card", () => {
     expect(textNodes(html)).toEqual(["Title", "Description", "Action"]);
     expect(
       ["card-title", "card-description", "card-action"].map((slot) =>
-        classesOf(html, `data-slot="${slot}"`).filter((token) => token.startsWith("col-start-")),
+        readClasses(html, `data-slot="${slot}"`).filter((token) => token.startsWith("col-start-")),
       ),
     ).toEqual([["col-start-1"], ["col-start-1"], ["col-start-2"]]);
   });
@@ -62,12 +62,12 @@ describe("Card", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Card class='extra'>content</Card>)).at(-1)).toBe("extra");
+    expect(readClasses(await render(<Card class='extra'>content</Card>)).at(-1)).toBe("extra");
   });
 
   it("forwards id and aria-* attributes onto a sub-part rather than onto the surface", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Card.Header id='h1' aria-label='header region'>
             head

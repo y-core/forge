@@ -1,5 +1,5 @@
 import { CliError } from "./errors";
-import { suggest } from "./suggest";
+import { findClosestCandidate } from "./suggest";
 import { tokenize } from "./tokenize";
 import type { ArgToken } from "./types";
 import type { CommandBase, FlagDef, FlagDefs, ResolvedFlags } from "./types";
@@ -52,7 +52,7 @@ function readValue(name: string, token: ArgToken, tokens: readonly ArgToken[], p
 // one edit away, so naming one would be a guess dressed up as help.
 function unknownFlag(token: ArgToken, known: readonly string[]): never {
   const long = token.raw?.startsWith("--") === true;
-  const alternative = long ? suggest(token.name ?? "", known) : undefined;
+  const alternative = long ? findClosestCandidate(token.name ?? "", known) : undefined;
   const hint = alternative === undefined ? "" : ` Did you mean --${alternative}?`;
   throw new CliError("unknown-flag", `Unknown flag: ${long ? "--" : "-"}${token.name}.${hint}`);
 }

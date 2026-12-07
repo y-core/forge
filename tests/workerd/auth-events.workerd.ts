@@ -15,7 +15,7 @@ import type { AuthFactorKind, AuthSecurityEventType, AuthUserPage } from "../../
 import type { KeyRing } from "../../src/crypto/keyring/types";
 import { base32Decode, hotpCode, totpCounter } from "../../src/crypto/primitives/mod";
 import { createD1Client } from "../../src/storage/db/client";
-import { uuidToBytes, uuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
 import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -72,12 +72,12 @@ async function eventIds(userId: string, page?: AuthUserPage): Promise<string[]> 
 async function insertEvent(userId: string, id: string, at: number): Promise<void> {
   await db.binding
     .prepare("INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, ?, ?)")
-    .bind(uuidToBytes(id), uuidToBytes(userId), "signed-in", at)
+    .bind(convertUuidToBytes(id), convertUuidToBytes(userId), "signed-in", at)
     .run();
 }
 
 function setColumn(userId: string, column: "is_admin" | "deactivated_at", value: number): Promise<unknown> {
-  return db.binding.prepare(`UPDATE auth_users SET ${column} = ? WHERE id = ?`).bind(value, uuidToBytes(userId)).run();
+  return db.binding.prepare(`UPDATE auth_users SET ${column} = ? WHERE id = ?`).bind(value, convertUuidToBytes(userId)).run();
 }
 
 async function enrolled(userId: string, kind: AuthFactorKind, confirmedAt: number | null = null): Promise<string> {
@@ -88,7 +88,7 @@ async function enrolled(userId: string, kind: AuthFactorKind, confirmedAt: numbe
 
 async function passkey(userId: string): Promise<string> {
   const created = await stores.credentials.create(
-    { userId, credentialId: `credential-${uuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
+    { userId, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
     ARRANGED_AT,
     { keep: null },
   );
@@ -133,7 +133,7 @@ const cases: EventCase[] = [
     prepare: async () => async (scene) =>
       (
         await stores.credentials.create(
-          { userId: scene.owner, credentialId: `credential-${uuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
+          { userId: scene.owner, credentialId: `credential-${generateUuidv7()}`, publicKey: new Uint8Array(65), algorithm: -7, signCount: 0 },
           AT,
           { keep: scene.keep },
         )
@@ -267,7 +267,7 @@ const cases: EventCase[] = [
     prepare: async (owner) => {
       const held = await claimedEmailChange(db, owner, ARRANGED_AT);
       return (scene) => {
-        const email = `${uuidv7()}@example.com`;
+        const email = `${generateUuidv7()}@example.com`;
         return stores.users.changeEmail(scene.owner, email, email, AT, held);
       };
     },
@@ -373,10 +373,10 @@ for (const { title, prepare, outcome, event, sessions } of cases) {
   test(title, async () => {
     const owner = await verifiedAccount();
     const bystander = await verifiedAccount();
-    const actor = uuidv7();
+    const actor = generateUuidv7();
     const act = await prepare(owner);
     const keep = tokenHash();
-    const [keepId, firstId, secondId] = [uuidv7(), uuidv7(), uuidv7()];
+    const [keepId, firstId, secondId] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
     await insertSession(db, { tokenHash: keep, userId: owner, id: keepId, ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: firstId, ...SESSION });
     await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: secondId, ...SESSION });
@@ -419,7 +419,7 @@ test.describe("claimFirstAdmin with a rotation", () => {
   test("on a deployment with no administrator grants, records admin-granted naming the session, and rotates it", async () => {
     const owner = await verifiedAccount();
     const replaces = tokenHash();
-    const sessionId = uuidv7();
+    const sessionId = generateUuidv7();
     await insertSession(db, { tokenHash: replaces, userId: owner, id: sessionId, ...SESSION });
     const rotated = tokenHash();
     expect(await stores.admin.claimFirstAdmin(owner, AT, { replaces, tokenHash: rotated })).toEqual({ ok: true, data: "changed" });
@@ -436,7 +436,7 @@ test.describe("claimFirstAdmin with a rotation", () => {
     expect(await stores.admin.claimFirstAdmin(first, AT)).toEqual({ ok: true, data: "changed" });
     const second = await verifiedAccount();
     const replaces = tokenHash();
-    await insertSession(db, { tokenHash: replaces, userId: second, id: uuidv7(), ...SESSION });
+    await insertSession(db, { tokenHash: replaces, userId: second, id: generateUuidv7(), ...SESSION });
     const rotated = tokenHash();
     expect(await stores.admin.claimFirstAdmin(second, AT, { replaces, tokenHash: rotated })).toEqual({ ok: true, data: "admin-exists" });
     expect(await securityEvents(db, second)).toEqual([]);
@@ -449,13 +449,13 @@ test.describe("claimFirstAdmin with a rotation", () => {
 test.describe("a mid-batch failure", () => {
   test("in a statement after the event rolls the event back with the mutation it records", async () => {
     const owner = await verifiedAccount();
-    await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: uuidv7(), ...SESSION });
+    await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: generateUuidv7(), ...SESSION });
     const held = await claimedEmailChange(db, owner, ARRANGED_AT);
     const before = await stores.users.findById(owner);
     await db.binding
       .prepare("CREATE TRIGGER auth_sessions_refuse_delete BEFORE DELETE ON auth_sessions BEGIN SELECT RAISE(ABORT, 'refused by the test'); END")
       .run();
-    const email = `${uuidv7()}@example.com`;
+    const email = `${generateUuidv7()}@example.com`;
     expect((await stores.users.changeEmail(owner, email, email, AT, held)).ok).toBe(false);
     expect(await stores.users.findById(owner)).toEqual(before);
     expect(await securityEvents(db, owner)).toEqual([]);
@@ -469,7 +469,7 @@ test.describe("a mid-batch failure", () => {
         "CREATE TRIGGER auth_security_events_refuse BEFORE INSERT ON auth_security_events BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
       )
       .run();
-    expect((await stores.admin.setAdmin(owner, true, AT, uuidv7())).ok).toBe(false);
+    expect((await stores.admin.setAdmin(owner, true, AT, generateUuidv7())).ok).toBe(false);
     const found = await stores.users.findById(owner);
     expect(found.ok && found.data?.isAdmin).toBe(false);
   });
@@ -485,7 +485,7 @@ test("the purge deletes an event at its lifetime's end and keeps one a milliseco
   const securityEventTtlMs = 3_456_000_000;
   const purgeAt = 4_000_000_000;
   const owner = await verifiedAccount();
-  const [expired, young] = [uuidv7(), uuidv7()];
+  const [expired, young] = [generateUuidv7(), generateUuidv7()];
   await insertEvent(owner, expired, purgeAt - securityEventTtlMs);
   await insertEvent(owner, young, purgeAt - securityEventTtlMs + 1);
   expect((await purgeAuthEphemera(stores.client, purgeAt, { securityEventTtlMs })).ok).toBe(true);
@@ -495,21 +495,21 @@ test("the purge deletes an event at its lifetime's end and keeps one a milliseco
 test("adminUsers.remove deletes the account's events and leaves another account's", async () => {
   const owner = await verifiedAccount();
   const other = await verifiedAccount();
-  await insertEvent(owner, uuidv7(), AT);
-  await insertEvent(owner, uuidv7(), AT);
-  const kept = uuidv7();
+  await insertEvent(owner, generateUuidv7(), AT);
+  await insertEvent(owner, generateUuidv7(), AT);
+  const kept = generateUuidv7();
   await insertEvent(other, kept, AT);
   expect(await stores.admin.remove(owner)).toEqual({ ok: true, data: "changed" });
-  expect(await db.binding.prepare("SELECT count(*) AS n FROM auth_security_events WHERE user_id = ?").bind(uuidToBytes(owner)).first()).toEqual({
-    n: 0,
-  });
+  expect(
+    await db.binding.prepare("SELECT count(*) AS n FROM auth_security_events WHERE user_id = ?").bind(convertUuidToBytes(owner)).first(),
+  ).toEqual({ n: 0 });
   expect(await eventIds(other)).toEqual([kept]);
 });
 
 async function recoveryCodeCount(userId: string): Promise<number> {
   const row = await db.binding
     .prepare("SELECT count(*) AS n FROM auth_recovery_codes WHERE user_id = ?")
-    .bind(uuidToBytes(userId))
+    .bind(convertUuidToBytes(userId))
     .first<{ n: number }>();
   return row?.n ?? -1;
 }
@@ -582,7 +582,7 @@ test.describe("recoveryCodes.stage against D1's bound-parameter limit", () => {
   async function stagedRows(userId: string) {
     const listed = await db.binding
       .prepare("SELECT hex(code_hash) AS hash, staged, used_at, created_at FROM auth_recovery_codes WHERE user_id = ? ORDER BY hash")
-      .bind(uuidToBytes(userId))
+      .bind(convertUuidToBytes(userId))
       .all<{ hash: string; staged: number; used_at: number | null; created_at: number }>();
     return listed.results;
   }
@@ -611,9 +611,9 @@ test.describe("recoveryCodes.stage against D1's bound-parameter limit", () => {
 test("listByUser answers the account's events newest first, and a cursor pages past the ones already read", async () => {
   const owner = await verifiedAccount();
   const other = await verifiedAccount();
-  const [oldest, middle, newest] = [uuidv7(), uuidv7(), uuidv7()];
+  const [oldest, middle, newest] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
   for (const id of [oldest, middle, newest]) await insertEvent(owner, id, AT);
-  await insertEvent(other, uuidv7(), AT);
+  await insertEvent(other, generateUuidv7(), AT);
   expect(await eventIds(owner)).toEqual([newest, middle, oldest]);
   expect(await eventIds(owner, { after: newest })).toEqual([middle, oldest]);
   expect(await eventIds(owner, { after: middle, limit: 1 })).toEqual([oldest]);
@@ -663,8 +663,8 @@ test.describe("replacing an authenticator app's secret", () => {
     const owner = await verifiedAccount();
     const live = await enrolledApp(owner);
     const keep = tokenHash();
-    await insertSession(db, { tokenHash: keep, userId: owner, id: uuidv7(), ...SESSION });
-    await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: uuidv7(), ...SESSION });
+    await insertSession(db, { tokenHash: keep, userId: owner, id: generateUuidv7(), ...SESSION });
+    await insertSession(db, { tokenHash: tokenHash(), userId: owner, id: generateUuidv7(), ...SESSION });
     const next = await replacement(owner, keep, AT + STEP);
     const before = await securityEvents(db, owner);
     await db.binding

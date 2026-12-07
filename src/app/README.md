@@ -142,17 +142,17 @@ that group's origin check, rate limit and CSRF verify instead. Which hook answer
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { htmlResponse, jsonResponse } from "@y-core/forge/http";
+import { createHtmlResponse, createJsonResponse } from "@y-core/forge/http";
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
   csrf: { ring: csrfRing, subject: false },
-  onRefuse: (_c, refusal) => htmlResponse(refusedPage(refusal.status), refusal.status),
+  onRefuse: (_c, refusal) => createHtmlResponse(refusedPage(refusal.status), refusal.status),
   guards: [
     {
       paths: ["/api/*"],
       origin: { allowedOrigins: ["https://example.com"] },
-      onRefuse: (_c, refusal) => jsonResponse({ status: refusal.status }, refusal.status),
+      onRefuse: (_c, refusal) => createJsonResponse({ status: refusal.status }, refusal.status),
     },
   ],
 });
@@ -168,7 +168,7 @@ answers an announced panel, and under htmx it retargets that panel, because the 
 ```tsx
 import { applyMiddlewareChain, refuseAsFragment, refuseAsProblem, type RefusalPanel } from "@y-core/forge/app";
 import type { Refusal } from "@y-core/forge/context";
-import { htmlResponse } from "@y-core/forge/http";
+import { createHtmlResponse } from "@y-core/forge/http";
 import { isHxRequest } from "@y-core/forge/render/htmx";
 
 const panelFor = (refusal: Refusal): RefusalPanel => {
@@ -179,7 +179,7 @@ const asFragment = refuseAsFragment({ target: "#form-status", render: (_c, refus
 
 applyMiddlewareChain(app, {
   securityHeaders: {},
-  onRefuse: (c, refusal) => (isHxRequest(c) ? asFragment(c, refusal) : htmlResponse(refusedPage(refusal.status), refusal.status)),
+  onRefuse: (c, refusal) => (isHxRequest(c) ? asFragment(c, refusal) : createHtmlResponse(refusedPage(refusal.status), refusal.status)),
   guards: [{ paths: ["/api/*"], origin: { allowedOrigins: ["https://example.com"] }, onRefuse: refuseAsProblem() }],
 });
 ```
@@ -357,30 +357,30 @@ read → guard → validate sequence first ([`ROUTING_AND_MIDDLEWARE.md`][ram-2d
 
 ```ts
 // controllers/contact.ts
-import { fragmentResponse } from "@y-core/forge/http";
+import { createFragmentResponse } from "@y-core/forge/http";
 import { renderSuccess } from "@y-core/forge/render/htmx";
-import { formMultilineText, formText, v } from "@y-core/forge/validation";
+import { createFormMultilineText, createFormText, v } from "@y-core/forge/validation";
 
 import { defineAction } from "../handlers";
 import { routes } from "../routes";
 
 const ContactSchema = v.strictObject({
-  name: v.pipe(formText(), v.minLength(1)),
-  email: v.pipe(formText(), v.email()),
-  message: v.pipe(formMultilineText(), v.minLength(10)),
+  name: v.pipe(createFormText(), v.minLength(1)),
+  email: v.pipe(createFormText(), v.email()),
+  message: v.pipe(createFormMultilineText(), v.minLength(10)),
 });
 
 export const contactAction = defineAction(routes.contact, {
   schema: ContactSchema,
   handle: async (data, c, config) => {
     await sendEmail(config.email, data);
-    return fragmentResponse(renderSuccess("Thanks — we'll be in touch."));
+    return createFragmentResponse(renderSuccess("Thanks — we'll be in touch."));
   },
 });
 ```
 
 `handle` receives the schema's **output**, so a transform reaches it as the type the transform produces. Reach for `v.strictObject` and the
-`formText` family from [`@y-core/forge/validation`][validation-readme]: the body read passes values through exactly as submitted, so a bare
+`createFormText` family from [`@y-core/forge/validation`][validation-readme]: the body read passes values through exactly as submitted, so a bare
 `v.pipe(v.string(), v.minLength(1))` accepts `" "`. The schema contract itself is [`INPUT_VALIDATION.md`][iv-1d] §1d's.
 
 **The refusals are already written.** An oversized body, an unparseable one, a body the schema refused, and a throw all answer with a fragment
@@ -452,7 +452,7 @@ One shell, registered on the app, is the document every mounted page renders int
 takes no chrome options of its own, and the reasoning is [`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6's.
 
 ```tsx
-import { createApp, mergeMeta, metaTags } from "@y-core/forge/app";
+import { createApp, mergeMeta, renderMetaTags } from "@y-core/forge/app";
 import { getNonce } from "@y-core/forge/security";
 
 const SITE_META = { title: "Acme", description: "…", og: { type: "website", image: "https://cdn.acme.com/og.png" } } as const;
@@ -463,7 +463,7 @@ createApp<Bindings>({
       <head>
         <meta charset='utf-8' />
         <meta name='viewport' content='width=device-width, initial-scale=1' />
-        {metaTags(mergeMeta(SITE_META, slot.meta), { nonce: getNonce(c) })}
+        {renderMetaTags(mergeMeta(SITE_META, slot.meta), { nonce: getNonce(c) })}
         <link rel='stylesheet' href={assets.path("css/main.css")} />
       </head>
       <body>{content}</body>
@@ -495,9 +495,9 @@ export const homePage = definePage(routes.home, {
 });
 ```
 
-Meta is a typed descriptor, not a tag array: `mergeMeta` merges a page over the site base one level deep for `og` and `twitter`, and `metaTags`
-renders it. What `canonical`, `og.image`, `jsonLd` and `robots` require is [`ROUTING_AND_MIDDLEWARE.md`][ram-6d] §6d's. A fragment never
-reaches the shell ([§6c][ram-6c]).
+Meta is a typed descriptor, not a tag array: `mergeMeta` merges a page over the site base one level deep for `og` and `twitter`, and
+`renderMetaTags` renders it. What `canonical`, `og.image`, `jsonLd` and `robots` require is [`ROUTING_AND_MIDDLEWARE.md`][ram-6d] §6d's. A fragment
+never reaches the shell ([§6c][ram-6c]).
 
 ---
 
@@ -732,7 +732,7 @@ A bare path is resolved against `http://localhost`; a full URL is used as given.
 export default { fetch: (request: Request, env: Env, ctx: ExecutionContext) => app.fetch(request, env, ctx) };
 ```
 
-`fetch` refuses a missing `ctx` rather than degrading. Outside a Worker, `@y-core/forge/testing` supplies `mockExecutionContext()` and
+`fetch` refuses a missing `ctx` rather than degrading. Outside a Worker, `@y-core/forge/testing` supplies `createMockExecutionContext()` and
 `collectExecutionContext()`.
 
 ---

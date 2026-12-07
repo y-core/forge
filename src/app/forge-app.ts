@@ -18,7 +18,7 @@ import { createLogger } from "../logging/logger";
 import { requestLog } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import type { Logger } from "../logging/types";
-import { toError } from "../result/result";
+import { convertToError } from "../result/result";
 import { createRefusalAnswer } from "../security/refusal";
 import { requestIdCtx } from "../security/request-id";
 import { fallbackErrorDocument } from "./error-page";
@@ -279,7 +279,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       try {
         return await next();
       } catch (err) {
-        return this._handleError(toError(err), getAppContext<Bindings>(context));
+        return this._handleError(convertToError(err), getAppContext<Bindings>(context));
       }
     };
 
@@ -353,7 +353,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       const res = await this._router.fetch(req);
       return isHead ? await this._toHeadResponse(res) : res;
     } catch (err) {
-      const res = await this._handleError(toError(err), makeErrorContext(request, env, executionCtx));
+      const res = await this._handleError(convertToError(err), makeErrorContext(request, env, executionCtx));
       return isHead ? await this._toHeadResponse(res) : res;
     }
   }

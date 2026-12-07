@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { hexToBytes } from "../../crypto/primitives/mod";
-import { fakeR2 } from "../../testing/fakes";
+import { createFakeR2 } from "../../testing/fakes";
 import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
 import type {
@@ -14,11 +14,11 @@ import type {
   StorePutOptions,
 } from "./types";
 
-// A real `fakeR2` whose `get` rejects — the fault path exercised through the shipped adapter
+// A real `createFakeR2` whose `get` rejects — the fault path exercised through the shipped adapter
 // rather than through a hand-built double.
-function brokenR2(message: string): ReturnType<typeof fakeR2> {
-  const bucket = fakeR2({ "doc.txt": "hello" });
-  return { ...bucket, get: () => Promise.reject(new Error(message)) } as ReturnType<typeof fakeR2>;
+function brokenR2(message: string): ReturnType<typeof createFakeR2> {
+  const bucket = createFakeR2({ "doc.txt": "hello" });
+  return { ...bucket, get: () => Promise.reject(new Error(message)) } as ReturnType<typeof createFakeR2>;
 }
 
 function makeMemoryBackend(name = "memory"): ObjectStorageBackend & { _store: Map<string, StoredObject & { _body?: string }> } {
@@ -412,11 +412,11 @@ describe("createObjectStore — get re-keying does not consume the body", () => 
   });
 });
 
-describe("createObjectStore — sha256 upload verification over createR2Backend(fakeR2())", () => {
+describe("createObjectStore — sha256 upload verification over createR2Backend(createFakeR2())", () => {
   const HELLO_SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
   it("refuses a body whose digest does not match and leaves the key absent", async () => {
-    const store = createObjectStore(createR2Backend(fakeR2()));
+    const store = createObjectStore(createR2Backend(createFakeR2()));
     const res = await store.put("doc.txt", "hellO", { sha256: HELLO_SHA256 });
     if (res.ok) throw new Error("expected the mismatching body to be refused");
     expect({ name: res.error.name, code: (res.error as Error & { code?: unknown }).code }).toEqual({ name: "R2Error", code: 10037 });
@@ -424,7 +424,7 @@ describe("createObjectStore — sha256 upload verification over createR2Backend(
   });
 
   it("keeps the prior object when a mismatching body targets an existing key", async () => {
-    const store = createObjectStore(createR2Backend(fakeR2({ "doc.txt": "original" })));
+    const store = createObjectStore(createR2Backend(createFakeR2({ "doc.txt": "original" })));
     const res = await store.put("doc.txt", "hellO", { sha256: HELLO_SHA256 });
     expect(res.ok).toBe(false);
     const got = await store.get("doc.txt");
@@ -440,7 +440,7 @@ describe("createObjectStore — sha256 upload verification over createR2Backend(
 
   for (const { label, sha256 } of matching) {
     it(`stores a body whose digest matches, given as ${label}`, async () => {
-      const store = createObjectStore(createR2Backend(fakeR2()));
+      const store = createObjectStore(createR2Backend(createFakeR2()));
       const res = await store.put("doc.txt", "hello", { sha256 });
       expect(res.ok).toBe(true);
       const got = await store.get("doc.txt");

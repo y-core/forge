@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { formDigits } from "../../validation/form-digits";
+import { createFormDigits } from "../../validation/form-digits";
 import { v } from "../../validation/validation";
 import { FakeEvent, fakeTree } from "./dom.fixture";
 import { mountOtpInput, normaliseOtpEntry } from "./otp-input";
@@ -63,10 +63,10 @@ describe("normaliseOtpEntry", () => {
     });
   }
 
-  it("keeps exactly the digits the server's formDigits() keeps, so the client never submits a code the server would read differently", () => {
+  it("keeps exactly the digits the server's createFormDigits() keeps, so the client never submits a code the server would read differently", () => {
     const entries = ["123 456", "123-456", "٥55", "555-CALL", "\t1\r\n2"];
 
-    expect(entries.map((entry) => normaliseOtpEntry(entry, 0, 99).value)).toEqual(entries.map((entry) => v.parse(formDigits(), entry)));
+    expect(entries.map((entry) => normaliseOtpEntry(entry, 0, 99).value)).toEqual(entries.map((entry) => v.parse(createFormDigits(), entry)));
   });
 });
 

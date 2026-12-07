@@ -6,7 +6,7 @@ import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { PLAIN } from "../../term/color";
 import { fakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
-import { appHome, standbyHome } from "../home";
+import { appHome, createStandbyHome } from "../home";
 import type { DbConfig, DbRunContext, FakeDbIo, Home } from "../types";
 import { exportReply, fakeDatabase } from "./backup.fixture";
 import { compareRowCounts, dumpHome, loadLocalDump, openBackupPorts, readLocalDump, resolveDumpSource } from "./dumps";
@@ -209,7 +209,7 @@ describe("the dump bucket on a standby target", () => {
     const io = fakeDbIo();
     io.buckets.set("BACKUPS", fakeBackupBucket());
     io.databases.set("DB", fakeDatabase());
-    const home = place === "standby" ? standbyHome(declared, io) : appHome(declared);
+    const home = place === "standby" ? createStandbyHome(declared, io) : appHome(declared);
     return { run: { config: declared, home, io, host: {}, json: false, yes: true, style: PLAIN, print: () => {} }, io };
   }
 

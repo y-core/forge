@@ -19,10 +19,10 @@ function asBytes(value) {
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   return new Uint8Array(value);
 }
-function uuidFromBytes(value) {
+function convertBytesToUuid(value) {
   const bytes = asBytes(value);
   if (bytes.byteLength !== BYTE_LENGTH) {
-    throw new Error(`uuidFromBytes: expected ${BYTE_LENGTH} bytes, received ${bytes.byteLength}`);
+    throw new Error(`convertBytesToUuid: expected ${BYTE_LENGTH} bytes, received ${bytes.byteLength}`);
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let out = "";
@@ -32,9 +32,9 @@ function uuidFromBytes(value) {
   }
   return out;
 }
-function uuidToBytes(id) {
+function convertUuidToBytes(id) {
   if (!CANONICAL_UUID_RE.test(id)) {
-    throw new Error(`uuidToBytes: expected a canonical 36-character UUID, received ${JSON.stringify(id)}`);
+    throw new Error(`convertUuidToBytes: expected a canonical 36-character UUID, received ${JSON.stringify(id)}`);
   }
   const hex = id.replace(/-/g, "");
   const bytes = new Uint8Array(BYTE_LENGTH);
@@ -50,7 +50,7 @@ function createUuidv7Bytes(options) {
   return () => {
     const wall = Math.floor(now());
     if (!Number.isFinite(wall) || wall < 0) {
-      throw new Error(`uuidv7: clock returned an invalid Unix millisecond value: ${wall}`);
+      throw new Error(`generateUuidv7: clock returned an invalid Unix millisecond value: ${wall}`);
     }
     let timestamp;
     if (wall > lastMs) {
@@ -65,7 +65,7 @@ function createUuidv7Bytes(options) {
       }
     }
     if (timestamp > MAX_UNIX_TS_MS) {
-      throw new Error(`uuidv7: timestamp ${timestamp} exceeds the 48-bit unix_ts_ms field`);
+      throw new Error(`generateUuidv7: timestamp ${timestamp} exceeds the 48-bit unix_ts_ms field`);
     }
     lastMs = timestamp;
     const bytes = new Uint8Array(BYTE_LENGTH);
@@ -80,13 +80,13 @@ function createUuidv7Bytes(options) {
 }
 function createUuidv7(options) {
   const generate = createUuidv7Bytes(options);
-  return () => uuidFromBytes(generate());
+  return () => convertBytesToUuid(generate());
 }
 var defaultGenerator = createUuidv7Bytes();
-function uuidv7() {
-  return uuidFromBytes(defaultGenerator());
+function generateUuidv7() {
+  return convertBytesToUuid(defaultGenerator());
 }
-function uuidv7Bytes() {
+function generateUuidv7Bytes() {
   return defaultGenerator();
 }
 
@@ -95,7 +95,7 @@ import * as v from "valibot";
 
 // src/validation/safe-check.ts
 var VOUCHED = /* @__PURE__ */ new WeakMap();
-function safeCheck(requirement, message) {
+function createVouchedCheck(requirement, message) {
   VOUCHED.set(requirement, message);
   return v.check(requirement, message);
 }
@@ -188,14 +188,14 @@ function validateBindings(schema) {
 function bindingEntry(spec) {
   const shape = v.pipe(
     v.unknown(),
-    safeCheck(
+    createVouchedCheck(
       (val) => typeof val === "object" && val !== null && spec.methods.every((method) => typeof val[method] === "function"),
       `${spec.name} must be ${spec.label}`
     )
   );
   return spec.optional === true ? v.optional(shape) : shape;
 }
-function bindingSchema(name, methods, label, options = {}) {
+function createBindingSchema(name, methods, label, options = {}) {
   return v.object({ [name]: bindingEntry({ name, methods, label, optional: options.optional }) });
 }
 
@@ -268,7 +268,7 @@ function urlNarrowing(key, value) {
 
 // src/logging/types.ts
 var LEVEL_ORDER = { debug: 0, info: 1, warn: 2, error: 3 };
-function levelAtLeast(level, min) {
+function isLevelAtLeast(level, min) {
   return LEVEL_ORDER[level] >= LEVEL_ORDER[min];
 }
 
@@ -464,7 +464,7 @@ function makeLogger(prefix, bindings, core, minLevel) {
     }
   }
   function dispatch2(level, message, data) {
-    if (minLevel !== void 0 && !levelAtLeast(level, minLevel)) return;
+    if (minLevel !== void 0 && !isLevelAtLeast(level, minLevel)) return;
     const record = { level, prefix, message, timestamp: (/* @__PURE__ */ new Date()).toISOString(), ...safeData(data) };
     for (const channel of channels) {
       try {
@@ -499,7 +499,7 @@ function makeLogger(prefix, bindings, core, minLevel) {
 
 // src/context/accessor.ts
 import { createContextKey as createContextKey3 } from "@remix-run/fetch-router";
-function contextVar(name) {
+function createContextVar(name) {
   const key = createContextKey3();
   return {
     key,
@@ -523,14 +523,14 @@ function contextVar(name) {
 }
 
 // src/logging/request-logger.ts
-var requestLog = contextVar("logger");
+var requestLog = createContextVar("logger");
 function loggerFor(c, source, fallback) {
   return requestLog.getOptional(c)?.child({ source }) ?? fallback;
 }
 
 // src/storage/db/budget.ts
 var D1_QUERY_BUDGET = { repeats: 10, queries: 900 };
-var tallyCtx = contextVar("__d1QueryTally");
+var tallyCtx = createContextVar("__d1QueryTally");
 function createQueryTally() {
   return { queries: 0, runs: /* @__PURE__ */ new Map() };
 }
@@ -787,7 +787,7 @@ function clientCounting(db, options, tally) {
 }
 
 // src/context/pending-headers.ts
-var pendingHeadersCtx = contextVar("__pendingResponseHeaders");
+var pendingHeadersCtx = createContextVar("__pendingResponseHeaders");
 function pendingHeaders(context) {
   const existing = pendingHeadersCtx.getOptional(context);
   if (existing) return existing;
@@ -843,7 +843,7 @@ function isSafeHttpMethod(method) {
 }
 
 // src/storage/db/session.ts
-var sessionsCtx = contextVar("__d1Sessions");
+var sessionsCtx = createContextVar("__d1Sessions");
 var BOOKMARK = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16,64}$/i;
 function queryableFor(c, db) {
   return sessionsCtx.getOptional(c)?.get(db) ?? db;
@@ -941,7 +941,7 @@ function d1BindingSpec(name) {
 }
 function validateD1Binding(name) {
   const spec = d1BindingSpec(name);
-  return validateBindings(bindingSchema(spec.name, spec.methods, spec.label));
+  return validateBindings(createBindingSchema(spec.name, spec.methods, spec.label));
 }
 function resolveD1Client(c, opts) {
   const db = opts.binding(c);
@@ -1144,6 +1144,8 @@ export {
   checkSchemaHealth,
   classifyD1Error,
   compareCodePoints,
+  convertBytesToUuid,
+  convertUuidToBytes,
   createD1Client,
   createD1Sessions,
   createRowLoader,
@@ -1152,13 +1154,11 @@ export {
   createUuidv7,
   createUuidv7Bytes,
   defineD1Binding,
+  generateUuidv7,
+  generateUuidv7Bytes,
   isSqlFragment,
   requireRowsWritten,
   resolveD1Client,
   sql,
-  uuidFromBytes,
-  uuidToBytes,
-  uuidv7,
-  uuidv7Bytes,
   validateD1Binding
 };

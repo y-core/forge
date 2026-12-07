@@ -3,7 +3,7 @@
 
 import { isValidElement } from "../../render/jsx/element";
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import { TOOLTIP_SCOPE } from "../contracts/toggle-contract";
 import type { Align, InvokerShape, PhysicalSide } from "../contracts/types";
 import { buttonBox } from "./button";
@@ -70,7 +70,7 @@ const TooltipTrigger: FC<TooltipTriggerProps> = ({
     ...(kind === "label" ? { "aria-labelledby": contentId } : {}),
     ...(describedBy !== undefined ? { "aria-describedby": describedBy } : {}),
     ...rest,
-    ...(inert ? { disabled: undefined, "aria-disabled": "true" as const, ...stateAttrs({ disabled: true }) } : {}),
+    ...(inert ? { disabled: undefined, "aria-disabled": "true" as const, ...createStateAttrs({ disabled: true }) } : {}),
   };
   const slot = slotToken("tooltip-trigger", inherited);
 
@@ -98,7 +98,7 @@ const TooltipContent: FC<TooltipContentProps> = ({ id, side = "top", align = "ce
     role='tooltip'
     data-slot={slotToken("tooltip-content", inherited)}
     popover='hint'
-    {...stateAttrs({ side, align })}
+    {...createStateAttrs({ side, align })}
     class={cn("z-50 w-max max-w-xs rounded-field bg-foreground px-2 py-1 text-xs text-background shadow-md", cls)}
     {...rest}>
     {children}

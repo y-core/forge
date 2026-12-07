@@ -24,7 +24,7 @@ export function createLineIndex(source: string): Int32Array {
 }
 
 /** Returns the 1-based line an offset falls on. */
-export function lineAtOffset(lineStarts: Int32Array, offset: number): number {
+export function findLineAtOffset(lineStarts: Int32Array, offset: number): number {
   let low = 0;
   let high = lineStarts.length - 1;
   while (low < high) {

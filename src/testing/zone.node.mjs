@@ -11,7 +11,7 @@ function tokenize(expression) {
     const match = EXPRESSION_TOKEN.exec(expression);
     if (match?.[1] === void 0) {
       if (expression.slice(at).trim() === "") break;
-      throw new Error(`zoneAllows: unrecognised syntax at character ${at} of ${expression}`);
+      throw new Error(`matchesAllowExpression: unrecognised syntax at character ${at} of ${expression}`);
     }
     tokens.push(match[1]);
   }
@@ -19,12 +19,13 @@ function tokenize(expression) {
 }
 function unescapeOnly(text, escapable, what) {
   return text.replace(/\\([\s\S]?)/g, (_, next) => {
-    if (!escapable.includes(next) || next === "") throw new Error(`zoneAllows: ${what} holds an undocumented escape \\${next} in ${text}`);
+    if (!escapable.includes(next) || next === "")
+      throw new Error(`matchesAllowExpression: ${what} holds an undocumented escape \\${next} in ${text}`);
     return next;
   });
 }
 function unquote(literal) {
-  if (!literal.startsWith('"')) throw new Error(`zoneAllows: expected a quoted string, got ${literal}`);
+  if (!literal.startsWith('"')) throw new Error(`matchesAllowExpression: expected a quoted string, got ${literal}`);
   return unescapeOnly(literal.slice(1, -1), '"\\', "a quoted string");
 }
 function wildcardMatches(pattern, value, strict) {
@@ -33,7 +34,7 @@ function wildcardMatches(pattern, value, strict) {
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern.charAt(i);
     if (char === "*") {
-      if (previousWasStar) throw new Error(`zoneAllows: ** is invalid in the wildcard ${pattern}`);
+      if (previousWasStar) throw new Error(`matchesAllowExpression: ** is invalid in the wildcard ${pattern}`);
       source += ".*";
       previousWasStar = true;
       continue;
@@ -45,13 +46,13 @@ function wildcardMatches(pattern, value, strict) {
   }
   return new RegExp(`^${source}$`, strict ? "s" : "is").test(value);
 }
-function zoneAllows(expression, path) {
+function matchesAllowExpression(expression, path) {
   const tokens = tokenize(expression);
   let at = 0;
   const take = (expected) => {
     const token = tokens[at++];
     if (token === void 0 || expected !== void 0 && token !== expected)
-      throw new Error(`zoneAllows: expected ${expected ?? "a token"}, got ${token ?? "the end of the expression"}`);
+      throw new Error(`matchesAllowExpression: expected ${expected ?? "a token"}, got ${token ?? "the end of the expression"}`);
     return token;
   };
   const field = () => {
@@ -89,7 +90,7 @@ function zoneAllows(expression, path) {
     }
     if (operator === "wildcard") return wildcardMatches(unquote(take()), value2, false);
     if (operator === "contains") return value2.includes(unquote(take()));
-    throw new Error(`zoneAllows: unrecognised operator ${operator}`);
+    throw new Error(`matchesAllowExpression: unrecognised operator ${operator}`);
   };
   const negation = () => {
     if (tokens[at] !== "not") return primary();
@@ -113,9 +114,9 @@ function zoneAllows(expression, path) {
     return value2;
   };
   const value = disjunction();
-  if (at !== tokens.length) throw new Error(`zoneAllows: unrecognised syntax from ${tokens[at]}`);
+  if (at !== tokens.length) throw new Error(`matchesAllowExpression: unrecognised syntax from ${tokens[at]}`);
   return value;
 }
 export {
-  zoneAllows
+  matchesAllowExpression
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { fakeAssetsFetcher, fakeCacheStorage } from "../../testing/fakes";
+import { createFakeAssetsFetcher, createFakeCacheStorage } from "../../testing/fakes";
 import { buildRequest } from "../../testing/request";
 import { attachPrecache } from "./service-worker";
 import type { ExtendableEventLike, FetchEventLike, PrecachePlan, ServiceWorkerScope } from "./types";
@@ -19,7 +19,7 @@ function browser() {
     "/assets/app.def.js": "export {};",
     "/offline": { body: "<p>offline</p>", type: "text/html" },
   };
-  const server = fakeAssetsFetcher(assets);
+  const server = createFakeAssetsFetcher(assets);
   let online = true;
   const credentials: string[] = [];
   const network = async (request: Request): Promise<Response> => {
@@ -27,7 +27,7 @@ function browser() {
     credentials.push(request.credentials);
     return server.fetch(request);
   };
-  const caches = fakeCacheStorage({ fetch: network });
+  const caches = createFakeCacheStorage({ fetch: network });
   const claims: string[][] = [];
 
   function worker(plan: PrecachePlan = PLAN, registration = SCOPE) {

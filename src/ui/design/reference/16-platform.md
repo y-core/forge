@@ -152,8 +152,8 @@ the variance dial is a brief's business.
 <!-- rule:forge-ui-platform-reveal-mask --> `Skeleton` is the shipped stand-in for content that has not arrived: `animate-pulse` over `bg-muted`. It
 is worth reaching for before a bespoke reveal, because the shape it holds is the shape that is coming.
 
-<!-- rule:forge-ui-platform-scroll-reveal --> Forge ships two observers and neither is this pattern: `lazy` loads a module and `mountScrollSpy`
-marks the active navigation link. What separates them is the callback body — neither touches a class on the observed element.
+<!-- rule:forge-ui-platform-scroll-reveal --> Forge ships two observers and neither is this pattern: `registerLazyImport` loads a module and
+`mountScrollSpy` marks the active navigation link. What separates them is the callback body — neither touches a class on the observed element.
 
 ### 2e. Layout the platform can drive
 

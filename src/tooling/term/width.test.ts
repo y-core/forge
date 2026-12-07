@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { ESC, hasAnsi, stripAnsi } from "./ansi";
-import { stringWidth, truncate } from "./width";
+import { measureStringWidth, truncate } from "./width";
 
 const BEL = "\u0007";
 const RED = `${ESC}[31m`;
@@ -32,57 +32,57 @@ describe("stripAnsi()", () => {
   });
 });
 
-describe("stringWidth()", () => {
+describe("measureStringWidth()", () => {
   it("is 0 for the empty string", () => {
-    expect(stringWidth("")).toBe(0);
+    expect(measureStringWidth("")).toBe(0);
   });
 
   it("counts ASCII one column each", () => {
-    expect(stringWidth("hello")).toBe(5);
+    expect(measureStringWidth("hello")).toBe(5);
   });
 
   it("counts CJK two columns each", () => {
-    expect(stringWidth("古池や")).toBe(6);
+    expect(measureStringWidth("古池や")).toBe(6);
   });
 
   it("counts a combining mark as part of the cell it attaches to", () => {
-    expect(stringWidth("e\u0301")).toBe(1);
+    expect(measureStringWidth("e\u0301")).toBe(1);
   });
 
   it("ignores the escape sequences around styled text", () => {
-    expect(stringWidth(`${RED}red${DEFAULT_FG}`)).toBe(3);
+    expect(measureStringWidth(`${RED}red${DEFAULT_FG}`)).toBe(3);
   });
 
   it("counts a tab as eight columns", () => {
-    expect(stringWidth("a\tb")).toBe(10);
+    expect(measureStringWidth("a\tb")).toBe(10);
   });
 
   it("counts box-drawing characters one column each", () => {
-    expect(stringWidth("\u250C\u2500\u2510")).toBe(3);
+    expect(measureStringWidth("\u250C\u2500\u2510")).toBe(3);
   });
 
   it("counts the horizontal ellipsis as one column", () => {
-    expect(stringWidth("…")).toBe(1);
+    expect(measureStringWidth("…")).toBe(1);
   });
 
   it("counts an emoji as two columns", () => {
-    expect(stringWidth("\u{1F44D}")).toBe(2);
+    expect(measureStringWidth("\u{1F44D}")).toBe(2);
   });
 
   it("counts a ZWJ family sequence as one emoji, not three", () => {
-    expect(stringWidth("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}")).toBe(2);
+    expect(measureStringWidth("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}")).toBe(2);
   });
 
   it("counts a text-default pictograph as one column", () => {
-    expect(stringWidth("©")).toBe(1);
+    expect(measureStringWidth("©")).toBe(1);
   });
 
   it("counts a pictograph forced to emoji presentation as two", () => {
-    expect(stringWidth("\u2764\uFE0F")).toBe(2);
+    expect(measureStringWidth("\u2764\uFE0F")).toBe(2);
   });
 
   it("counts an OSC 8 hyperlink as its link text only", () => {
-    expect(stringWidth(`${ESC}]8;;https://example.com${BEL}link${ESC}]8;;${BEL}`)).toBe(4);
+    expect(measureStringWidth(`${ESC}]8;;https://example.com${BEL}link${ESC}]8;;${BEL}`)).toBe(4);
   });
 
   it("agrees with String.length on every cell the sync tables render", () => {
@@ -112,7 +112,7 @@ describe("stringWidth()", () => {
       "the local value is never sent",
       "",
     ];
-    expect(fixtures.map((s) => stringWidth(s))).toEqual(fixtures.map((s) => s.length));
+    expect(fixtures.map((s) => measureStringWidth(s))).toEqual(fixtures.map((s) => s.length));
   });
 });
 

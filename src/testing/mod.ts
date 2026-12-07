@@ -1,17 +1,28 @@
 export type { FakeAuthFactor, FakeAuthUser } from "./types";
-export { fakeAuthD1 } from "./auth-fakes";
+export { createFakeAuthD1 } from "./auth-fakes";
 export type { CollectedExecutionContext, TestContextOptions } from "./types";
-export { collectExecutionContext, createTestContext, mockExecutionContext, nullLogger } from "./context";
-export { mintTestCsrfToken } from "./csrf";
+export { collectExecutionContext, createTestContext, createMockExecutionContext, nullLogger } from "./context";
+export { issueTestCsrfToken } from "./csrf";
 export { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 export type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";
-export { fakeAssetsFetcher, fakeCacheStorage, fakeD1, fakeKV, fakeR2 } from "./fakes";
+export { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2 } from "./fakes";
 export type { CapturedLogs } from "./types";
-export { captureLogs, quietChannel } from "./logs";
-export { attrOf, attrsOf, attrValuesOf, classesOf, elementOf, elementsOf, innerOf, tagOf, tagsOf, variantClasses } from "./markup";
+export { captureLogs, createQuietChannel } from "./logs";
+export {
+  readAttribute,
+  readAttributes,
+  readAttributeValues,
+  readClasses,
+  findElement,
+  findElements,
+  readInnerMarkup,
+  findTag,
+  findTags,
+  diffClasses,
+} from "./markup";
 export { render } from "./render";
 export { buildRequest } from "./request";
 export type { TestAction } from "./types";
 export { mapHandler } from "./route";
 export type { TotpCodes } from "./types";
-export { totpCodes } from "./totp";
+export { deriveTotpCodes } from "./totp";

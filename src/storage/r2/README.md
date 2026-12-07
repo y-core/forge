@@ -177,14 +177,14 @@ point, and the price. Re-issue the links you still need under the new key. The r
 
 ## Testing against a fake bucket
 
-`fakeR2` from `@y-core/forge/testing` stands in for the bucket the way `fakeKV` stands in for a namespace
+`createFakeR2` from `@y-core/forge/testing` stands in for the bucket the way `createFakeKV` stands in for a namespace
 ([`src/storage/kv/README.md`][kv-test]):
 
 ```ts
 import { createObjectStore, createR2Backend } from "@y-core/forge/storage/r2";
-import { fakeR2 } from "@y-core/forge/testing";
+import { createFakeR2 } from "@y-core/forge/testing";
 
-const store = createObjectStore(createR2Backend(fakeR2({ "uploads/a.txt": "hello" })));
+const store = createObjectStore(createR2Backend(createFakeR2({ "uploads/a.txt": "hello" })));
 ```
 
 Seed it with the full stored key: a store with `prefix: "uploads"` keeps `a.txt` at `uploads/a.txt`.

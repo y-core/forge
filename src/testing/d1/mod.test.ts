@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { openTestD1, scansTable, testD1Config, usesIndex } from "./mod";
+import { openTestD1, hasTableScan, testD1Config, hasIndexLookup } from "./mod";
 import type { PlanStep } from "./types";
 
 describe("testD1Config()", () => {
@@ -58,31 +58,31 @@ describe("openTestD1() refusals", () => {
 // Detail strings as local D1 answered them, so a change in its planner's wording fails here first.
 const step = (detail: string): PlanStep => ({ id: 2, parent: 0, detail });
 
-describe("usesIndex()", () => {
+describe("hasIndexLookup()", () => {
   it("matches a search and a scan through the named index, covering or not", () => {
-    expect(usesIndex([step("SEARCH c USING COVERING INDEX c_p (p=?)")], "c_p")).toBe(true);
-    expect(usesIndex([step("SEARCH users USING INDEX users_email (email=?)")], "users_email")).toBe(true);
-    expect(usesIndex([step("SCAN posts USING INDEX posts_created")], "posts_created")).toBe(true);
+    expect(hasIndexLookup([step("SEARCH c USING COVERING INDEX c_p (p=?)")], "c_p")).toBe(true);
+    expect(hasIndexLookup([step("SEARCH users USING INDEX users_email (email=?)")], "users_email")).toBe(true);
+    expect(hasIndexLookup([step("SCAN posts USING INDEX posts_created")], "posts_created")).toBe(true);
   });
 
   it("does not match another index whose name the first one prefixes", () => {
-    expect(usesIndex([step("SEARCH c USING INDEX c_p_2 (p=?)")], "c_p")).toBe(false);
+    expect(hasIndexLookup([step("SEARCH c USING INDEX c_p_2 (p=?)")], "c_p")).toBe(false);
   });
 
   it("does not match a full scan or the primary key", () => {
-    expect(usesIndex([step("SCAN p"), step("SEARCH p USING INTEGER PRIMARY KEY (rowid=?)")], "c_p")).toBe(false);
+    expect(hasIndexLookup([step("SCAN p"), step("SEARCH p USING INTEGER PRIMARY KEY (rowid=?)")], "c_p")).toBe(false);
   });
 });
 
-describe("scansTable()", () => {
+describe("hasTableScan()", () => {
   it("matches a step that reads every row of the table, by the name the query gives it", () => {
-    expect(scansTable([step("SCAN p")], "p")).toBe(true);
+    expect(hasTableScan([step("SCAN p")], "p")).toBe(true);
     // `SELECT * FROM users u` plans as `SCAN u`: the alias is all D1 names.
-    expect([scansTable([step("SCAN u")], "u"), scansTable([step("SCAN u")], "users")]).toEqual([true, false]);
+    expect([hasTableScan([step("SCAN u")], "u"), hasTableScan([step("SCAN u")], "users")]).toEqual([true, false]);
   });
 
   it("does not match a scan through an index, a search, or another table", () => {
-    expect(scansTable([step("SCAN p USING INDEX p_name"), step("SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"), step("SCAN posts")], "p")).toBe(
+    expect(hasTableScan([step("SCAN p USING INDEX p_name"), step("SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"), step("SCAN posts")], "p")).toBe(
       false,
     );
   });

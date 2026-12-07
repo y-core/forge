@@ -22,11 +22,11 @@ the app mounts ([Mounting a D1 database](#mounting-a-d1-database)):
 
 ```ts
 import { applyMiddlewareChain } from "@y-core/forge/app";
-import { bindingSetSchema } from "@y-core/forge/context";
+import { createBindingSetSchema } from "@y-core/forge/context";
 import { defineD1Binding, sql } from "@y-core/forge/storage/db";
 
 const db = defineD1Binding<Bindings>({ name: "DB" });
-applyMiddlewareChain(app, { securityHeaders, bindings: bindingSetSchema([db.spec]), globals: [...db.globals] });
+applyMiddlewareChain(app, { securityHeaders, bindings: createBindingSetSchema([db.spec]), globals: [...db.globals] });
 
 async function showUser() {
   const found = await db.client(c).queryOne<{ id: string; email: string }>(sql`SELECT id, email FROM users WHERE id = ${userId}`);
@@ -239,13 +239,13 @@ let a scheduled handler drain it. Forge ships no helper for this; why is [`STORA
 
 ## Minting record identifiers
 
-`uuidv7()` gives a primary key that is unique, non-sequential and still lexicographically ordered by creation time, so `ORDER BY id` doubles as
-creation order and keyset paging needs no separate timestamp index.
+`generateUuidv7()` gives a primary key that is unique, non-sequential and still lexicographically ordered by creation time, so `ORDER BY id` doubles
+as creation order and keyset paging needs no separate timestamp index.
 
 ```ts
-import { sql, uuidv7 } from "@y-core/forge/storage/db";
+import { sql, generateUuidv7 } from "@y-core/forge/storage/db";
 
-await db.execute(sql`INSERT INTO orders (id, customer_id) VALUES (${uuidv7()}, ${customerId})`);
+await db.execute(sql`INSERT INTO orders (id, customer_id) VALUES (${generateUuidv7()}, ${customerId})`);
 ```
 
 ```sql
@@ -253,24 +253,24 @@ await db.execute(sql`INSERT INTO orders (id, customer_id) VALUES (${uuidv7()}, $
 SELECT * FROM orders WHERE id > ?1 ORDER BY id LIMIT 50;
 ```
 
-**`TEXT` is the default.** `uuidv7Bytes()` mints the same ordered value as raw octets for a `BLOB` column; the trade, and why a UUIDv7 is never a
-secret, are [`STORAGE_BINDINGS.md`][sb-1e] §1e's. Take it per table, not schema-wide.
+**`TEXT` is the default.** `generateUuidv7Bytes()` mints the same ordered value as raw octets for a `BLOB` column; the trade, and why a UUIDv7 is
+never a secret, are [`STORAGE_BINDINGS.md`][sb-1e] §1e's. Take it per table, not schema-wide.
 
 ```ts
-import { createD1Client, sql, uuidFromBytes, uuidToBytes, uuidv7Bytes } from "@y-core/forge/storage/db";
+import { createD1Client, sql, convertBytesToUuid, convertUuidToBytes, generateUuidv7Bytes } from "@y-core/forge/storage/db";
 
 const db = createD1Client(c.env.DB);
-await db.execute(sql`INSERT INTO events (id, kind) VALUES (${uuidv7Bytes()}, ${kind})`);
+await db.execute(sql`INSERT INTO events (id, kind) VALUES (${generateUuidv7Bytes()}, ${kind})`);
 
 // D1's JSON transport has no binary type, so a BLOB column reads back as number[].
 const row = await db.queryOne<{ id: number[]; kind: string }>(sql`SELECT id, kind FROM events LIMIT 1`);
-if (row.ok && row.data) console.log(uuidFromBytes(row.data.id)); // "0192f8a1-b2c3-7d4e-…"
+if (row.ok && row.data) console.log(convertBytesToUuid(row.data.id)); // "0192f8a1-b2c3-7d4e-…"
 
 // Bind a string id from a request against the BLOB column.
-await db.queryOne(sql`SELECT * FROM events WHERE id = ${uuidToBytes(id)}`);
+await db.queryOne(sql`SELECT * FROM events WHERE id = ${convertUuidToBytes(id)}`);
 ```
 
-`uuidToBytes` is an **encoder, not a validator**: it throws on anything that is not a canonical 36-character UUID, which is a 500 unless a
+`convertUuidToBytes` is an **encoder, not a validator**: it throws on anything that is not a canonical 36-character UUID, which is a 500 unless a
 request-supplied id was already validated at the boundary with `v.pipe(v.string(), v.uuid())`. For a deterministic clock in a test, build a private
 generator with `createUuidv7({ now })` — or `createUuidv7Bytes({ now })` for the byte form — instead of the shared default.
 
@@ -308,17 +308,17 @@ Which schema states fail the check, what the monitor logs at which level, and wh
 ## Testing against a fake database
 
 The client is written against `D1DatabaseLike`, a structural contract that describes only the surface forge calls, so a stub implementing that
-much is accepted with no cast ([`STORAGE_BINDINGS.md`][sb-4c] §4c). `fakeD1` from `@y-core/forge/testing` is one:
+much is accepted with no cast ([`STORAGE_BINDINGS.md`][sb-4c] §4c). `createFakeD1` from `@y-core/forge/testing` is one:
 
 ```ts
 import { createD1Client } from "@y-core/forge/storage/db";
-import { fakeD1 } from "@y-core/forge/testing";
+import { createFakeD1 } from "@y-core/forge/testing";
 
-const db = createD1Client(fakeD1((text, params) => [{ id: params[0] }]));
+const db = createD1Client(createFakeD1((text, params) => [{ id: params[0] }]));
 ```
 
-`fakeD1` records every statement it was handed on `.calls`, which is how a test asserts that a value was bound rather than concatenated. The fakes
-themselves are [`TEST_RUNNERS.md`][tr-7b] §7b's.
+`createFakeD1` records every statement it was handed on `.calls`, which is how a test asserts that a value was bound rather than concatenated. The
+fakes themselves are [`TEST_RUNNERS.md`][tr-7b] §7b's.
 
 ---
 
@@ -346,7 +346,7 @@ themselves are [`TEST_RUNNERS.md`][tr-7b] §7b's.
 [sb]: ../../../docs/STORAGE_BINDINGS.md
 [sb-1a]: ../../../docs/STORAGE_BINDINGS.md#1a-created1client-logs-each-query-without-values
 [sb-1b]: ../../../docs/STORAGE_BINDINGS.md#1b-sql-tagged-template-for-queries
-[sb-1e]: ../../../docs/STORAGE_BINDINGS.md#1e-uuidv7--time-ordered-primary-keys
+[sb-1e]: ../../../docs/STORAGE_BINDINGS.md#1e-generateuuidv7--time-ordered-primary-keys
 [sb-1f]: ../../../docs/STORAGE_BINDINGS.md#1f-checkschemahealth-compares-the-stored-fingerprint
 [sb-1g]: ../../../docs/STORAGE_BINDINGS.md#1g-transactions--batch-is-the-boundary
 [sb-1h]: ../../../docs/STORAGE_BINDINGS.md#1h-d1s-limits-and-long-lists

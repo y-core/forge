@@ -1,48 +1,48 @@
 import { describe, expect, it } from "bun:test";
 
 import { ESC } from "./ansi";
-import { ansi256To16, createAnsiCodes, hexToRgb, rgbToAnsi256 } from "./codes";
+import { convertAnsi256To16, createAnsiCodes, convertHexToRgb, convertRgbToAnsi256 } from "./codes";
 import { createColorize, PLAIN } from "./color";
 
 const sgr = (code: string) => `${ESC}[${code}m`;
 
-describe("hexToRgb()", () => {
+describe("convertHexToRgb()", () => {
   it("expands a 3-digit hex", () => {
-    expect(hexToRgb("#96C")).toEqual([153, 102, 204]);
+    expect(convertHexToRgb("#96C")).toEqual([153, 102, 204]);
   });
 
   it("reads a 6-digit hex", () => {
-    expect(hexToRgb("#E0115F")).toEqual([224, 17, 95]);
+    expect(convertHexToRgb("#E0115F")).toEqual([224, 17, 95]);
   });
 
   it("reads a hex without the hash", () => {
-    expect(hexToRgb("E0115F")).toEqual([224, 17, 95]);
+    expect(convertHexToRgb("E0115F")).toEqual([224, 17, 95]);
   });
 
   it("falls back to black on anything unparseable", () => {
-    expect(hexToRgb("#GGG")).toEqual([0, 0, 0]);
+    expect(convertHexToRgb("#GGG")).toEqual([0, 0, 0]);
   });
 });
 
-describe("rgbToAnsi256() and ansi256To16()", () => {
+describe("convertRgbToAnsi256() and convertAnsi256To16()", () => {
   it("maps near-black to the greyscale floor", () => {
-    expect(rgbToAnsi256(0, 0, 0)).toBe(16);
+    expect(convertRgbToAnsi256(0, 0, 0)).toBe(16);
   });
 
   it("maps near-white to the greyscale ceiling", () => {
-    expect(rgbToAnsi256(255, 255, 255)).toBe(231);
+    expect(convertRgbToAnsi256(255, 255, 255)).toBe(231);
   });
 
   it("maps pure red into the color cube", () => {
-    expect(rgbToAnsi256(255, 0, 0)).toBe(196);
+    expect(convertRgbToAnsi256(255, 0, 0)).toBe(196);
   });
 
   it("maps the first eight palette entries onto the basic codes", () => {
-    expect([0, 1, 7].map(ansi256To16)).toEqual([30, 31, 37]);
+    expect([0, 1, 7].map(convertAnsi256To16)).toEqual([30, 31, 37]);
   });
 
   it("maps the next eight onto the bright codes", () => {
-    expect([8, 9].map(ansi256To16)).toEqual([90, 91]);
+    expect([8, 9].map(convertAnsi256To16)).toEqual([90, 91]);
   });
 });
 

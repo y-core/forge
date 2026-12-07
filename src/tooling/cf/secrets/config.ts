@@ -1,4 +1,4 @@
-import { secretBindingNames } from "../../../config/secrets";
+import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { listDeployments } from "../config/environment";
 import type { WranglerConfig, WranglerEnvironmentConfig } from "../types";
@@ -21,7 +21,7 @@ function rootSlots(definitions: SecretDefinitions): Map<string, { root: string; 
 }
 
 function requiredProblems(prefix: string, required: readonly string[], definitions: SecretDefinitions): SecretsConfigProblem[] {
-  const expected = secretBindingNames(definitions).required;
+  const expected = listSecretBindingNames(definitions).required;
   const stated = new Set(required);
   const declared = new Set(expected);
   const slots = rootSlots(definitions);
@@ -36,7 +36,7 @@ function requiredProblems(prefix: string, required: readonly string[], definitio
 }
 
 function varProblems(prefix: string, vars: Readonly<Record<string, unknown>>, definitions: SecretDefinitions): SecretsConfigProblem[] {
-  const { required, selectors } = secretBindingNames(definitions);
+  const { required, selectors } = listSecretBindingNames(definitions);
   const badSelectors = selectors
     .filter((selector) => !SELECTOR_VALUES.includes(vars[selector]))
     .map((selector): SecretsConfigProblem => ({ kind: "bad-selector", prefix, selector }));
@@ -47,7 +47,7 @@ function varProblems(prefix: string, vars: Readonly<Record<string, unknown>>, de
 }
 
 /** Every way each deployment's `secrets.required` and `vars` disagree with the declaration — wrangler inherits neither into an environment. @public */
-export function judgeSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): SecretsConfigProblem[] {
+export function assessSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): SecretsConfigProblem[] {
   return listDeployments(config).flatMap(({ prefix, effective }) => {
     const vars = (effective.vars ?? {}) as Readonly<Record<string, unknown>>;
     const block: SecretsConfigProblem[] =
@@ -59,7 +59,7 @@ export function judgeSecretsConfig(config: WranglerConfig, definitions: SecretDe
 }
 
 function fixBlock(block: WranglerEnvironmentConfig, definitions: SecretDefinitions): WranglerEnvironmentConfig {
-  const { required, selectors } = secretBindingNames(definitions);
+  const { required, selectors } = listSecretBindingNames(definitions);
   const vars = { ...(block.vars as Record<string, unknown> | undefined) };
   for (const selector of selectors) if (!Object.hasOwn(vars, selector)) vars[selector] = "A";
   const secrets = { ...(block.secrets as Record<string, unknown> | undefined), required: [...required] };
@@ -71,7 +71,7 @@ function isBlock(value: unknown): value is WranglerEnvironmentConfig {
 }
 
 /** The config with every block's `secrets.required` set to the declared names in order and each missing selector added as `"A"`; no var is removed. @public */
-export function fixSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
+export function repairSecretsConfig(config: WranglerConfig, definitions: SecretDefinitions): WranglerConfig {
   const fixed = fixBlock(config, definitions) as WranglerConfig;
   if (config.env === undefined) return fixed;
   const env = Object.fromEntries(Object.entries(config.env).map(([name, block]) => [name, isBlock(block) ? fixBlock(block, definitions) : block]));

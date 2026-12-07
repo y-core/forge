@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createD1Client } from "../storage/db/client";
-import { uuidToBytes, uuidv7 } from "../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../storage/db/uuid";
 import { nullLogger } from "../testing/context";
 import { openBunD1 } from "../testing/d1/bun";
 import type { TestD1 } from "../testing/d1/types";
 import { createAccessTokenStore } from "./mod";
 
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const HASH = new Uint8Array(32).fill(3);
 
 let root: string;
@@ -23,7 +23,7 @@ beforeEach(async () => {
   d1 = await openBunD1({ root, migrations: "migrations" });
   await d1.binding
     .prepare("INSERT INTO auth_users (id, email, email_key, created_at, updated_at) VALUES (?, 'a@example.com', 'a@example.com', 1, 1)")
-    .bind(uuidToBytes(USER_ID))
+    .bind(convertUuidToBytes(USER_ID))
     .run();
 });
 

@@ -266,6 +266,6 @@ export const MODERN_CSS_CITED_RULES: Readonly<Record<ModernCssCitedRuleId, Moder
 const REPORTED: Readonly<Record<ModernCssReportedId, ModernCssRule>> = { ...MODERN_CSS_RULES, ...MODERN_CSS_CITED_RULES };
 
 /** The rule behind any id this check reports, minted here or cited from the corpus. @public */
-export function modernCssRule(id: ModernCssReportedId): ModernCssRule {
+export function getModernCssRule(id: ModernCssReportedId): ModernCssRule {
   return REPORTED[id];
 }

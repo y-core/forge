@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -20,7 +20,7 @@ interface ScrollAreaViewportProps extends Omit<JSX.IntrinsicElements["section"],
 }
 
 const ScrollAreaRoot: FC<ScrollAreaRootProps> = ({ orientation = "vertical", class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div data-slot={slotToken("scroll-area", inherited)} {...stateAttrs({ orientation })} class={cn("relative", cls)} {...rest}>
+  <div data-slot={slotToken("scroll-area", inherited)} {...createStateAttrs({ orientation })} class={cn("relative", cls)} {...rest}>
     {children}
   </div>
 );

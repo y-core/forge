@@ -9,16 +9,16 @@ import { applyMiddlewareChain } from "../../app/middleware-chain";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRing } from "../../crypto/keyring/types";
 import { base32Decode, timingSafeEqualBytes, totpCode } from "../../crypto/primitives/mod";
-import { mintCsrf } from "../../form/csrf";
+import { issueCsrfToken } from "../../form/csrf";
 import { requestLog } from "../../logging/request-logger";
 import type { Logger } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { createAnonymousSession } from "../../session/anonymous";
 import { createD1Client } from "../../storage/db/client";
 import type { KVNamespace } from "../../storage/kv/types";
-import { fakeAuthD1 } from "../../testing/auth-fakes";
+import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
-import { fakeKV } from "../../testing/fakes";
+import { createFakeKV } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
 import { createRecoveryCodeFactor } from "../factors/recovery-code";
 import { createFactorRegistry } from "../factors/registry";
@@ -42,7 +42,7 @@ import type {
 } from "../types";
 import { createAuthGuards, requireAuth } from "./guards";
 import { authCtx } from "./identity";
-import { authEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthWebOptions } from "./types";
@@ -313,7 +313,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
   const audit = { served: 0, violations: [] as string[] };
   const warnings: [string, Record<string, unknown> | undefined][] = [];
   let ring: KeyRing = await importAuthKeyRing([RING_ROOTS[0] as string]);
-  let bindings: ResilienceEnv = { KV: fakeKV(), SESSION_SECRET: SESSION_SECRETS[0] as string, CSRF_SECRET: CSRF_SECRETS[0] as string };
+  let bindings: ResilienceEnv = { KV: createFakeKV(), SESSION_SECRET: SESSION_SECRETS[0] as string, CSRF_SECRET: CSRF_SECRETS[0] as string };
 
   const logger: Logger = { ...nullLogger, warn: (message, data) => void warnings.push([message, data]), child: () => logger };
   const otpState: OtpStateStore = {
@@ -324,7 +324,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
     clear: () => Promise.resolve(ok()),
   };
   const nonces: NonceStore = { markConsumed: () => Promise.resolve(ok(true)) };
-  const challenges = createChallengeStore(createD1Client(fakeAuthD1([]) as never));
+  const challenges = createChallengeStore(createD1Client(createFakeAuthD1([]) as never));
   const mail: AuthMessage[] = [];
   const emailChange = createEmailChangeFlow({
     keys: ring,
@@ -426,7 +426,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
         auth: { services, signinPath: paths.auth.signin(), now: () => clock.now },
         enrolment: {
           factors: () => registry(),
-          enrolmentPaths: authEnrolmentPaths(paths.auth),
+          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.factors(),
           now: () => clock.now,
@@ -441,7 +441,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
   registerAccount(app, accountMap, options);
   registerAdmin(app, adminMap, options);
   mapHandler(app, "GET", MEMBER_PAGE, () => new Response("member data"));
-  mapHandler(app, "GET", "/csrf-token", async (context) => new Response(await mintCsrf(context, context.url.searchParams.get("path") ?? "")));
+  mapHandler(app, "GET", "/csrf-token", async (context) => new Response(await issueCsrfToken(context, context.url.searchParams.get("path") ?? "")));
   mapHandler(app, "GET", "/email/confirm", async (context) => {
     const confirmed = await emailChange.confirm(context.url.searchParams.get("token") ?? "", clock.now);
     return new Response(confirmed.ok ? confirmed.data.status : String(confirmed.error));

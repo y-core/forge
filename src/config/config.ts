@@ -11,7 +11,7 @@ function resolve<ConfigData>(bindings: object, descriptor: ConfigDescriptor<Conf
 }
 
 /** Builds an {@link EnvRef} referencing the named env var for use in a config mapping. @public */
-export function env<K extends string>(name: K): EnvRef<K> {
+export function createEnvRef<K extends string>(name: K): EnvRef<K> {
   return { __env: name };
 }
 
@@ -35,7 +35,7 @@ function absent(value: unknown): boolean {
 }
 
 /** Builds a schema for an optional config group that resolves to `null` when required keys are absent. @public */
-export function optionalGroup<T extends Record<string, v.GenericSchema>>(
+export function createOptionalGroup<T extends Record<string, v.GenericSchema>>(
   entries: T,
   options: { required: (keyof T & string)[] | "all"; defaults?: Partial<Record<keyof T & string, unknown>> },
 ): v.GenericSchema<unknown, { [K in keyof T]: v.InferOutput<T[K]> } | null> {
@@ -59,7 +59,7 @@ export function optionalGroup<T extends Record<string, v.GenericSchema>>(
 }
 
 /** Builds a schema for a config group whose every key must be present, raising a valibot issue naming any that is not. @public */
-export function requiredGroup<T extends Record<string, v.GenericSchema>>(
+export function createRequiredGroup<T extends Record<string, v.GenericSchema>>(
   entries: T,
   options: { defaults?: Partial<Record<keyof T & string, unknown>> } = {},
 ): v.GenericSchema<unknown, { [K in keyof T]: v.InferOutput<T[K]> }> {

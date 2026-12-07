@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { authEnrolmentPaths, authEnrolTarget, createAuthPaths, authWithQuery } from "./paths";
+import { listAuthEnrolmentPaths, authEnrolTarget, createAuthPaths, authWithQuery } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 
 describe("createAuthPaths", () => {
@@ -42,9 +42,9 @@ describe("authWithQuery", () => {
   });
 });
 
-describe("authEnrolmentPaths", () => {
+describe("listAuthEnrolmentPaths", () => {
   it("never names recovery codes as an enrolment page, since they are issued after a step-up", () => {
-    expect(Object.keys(authEnrolmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
+    expect(Object.keys(listAuthEnrolmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
   });
 });
 

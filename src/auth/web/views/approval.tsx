@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { hxAttrs } from "../../../render/htmx/htmx-attrs";
+import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Button } from "../../../ui/core/button";
 import { Card } from "../../../ui/core/card";
@@ -33,7 +33,7 @@ export const ApprovalView: FC<ApprovalViewProps> = ({ submitPath, csrfToken, csr
           action={submitPath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
-          {...hxAttrs({ post: submitPath, target: `#${AUTH_APPROVAL_ID}`, swap: "outerHTML" })}
+          {...createHxAttrs({ post: submitPath, target: `#${AUTH_APPROVAL_ID}`, swap: "outerHTML" })}
           class='flex flex-col gap-6'>
           <FormField invalid={fieldError !== undefined}>
             <FormField.Label name='code'>Administrator code</FormField.Label>

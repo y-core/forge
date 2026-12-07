@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
@@ -19,7 +19,7 @@ const SIZE_CLASSES: Record<Size, string> = { sm: "size-8 text-xs", md: "size-10 
 const AvatarRoot: FC<PropsWithChildren<AvatarProps>> = ({ size = "md", class: cls, children, "data-slot": inherited, ...rest }) => (
   <span
     data-slot={slotToken("avatar", inherited)}
-    {...presentationAttrs({ size })}
+    {...createPresentationAttrs({ size })}
     class={cn("relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted", SIZE_CLASSES[size], cls)}
     {...rest}>
     {children}

@@ -1,5 +1,5 @@
 import { CliError } from "../cli/errors";
-import { definitionList } from "../term/grid";
+import { renderDefinitionList } from "../term/grid";
 import type { FeatureGraph, FeatureManifest, FeatureResolution, FeatureSelection } from "./types";
 
 /** Backticked names, comma-joined, as every curation refusal lists them. @internal */
@@ -119,5 +119,5 @@ export function describeFeatureGraph(config: FeatureManifest["features"]): strin
     ];
     return { term: `${feature}:`, description: parts.join("; ") };
   });
-  return definitionList(entries, { indent: 2, gap: 1 });
+  return renderDefinitionList(entries, { indent: 2, gap: 1 });
 }

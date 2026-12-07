@@ -10,7 +10,7 @@ import { csrfHeaderCtx } from "../../form/csrf-context";
 import { jsx } from "../../render/jsx/jsx-runtime";
 import { err, ok } from "../../result/result";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
-import { mintTestCsrfToken } from "../../testing/csrf";
+import { issueTestCsrfToken } from "../../testing/csrf";
 import { mapHandler } from "../../testing/route";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
@@ -60,7 +60,7 @@ const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
 
 const CSRF_SECRET = "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d";
 
-/** The one header htmx sends a row's token in, as `hxAttrs` serialises it. */
+/** The one header htmx sends a row's token in, as `createHxAttrs` serialises it. */
 interface CsrfHeaders {
   readonly "X-CSRF-Token": string;
 }
@@ -87,7 +87,7 @@ function loaderApp(load: Loader, options: AuthWebOptions, pattern = "/page", use
 const stubMinter = (path: string) => Promise.resolve(`csrf-for:${path}`);
 
 /** The real minter, so a token can be put back through `verifyCsrfToken` against the path it must be bound to. */
-const realMinter = (path: string) => mintTestCsrfToken(CSRF_SECRET, path);
+const realMinter = (path: string) => issueTestCsrfToken(CSRF_SECRET, path);
 
 function optionsWith(overrides: Partial<AuthRequestServices>): AuthWebOptions {
   const services = fakeAuthServices(overrides);

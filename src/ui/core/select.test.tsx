@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { FormField } from "./field-layout";
 import { createIcon } from "./icon";
@@ -51,7 +51,7 @@ describe("Select", () => {
       </Select>,
     );
 
-    expect(attrsOf(html, 'data-slot="select"')).toEqual({
+    expect(readAttributes(html, 'data-slot="select"')).toEqual({
       "data-slot": "select",
       "data-size": "md",
       id: "my-select",
@@ -59,8 +59,8 @@ describe("Select", () => {
       required: "",
       value: "b",
     });
-    expect(attrsOf(html.slice(html.lastIndexOf("<option")))).toEqual({ "data-slot": "select-option", value: "b", selected: "" });
-    expect(attrsOf(html, 'data-slot="select-wrapper"')).toEqual({ "data-slot": "select-wrapper" });
+    expect(readAttributes(html.slice(html.lastIndexOf("<option")))).toEqual({ "data-slot": "select-option", value: "b", selected: "" });
+    expect(readAttributes(html, 'data-slot="select-wrapper"')).toEqual({ "data-slot": "select-wrapper" });
   });
 
   it("wires the label's for to the id the field descriptor derived, so clicking the label focuses this select", async () => {
@@ -75,16 +75,16 @@ describe("Select", () => {
       </FormField>,
     );
 
-    expect(attrOf(html, "for", 'data-slot="field-label"')).toBe("field-choice");
-    expect(attrOf(html, "id", 'data-slot="select"')).toBe("field-choice");
-    expect(attrOf(html, "name", 'data-slot="select"')).toBe("choice");
+    expect(readAttribute(html, "for", 'data-slot="field-label"')).toBe("field-choice");
+    expect(readAttribute(html, "id", 'data-slot="select"')).toBe("field-choice");
+    expect(readAttribute(html, "name", 'data-slot="select"')).toBe("choice");
   });
 
   it("dresses the wrapper with the caller's class, so a ring of theirs can never evict state-invalid", async () => {
     const withRing = await render(<Select icon={icon} class='ring-primary' />);
 
-    expect(classesOf(withRing, 'data-slot="select-wrapper"').at(-1)).toBe("ring-primary");
-    expect(variantClasses(withRing, await render(<Select icon={icon} />), 'data-slot="select"')).toEqual({ added: [], dropped: [] });
+    expect(readClasses(withRing, 'data-slot="select-wrapper"').at(-1)).toBe("ring-primary");
+    expect(diffClasses(withRing, await render(<Select icon={icon} />), 'data-slot="select"')).toEqual({ added: [], dropped: [] });
   });
 
   it("names an optgroup with its own slot and keeps its options inside it", async () => {
@@ -96,7 +96,7 @@ describe("Select", () => {
       </Select>,
     );
 
-    expect(attrsOf(html, 'data-slot="select-optgroup"')).toEqual({ "data-slot": "select-optgroup", label: "Group A" });
+    expect(readAttributes(html, 'data-slot="select-optgroup"')).toEqual({ "data-slot": "select-optgroup", label: "Group A" });
     expect([...html.matchAll(/data-slot="([^"]+)"/g)].map((match) => match[1])).toEqual([
       "select-wrapper",
       "select",
@@ -110,7 +110,7 @@ describe("Select", () => {
 
 describe("Select — rows", () => {
   it("renders the rows it was given as the control's own size, so the browser draws a listbox", async () => {
-    expect(attrsOf(await render(<Select icon={icon} rows={5} />), 'data-slot="select"')).toEqual({
+    expect(readAttributes(await render(<Select icon={icon} rows={5} />), 'data-slot="select"')).toEqual({
       "data-slot": "select",
       "data-size": "md",
       size: "5",
@@ -131,21 +131,21 @@ describe("Select — rows", () => {
   it("fills the wrapper instead of the single-row height, dropping the padding that cleared the chevron", async () => {
     const md = await render(<Select icon={icon} />);
 
-    expect(variantClasses(await render(<Select icon={icon} rows={5} />), md, 'data-slot="select"')).toEqual({
+    expect(diffClasses(await render(<Select icon={icon} rows={5} />), md, 'data-slot="select"')).toEqual({
       added: ["h-full"],
       dropped: ["pe-10", "h-control-md"],
     });
-    expect(classesOf(await render(<Select icon={icon} rows={5} size='lg' />), 'data-slot="select"')).toContain("text-base");
+    expect(readClasses(await render(<Select icon={icon} rows={5} size='lg' />), 'data-slot="select"')).toContain("text-base");
   });
 
   it("still dresses the wrapper with the caller's class, so a scroll bound reaches the control", async () => {
     const html = await render(<Select icon={icon} rows={5} class='max-h-48' />);
 
-    expect(classesOf(html, 'data-slot="select-wrapper"').at(-1)).toBe("max-h-48");
+    expect(readClasses(html, 'data-slot="select-wrapper"').at(-1)).toBe("max-h-48");
   });
 
   it("stamps no size attribute at all when no rows are asked for", async () => {
-    expect(attrsOf(await render(<Select icon={icon} />), 'data-slot="select"')).toEqual({ "data-slot": "select", "data-size": "md" });
+    expect(readAttributes(await render(<Select icon={icon} />), 'data-slot="select"')).toEqual({ "data-slot": "select", "data-size": "md" });
   });
 });
 
@@ -155,18 +155,18 @@ describe("Select — size, invalid and busy", () => {
     const md = await render(<Select icon={icon} />);
     const rendered = await Promise.all(sizes.map((size) => render(<Select icon={icon} size={size} />)));
 
-    expect([attrOf(md, "data-size", 'data-slot="select"'), ...rendered.map((html) => attrOf(html, "data-size", 'data-slot="select"'))]).toEqual([
-      "md",
-      ...sizes,
-    ]);
-    expect(rendered.map((html) => variantClasses(html, md, 'data-slot="select"'))).toEqual([
+    expect([
+      readAttribute(md, "data-size", 'data-slot="select"'),
+      ...rendered.map((html) => readAttribute(html, "data-size", 'data-slot="select"')),
+    ]).toEqual(["md", ...sizes]);
+    expect(rendered.map((html) => diffClasses(html, md, 'data-slot="select"'))).toEqual([
       { added: ["h-control-sm"], dropped: ["h-control-md"] },
       { added: ["h-control-lg", "text-base"], dropped: ["h-control-md", "text-sm"] },
     ]);
   });
 
   it("stamps data-invalid beside aria-invalid, so CSS and a screen reader read the same state", async () => {
-    expect(attrsOf(await render(<Select icon={icon} invalid />), 'data-slot="select"')).toEqual({
+    expect(readAttributes(await render(<Select icon={icon} invalid />), 'data-slot="select"')).toEqual({
       "data-slot": "select",
       "data-size": "md",
       "data-invalid": "",
@@ -175,7 +175,7 @@ describe("Select — size, invalid and busy", () => {
   });
 
   it("stamps data-busy beside aria-busy, so CSS and a screen reader read the same state", async () => {
-    expect(attrsOf(await render(<Select icon={icon} busy />), 'data-slot="select"')).toEqual({
+    expect(readAttributes(await render(<Select icon={icon} busy />), 'data-slot="select"')).toEqual({
       "data-slot": "select",
       "data-size": "md",
       "data-busy": "",
@@ -186,15 +186,15 @@ describe("Select — size, invalid and busy", () => {
   it("keeps aria-disabled on the select alone in either spelling, leaving the generic wrapper without it", async () => {
     const rendered = await Promise.all([true, "true" as const].map((value) => render(<Select icon={icon} aria-disabled={value} />)));
 
-    expect(rendered.map((html) => attrsOf(html, 'data-slot="select"')["aria-disabled"])).toEqual(["true", "true"]);
-    expect(rendered.map((html) => attrsOf(html, 'data-slot="select-wrapper"'))).toEqual([
+    expect(rendered.map((html) => readAttributes(html, 'data-slot="select"')["aria-disabled"])).toEqual(["true", "true"]);
+    expect(rendered.map((html) => readAttributes(html, 'data-slot="select-wrapper"'))).toEqual([
       { "data-slot": "select-wrapper" },
       { "data-slot": "select-wrapper" },
     ]);
   });
 
   it("leaves the wrapper without aria-disabled when the caller marks the select aria-disabled false", async () => {
-    expect(attrsOf(await render(<Select icon={icon} aria-disabled='false' />), 'data-slot="select-wrapper"')).toEqual({
+    expect(readAttributes(await render(<Select icon={icon} aria-disabled='false' />), 'data-slot="select-wrapper"')).toEqual({
       "data-slot": "select-wrapper",
     });
   });

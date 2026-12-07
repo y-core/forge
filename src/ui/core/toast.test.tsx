@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { TOAST_CONTAINER_SCOPE } from "../contracts/toast-contract";
 import { Toast } from "./toast";
@@ -30,7 +30,7 @@ describe("Toast", () => {
   it("claims no role and no live region of its own, since the page's `<Announcer />` speaks it", async () => {
     const html = await render(<Toast>Message</Toast>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "toast", "data-tone": "neutral", "data-appearance": "soft" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "toast", "data-tone": "neutral", "data-appearance": "soft" });
     expect(slotsOf(html)).toEqual(["toast", "toast-body"]);
   });
 
@@ -41,9 +41,9 @@ describe("Toast", () => {
 
     expect(
       rendered.map((html) => {
-        const { added, dropped } = variantClasses(html, neutral);
+        const { added, dropped } = diffClasses(html, neutral);
         return {
-          tone: attrOf(html, "data-tone"),
+          tone: readAttribute(html, "data-tone"),
           palette: added[0],
           beyondPalette: [...added, ...dropped].filter((t) => !t.startsWith("[--tone")),
         };
@@ -59,15 +59,15 @@ describe("Toast", () => {
   it("gives a dismissible toast a close button, the toast scope, and the end padding that button needs", async () => {
     const html = await render(<Toast dismissible>Message</Toast>);
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       "data-slot": "toast",
       "data-tone": "neutral",
       "data-appearance": "soft",
       "data-scope": "toast",
       "data-island-state": "{}",
     });
-    expect(variantClasses(html, await render(<Toast>Message</Toast>))).toEqual({ added: ["pe-10"], dropped: ["pe-4"] });
-    expect(attrsOf(html, 'data-slot="toast-close"')).toEqual({
+    expect(diffClasses(html, await render(<Toast>Message</Toast>))).toEqual({ added: ["pe-10"], dropped: ["pe-4"] });
+    expect(readAttributes(html, 'data-slot="toast-close"')).toEqual({
       type: "button",
       "data-slot": "toast-close",
       "aria-label": "Dismiss notification",
@@ -80,11 +80,11 @@ describe("Toast", () => {
     const panels = await Promise.all(
       TONES.flatMap((tone) => appearances.map((appearance) => render(<Toast {...{ tone, appearance }}>Message</Toast>))),
     );
-    expect(panels.flatMap((html) => classesOf(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
+    expect(panels.flatMap((html) => readClasses(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
   });
 
   it("paints the close button at full strength on a 32px target, with no opacity utility dimming the glyph", async () => {
-    expect(classesOf(await render(<Toast dismissible>Message</Toast>), 'data-slot="toast-close"')).toEqual([
+    expect(readClasses(await render(<Toast dismissible>Message</Toast>), 'data-slot="toast-close"')).toEqual([
       "absolute",
       "end-2",
       "top-2",
@@ -104,12 +104,12 @@ describe("Toast", () => {
   it("hands the controller a duration in island state once there is a timer to run", async () => {
     const html = await render(<Toast duration={3000}>Message</Toast>);
 
-    expect(attrOf(html, "data-scope")).toBe("toast");
-    expect(attrOf(html, "data-island-state")).toBe("{&quot;duration&quot;:3000}");
+    expect(readAttribute(html, "data-scope")).toBe("toast");
+    expect(readAttribute(html, "data-island-state")).toBe("{&quot;duration&quot;:3000}");
   });
 
   it("stays inert with no scope when a duration of 0 leaves nothing for a controller to do", async () => {
-    expect(attrsOf(await render(<Toast duration={0}>Message</Toast>))).toEqual({
+    expect(readAttributes(await render(<Toast duration={0}>Message</Toast>))).toEqual({
       "data-slot": "toast",
       "data-tone": "neutral",
       "data-appearance": "soft",
@@ -123,12 +123,12 @@ describe("Toast", () => {
       </Toast>,
     );
 
-    expect(attrOf(zero, "data-island-state")).toBe("{&quot;duration&quot;:0}");
-    expect(attrOf(await render(<Toast dismissible>Message</Toast>), "data-island-state")).toBe("{}");
+    expect(readAttribute(zero, "data-island-state")).toBe("{&quot;duration&quot;:0}");
+    expect(readAttribute(await render(<Toast dismissible>Message</Toast>), "data-island-state")).toBe("{}");
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Toast class='my-toast'>Hello</Toast>)).at(-1)).toBe("my-toast");
+    expect(readClasses(await render(<Toast class='my-toast'>Hello</Toast>)).at(-1)).toBe("my-toast");
   });
 });
 
@@ -136,13 +136,13 @@ describe("Toast.Container", () => {
   it("is a named, visual stack that resumes as a scope and opens no live region, defaulting to the bottom right", async () => {
     const html = await render(<Toast.Container />);
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       "data-slot": "toast-container",
       "data-scope": TOAST_CONTAINER_SCOPE,
       "data-position": "bottom-right",
       "aria-label": "Notifications",
     });
-    expect(classesOf(html).filter((token) => token === "fixed" || token === "z-50")).toEqual(["fixed", "z-50"]);
+    expect(readClasses(html).filter((token) => token === "fixed" || token === "z-50")).toEqual(["fixed", "z-50"]);
   });
 
   it("moves the stack to the corner it was asked for and abandons the one it left", async () => {
@@ -150,8 +150,8 @@ describe("Toast.Container", () => {
     const bottomRight = await render(<Toast.Container />);
     const rendered = await Promise.all(positions.map((position) => render(<Toast.Container position={position} />)));
 
-    expect(rendered.map((html) => attrOf(html, "data-position"))).toEqual([...positions]);
-    expect(rendered.map((html) => variantClasses(html, bottomRight))).toEqual([
+    expect(rendered.map((html) => readAttribute(html, "data-position"))).toEqual([...positions]);
+    expect(rendered.map((html) => diffClasses(html, bottomRight))).toEqual([
       { added: ["top-4", "left-4", "items-start"], dropped: ["bottom-4", "right-4", "items-end"] },
       { added: ["top-4", "left-1/2", "-translate-x-1/2", "items-center"], dropped: ["bottom-4", "right-4", "items-end"] },
       { added: ["top-4"], dropped: ["bottom-4"] },
@@ -171,7 +171,7 @@ describe("Toast.Container", () => {
   });
 
   it("forwards an id and a data attribute through the spread", async () => {
-    expect(attrsOf(await render(<Toast.Container id='toasts' data-testid='container' />))).toEqual({
+    expect(readAttributes(await render(<Toast.Container id='toasts' data-testid='container' />))).toEqual({
       "data-slot": "toast-container",
       "data-scope": TOAST_CONTAINER_SCOPE,
       "data-position": "bottom-right",
@@ -187,13 +187,13 @@ describe("Toast.Title and Toast.Description", () => {
     const title = await render(<Toast.Title>Success</Toast.Title>);
     const description = await render(<Toast.Description>Your changes were saved.</Toast.Description>);
 
-    expect([attrsOf(title), attrsOf(description)]).toEqual([{ "data-slot": "toast-title" }, { "data-slot": "toast-description" }]);
+    expect([readAttributes(title), readAttributes(description)]).toEqual([{ "data-slot": "toast-title" }, { "data-slot": "toast-description" }]);
     expect([textOf(title), textOf(description)]).toEqual(["Success", "Your changes were saved."]);
   });
 
   it("forwards an id onto the title and an escaped value onto the description", async () => {
-    expect(attrsOf(await render(<Toast.Title id='tt'>Saved</Toast.Title>))).toEqual({ "data-slot": "toast-title", id: "tt" });
-    expect(attrsOf(await render(<Toast.Description data-note='a&b'>Detail</Toast.Description>))).toEqual({
+    expect(readAttributes(await render(<Toast.Title id='tt'>Saved</Toast.Title>))).toEqual({ "data-slot": "toast-title", id: "tt" });
+    expect(readAttributes(await render(<Toast.Description data-note='a&b'>Detail</Toast.Description>))).toEqual({
       "data-slot": "toast-description",
       "data-note": "a&amp;b",
     });

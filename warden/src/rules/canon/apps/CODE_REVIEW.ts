@@ -131,7 +131,7 @@ export default defineRules([
       },
       {
         kind: "rg",
-        pattern: String.raw`^(?!.*safeRedirectPath\()(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*searchParams\.get\(['"](?:next|return|returnTo|redirect|redirectTo|url)['"]\)`,
+        pattern: String.raw`^(?!.*sanitizeRedirectPath\()(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*searchParams\.get\(['"](?:next|return|returnTo|redirect|redirectTo|url)['"]\)`,
         paths: ["src/"],
         pcre: true,
         level: "fail",
@@ -147,8 +147,8 @@ export default defineRules([
             ],
           ],
           passes: [
-            ["src/controllers/login.ts", 'return createRedirectResponse(safeRedirectPath(url.searchParams.get("next"), "/dashboard"), 303);'],
-            ["src/controllers/login.ts", 'const next = safeRedirectPath(url.searchParams.get("next"), "/dashboard");'],
+            ["src/controllers/login.ts", 'return createRedirectResponse(sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard"), 303);'],
+            ["src/controllers/login.ts", 'const next = sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard");'],
           ],
         },
       },

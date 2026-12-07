@@ -1,10 +1,10 @@
 import { basename, dirname, relative, resolve } from "node:path";
 
-import { secretValueStates } from "../../../config/secrets";
+import { assessSecretValues } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { renderTable } from "../table";
 import type { TableOptions, WranglerConfig } from "../types";
-import { describeSecretsProblem, judgeSecretsConfig } from "./config";
+import { describeSecretsProblem, assessSecretsConfig } from "./config";
 import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
 import type {
@@ -125,7 +125,7 @@ function uniqueProblems(problems: readonly LocalSecretsProblem[]): LocalSecretsP
 }
 
 /** One row per declared secret binding, each local secrets file at fault and each stray secret file beside the config, with the steps left; never a value. @public */
-export function localSecretStatus(input: { configPath: string; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
+export function assessLocalSecrets(input: { configPath: string; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
   const { configPath, definitions, config } = input;
   const appDir = dirname(resolve(configPath));
   const at: StatusPaths = { appDir, provided: relative(appDir, localSecretPaths(configPath).provided) };
@@ -134,7 +134,7 @@ export function localSecretStatus(input: { configPath: string; definitions: Secr
   // An undeclared key refuses the run, but the declared values beside it are still known, so each is judged as it stands.
   const providedValues = provided.ok ? provided.data : readDeclaredProvided(configPath, definitions);
   const values = { ...(generated.ok ? generated.data : {}), ...providedValues };
-  const states = secretValueStates(definitions, values);
+  const states = assessSecretValues(definitions, values);
   const secretRows = Object.entries(definitions).flatMap(([name, definition]): SecretStatusRow[] => {
     if (definition.kind === "provided") return [providedRow(name, definition, states.get(name) ?? "missing", at)];
     return [`${name}_A`, `${name}_B`].map((slot) => slotRow(slot, name, states.get(slot) ?? "missing"));
@@ -221,10 +221,10 @@ function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], 
 }
 
 /** One row per declared slot and provided secret of a deployed Worker, each stale name and each config drift in its block, and the ordered steps that make it ready to deploy; never a value. @public */
-export function remoteSecretStatus(input: { plan: SecretsPlan; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
+export function assessRemoteSecrets(input: { plan: SecretsPlan; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
   const { plan, definitions, config } = input;
   const { env, prefix, scriptName } = plan.target;
-  const drift = judgeSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
+  const drift = assessSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
   const rows = [...plan.rows.flatMap((row) => planRows(row, definitions, env)), ...drift.map((problem) => driftRow(problem, env))];
   return {
     target: { kind: "remote", env, scriptName, workerExists: plan.workerExists },

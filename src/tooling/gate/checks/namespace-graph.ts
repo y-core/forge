@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { buildGraph, diffEdgeModules, diffGraph, findEnumerations, publishedSubpaths } from "./namespace-graph-parse";
 import { readPackageImports } from "./package-imports";
@@ -34,8 +34,8 @@ function resolveSources(root: string, sourceDir: string): SourceFile[] {
 }
 
 function graphFindingToFailure(finding: GraphFinding): Finding {
-  if (finding.file === undefined) return fail(finding.detail, { file: "edges" });
-  return fail(finding.detail, finding.line === undefined ? { file: finding.file } : { file: finding.file, line: finding.line });
+  if (finding.file === undefined) return createFailure(finding.detail, { file: "edges" });
+  return createFailure(finding.detail, finding.line === undefined ? { file: finding.file } : { file: finding.file, line: finding.line });
 }
 
 function valueTargets(edges: DeclaredGraph["edges"], from: string): string[] {
@@ -76,7 +76,7 @@ export function validateNoValueCycles(edges: DeclaredGraph["edges"]): Finding[] 
     .sort()
     .flatMap((start) => cyclesFrom(edges, start))
     .map((cycle) =>
-      fail(
+      createFailure(
         `${cycle.map((name) => `\`${name}\``).join(" → ")} is a cycle of \`value\` edges — a cycle of namespaces naming each other is legal only while one edge in it is erased at emit; make one direction \`import type\` and declare it \`"type"\`, or move the shared symbol into a namespace both may depend on and delete the edge`,
         { file: `edges ${cycle.join(" → ")}` },
       ),
@@ -91,7 +91,7 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
     switch (finding.kind) {
       case "composes-table":
         findings.push(
-          fail(
+          createFailure(
             "the `| Namespace | Composes |` table is back — the graph module is authoritative and the document enumerates nothing; delete the table and cite the declared edges instead",
             at,
           ),
@@ -99,7 +99,7 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
         break;
       case "classification-column":
         findings.push(
-          fail(
+          createFailure(
             "the catalog's classification column is back — the graph module is authoritative for leaf/integration and `package.json` `sideEffects` for side-effect status; the document enumerates neither, so delete the column and cite them instead",
             at,
           ),
@@ -107,7 +107,7 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
         break;
       case "catalog-table":
         findings.push(
-          fail(
+          createFailure(
             "a namespace catalogue is back — this table names a namespace's source or subpath, and what a namespace does lives in its own README, its exports in its `mod.ts` and its edges in the declared graph; delete the table rather than keep it in step",
             at,
           ),
@@ -122,14 +122,14 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
 export function checkNamespaceGraph(config: NamespaceGraphCheckConfig): CheckResult {
   const sourceDir = config.sourceDir ?? "src";
   const namespaces = resolveNamespaces(config.exports, config.sealedInternal ?? [], sourceDir);
-  if (namespaces.length === 0) return scannedNothing(`\`${sourceDir}\` resolved no namespace from the export map`, "namespace-graph");
+  if (namespaces.length === 0) return createEmptyScanResult(`\`${sourceDir}\` resolved no namespace from the export map`, "namespace-graph");
 
   const sources = resolveSources(config.root, sourceDir);
-  if (sources.length === 0) return scannedNothing(`\`${sourceDir}\` matched no source`, "namespace-graph");
+  if (sources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no source`, "namespace-graph");
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok)
     return checkResult(
-      [fail(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may hide a cross-namespace edge"] })],
+      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may hide a cross-namespace edge"] })],
       "",
     );
   const imports = readPackageImports(config.root);
@@ -146,7 +146,7 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckConfig): CheckRes
   if (config.enumerationDoc !== undefined) {
     const path = resolve(config.root, config.enumerationDoc);
     if (!existsSync(path)) {
-      findings.push(fail("the classification document is missing — this check has nothing to guard", { file: config.enumerationDoc }));
+      findings.push(createFailure("the classification document is missing — this check has nothing to guard", { file: config.enumerationDoc }));
     } else {
       findings.push(...validateNoEnumeration(readFileSync(path, "utf-8").split("\n"), config.enumerationDoc, namespaces, sourceDir));
     }

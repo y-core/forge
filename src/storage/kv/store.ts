@@ -1,6 +1,6 @@
 import { createLogger } from "../../logging/logger";
-import { result } from "../../result/result";
-import { jsonCodec } from "./codec";
+import { captureResult } from "../../result/result";
+import { createJsonCodec } from "./codec";
 import type { KVEntry, KVListEntry, KVListOptions, KVNamespaceLike, KVSetOptions, KVStore, KVStoreOptions, KvCodec } from "./types";
 
 const KV_PREFIX_SEPARATOR = "||";
@@ -18,7 +18,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
   if (prefix?.includes("||") || prefix?.endsWith("|")) {
     throw new Error(`createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`);
   }
-  const codec: KvCodec<T> = (options?.codec ?? jsonCodec()) as KvCodec<T>;
+  const codec: KvCodec<T> = (options?.codec ?? createJsonCodec()) as KvCodec<T>;
   const defaultTtl = options?.defaultTtl;
   const logger = options?.logger ?? createLogger("storage/kv", { minLevel: "warn" });
 
@@ -54,7 +54,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
 
   return {
     get(key) {
-      return result(async () => {
+      return captureResult(async () => {
         validateKey(key);
         const raw = await getRaw(prefixKey(key));
         if (raw === null) return null;
@@ -68,7 +68,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     },
 
     getWithMeta<M = unknown>(key: string) {
-      return result(async (): Promise<KVEntry<T, M>> => {
+      return captureResult(async (): Promise<KVEntry<T, M>> => {
         validateKey(key);
         const fullKey = prefixKey(key);
         const { value, metadata } =
@@ -80,21 +80,21 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     },
 
     set(key, value, opts) {
-      return result(async () => {
+      return captureResult(async () => {
         validateKey(key);
         await kv.put(prefixKey(key), codec.encode(value), putOptions(opts));
       });
     },
 
     delete(key) {
-      return result(async () => {
+      return captureResult(async () => {
         validateKey(key);
         await kv.delete(prefixKey(key));
       });
     },
 
     getOrSet(key, factory, opts) {
-      return result(async () => {
+      return captureResult(async () => {
         validateKey(key);
         const raw = await getRaw(prefixKey(key));
         if (raw !== null) return codec.decode(raw);
@@ -106,7 +106,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     },
 
     list<M = unknown>(listOpts?: KVListOptions) {
-      return result(async () => {
+      return captureResult(async () => {
         if (listOpts?.prefix !== undefined) validateKey(listOpts.prefix);
         const listPrefix = prefix
           ? listOpts?.prefix

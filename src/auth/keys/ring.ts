@@ -20,7 +20,7 @@ export const AUTH_KEY_DOMAIN: KeyRingDomain = { keyIdLabel: "y-core/forge/auth/k
 const servicesCache = new WeakMap<object, WeakMap<object, Promise<AuthServices>>>();
 
 /** Derives the id a key is known by — a fingerprint, so a consumer never types one. @public */
-export function authKeyId(key: Uint8Array<ArrayBuffer>): Promise<string> {
+export function deriveAuthKeyId(key: Uint8Array<ArrayBuffer>): Promise<string> {
   return keyRingKeyId(AUTH_KEY_DOMAIN, key);
 }
 

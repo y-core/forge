@@ -14,7 +14,7 @@ import { WIRING_ATTRS, WIRING_PREFIXES } from "./contracts/wiring-attrs.fixture"
 import * as controls from "./controls/mod";
 import { createIcon } from "./core/icon";
 import * as core from "./core/mod";
-import { fieldAttr } from "./server/field-attr";
+import { createFieldAttr } from "./server/field-attr";
 
 const icon = createIcon("/sprite.svg", { "icon-chevron-down": "0 0 16 16", "icon-spinner": "0 0 16 16" });
 
@@ -37,7 +37,7 @@ const MESSAGE_INVALID = { invalid: undefined, error: "x" };
 const BIND_FIELD = "b";
 
 /** The attribute a bound control stamps. */
-const FIELD_ATTR = Object.keys(fieldAttr(BIND_FIELD))[0] as string;
+const FIELD_ATTR = Object.keys(createFieldAttr(BIND_FIELD))[0] as string;
 
 interface Participant {
   /** Fixture props for a component that cannot render without them. */

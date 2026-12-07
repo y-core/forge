@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
 import type { Size, Tone } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
@@ -29,7 +29,7 @@ export const Status: FC<StatusProps> = ({ label, tone = "neutral", size = "md", 
     role='img'
     aria-label={label}
     data-slot={slotToken("status", inherited)}
-    {...presentationAttrs({ tone })}
+    {...createPresentationAttrs({ tone })}
     class={cn(toneTokens(tone), statusDot({ size }), cls)}
     {...rest}
   />

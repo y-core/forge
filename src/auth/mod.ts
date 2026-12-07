@@ -72,7 +72,7 @@ export type {
   EnrollableFactorService,
 } from "./factors/types";
 export type { ImplicitFactorService } from "./factors/types";
-export { authIdentifies, createFactorRegistry } from "./factors/registry";
+export { isAuthIdentifyingFactor, createFactorRegistry } from "./factors/registry";
 export type { PasskeyFactorOptions, PasskeyFactorSubject, PasskeyPrfSalts } from "./factors/types";
 export { createPasskeyFactor } from "./factors/passkey";
 export type { RecoveryCodeFactorOptions, RecoveryCodeFactorService } from "./factors/types";
@@ -96,8 +96,8 @@ export type { AuthSignin, AuthSigninFlow, AuthSigninNotice, AuthSigninOptions, A
 export { createSigninFlow, redactSigninReason } from "./flows/signin";
 export type { AuthSignupFlow, AuthSignupOptions } from "./flows/types";
 export { createSignupFlow } from "./flows/signup";
-export { authKeysRetirable } from "./keys/retirement";
-export { authKeyId, importAuthKeyRing, resolveAuthServices } from "./keys/ring";
+export { checkAuthKeysRetirable } from "./keys/retirement";
+export { deriveAuthKeyId, importAuthKeyRing, resolveAuthServices } from "./keys/ring";
 export type { ChallengeStoreOptions } from "./stores/types";
 export { createChallengeStore } from "./stores/challenges";
 export type { NonceStoreOptions } from "./stores/types";
@@ -159,7 +159,7 @@ export type {
   AccessTokenServiceOptions,
 } from "./tokens/types";
 export { createAccessTokenService } from "./tokens/service";
-export { AUTH_TOKEN_VERSION, authNonceKey, decodeAuthToken, encodeAuthToken } from "./keys/token";
+export { AUTH_TOKEN_VERSION, deriveAuthNonceKey, decodeAuthToken, encodeAuthToken } from "./keys/token";
 export type { AuthOptions, AuthServices, AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./keys/types";
 export type {
   AccessTokenStore,

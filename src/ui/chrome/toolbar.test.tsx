@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, elementOf } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import { createIcon } from "../core/icon";
@@ -23,7 +23,7 @@ describe("Toolbar — the rail is named from its config", () => {
 
     const config: ToolbarDefinition = { label: "Scene tools", groups: [] };
 
-    expect(attrOf(await render(<Toolbar config={config} icon={icon} />), "aria-label")).toBe("Scene tools");
+    expect(readAttribute(await render(<Toolbar config={config} icon={icon} />), "aria-label")).toBe("Scene tools");
   });
 });
 
@@ -163,10 +163,10 @@ describe("Toolbar — flyout name", () => {
       ],
     };
     const out = await render(<Toolbar config={config} icon={icon} />);
-    const named = attrOf(out, "aria-labelledby", 'role="dialog"');
+    const named = readAttribute(out, "aria-labelledby", 'role="dialog"');
 
     expect(named).not.toBe("");
-    expect(elementOf(out, "span", `id="${named}"`)).toBe(`<span id="${named}">Groups</span>`);
+    expect(findElement(out, "span", `id="${named}"`)).toBe(`<span id="${named}">Groups</span>`);
     expect(out.split(`id="${named}"`)).toHaveLength(2);
   });
 });
@@ -181,7 +181,7 @@ describe("Toolbar — the flyout is a Popover", () => {
         groups: [{ items: [{ kind: "popover", icon: "layers", label: "Layers", content: <div /> }] }],
       };
       const out = await render(<Toolbar config={config} icon={icon} placement={placement} />);
-      const panel = attrsOf(out, 'role="dialog"');
+      const panel = readAttributes(out, 'role="dialog"');
 
       expect(panel["data-slot"]?.split(" ")).toContain("popover-content");
       expect(panel["data-side"]).toBe(side);
@@ -220,7 +220,7 @@ describe("Toolbar — action dispatch", () => {
     };
     const out = await render(<Toolbar config={config} icon={icon} />);
 
-    expect(attrOf(out, "data-slot", 'data-tool="t"')).toBe("toolbar-button toolbar-action x");
+    expect(readAttribute(out, "data-slot", 'data-tool="t"')).toBe("toolbar-button toolbar-action x");
   });
 
   // An invoker with no target is not an invoker: `commandfor=""` referenced no element either, but
@@ -233,7 +233,7 @@ describe("Toolbar — action dispatch", () => {
 
     const out = await render(<Toolbar config={config} icon={icon} />);
 
-    expect(attrsOf(out, 'data-slot="toolbar-button toolbar-action"')).toEqual({
+    expect(readAttributes(out, 'data-slot="toolbar-button toolbar-action"')).toEqual({
       type: "button",
       "data-slot": "toolbar-button toolbar-action",
       "data-toolbar-item": "",
@@ -270,10 +270,10 @@ describe("Toolbar — the pressed axis is tri-state", () => {
   });
 
   it("marks an active tool by its pressed state alone, with no `active` class", async () => {
-    const active = classesOf(await render(<Toolbar config={withActive(true)} icon={icon} />), "aria-pressed");
+    const active = readClasses(await render(<Toolbar config={withActive(true)} icon={icon} />), "aria-pressed");
 
     expect(active).not.toContain("active");
-    expect(active).toEqual(classesOf(await render(<Toolbar config={withActive(false)} icon={icon} />), "aria-pressed"));
+    expect(active).toEqual(readClasses(await render(<Toolbar config={withActive(false)} icon={icon} />), "aria-pressed"));
   });
 
   it("says nothing at all when the item declares no pressed axis", async () => {

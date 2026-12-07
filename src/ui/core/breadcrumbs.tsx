@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { currentAttrs } from "../contracts/state-attrs";
+import { createCurrentAttrs } from "../contracts/state-attrs";
 import type { ForgeIcon } from "./types";
 import { cloneAsChild, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -50,7 +50,7 @@ const BreadcrumbsRoot: FC<BreadcrumbsRootProps> = ({
 const BreadcrumbsItem: FC<BreadcrumbsItemProps> = ({ current = false, class: cls, children, "data-slot": inherited, ...rest }) => (
   <li
     data-slot={slotToken("breadcrumbs-item", inherited)}
-    {...currentAttrs(current)}
+    {...createCurrentAttrs(current)}
     class={cn(ITEM_BASE, current && "font-medium text-foreground", cls)}
     {...rest}>
     {children}

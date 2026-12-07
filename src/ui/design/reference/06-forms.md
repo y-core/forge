@@ -75,7 +75,7 @@ narrowed facet stays visible and clearable.
 hand-written `for="email"` beside an `id="field-email"` is silent: nothing errors, nothing warns, and clicking the label stops focusing the control.
 Each helper that the `ui/core` barrel exports from `src/ui/core/field.tsx` states what it derives on its export.
 
-<!-- rule:forge-ui-form-control-props --> `Input`, `Select` and `Textarea` call `fieldControlProps` internally when given `field`.
+<!-- rule:forge-ui-form-control-props --> `Input`, `Select` and `Textarea` call `mergeFieldControlProps` internally when given `field`.
 
 <!-- rule:forge-ui-form-label-classes --> A second label class string is how "field label" comes to mean two sizes.
 

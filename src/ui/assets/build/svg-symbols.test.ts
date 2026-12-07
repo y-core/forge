@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { extractRootAttrs, extractViewBoxes, sanitizeSVG, sanitizeSVGCountingSteps, splitSvgRoot, svgToSymbol, wrapRootAttrs } from "./svg-symbols";
+import {
+  extractRootAttrs,
+  extractViewBoxes,
+  sanitizeSpriteSvg,
+  sanitizeSVGCountingSteps,
+  splitSvgRoot,
+  convertSvgToSymbol,
+  wrapRootAttrs,
+} from "./svg-symbols";
 
 // Adversarial fixtures: a `<` no tag follows sits before a dropped element, so dropping it would
 // leave that `<` beside the text after it.
@@ -69,131 +77,131 @@ function isWellFormedXmlContent(markup: string): boolean {
   return open.length === 0;
 }
 
-describe("sanitizeSVG()", () => {
+describe("sanitizeSpriteSvg()", () => {
   it("strips inline script tags", () => {
     const input = `<svg><circle/><script>alert(1)</script></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><circle/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><circle/></svg>`);
   });
 
   it("strips multi-line script tags", () => {
     const input = `<svg><script>\nconst x = 1;\n</script><path/></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><path/></svg>`);
   });
 
   it("strips double-quoted event handlers", () => {
     const input = `<svg><circle onclick="evil()" onmouseover="bad()"/></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><circle/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><circle/></svg>`);
   });
 
   it("strips single-quoted event handlers", () => {
     const input = `<svg><circle onclick='evil()'/></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><circle/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><circle/></svg>`);
   });
 
   it("strips unquoted event handler attributes", () => {
     const input = `<circle onload=evil()/>`;
-    expect(sanitizeSVG(input)).toBe(`<circle></circle>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<circle></circle>`);
   });
 
   it("strips an event handler written with whitespace around its `=`", () => {
-    expect(sanitizeSVG(`<circle onclick = "evil()" r="1"/>`)).toBe(`<circle r="1"/>`);
-    expect(sanitizeSVG(`<circle onclick = evil() r="1"/>`)).toBe(`<circle r="1"/>`);
+    expect(sanitizeSpriteSvg(`<circle onclick = "evil()" r="1"/>`)).toBe(`<circle r="1"/>`);
+    expect(sanitizeSpriteSvg(`<circle onclick = evil() r="1"/>`)).toBe(`<circle r="1"/>`);
   });
 
   // Adversarial fixture: a mixed-case handler, which HTML lowercases straight back into a live one.
   it("strips uppercase event handler attributes", () => {
     const input = `<svg><path d="M0 0" ONMOUSEOVER="alert(1)"/></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><path d="M0 0"/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><path d="M0 0"/></svg>`);
   });
 
   it("strips mixed-case event handler attributes", () => {
     const input = `<svg><circle OnClick='evil()'/></svg>`;
-    expect(sanitizeSVG(input)).toBe(`<svg><circle/></svg>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<svg><circle/></svg>`);
   });
 
   it("strips an uppercase unquoted event handler attribute", () => {
     const input = `<circle ONLOAD=evil()/>`;
-    expect(sanitizeSVG(input)).toBe(`<circle></circle>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<circle></circle>`);
   });
 
   it("leaves a non-handler attribute whose name merely starts with `on` untouched", () => {
     // `only` is not an event handler; the `on[a-zA-Z]+=` pattern must not eat it.
     const input = `<svg><path only-child="1"/></svg>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("strips foreignObject blocks (arbitrary HTML / iframe embedding)", () => {
     const input = `<rect/><foreignObject><iframe src="https://evil.com"/></foreignObject><path/>`;
-    expect(sanitizeSVG(input)).toBe(`<rect/><path/>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<rect/><path/>`);
   });
 
   it("strips style blocks (CSS url(javascript:...) / expressions)", () => {
     const input = `<path/><style>path { background: url(javascript:alert(1)) }</style>`;
-    expect(sanitizeSVG(input)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<path/>`);
   });
 
   it("strips href with javascript: scheme", () => {
     const input = `<use href="javascript:alert(1)"/>`;
-    expect(sanitizeSVG(input)).toBe(`<use/>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<use/>`);
   });
 
   it("strips xlink:href with javascript: scheme", () => {
     const input = `<use xlink:href="javascript:alert(1)"/>`;
-    expect(sanitizeSVG(input)).toBe(`<use/>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<use/>`);
   });
 
   it("strips href with data:text/html scheme", () => {
     const input = `<use href="data:text/html,<script>alert(1)</script>">click</use>`;
-    expect(sanitizeSVG(input)).toBe(`<use>click</use>`);
+    expect(sanitizeSpriteSvg(input)).toBe(`<use>click</use>`);
   });
 
   it("preserves safe href values (symbol references)", () => {
     const input = `<use href="#icon-sun"/>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("strips SMIL animate elements retargeting href", () => {
     const input = `<animate attributeName="href" values="javascript:alert(1)"/>`;
-    expect(sanitizeSVG(input)).toBe("");
+    expect(sanitizeSpriteSvg(input)).toBe("");
   });
 
   it("strips SMIL set elements retargeting xlink:href", () => {
     const input = `<set attributeName="xlink:href" to="javascript:void(0)"/>`;
-    expect(sanitizeSVG(input)).toBe("");
+    expect(sanitizeSpriteSvg(input)).toBe("");
   });
 
   it("preserves safe SVG content (exact match)", () => {
     const input = `<path d="M12 12" stroke="#163030" fill="none"/>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   // Adversarial fixture: the tag is split by a block a deletion pass removes, so a sequential run
   // rejoins `<script>` out of what it had already cleared. What survives here is inert text.
   it("does not rejoin a tag that a deletion would have split apart", () => {
-    const out = sanitizeSVG(`<scr<foreignObject></foreignObject>ipt>alert(1)</script>`);
+    const out = sanitizeSpriteSvg(`<scr<foreignObject></foreignObject>ipt>alert(1)</script>`);
     expect(out).not.toContain("<");
     expect(out).toBe("ipt&gt;alert(1)");
   });
 
   // Adversarial fixture: `&#58;` is a `:` to the parser, so the scheme is only visible after decoding.
   it("strips an href whose scheme is hidden behind a decimal character reference", () => {
-    expect(sanitizeSVG(`<use xlink:href="javascript&#58;alert(1)">x</use>`)).toBe(`<use>x</use>`);
+    expect(sanitizeSpriteSvg(`<use xlink:href="javascript&#58;alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
   it("strips one hidden behind a hex reference", () => {
-    expect(sanitizeSVG(`<use href="javascript&#x3A;alert(1)">x</use>`)).toBe(`<use>x</use>`);
+    expect(sanitizeSpriteSvg(`<use href="javascript&#x3A;alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
   it("strips one split by a named whitespace reference the browser ignores", () => {
-    expect(sanitizeSVG(`<use href="java&Tab;script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
+    expect(sanitizeSpriteSvg(`<use href="java&Tab;script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
   it("strips one split by a raw control character", () => {
-    expect(sanitizeSVG(`<use href="java script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
+    expect(sanitizeSpriteSvg(`<use href="java script:alert(1)">x</use>`)).toBe(`<use>x</use>`);
   });
 
   it("decodes a character reference in a safe href and writes the value back plainly", () => {
-    expect(sanitizeSVG(`<use href="#icon&#45;sun"/>`)).toBe(`<use href="#icon-sun"/>`);
+    expect(sanitizeSpriteSvg(`<use href="#icon&#45;sun"/>`)).toBe(`<use href="#icon-sun"/>`);
   });
 
   // Adversarial fixture: each `<style>` is spelled across the one inside it, so removing a layer is
@@ -206,7 +214,7 @@ describe("sanitizeSVG()", () => {
 
   it("clears every layer of that nesting in one pass, at any depth", () => {
     for (const depth of [6, 9, 40]) {
-      const out = sanitizeSVG(nested(depth));
+      const out = sanitizeSpriteSvg(nested(depth));
       expect(out).not.toContain("<");
       expect(out).toBe("le&gt;x".repeat(depth));
     }
@@ -214,41 +222,43 @@ describe("sanitizeSVG()", () => {
 
   // Each input below is one a review confirmed the pass-based sanitizer returned byte for byte.
   it("drops an unterminated raw-text element and everything after it", () => {
-    expect(sanitizeSVG(`<svg><script>alert(1)//</svg>`)).toBe(`<svg></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><script>alert(1)//</svg>`)).toBe(`<svg></svg>`);
   });
 
   it("drops a handler introduced with `/` as its separator, which the HTML tokenizer accepts", () => {
-    expect(sanitizeSVG(`<circle r="5"/onload="alert(1)"/>`)).toBe(`<circle r="5"/>`);
+    expect(sanitizeSpriteSvg(`<circle r="5"/onload="alert(1)"/>`)).toBe(`<circle r="5"/>`);
   });
 
   it("drops a javascript: href introduced with `/` as its separator", () => {
-    expect(sanitizeSVG(`<use/href="javascript:alert(1)">`)).toBe(`<use></use>`);
+    expect(sanitizeSpriteSvg(`<use/href="javascript:alert(1)">`)).toBe(`<use></use>`);
   });
 
   it("drops a SMIL retargeting whose unquoted attributeName carries the payload in `values`", () => {
-    expect(sanitizeSVG(`<use href="#"><animate attributeName=href values="javascript:alert(1)" begin=0s/></use>`)).toBe(`<use href="#"></use>`);
+    expect(sanitizeSpriteSvg(`<use href="#"><animate attributeName=href values="javascript:alert(1)" begin=0s/></use>`)).toBe(
+      `<use href="#"></use>`,
+    );
   });
 
   it("keeps a SMIL animation of an attribute that cannot navigate", () => {
     const input = `<circle r="5"><animate attributeName="opacity" values="0;1" dur="1s"/></circle>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("drops a SMIL element naming no attribute at all", () => {
-    expect(sanitizeSVG(`<set to="javascript:alert(1)"/>`)).toBe("");
+    expect(sanitizeSpriteSvg(`<set to="javascript:alert(1)"/>`)).toBe("");
   });
 
   it("drops an element whose tag name the tokenizer read a `<` into", () => {
-    expect(sanitizeSVG(`<im<script>g src=x onerror=alert(1)>`)).not.toContain("<");
+    expect(sanitizeSpriteSvg(`<im<script>g src=x onerror=alert(1)>`)).not.toContain("<");
   });
 
   it("drops an HTML comment rather than re-emitting what it hides", () => {
-    expect(sanitizeSVG(`<path/><!--<script>alert(1)</script>--><rect/>`)).toBe(`<path/><rect/>`);
+    expect(sanitizeSpriteSvg(`<path/><!--<script>alert(1)</script>--><rect/>`)).toBe(`<path/><rect/>`);
   });
 
   it("escapes a stray `<` so a dropped element cannot join it into a tag", () => {
     for (const input of STRAY_LT_INPUTS) {
-      const out = sanitizeSVG(input);
+      const out = sanitizeSpriteSvg(input);
       expect(out).not.toContain("<img");
       expect(out).not.toMatch(/<[^>]*onerror/);
       expect(out).toContain("<text>&lt;");
@@ -256,84 +266,86 @@ describe("sanitizeSVG()", () => {
   });
 
   it("escapes a bare ampersand in text and writes a character reference back as escaped text", () => {
-    expect(sanitizeSVG(`<text>a & b &amp; &#60;</text>`)).toBe(`<text>a &amp; b &amp; &lt;</text>`);
+    expect(sanitizeSpriteSvg(`<text>a & b &amp; &#60;</text>`)).toBe(`<text>a &amp; b &amp; &lt;</text>`);
   });
 
   it("drops a nested foreignObject whole, not just to the inner closing tag", () => {
-    expect(sanitizeSVG(`<foreignObject><foreignObject></foreignObject><iframe/></foreignObject><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<foreignObject><foreignObject></foreignObject><iframe/></foreignObject><path/>`)).toBe(`<path/>`);
   });
   it("drops a script or a foreignObject whatever the case of its name", () => {
-    expect(sanitizeSVG(`<SCRIPT>alert(1)</SCRIPT><path/>`)).toBe(`<path/>`);
-    expect(sanitizeSVG(`<svg><ForeignObject><div>x</div></ForeignObject><path/></svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<SCRIPT>alert(1)</SCRIPT><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<svg><ForeignObject><div>x</div></ForeignObject><path/></svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("ends a tag name at a newline", () => {
-    expect(sanitizeSVG(`<script\n>alert(1)</script\n><path/>`)).toBe(`<path/>`);
-    expect(sanitizeSVG(`<svg\nonload=alert(1)><path/></svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<script\n>alert(1)</script\n><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<svg\nonload=alert(1)><path/></svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("emits a `<` followed by a space as text, not as a tag", () => {
-    expect(sanitizeSVG(`< script>alert(1)</script>`)).toBe(`&lt; script&gt;alert(1)`);
+    expect(sanitizeSpriteSvg(`< script>alert(1)</script>`)).toBe(`&lt; script&gt;alert(1)`);
   });
 
   it("strips a single-quoted handler written with whitespace around its `=`", () => {
-    expect(sanitizeSVG(`<path d = 'M0 0' onclick = 'x()' />`)).toBe(`<path d="M0 0"/>`);
+    expect(sanitizeSpriteSvg(`<path d = 'M0 0' onclick = 'x()' />`)).toBe(`<path d="M0 0"/>`);
   });
 
   it("does not end a tag at a `>` inside a quoted attribute value", () => {
-    expect(sanitizeSVG(`<path d="a>b" fill='c>d'/>`)).toBe(`<path d="a&gt;b" fill="c&gt;d"/>`);
+    expect(sanitizeSpriteSvg(`<path d="a>b" fill='c>d'/>`)).toBe(`<path d="a&gt;b" fill="c&gt;d"/>`);
   });
 
   it("does not end a dropped element at its closing tag inside a quoted attribute value", () => {
-    expect(sanitizeSVG(`<foreignObject title="></foreignObject><script>"><iframe/></foreignObject><rect/>`)).toBe(`<rect/>`);
+    expect(sanitizeSpriteSvg(`<foreignObject title="></foreignObject><script>"><iframe/></foreignObject><rect/>`)).toBe(`<rect/>`);
   });
 
   it("drops a CDATA section, a processing instruction and a doctype rather than re-emitting them", () => {
-    expect(sanitizeSVG(`<![CDATA[<script>alert(1)</script>]]><path/>`)).toBe(`<path/>`);
-    expect(sanitizeSVG(`<?xml-stylesheet href="https://evil.example/x.css"?><path/>`)).toBe(`<path/>`);
-    expect(sanitizeSVG(`<!DOCTYPE svg><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<![CDATA[<script>alert(1)</script>]]><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<?xml-stylesheet href="https://evil.example/x.css"?><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<!DOCTYPE svg><path/>`)).toBe(`<path/>`);
   });
 
   // Adversarial fixture: each internal subset holds a `>` before its own end, so the declaration closes early.
   it("emits no entity declaration, so an entity reference cannot expand into a tag or a url()", () => {
-    expect(sanitizeSVG(`<!DOCTYPE svg [<!ENTITY x "<script>alert(1)</script>">]><svg><text>&x;</text></svg>`)).toBe(
+    expect(sanitizeSpriteSvg(`<!DOCTYPE svg [<!ENTITY x "<script>alert(1)</script>">]><svg><text>&x;</text></svg>`)).toBe(
       `alert(1)"&gt;]&gt;<svg><text>&amp;x;</text></svg>`,
     );
-    expect(sanitizeSVG(`<!DOCTYPE svg [<!ENTITY u "url(https://evil.example/)">]><svg><rect fill="&u;"/></svg>`)).toBe(`]&gt;<svg><rect/></svg>`);
+    expect(sanitizeSpriteSvg(`<!DOCTYPE svg [<!ENTITY u "url(https://evil.example/)">]><svg><rect fill="&u;"/></svg>`)).toBe(
+      `]&gt;<svg><rect/></svg>`,
+    );
   });
 
   it("drops a dropped element nested inside one of the same name, with the text between them", () => {
-    expect(sanitizeSVG(`<a><a></a>x</a><path/>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<a><a></a>x</a><path/>`)).toBe(`<path/>`);
   });
 
   it("drops an unclosed element with everything up to the end of its parent", () => {
-    expect(sanitizeSVG(`<iframe><path/>`)).toBe("");
-    expect(sanitizeSVG(`<g><iframe><path/></g><rect/>`)).toBe(`<g></g><rect/>`);
+    expect(sanitizeSpriteSvg(`<iframe><path/>`)).toBe("");
+    expect(sanitizeSpriteSvg(`<g><iframe><path/></g><rect/>`)).toBe(`<g></g><rect/>`);
   });
 
   it("drops an unterminated style element and everything after it", () => {
-    expect(sanitizeSVG(`<svg><path/><style>rect { fill: red }</svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><path/><style>rect { fill: red }</svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("drops a SMIL element retargeting an event handler", () => {
-    expect(sanitizeSVG(`<g><animate attributeName="onclick" to="alert(1)"/><set attributeName="ONLOAD" to="alert(1)"/></g>`)).toBe(`<g></g>`);
+    expect(sanitizeSpriteSvg(`<g><animate attributeName="onclick" to="alert(1)"/><set attributeName="ONLOAD" to="alert(1)"/></g>`)).toBe(`<g></g>`);
   });
   it("closes a dropped element at a closing tag for one of its ancestors", () => {
-    expect(sanitizeSVG(`<svg><foo><path/></svg><rect/>`)).toBe(`<svg></svg><rect/>`);
-    expect(sanitizeSVG(`<svg><foo><bar></foo><path/></bar></svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><foo><path/></svg><rect/>`)).toBe(`<svg></svg><rect/>`);
+    expect(sanitizeSpriteSvg(`<svg><foo><bar></foo><path/></bar></svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("matches a dropped element's closing tag whatever its case", () => {
-    expect(sanitizeSVG(`<g><IFRAME><path/></iframe><rect/></g>`)).toBe(`<g><rect/></g>`);
+    expect(sanitizeSpriteSvg(`<g><IFRAME><path/></iframe><rect/></g>`)).toBe(`<g><rect/></g>`);
   });
 
   it("drops a closing tag that closes nothing open", () => {
-    expect(sanitizeSVG(`</g><g></foo><path/></rect></g>`)).toBe(`<g><path/></g>`);
+    expect(sanitizeSpriteSvg(`</g><g></foo><path/></rect></g>`)).toBe(`<g><path/></g>`);
   });
 
   it("drops a dropped element nested a thousand deep with everything inside it", () => {
     const depth = 1000;
-    expect(sanitizeSVG(`${"<a>".repeat(depth)}<path/>${"</a>".repeat(depth)}<rect/>`)).toBe(`<rect/>`);
+    expect(sanitizeSpriteSvg(`${"<a>".repeat(depth)}<path/>${"</a>".repeat(depth)}<rect/>`)).toBe(`<rect/>`);
   });
 
   it("drops script and style whatever the case or whitespace of their tags", () => {
@@ -344,27 +356,27 @@ describe("sanitizeSVG()", () => {
       `<style x="</style>">a</style><path/>`,
     ];
     for (const input of inputs) {
-      expect(sanitizeSVG(input)).toBe(`<path/>`);
+      expect(sanitizeSpriteSvg(input)).toBe(`<path/>`);
     }
   });
 
   it("ends a style element at its first closing tag, as an HTML parser does, even inside a CSS string", () => {
-    expect(sanitizeSVG(`<svg><style>a{content:"</style>"}<script>alert(1)</script><path/></svg>`)).toBe(`<svg>"}<path/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><style>a{content:"</style>"}<script>alert(1)</script><path/></svg>`)).toBe(`<svg>"}<path/></svg>`);
   });
 
   it("keeps what follows a self-closed script, its text escaped", () => {
-    expect(sanitizeSVG(`<script/><path/>alert(1)</script>`)).toBe(`<path/>alert(1)`);
+    expect(sanitizeSpriteSvg(`<script/><path/>alert(1)</script>`)).toBe(`<path/>alert(1)`);
   });
 
   it("writes a character reference in text back as escaped text, which never parses to markup", () => {
     const input = `<svg><title>&lt;/title&gt;&lt;img src=x onerror=alert(1)&gt;</title><text>&#x3c;img src=x onerror=alert(1)&#x3e;</text></svg>`;
-    expect(sanitizeSVG(input)).toBe(
+    expect(sanitizeSpriteSvg(input)).toBe(
       `<svg><title>&lt;/title&gt;&lt;img src=x onerror=alert(1)&gt;</title><text>&lt;img src=x onerror=alert(1)&gt;</text></svg>`,
     );
   });
 });
 
-describe("sanitizeSVG() well-formed output", () => {
+describe("sanitizeSpriteSvg() well-formed output", () => {
   const CASES: [string, string][] = [
     [`<g><rect/></G>`, `<g><rect/></g>`],
     [`<g><rect></g><path/>`, `<g><rect></rect></g><path/>`],
@@ -378,15 +390,15 @@ describe("sanitizeSVG() well-formed output", () => {
 
   it("closes in the start tag's case, closes open children with their ancestor, and closes what is left open", () => {
     for (const [input, output] of CASES) {
-      expect(sanitizeSVG(input)).toBe(output);
+      expect(sanitizeSpriteSvg(input)).toBe(output);
     }
   });
 
   it("emits markup that parses as XML", () => {
     for (const [input] of CASES) {
-      expect(isWellFormedXmlContent(sanitizeSVG(input))).toBe(true);
+      expect(isWellFormedXmlContent(sanitizeSpriteSvg(input))).toBe(true);
     }
-    expect(isWellFormedXmlContent(svgToSymbol(`<svg><g><rect></G><text>&nbsp;</text>`, "wf", "icon-")?.symbol ?? "")).toBe(true);
+    expect(isWellFormedXmlContent(convertSvgToSymbol(`<svg><g><rect></G><text>&nbsp;</text>`, "wf", "icon-")?.symbol ?? "")).toBe(true);
   });
 
   it("is checked by a parser that refuses each malformed shape", () => {
@@ -417,7 +429,7 @@ describe("sanitizeSVG() well-formed output", () => {
   });
 });
 
-describe("sanitizeSVG() element allowlist", () => {
+describe("sanitizeSpriteSvg() element allowlist", () => {
   const KEPT_ELEMENTS = [
     "svg",
     "g",
@@ -473,54 +485,54 @@ describe("sanitizeSVG() element allowlist", () => {
   it("keeps every allowlisted graphics element with its content", () => {
     for (const name of KEPT_ELEMENTS) {
       const input = `<${name} id="k">d</${name}>`;
-      expect(sanitizeSVG(input)).toBe(input);
+      expect(sanitizeSpriteSvg(input)).toBe(input);
     }
   });
   it("keeps an element child inside every allowlisted element but title and desc", () => {
     for (const name of KEPT_ELEMENTS.filter((kept) => kept !== "title" && kept !== "desc")) {
       const input = `<${name} id="k"><path d="M0 0"/></${name}>`;
-      expect(sanitizeSVG(input)).toBe(input);
+      expect(sanitizeSpriteSvg(input)).toBe(input);
     }
   });
 
   it("compares element names case-insensitively", () => {
-    expect(sanitizeSVG(`<CLIPPATH id="c"><RECT/></CLIPPATH>`)).toBe(`<CLIPPATH id="c"><RECT/></CLIPPATH>`);
-    expect(sanitizeSVG(`<path/><IFRAME src="https://evil.example"><path/></IFRAME>`)).toBe(`<path/>`);
+    expect(sanitizeSpriteSvg(`<CLIPPATH id="c"><RECT/></CLIPPATH>`)).toBe(`<CLIPPATH id="c"><RECT/></CLIPPATH>`);
+    expect(sanitizeSpriteSvg(`<path/><IFRAME src="https://evil.example"><path/></IFRAME>`)).toBe(`<path/>`);
   });
 
   it("keeps a SMIL animation of a presentation attribute", () => {
     const input = `<rect><set attributeName="fill" to="red"/><animateTransform attributeName="transform" type="rotate"/></rect>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("drops a namespace-prefixed script with its content", () => {
-    expect(sanitizeSVG(`<svg><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script><path/></svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><x:script xmlns:x="http://www.w3.org/2000/svg">alert(1)</x:script><path/></svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("drops a namespace-prefixed foreignObject with everything inside it", () => {
-    expect(sanitizeSVG(`<svg><x:foreignObject><div>hi</div><x:foreignObject/></x:foreignObject><path/></svg>`)).toBe(`<svg><path/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><x:foreignObject><div>hi</div><x:foreignObject/></x:foreignObject><path/></svg>`)).toBe(`<svg><path/></svg>`);
   });
 
   it("drops an iframe, an embed and an object with their content", () => {
-    expect(sanitizeSVG(`<g><iframe src="https://evil.example"><path/></iframe><embed src="x.swf"/><object data="x"><rect/></object></g>`)).toBe(
-      `<g></g>`,
-    );
+    expect(
+      sanitizeSpriteSvg(`<g><iframe src="https://evil.example"><path/></iframe><embed src="x.swf"/><object data="x"><rect/></object></g>`),
+    ).toBe(`<g></g>`);
   });
 
   it("drops an image element even when its href is a fragment", () => {
-    expect(sanitizeSVG(`<g><image href="https://evil.example/x.png"/><image href="#a"></image></g>`)).toBe(`<g></g>`);
+    expect(sanitizeSpriteSvg(`<g><image href="https://evil.example/x.png"/><image href="#a"></image></g>`)).toBe(`<g></g>`);
   });
 
   it("drops an anchor with the shapes it wraps", () => {
-    expect(sanitizeSVG(`<g><a href="#a"><path/><animate attributeName="opacity"/></a><rect/></g>`)).toBe(`<g><rect/></g>`);
+    expect(sanitizeSpriteSvg(`<g><a href="#a"><path/><animate attributeName="opacity"/></a><rect/></g>`)).toBe(`<g><rect/></g>`);
   });
 
   it("drops an element outside the allowlist", () => {
-    expect(sanitizeSVG(`<g><textPath href="#p">t</textPath><animateMotion path="M0 0"/><switch><rect/></switch></g>`)).toBe(`<g></g>`);
+    expect(sanitizeSpriteSvg(`<g><textPath href="#p">t</textPath><animateMotion path="M0 0"/><switch><rect/></switch></g>`)).toBe(`<g></g>`);
   });
   // Adversarial fixture: XML names are case-sensitive, so `attributeName` is the one an SVG viewer obeys and `ATTRIBUTENAME` is a decoy.
   it("drops a SMIL element whose attributeName retargets href behind a differently cased decoy", () => {
-    expect(sanitizeSVG(`<use href="#a"><set ATTRIBUTENAME="fill" attributeName="href" to="https://evil.example/x.svg#a"/></use>`)).toBe(
+    expect(sanitizeSpriteSvg(`<use href="#a"><set ATTRIBUTENAME="fill" attributeName="href" to="https://evil.example/x.svg#a"/></use>`)).toBe(
       `<use href="#a"></use>`,
     );
   });
@@ -531,60 +543,62 @@ describe("sanitizeSVG() element allowlist", () => {
       `<svg><desc><title><path d="</title><img src=x onerror=alert(1)>"/></title></desc></svg>`,
       `<svg><title><title><path d="</title><img src=x onerror=alert(1)>"/></title></title></svg>`,
     ]) {
-      expect(sanitizeSVG(input)).not.toMatch(/<img/i);
+      expect(sanitizeSpriteSvg(input)).not.toMatch(/<img/i);
     }
   });
 
   it("keeps the text of a title or desc", () => {
     const input = `<svg><title>Close &amp; exit</title><desc>An x</desc></svg>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("drops every element inside a title or desc, keeping its text", () => {
-    expect(sanitizeSVG(`<svg><title>a<title>b</title>c<rect/></title><desc>d<path d="M0 0"/></desc></svg>`)).toBe(
+    expect(sanitizeSpriteSvg(`<svg><title>a<title>b</title>c<rect/></title><desc>d<path d="M0 0"/></desc></svg>`)).toBe(
       `<svg><title>ac</title><desc>d</desc></svg>`,
     );
   });
 });
 
-describe("sanitizeSVG() attribute allowlist", () => {
+describe("sanitizeSpriteSvg() attribute allowlist", () => {
   it("keeps the prefixed attributes it allows", () => {
     const input = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><text xml:space="preserve" xml:lang="en">a</text><use xlink:href="#a"/></svg>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("drops an aliased xlink prefix and the javascript: href it carries", () => {
-    expect(sanitizeSVG(`<svg><g xmlns:x="http://www.w3.org/1999/xlink"><use x:href="javascript:alert(1)"/></g></svg>`)).toBe(
+    expect(sanitizeSpriteSvg(`<svg><g xmlns:x="http://www.w3.org/1999/xlink"><use x:href="javascript:alert(1)"/></g></svg>`)).toBe(
       `<svg><g><use/></g></svg>`,
     );
   });
 
   it("drops a namespace declaration below the root, the default one included", () => {
-    expect(sanitizeSVG(`<svg><g xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/1999/xhtml"/></svg>`)).toBe(`<svg><g/></svg>`);
+    expect(sanitizeSpriteSvg(`<svg><g xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/1999/xhtml"/></svg>`)).toBe(
+      `<svg><g/></svg>`,
+    );
   });
 
   it("drops a prefixed attribute it does not allow", () => {
-    expect(sanitizeSVG(`<rect xml:base="https://evil.example/" ev:event="click" XLINK:ROLE="x" r="1"/>`)).toBe(`<rect r="1"/>`);
+    expect(sanitizeSpriteSvg(`<rect xml:base="https://evil.example/" ev:event="click" XLINK:ROLE="x" r="1"/>`)).toBe(`<rect r="1"/>`);
   });
 
   it("keeps a use href naming a fragment of the document", () => {
     for (const input of [`<use href="#icon"/>`, `<use xlink:href="#icon"/>`, `<use href=" #icon"/>`]) {
-      expect(sanitizeSVG(input)).toBe(input);
+      expect(sanitizeSpriteSvg(input)).toBe(input);
     }
-    expect(sanitizeSVG(`<use href="&#35;icon"/>`)).toBe(`<use href="#icon"/>`);
+    expect(sanitizeSpriteSvg(`<use href="&#35;icon"/>`)).toBe(`<use href="#icon"/>`);
   });
 
   it("drops a use href that reaches outside the document", () => {
     for (const href of ["https://evil.example/s.svg#icon", "//evil.example/s.svg#icon", "s.svg#icon", "/s.svg", "\u00a0#icon", "&amp;#35;icon"]) {
-      expect(sanitizeSVG(`<use href="${href}"/>`)).toBe(`<use/>`);
-      expect(sanitizeSVG(`<use xlink:href="${href}"/>`)).toBe(`<use/>`);
+      expect(sanitizeSpriteSvg(`<use href="${href}"/>`)).toBe(`<use/>`);
+      expect(sanitizeSpriteSvg(`<use xlink:href="${href}"/>`)).toBe(`<use/>`);
     }
   });
 
   it("keeps a style whose every url() names a fragment", () => {
     for (const style of [`fill: url(#g)`, `fill:URL( '#g' )`, `fill: url("#g"); stroke: url(#h)`, `opacity: .5`]) {
       const input = `<rect style="${style.replaceAll('"', "&quot;")}"/>`;
-      expect(sanitizeSVG(input)).toBe(input);
+      expect(sanitizeSpriteSvg(input)).toBe(input);
     }
   });
 
@@ -603,7 +617,7 @@ describe("sanitizeSVG() attribute allowlist", () => {
       `background: src("https://evil.example/x.png")`,
     ];
     for (const style of styles) {
-      expect(sanitizeSVG(`<rect r="1" style="${style.replaceAll('"', "&quot;")}"/>`)).toBe(`<rect r="1"/>`);
+      expect(sanitizeSpriteSvg(`<rect r="1" style="${style.replaceAll('"', "&quot;")}"/>`)).toBe(`<rect r="1"/>`);
     }
   });
 
@@ -613,7 +627,7 @@ describe("sanitizeSVG() attribute allowlist", () => {
     for (const name of URL_VALUED_PRESENTATION_ATTRS) {
       for (const value of [`url(#g)`, `URL( '#g' )`, `url(&quot;#g&quot;) none`]) {
         const input = `<path ${name}="${value}"/>`;
-        expect(sanitizeSVG(input)).toBe(input);
+        expect(sanitizeSpriteSvg(input)).toBe(input);
       }
     }
   });
@@ -621,67 +635,67 @@ describe("sanitizeSVG() attribute allowlist", () => {
   it("drops a presentation attribute whose url() reaches outside the document", () => {
     for (const name of URL_VALUED_PRESENTATION_ATTRS) {
       for (const value of [`url(https://evil.example/p.svg#g)`, `URL( '//evil.example/p.svg#g' )`, `u&#114;l(x.svg#g)`, `\\75rl(x.svg#g)`]) {
-        expect(sanitizeSVG(`<path d="M0 0" ${name}="${value}"/>`)).toBe(`<path d="M0 0"/>`);
+        expect(sanitizeSpriteSvg(`<path d="M0 0" ${name}="${value}"/>`)).toBe(`<path d="M0 0"/>`);
       }
     }
   });
   // Adversarial fixture: `&lpar;` is a named reference HTML decodes to `(`, so inline the value reads `url(`.
   it("drops a style whose url( is spelled with a named character reference", () => {
-    expect(sanitizeSVG(`<rect r="1" style="fill:url&lpar;https://evil.example/x)"/>`)).toBe(`<rect r="1"/>`);
+    expect(sanitizeSpriteSvg(`<rect r="1" style="fill:url&lpar;https://evil.example/x)"/>`)).toBe(`<rect r="1"/>`);
   });
 
   it("decodes a known character reference and writes the value back escaped and double-quoted", () => {
-    expect(sanitizeSVG(`<text aria-label='a &amp; "b" &lt;c&gt;&colon;'>t</text>`)).toBe(
+    expect(sanitizeSpriteSvg(`<text aria-label='a &amp; "b" &lt;c&gt;&colon;'>t</text>`)).toBe(
       `<text aria-label="a &amp; &quot;b&quot; &lt;c&gt;:">t</text>`,
     );
-    expect(sanitizeSVG(`<path d='a"b<c'/>`)).toBe(`<path d="a&quot;b&lt;c"/>`);
+    expect(sanitizeSpriteSvg(`<path d='a"b<c'/>`)).toBe(`<path d="a&quot;b&lt;c"/>`);
   });
 
   it("drops any attribute holding a named reference the decoder does not know", () => {
-    expect(sanitizeSVG(`<path d="M0 0" fill="r&bogus;ed" aria-label="&lpar;x"/>`)).toBe(`<path d="M0 0"/>`);
+    expect(sanitizeSpriteSvg(`<path d="M0 0" fill="r&bogus;ed" aria-label="&lpar;x"/>`)).toBe(`<path d="M0 0"/>`);
   });
 
   it("keeps an element whose attribute names all differ", () => {
     const input = `<rect fill="red" stroke="blue"><set attributeName="fill" to="lime"/></rect>`;
-    expect(sanitizeSVG(input)).toBe(input);
+    expect(sanitizeSpriteSvg(input)).toBe(input);
   });
 
   it("drops an element carrying two attributes whose names differ only in case, with its content", () => {
-    expect(sanitizeSVG(`<g><rect fill="red" FILL="url(#g)"><title>t</title></rect><path/></g>`)).toBe(`<g><path/></g>`);
-    expect(sanitizeSVG(`<g><set attributeName="fill" attributeName="href" to="#a"/></g>`)).toBe(`<g></g>`);
+    expect(sanitizeSpriteSvg(`<g><rect fill="red" FILL="url(#g)"><title>t</title></rect><path/></g>`)).toBe(`<g><path/></g>`);
+    expect(sanitizeSpriteSvg(`<g><set attributeName="fill" attributeName="href" to="#a"/></g>`)).toBe(`<g></g>`);
   });
   it("decodes a numeric reference written without its semicolon", () => {
-    expect(sanitizeSVG(`<path d="a&#60b&#x3cz"/>`)).toBe(`<path d="a&lt;b&lt;z"/>`);
+    expect(sanitizeSpriteSvg(`<path d="a&#60b&#x3cz"/>`)).toBe(`<path d="a&lt;b&lt;z"/>`);
   });
 
   // Adversarial fixture: a NUL, raw or referenced, becomes U+FFFD in an HTML parser, so the href no longer starts with `#`.
   it("drops an href led by a NUL", () => {
     for (const href of ["&#0;#icon", "&#x0;#icon", "\u0000#icon"]) {
-      expect(sanitizeSVG(`<use href="${href}"/>`)).toBe(`<use/>`);
+      expect(sanitizeSpriteSvg(`<use href="${href}"/>`)).toBe(`<use/>`);
     }
   });
 
   it("keeps an href led by ASCII whitespace", () => {
-    expect(sanitizeSVG(`<use href=" &#10;#icon"/>`)).toBe(`<use href=" ` + "\n" + `#icon"/>`);
+    expect(sanitizeSpriteSvg(`<use href=" &#10;#icon"/>`)).toBe(`<use href=" ` + "\n" + `#icon"/>`);
   });
 
   it("keeps a value carrying a tab, a line feed or a carriage return", () => {
-    expect(sanitizeSVG(`<text aria-label="a&#9;b&#10;c&#13;d">t</text>`)).toBe(`<text aria-label="a\tb\nc\rd">t</text>`);
+    expect(sanitizeSpriteSvg(`<text aria-label="a&#9;b&#10;c&#13;d">t</text>`)).toBe(`<text aria-label="a\tb\nc\rd">t</text>`);
   });
 
   it("drops any attribute whose decoded value holds a character XML forbids", () => {
     for (const value of ["a&#1;b", "&#xFFFE;", "&#xFFFF;", "&#xD800;", "\u0001", "&#x1;#icon"]) {
-      expect(sanitizeSVG(`<rect r="1" fill="${value}" href="${value}"/>`)).toBe(`<rect r="1"/>`);
+      expect(sanitizeSpriteSvg(`<rect r="1" fill="${value}" href="${value}"/>`)).toBe(`<rect r="1"/>`);
     }
   });
 
   it("decodes a named reference spelled exactly as HTML spells it, with its semicolon", () => {
-    expect(sanitizeSVG(`<text aria-label="a&colon;b &AMP; &Tab;c">t</text>`)).toBe(`<text aria-label="a:b &amp; ` + "\t" + `c">t</text>`);
+    expect(sanitizeSpriteSvg(`<text aria-label="a&colon;b &AMP; &Tab;c">t</text>`)).toBe(`<text aria-label="a:b &amp; ` + "\t" + `c">t</text>`);
   });
 
   it("drops an attribute whose named reference is miscased or has no semicolon", () => {
     for (const value of ["a&Colon;b", "&COLON;", "Tom&Jerry", "a &amp b", "&lt"]) {
-      expect(sanitizeSVG(`<text r="1" aria-label="${value}">t</text>`)).toBe(`<text r="1">t</text>`);
+      expect(sanitizeSpriteSvg(`<text r="1" aria-label="${value}">t</text>`)).toBe(`<text r="1">t</text>`);
     }
   });
 });
@@ -703,12 +717,12 @@ const NESTING_SHAPES = [
   },
 ];
 
-describe("sanitizeSVG() grows linearly with nesting depth", () => {
+describe("sanitizeSpriteSvg() grows linearly with nesting depth", () => {
   for (const shape of NESTING_SHAPES) {
     it(`${shape.name}: admitting costs at most ${MAX_STEPS_PER_TOKEN} steps per token at every size`, () => {
       for (const bytes of MARKUP_SIZES) {
         const counter = { tokens: 0, steps: 0 };
-        expect(sanitizeSVGCountingSteps(shape.markup(bytes), counter)).toBe(sanitizeSVG(shape.markup(bytes)));
+        expect(sanitizeSVGCountingSteps(shape.markup(bytes), counter)).toBe(sanitizeSpriteSvg(shape.markup(bytes)));
         expect(counter.tokens).toBeGreaterThan(bytes / 10);
         expect(counter.steps).toBeLessThanOrEqual(MAX_STEPS_PER_TOKEN * counter.tokens);
       }
@@ -740,162 +754,164 @@ describe("extractViewBoxes()", () => {
   });
 });
 
-describe("svgToSymbol()", () => {
+describe("convertSvgToSymbol()", () => {
   it("wraps inner content in a symbol with the given key and prefix", () => {
     const svg = `<svg viewBox="0 0 24 24"><path d="M12 12"/></svg>`;
-    const result = svgToSymbol(svg, "sun", "icon-");
+    const result = convertSvgToSymbol(svg, "sun", "icon-");
     expect(result?.id).toBe("icon-sun");
     expect(result?.symbol).toBe(`  <symbol id="icon-sun" viewBox="0 0 24 24"><path d="M12 12"/></symbol>`);
   });
 
   it("uses the key directly — no basename stripping", () => {
     const svg = `<svg viewBox="0 0 24 24"><circle r="10"/></svg>`;
-    const result = svgToSymbol(svg, "mouse-pointer-2", "icon-");
+    const result = convertSvgToSymbol(svg, "mouse-pointer-2", "icon-");
     expect(result?.id).toBe("icon-mouse-pointer-2");
     expect(result?.symbol).toBe(`  <symbol id="icon-mouse-pointer-2" viewBox="0 0 24 24"><circle r="10"/></symbol>`);
   });
 
   it("uses a custom prefix in the symbol id", () => {
     const svg = `<svg viewBox="0 0 32 32"><path d="M0 0"/></svg>`;
-    const result = svgToSymbol(svg, "orbit", "cursor-");
+    const result = convertSvgToSymbol(svg, "orbit", "cursor-");
     expect(result?.id).toBe("cursor-orbit");
     expect(result?.symbol).toBe(`  <symbol id="cursor-orbit" viewBox="0 0 32 32"><path d="M0 0"/></symbol>`);
   });
 
   it("uses default viewBox when missing", () => {
     const svg = `<svg><circle r="10"/></svg>`;
-    expect(svgToSymbol(svg, "circle", "icon-")?.symbol).toBe(`  <symbol id="icon-circle" viewBox="0 0 24 24"><circle r="10"/></symbol>`);
+    expect(convertSvgToSymbol(svg, "circle", "icon-")?.symbol).toBe(`  <symbol id="icon-circle" viewBox="0 0 24 24"><circle r="10"/></symbol>`);
   });
 
   it("returns null for malformed SVG", () => {
-    expect(svgToSymbol("not svg at all", "bad", "icon-")).toBeNull();
+    expect(convertSvgToSymbol("not svg at all", "bad", "icon-")).toBeNull();
   });
 
   it("strips event handlers from symbol content", () => {
     const svg = `<svg viewBox="0 0 24 24"><path onclick="evil()"/></svg>`;
-    expect(svgToSymbol(svg, "bad", "icon-")?.symbol).toBe(`  <symbol id="icon-bad" viewBox="0 0 24 24"><path/></symbol>`);
+    expect(convertSvgToSymbol(svg, "bad", "icon-")?.symbol).toBe(`  <symbol id="icon-bad" viewBox="0 0 24 24"><path/></symbol>`);
   });
 
   it("carries root presentation attributes on a wrapping group", () => {
     const svg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/></svg>`;
-    expect(svgToSymbol(svg, "sun", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "sun", "icon-")?.symbol).toBe(
       `  <symbol id="icon-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/></g></symbol>`,
     );
   });
 
   it("lets a child's own fill win over the root fill by inheritance", () => {
     const svg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 12" fill="red"/></svg>`;
-    expect(svgToSymbol(svg, "icon", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "icon", "icon-")?.symbol).toBe(
       `  <symbol id="icon-icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor"><path d="M12 12" fill="red"/></g></symbol>`,
     );
   });
 
   it("lets a nested group's fill win over the root fill", () => {
     const svg = `<svg viewBox="0 0 24 24" fill="none"><g fill="red"><path d="M12 12"/></g></svg>`;
-    expect(svgToSymbol(svg, "group", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "group", "icon-")?.symbol).toBe(
       `  <symbol id="icon-group" viewBox="0 0 24 24"><g fill="none"><g fill="red"><path d="M12 12"/></g></g></symbol>`,
     );
   });
 
   it("does not read a data- attribute as a root presentation attribute", () => {
     const svg = `<svg viewBox="0 0 24 24" data-stroke="red"><path d="M1 1"/></svg>`;
-    expect(svgToSymbol(svg, "ds", "icon-")?.symbol).toBe(`  <symbol id="icon-ds" viewBox="0 0 24 24"><path d="M1 1"/></symbol>`);
+    expect(convertSvgToSymbol(svg, "ds", "icon-")?.symbol).toBe(`  <symbol id="icon-ds" viewBox="0 0 24 24"><path d="M1 1"/></symbol>`);
   });
 
   it("leaves an element whose name merely starts with a shape name untouched", () => {
     const svg = `<svg viewBox="0 0 24 24" stroke="currentColor"><linearGradient id="g"><stop/></linearGradient><path d="M1 1"/></svg>`;
-    expect(svgToSymbol(svg, "grad", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "grad", "icon-")?.symbol).toBe(
       `  <symbol id="icon-grad" viewBox="0 0 24 24"><g stroke="currentColor"><linearGradient id="icon-grad__g"><stop/></linearGradient><path d="M1 1"/></g></symbol>`,
     );
   });
 
   it("emits no wrapper when the root has no presentational attributes", () => {
     const svg = `<svg viewBox="0 0 314 95"><path d="M70 217" fill="#366" fill-rule="nonzero"/></svg>`;
-    expect(svgToSymbol(svg, "logo", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "logo", "icon-")?.symbol).toBe(
       `  <symbol id="icon-logo" viewBox="0 0 314 95"><path d="M70 217" fill="#366" fill-rule="nonzero"/></symbol>`,
     );
   });
 
   it("normalizes non-zero-origin viewBox to '0 0 w h' and wraps content in translate", () => {
     const svg = `<svg viewBox="147.9 43 583.1 313"><path d="M577.1 43"/></svg>`;
-    expect(svgToSymbol(svg, "logo", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "logo", "icon-")?.symbol).toBe(
       `  <symbol id="icon-logo" viewBox="0 0 583.1 313"><g transform="translate(-147.9 -43)"><path d="M577.1 43"/></g></symbol>`,
     );
   });
 
   it("carries the translate and the root attributes on one wrapper", () => {
     const svg = `<svg viewBox="147.9 43 583.1 313" fill="none" stroke="currentColor"><path d="M577.1 43"/></svg>`;
-    expect(svgToSymbol(svg, "both", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "both", "icon-")?.symbol).toBe(
       `  <symbol id="icon-both" viewBox="0 0 583.1 313"><g transform="translate(-147.9 -43)" fill="none" stroke="currentColor"><path d="M577.1 43"/></g></symbol>`,
     );
   });
 
   it("does not add translate wrapper for zero-origin viewBox", () => {
     const svg = `<svg viewBox="0 0 24 24"><path d="M12 12"/></svg>`;
-    expect(svgToSymbol(svg, "icon", "icon-")?.symbol).toBe(`  <symbol id="icon-icon" viewBox="0 0 24 24"><path d="M12 12"/></symbol>`);
+    expect(convertSvgToSymbol(svg, "icon", "icon-")?.symbol).toBe(`  <symbol id="icon-icon" viewBox="0 0 24 24"><path d="M12 12"/></symbol>`);
   });
 
   it("reads the root viewBox, not one on a nested element", () => {
     const svg = `<svg fill="none" viewBox="0 0 16 16"><svg viewBox="0 0 99 99"><path d="M1 1"/></svg></svg>`;
-    expect(svgToSymbol(svg, "nest", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "nest", "icon-")?.symbol).toBe(
       `  <symbol id="icon-nest" viewBox="0 0 16 16"><g fill="none"><svg viewBox="0 0 99 99"><path d="M1 1"/></svg></g></symbol>`,
     );
   });
 
   it("reads single-quoted root attributes", () => {
     const svg = `<svg viewBox='0 0 16 16' fill='red'><path d="M1 1"/></svg>`;
-    expect(svgToSymbol(svg, "sq", "icon-")?.symbol).toBe(`  <symbol id="icon-sq" viewBox="0 0 16 16"><g fill="red"><path d="M1 1"/></g></symbol>`);
+    expect(convertSvgToSymbol(svg, "sq", "icon-")?.symbol).toBe(
+      `  <symbol id="icon-sq" viewBox="0 0 16 16"><g fill="red"><path d="M1 1"/></g></symbol>`,
+    );
   });
 
   it("keeps the content after a nested svg closes", () => {
-    const symbol = svgToSymbol(`<svg><svg></svg><path id="tail"/></svg>`, "nest", "icon-")?.symbol;
+    const symbol = convertSvgToSymbol(`<svg><svg></svg><path id="tail"/></svg>`, "nest", "icon-")?.symbol;
     expect(symbol).toBe(`  <symbol id="icon-nest" viewBox="0 0 24 24"><svg></svg><path id="icon-nest__tail"/></symbol>`);
   });
 
   it("gives two icons sharing a gradient id distinct ids that their own fills reference", () => {
     const icon = (color: string): string =>
       `<svg viewBox="0 0 2 2"><linearGradient id="g"><stop stop-color="${color}"/></linearGradient><rect width="2" height="2" fill="url(#g)"/></svg>`;
-    expect(svgToSymbol(icon("red"), "red", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(icon("red"), "red", "icon-")?.symbol).toBe(
       `  <symbol id="icon-red" viewBox="0 0 2 2"><linearGradient id="icon-red__g"><stop stop-color="red"/></linearGradient><rect width="2" height="2" fill="url(#icon-red__g)"/></symbol>`,
     );
-    expect(svgToSymbol(icon("lime"), "lime", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(icon("lime"), "lime", "icon-")?.symbol).toBe(
       `  <symbol id="icon-lime" viewBox="0 0 2 2"><linearGradient id="icon-lime__g"><stop stop-color="lime"/></linearGradient><rect width="2" height="2" fill="url(#icon-lime__g)"/></symbol>`,
     );
   });
 
   it("rewrites href, xlink:href, aria-labelledby and a root fill that reference a declared id", () => {
     const svg = `<svg fill="url(#g)" aria-labelledby="t"><title id="t">T</title><linearGradient id="g"/><use href="#g"/><use xlink:href='#g'/><g aria-labelledby="t x"/></svg>`;
-    expect(svgToSymbol(svg, "ref", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "ref", "icon-")?.symbol).toBe(
       `  <symbol id="icon-ref" viewBox="0 0 24 24"><g fill="url(#icon-ref__g)"><title id="icon-ref__t">T</title><linearGradient id="icon-ref__g"/><use href="#icon-ref__g"/><use xlink:href="#icon-ref__g"/><g aria-labelledby="icon-ref__t x"/></g></symbol>`,
     );
   });
 
   it("rewrites a url() reference inside a style attribute and a SMIL begin naming a declared id", () => {
     const svg = `<svg><rect id="a" style="fill: url('#a')"/><animate attributeName="opacity" begin="a.click; 2s"/></svg>`;
-    expect(svgToSymbol(svg, "smil", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "smil", "icon-")?.symbol).toBe(
       `  <symbol id="icon-smil" viewBox="0 0 24 24"><rect id="icon-smil__a" style="fill: url('#icon-smil__a')"/><animate attributeName="opacity" begin="icon-smil__a.click; 2s"/></symbol>`,
     );
   });
 
   it("leaves a reference to an id the icon does not declare untouched", () => {
     const svg = `<svg><path id="p"/><use href="#other"/></svg>`;
-    expect(svgToSymbol(svg, "ext", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "ext", "icon-")?.symbol).toBe(
       `  <symbol id="icon-ext" viewBox="0 0 24 24"><path id="icon-ext__p"/><use href="#other"/></symbol>`,
     );
   });
 
   it("escapes a double quote carried in a single-quoted root value", () => {
     const svg = `<svg fill='a"b'><path/></svg>`;
-    expect(svgToSymbol(svg, "q", "icon-")?.symbol).toBe(`  <symbol id="icon-q" viewBox="0 0 24 24"><g fill="a&quot;b"><path/></g></symbol>`);
+    expect(convertSvgToSymbol(svg, "q", "icon-")?.symbol).toBe(`  <symbol id="icon-q" viewBox="0 0 24 24"><g fill="a&quot;b"><path/></g></symbol>`);
   });
 
   it("returns null when the markup has no root svg", () => {
-    expect(svgToSymbol(`<g><path/></g>`, "none", "icon-")).toBeNull();
+    expect(convertSvgToSymbol(`<g><path/></g>`, "none", "icon-")).toBeNull();
   });
 
   it("escapes a stray `<` so a dropped element cannot join it into a tag", () => {
     for (const input of STRAY_LT_INPUTS) {
-      const symbol = svgToSymbol(input, "lt", "icon-")?.symbol ?? "";
+      const symbol = convertSvgToSymbol(input, "lt", "icon-")?.symbol ?? "";
       expect(symbol).not.toContain("<img");
       expect(symbol).not.toMatch(/<[^>]*onerror/);
       expect(symbol).toContain("<text>&lt;");
@@ -903,17 +919,17 @@ describe("svgToSymbol()", () => {
   });
   it("drops a namespace-prefixed script and a namespace declaration from the symbol", () => {
     const svg = `<svg viewBox="0 0 24 24"><g xmlns:x="http://www.w3.org/2000/svg"><x:script>alert(1)</x:script><path/></g></svg>`;
-    expect(svgToSymbol(svg, "ns", "icon-")?.symbol).toBe(`  <symbol id="icon-ns" viewBox="0 0 24 24"><g><path/></g></symbol>`);
+    expect(convertSvgToSymbol(svg, "ns", "icon-")?.symbol).toBe(`  <symbol id="icon-ns" viewBox="0 0 24 24"><g><path/></g></symbol>`);
   });
 
   it("drops a root presentation attribute that fetches from outside the document and keeps the rest", () => {
     const svg = `<svg fill="url(https://evil.example/p.svg#g)" stroke="currentColor"><path/></svg>`;
-    expect(svgToSymbol(svg, "root", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(svg, "root", "icon-")?.symbol).toBe(
       `  <symbol id="icon-root" viewBox="0 0 24 24"><g stroke="currentColor"><path/></g></symbol>`,
     );
   });
   it("drops a root presentation attribute holding a named reference the decoder does not know", () => {
-    expect(svgToSymbol(`<svg fill="red" stroke="&bogus;"><path/></svg>`, "u", "icon-")?.symbol).toBe(
+    expect(convertSvgToSymbol(`<svg fill="red" stroke="&bogus;"><path/></svg>`, "u", "icon-")?.symbol).toBe(
       `  <symbol id="icon-u" viewBox="0 0 24 24"><g fill="red"><path/></g></symbol>`,
     );
   });

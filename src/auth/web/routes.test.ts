@@ -4,7 +4,7 @@ import { Route } from "@remix-run/fetch-router/routes";
 import type { RouteMap } from "@remix-run/fetch-router/routes";
 
 import { createApp } from "../../app/app";
-import { routePaths } from "../../router/filter";
+import { listRoutePaths } from "../../router/filter";
 import { AUTH_ROUTE_GROUPS, defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthRouteGroup } from "./types";
 
@@ -79,7 +79,7 @@ describe("AUTH_ROUTE_GROUPS", () => {
   });
 
   it("gives every exempt group a route that actually clears a step-up, so the exemption buys nothing else", () => {
-    const paths = routePaths(defineAuthRoutes("/auth"));
+    const paths = listRoutePaths(defineAuthRoutes("/auth"));
 
     expect(paths).toContain("/auth/verify");
     expect(paths).toContain("/auth/verify/passkey/finish");
@@ -97,7 +97,7 @@ describe("AUTH_ROUTE_GROUPS", () => {
 
 describe("defineAuthRoutes", () => {
   it("produces every unauthenticated, verification and enrolment path", () => {
-    expect(routePaths(defineAuthRoutes("/auth")).sort()).toEqual(
+    expect(listRoutePaths(defineAuthRoutes("/auth")).sort()).toEqual(
       [
         "/auth/signin",
         "/auth/signin",
@@ -122,13 +122,13 @@ describe("defineAuthRoutes", () => {
   });
 
   it("moves every path with the mount point", () => {
-    expect(routePaths(defineAuthRoutes("/login")).every((path) => path.startsWith("/login/"))).toBe(true);
+    expect(listRoutePaths(defineAuthRoutes("/login")).every((path) => path.startsWith("/login/"))).toBe(true);
   });
 });
 
 describe("defineAccountRoutes", () => {
   it("produces every self-service path", () => {
-    expect(routePaths(defineAccountRoutes("/account")).sort()).toEqual(
+    expect(listRoutePaths(defineAccountRoutes("/account")).sort()).toEqual(
       [
         "/account/passkeys",
         "/account/passkeys/new",
@@ -161,7 +161,7 @@ describe("defineAccountRoutes", () => {
 
 describe("defineAdminRoutes", () => {
   it("produces every user-management and elevation path", () => {
-    expect(routePaths(defineAdminRoutes("/admin")).sort()).toEqual(
+    expect(listRoutePaths(defineAdminRoutes("/admin")).sort()).toEqual(
       [
         "/admin/users",
         "/admin/users/:id",

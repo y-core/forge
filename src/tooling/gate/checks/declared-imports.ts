@@ -4,11 +4,11 @@ import { dirname, resolve } from "node:path";
 
 import { findMember, parseJsoncTree, stripJsonc } from "../../cli/jsonc";
 import type { JsoncNode } from "../../cli/types";
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports } from "./namespace-graph-parse";
 import { packageOf } from "./packaging";
-import { lineAt, resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { findLineAtIndex, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
 import type { DeclaredImportsCheckConfig } from "./types";
 
@@ -90,13 +90,16 @@ function importsTargetSites(text: string): TargetSite[] | Finding {
   const tree = parseJsoncTree(text);
   const imports = tree.ok ? findMember(tree.data, "imports") : undefined;
   if (imports === undefined) return [];
-  if (imports.value.kind !== "object") return fail("`imports` is not an object, so its targets cannot be judged", { file: "package.json" });
+  if (imports.value.kind !== "object")
+    return createFailure("`imports` is not an object, so its targets cannot be judged", { file: "package.json" });
   return stringLeaves(imports.value).flatMap((leaf) => {
     const target: unknown = JSON.parse(text.slice(leaf.start, leaf.end));
     if (typeof target !== "string") return [];
     // A starred subpath (`some-pkg/*`) still loads its package; a star in the package name itself names none.
     const pkg = importedPackage(target, []);
-    return pkg === null || pkg.includes("*") ? [] : [{ pkg, site: { file: "package.json", line: lineAt(text, leaf.start), kind: "value" } }];
+    return pkg === null || pkg.includes("*")
+      ? []
+      : [{ pkg, site: { file: "package.json", line: findLineAtIndex(text, leaf.start), kind: "value" } }];
   });
 }
 
@@ -125,7 +128,7 @@ function pathAliases(root: string): string[] | Finding {
       for (const key of nearestPaths(resolve(root, file), new Set()) ?? []) aliases.add(key);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      return fail(`cannot read \`${file}\`'s \`paths\`: ${message}`, { file });
+      return createFailure(`cannot read \`${file}\`'s \`paths\`: ${message}`, { file });
     }
   }
   return [...aliases];
@@ -136,7 +139,7 @@ function undeclaredFinding(pkg: string, first: ImportSite, rest: readonly Import
   const declare = "declare it in `dependencies`, or in `devDependencies` where only tests and tooling import it";
   const detail = [typesOnly ? `${declare} — or declare \`${typesPackage(pkg)}\`` : declare];
   if (rest.length > 0) detail.push(`also imported at: ${rest.map((site) => `${site.file}:${site.line}`).join(", ")}`);
-  return fail(`\`${pkg}\` is imported but \`package.json\` does not declare it, so it resolves only as another package's dependency`, {
+  return createFailure(`\`${pkg}\` is imported but \`package.json\` does not declare it, so it resolves only as another package's dependency`, {
     file: first.file,
     line: first.line,
     detail,
@@ -148,13 +151,13 @@ export function checkDeclaredImports(config: DeclaredImportsCheckConfig): CheckR
   const unresolved = unresolvedSourceEntries(config.root, config.sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
   const manifest = readManifest(config.root);
-  if (typeof manifest === "string") return checkResult([fail(manifest, { file: "package.json" })], "");
+  if (typeof manifest === "string") return checkResult([createFailure(manifest, { file: "package.json" })], "");
   const targets = importsTargetSites(manifest.text);
   if (!Array.isArray(targets)) return checkResult([targets], "");
   const aliases = pathAliases(config.root);
   if (!Array.isArray(aliases)) return checkResult([aliases], "");
   const files = resolveSources(config.root, config.sources, (name) => MODULE.test(name));
-  if (files.length === 0) return scannedNothing(`\`${config.sources.join("`, `")}\` matched no module`, "declared-imports");
+  if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no module`, "declared-imports");
 
   const undeclared = new Map<string, ImportSite[]>();
   const record = (pkg: string | null, site: ImportSite): void => {

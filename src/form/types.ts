@@ -15,7 +15,7 @@ export interface CsrfVerifyOptions {
   subject?: string;
 }
 
-/** Options for `formToObject`. @public */
+/** Options for `convertFormToObject`. @public */
 export interface FormToObjectOptions {
   drop?: ReadonlySet<string>;
 }

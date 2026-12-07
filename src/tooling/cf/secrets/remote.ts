@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 
-import { secretBindingNames } from "../../../config/secrets";
+import { listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
@@ -16,8 +16,8 @@ import type { ResolvedDeployment } from "../config/types";
 import type { CfCredentialEnv } from "../types";
 import type { WranglerConfig } from "../types";
 import { loadSecretDeclaration } from "./declaration";
-import { randomSecret } from "./random";
-import { BUILD_DEPLOY_STEP, pruneFlag, remoteSecretStatus } from "./status";
+import { generateSecret } from "./random";
+import { BUILD_DEPLOY_STEP, pruneFlag, assessRemoteSecrets } from "./status";
 import type { SecretsPlan, SecretsPlanRow, SecretsTarget, SecretStatusReport, SecretsWriteFailure } from "./types";
 
 /** The environment served by `forge cf dev` alone, which a bare `forge cf sync` never reconciles. @internal */
@@ -46,7 +46,10 @@ function toTarget(config: WranglerConfig, deployment: ResolvedDeployment): Secre
 }
 
 /** The deployed Workers a reconcile addresses: the one `env` names (`null` the top level), or every deployment but `dev` when `env` is undefined. @public */
-export function secretsTargets(config: WranglerConfig, env: string | null | undefined): Result<readonly SecretsTarget[], "undeclared-environment"> {
+export function resolveSecretsTargets(
+  config: WranglerConfig,
+  env: string | null | undefined,
+): Result<readonly SecretsTarget[], "undeclared-environment"> {
   if (env === undefined) {
     return ok(listDeployments(config).flatMap((deployment) => (deployment.env === LOCAL_ENVIRONMENT ? [] : [toTarget(config, deployment)])));
   }
@@ -79,7 +82,7 @@ export function planSecrets(input: {
       ? { kind: "root", name, missing: [`${name}_A`, `${name}_B`].filter((slot) => !deployed.has(slot)) }
       : { kind: "provided", name, present: deployed.has(name) },
   );
-  const declared = new Set(secretBindingNames(definitions).required);
+  const declared = new Set(listSecretBindingNames(definitions).required);
   const stale = [...deployed].filter((name) => !declared.has(name));
   const prune = input.prune ?? [];
   const remove = stale.filter((name) => prune.includes(name));
@@ -100,7 +103,7 @@ export function resolvePruneNames(
   const all = [...named.prune, ...named.pruneKeys];
   if (all.length === 0) return ok([]);
   if (definitions === undefined) return err(["no secrets declaration beside the config, so --prune has no declaration to judge a name against"]);
-  const declared = new Set(secretBindingNames(definitions).required);
+  const declared = new Set(listSecretBindingNames(definitions).required);
   const refusals = [
     ...all.filter((name) => declared.has(name)).map((name) => `${name} is declared, and --prune deletes only a name no declaration holds`),
     ...named.prune
@@ -164,7 +167,7 @@ export async function applySecretsPlan(
   client: CfClient,
   accountId: string,
   plan: SecretsPlan,
-  generate: () => string = randomSecret,
+  generate: () => string = generateSecret,
 ): Promise<Result<{ drafted: boolean; generated: readonly string[]; removed: readonly string[] }, SecretsWriteFailure>> {
   if (plan.generate.length === 0 && plan.remove.length === 0) return ok({ drafted: false, generated: [], removed: [] });
   const secrets: Record<string, string | null> = {};
@@ -214,7 +217,7 @@ export async function readRemoteSecretStatus(input: {
   fetch?: typeof globalThis.fetch;
   credentials: CfCredentialEnv;
 }): Promise<SecretStatusReport> {
-  const targets = secretsTargets(input.config, input.env);
+  const targets = resolveSecretsTargets(input.config, input.env);
   const target = targets.ok ? targets.data[0] : undefined;
   if (target === undefined) throw new CliError("invalid-args", `\`${input.env}\` is not an environment the wrangler config declares`);
   const auth = await resolveCfAuth({
@@ -230,7 +233,7 @@ export async function readRemoteSecretStatus(input: {
     throw new CliError("external", `reading the secret names of ${target.scriptName} failed: ${detail}`);
   }
   const plan = planSecrets({ definitions: input.definitions, target, remote: remote.data });
-  return remoteSecretStatus({ plan, definitions: input.definitions, config: input.config });
+  return assessRemoteSecrets({ plan, definitions: input.definitions, config: input.config });
 }
 
 /** The status of one deployed Worker's secrets, read with a Workers Scripts Read token, or `undefined` when no declaration sits beside the config. @internal */

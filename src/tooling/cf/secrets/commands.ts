@@ -12,7 +12,7 @@ import { SECRETS_MODULE_DEFAULT } from "./fixtures";
 import { loadRemoteSecretStatus } from "./remote";
 import { runSecretRotate } from "./rotate";
 import { runSecretSet } from "./set";
-import { localSecretStatus, renderSecretStatus } from "./status";
+import { assessLocalSecrets, renderSecretStatus } from "./status";
 import type { SecretCommandDeps, SecretStatusReport } from "./types";
 
 const CONFIG_FLAG = {
@@ -89,7 +89,7 @@ async function statusReport(root: string, flags: { config: string | undefined; s
     if (!(error instanceof Error)) throw error;
     throw new CliError("invalid-args", error.message);
   }
-  return localSecretStatus({ configPath, definitions: definitions ?? {}, config });
+  return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config });
 }
 
 async function remoteReport(

@@ -4,7 +4,7 @@ import { Stack, PageBreak, PageNumber, Text } from "./components";
 import { Field, Heading } from "./form";
 import { BLANK_LEAD, LINE, VALUE_SIZE } from "./geometry";
 import { DEFAULT_PDF_MAX_PAGES } from "./limits";
-import { pdfContentBox, resolvePdfPage } from "./page";
+import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginate } from "./paginate";
 import { createPdfRenderer } from "./renderer";
 import { markedRuns, structureElements } from "./structure";
@@ -13,7 +13,7 @@ import type { PdfContent, PdfDocument, PdfElement, PdfNode } from "./types";
 import { operatorsFor } from "./writer/content-stream";
 
 const PAPER = resolvePdfPage();
-const CONTENT = pdfContentBox(PAPER);
+const CONTENT = computePdfContentBox(PAPER);
 const decoder = new TextDecoder("latin1");
 
 function rows(count: number): PdfElement[] {

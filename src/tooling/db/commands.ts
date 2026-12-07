@@ -3,8 +3,8 @@ import { confirm } from "../cli/confirm";
 import { CliError } from "../cli/errors";
 import type { CliContext, CommandBase } from "../cli/types";
 import { createBackupCommands } from "./backup/commands";
-import { describeBookmarkUndo, timeTravelInfo, timeTravelRestore } from "./bookmark";
-import { confirmPrinter, SHARED_DB_FLAGS, withDbRun } from "./context";
+import { describeBookmarkUndo, captureTimeTravelBookmark, restoreTimeTravelBookmark } from "./bookmark";
+import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "./context";
 import { createMigrateCommands } from "./migrate/commands";
 import { createSchemaCommands } from "./schema/commands";
 import { createSeedCommands } from "./seed/commands";
@@ -33,7 +33,7 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
       },
       run: async (_args, flags, ctx?: CliContext) => {
         return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
-          const info = await timeTravelInfo(run.io, run.home, flags.timestamp, run.config);
+          const info = await captureTimeTravelBookmark(run.io, run.home, flags.timestamp, run.config);
           if (run.json) run.print(JSON.stringify({ target: run.config.target.place, database: run.home.database, ...info }));
           else run.print(`bookmark ${info.bookmark}\nrestore with: ${info.restoreCommand}`);
         });
@@ -63,10 +63,10 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
             consequence:
               "Every write since that point is discarded. Capture the current point first with `forge db bookmark info` if you may want it back.",
             yes: run.yes,
-            print: confirmPrinter(run),
+            print: resolveConfirmPrinter(run),
             cancelMessage: "Restore cancelled; the database is unchanged.",
           });
-          const undo = await timeTravelRestore(run.io, run.home, point, run.config);
+          const undo = await restoreTimeTravelBookmark(run.io, run.home, point, run.config);
           if (run.json) run.print(JSON.stringify({ target: run.config.target.place, database: run.home.database, restored: point, undo }));
           else run.print(describeBookmarkUndo(undo));
         });
@@ -109,7 +109,7 @@ function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
               ? "Every row and table in it is discarded, and it is left holding nothing."
               : "Every row in it is discarded; what it holds afterwards comes from the migrations and the seeds alone.",
             yes: run.yes,
-            print: confirmPrinter(run),
+            print: resolveConfirmPrinter(run),
             cancelMessage: "Reset cancelled; the standby database is unchanged.",
           });
           const outcome = await runStandbyReset(run, { dir: flags.dir, seed: !flags["no-seed"], empty: flags.empty });

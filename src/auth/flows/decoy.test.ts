@@ -5,7 +5,7 @@ import { ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Database } from "../../storage/db/types";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import { AUTH_OTP_MAX_PENDING } from "../config";
 import { createEmailOtpFactor } from "../factors/email-otp";
 import { fakeFactorCaller } from "../factors/factors.fixture";
@@ -232,7 +232,7 @@ describe("verifyAuthDecoy", () => {
 describe("the decoy against the SQL store", () => {
   /** The decoy's stores with the real SQL `OtpStateStore` over a recording database, and each statement it bound, squashed with its parameter count. */
   function overSql(rows: () => unknown[]): { stores: AuthDecoyStores; statements: () => string[] } {
-    const db = fakeD1(rows, { rowsWritten: () => 1 });
+    const db = createFakeD1(rows, { rowsWritten: () => 1 });
     const state = createOtpStateStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
     return {
       stores: { ...recording(LIVE).stores, state },

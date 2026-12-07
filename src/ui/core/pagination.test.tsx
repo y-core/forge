@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, elementOf, innerOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, findElement, readInnerMarkup, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon } from "./icon";
 import { Pagination } from "./pagination";
@@ -38,19 +38,19 @@ describe("Pagination", () => {
   it("labels the landmark Pagination and stamps no size of its own — each child carries the size that paints it", async () => {
     const html = await render(<Pagination />);
 
-    expect(attrsOf(html)).toEqual({ "aria-label": "Pagination", "data-slot": "pagination" });
+    expect(readAttributes(html)).toEqual({ "aria-label": "Pagination", "data-slot": "pagination" });
     expect(slotsOf(html)).toEqual(["pagination", "pagination-list"]);
   });
 
   it("takes a caller label, so two paginations on one page are told apart by a screen reader", async () => {
-    expect(attrsOf(await render(<Pagination label='Pages' />))).toEqual({ "aria-label": "Pages", "data-slot": "pagination" });
+    expect(readAttributes(await render(<Pagination label='Pages' />))).toEqual({ "aria-label": "Pages", "data-slot": "pagination" });
   });
 });
 
 describe("Pagination.Item", () => {
   it("paints a page link at the small size without being asked, which is the size the list is built for", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Pagination.Item href='/1' size='sm'>
             1
@@ -64,7 +64,7 @@ describe("Pagination.Item", () => {
 
   it("announces the current page in ARIA beside the styling hook, so neither reader depends on the other", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Pagination.Item href='/2' current>
             2
@@ -77,7 +77,7 @@ describe("Pagination.Item", () => {
 
   it("fills the current page with the primary tone and evicts the ghost chrome it conflicts with", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Pagination.Item href='/2' current>
             2
@@ -117,7 +117,7 @@ describe("Pagination.Item", () => {
 
   it("swaps the control height and width for the medium size rather than painting two of them", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Pagination.Item href='/3' size='md'>
             3
@@ -131,7 +131,7 @@ describe("Pagination.Item", () => {
 
   it("takes the large control height on the current page, type step included", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Pagination.Item href='/3' size='lg' current>
             3
@@ -149,7 +149,7 @@ describe("Pagination.Item", () => {
 
   it("lets a caller radius evict the button radius instead of landing beside it", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Pagination.Item href='/3' class='rounded-full'>
             3
@@ -168,10 +168,10 @@ describe("Pagination.Item", () => {
       </Pagination.Item>,
     );
 
-    expect(attrsOf(html, ITEM)).toEqual({ href: "/9", "aria-current": "page", "data-selected": "", "data-slot": "pagination-item" });
-    expect(innerOf(elementOf(html, "a"))).toBe("9");
-    expect(classesOf(html, ITEM)).toEqual(
-      classesOf(
+    expect(readAttributes(html, ITEM)).toEqual({ href: "/9", "aria-current": "page", "data-selected": "", "data-slot": "pagination-item" });
+    expect(readInnerMarkup(findElement(html, "a"))).toBe("9");
+    expect(readClasses(html, ITEM)).toEqual(
+      readClasses(
         await render(
           <Pagination.Item href='/9' current>
             9
@@ -197,8 +197,8 @@ describe("Pagination.Previous and Pagination.Next", () => {
       </Pagination.Previous>,
     );
 
-    expect(attrsOf(html, PREVIOUS)).toEqual({ "data-slot": "pagination-previous", href: "/0" });
-    expect(innerOf(elementOf(html, "a"))).toBe(`${LEFT}Prev<span class="sr-only">Previous page</span>`);
+    expect(readAttributes(html, PREVIOUS)).toEqual({ "data-slot": "pagination-previous", href: "/0" });
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`${LEFT}Prev<span class="sr-only">Previous page</span>`);
   });
 
   it("puts the glyph after the visible text on the next link, the direction it points", async () => {
@@ -208,8 +208,8 @@ describe("Pagination.Previous and Pagination.Next", () => {
       </Pagination.Next>,
     );
 
-    expect(attrsOf(html, NEXT)).toEqual({ "data-slot": "pagination-next", href: "/2" });
-    expect(innerOf(elementOf(html, "a"))).toBe(`Next<span class="sr-only">Next page</span>${RIGHT}`);
+    expect(readAttributes(html, NEXT)).toEqual({ "data-slot": "pagination-next", href: "/2" });
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`Next<span class="sr-only">Next page</span>${RIGHT}`);
   });
 
   it("merges the previous-link chrome onto a single element child under asChild", async () => {
@@ -219,9 +219,9 @@ describe("Pagination.Previous and Pagination.Next", () => {
       </Pagination.Previous>,
     );
 
-    expect(attrsOf(html, PREVIOUS)).toEqual({ href: "/p", "data-slot": "pagination-previous" });
-    expect(classesOf(html, PREVIOUS)).toEqual(
-      classesOf(await render(<Pagination.Previous icon={icon} label='Previous page' href='/p' />), PREVIOUS),
+    expect(readAttributes(html, PREVIOUS)).toEqual({ href: "/p", "data-slot": "pagination-previous" });
+    expect(readClasses(html, PREVIOUS)).toEqual(
+      readClasses(await render(<Pagination.Previous icon={icon} label='Previous page' href='/p' />), PREVIOUS),
     );
   });
 });
@@ -231,8 +231,8 @@ describe("Pagination.Previous and Pagination.Next", () => {
 describe("Pagination.Previous and Pagination.Next — the name is unavoidable", () => {
   it("names an icon-only step link even with no visible text", async () => {
     expect([
-      innerOf(elementOf(await render(<Pagination.Previous icon={icon} label='Previous page' href='/0' />), "a")),
-      innerOf(elementOf(await render(<Pagination.Next icon={icon} label='Next page' href='/2' />), "a")),
+      readInnerMarkup(findElement(await render(<Pagination.Previous icon={icon} label='Previous page' href='/0' />), "a")),
+      readInnerMarkup(findElement(await render(<Pagination.Next icon={icon} label='Next page' href='/2' />), "a")),
     ]).toEqual([`${LEFT}<span class="sr-only">Previous page</span>`, `<span class="sr-only">Next page</span>${RIGHT}`]);
   });
 });
@@ -241,8 +241,8 @@ describe("Pagination.Ellipsis", () => {
   it("hides the glyph and names the gap for a screen reader", async () => {
     const html = await render(<Pagination.Ellipsis />);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "pagination-ellipsis" });
-    expect(attrsOf(html, 'aria-hidden="true"')).toEqual({ "aria-hidden": "true" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "pagination-ellipsis" });
+    expect(readAttributes(html, 'aria-hidden="true"')).toEqual({ "aria-hidden": "true" });
     expect(spansOf(html)).toEqual(["…", "More pages"]);
   });
 
@@ -280,7 +280,7 @@ describe("Pagination — the whole control", () => {
       "pagination-next",
       "icon",
     ]);
-    expect(attrsOf(html, CURRENT)).toEqual({ "data-slot": "pagination-item", "aria-current": "page", "data-selected": "", href: "/2" });
+    expect(readAttributes(html, CURRENT)).toEqual({ "data-slot": "pagination-item", "aria-current": "page", "data-selected": "", href: "/2" });
   });
 
   // The icon is a required prop and used to render only on the non-asChild branch, so an `asChild`
@@ -292,8 +292,8 @@ describe("Pagination — the whole control", () => {
       </Pagination.Previous>,
     );
 
-    expect(attrsOf(html, PREVIOUS)).toEqual({ href: "/p/1", rel: "prev", "data-slot": "pagination-previous" });
-    expect(innerOf(elementOf(html, "a"))).toBe(`${LEFT}Previous<span class="sr-only">Previous page</span>`);
+    expect(readAttributes(html, PREVIOUS)).toEqual({ href: "/p/1", rel: "prev", "data-slot": "pagination-previous" });
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`${LEFT}Previous<span class="sr-only">Previous page</span>`);
   });
 
   it("renders the required icon on an asChild Next, after the child's own children", async () => {
@@ -303,7 +303,7 @@ describe("Pagination — the whole control", () => {
       </Pagination.Next>,
     );
 
-    expect(attrsOf(html, NEXT)).toEqual({ href: "/p/3", rel: "next", "data-slot": "pagination-next" });
-    expect(innerOf(elementOf(html, "a"))).toBe(`<span class="sr-only">Next page</span>Next${RIGHT}`);
+    expect(readAttributes(html, NEXT)).toEqual({ href: "/p/3", rel: "next", "data-slot": "pagination-next" });
+    expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span class="sr-only">Next page</span>Next${RIGHT}`);
   });
 });

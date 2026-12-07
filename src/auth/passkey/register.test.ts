@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import type { AuthChallenge, AuthCredential, AuthCredentialInput, AuthWriteOrigin, ChallengeStore, CredentialStore } from "../types";
 import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyRegistration } from "./passkey.fixture";
@@ -13,7 +13,7 @@ import type { PasskeyRegistrationVerifyOptions } from "./types";
 const RP_ID = "example.com";
 const ORIGIN = "https://example.com";
 const SESSION_ID = "session-1";
-const USER_ID = uuidv7();
+const USER_ID = generateUuidv7();
 const CHALLENGE = base64urlEncode(new Uint8Array(32).fill(9));
 const CREDENTIAL_ID = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11]);
 const CHALLENGE_KEY = `passkey:register:${SESSION_ID}`;
@@ -46,7 +46,7 @@ function fakeChallenges(seed: AuthChallenge | null = { challenge: CHALLENGE, ses
 
 function credentialRow(input: AuthCredentialInput, at: number): AuthCredential {
   return {
-    id: uuidv7(),
+    id: generateUuidv7(),
     userId: input.userId,
     credentialId: input.credentialId,
     publicKey: input.publicKey,
@@ -282,7 +282,7 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
   it("refuses a challenge issued to another session, and one issued to another user", async () => {
     const rows: readonly { seed: AuthChallenge; reason: string }[] = [
       { seed: { challenge: CHALLENGE, sessionId: "other", userId: USER_ID }, reason: "session-mismatch" },
-      { seed: { challenge: CHALLENGE, sessionId: SESSION_ID, userId: uuidv7() }, reason: "subject-mismatch" },
+      { seed: { challenge: CHALLENGE, sessionId: SESSION_ID, userId: generateUuidv7() }, reason: "subject-mismatch" },
       { seed: { challenge: CHALLENGE, sessionId: SESSION_ID }, reason: "subject-mismatch" },
     ];
     for (const row of rows) {

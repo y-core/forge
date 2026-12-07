@@ -32,7 +32,7 @@ answer: catch it, log it, fail closed as a `503` ([`FORGE_ERRORS.md`][fe-5c] §5
 - [`docs/STORAGE_BINDINGS.md`][sb] — the rulings behind every client: D1 (§1), KV (§2), R2 (§3), the resolve/validate lifecycle (§4) and dev
   degradation (§5)
 - [`docs/FORGE_ERRORS.md`][fe] — the `Result` every operation returns, and why resolving a binding throws instead
-- [`docs/TEST_RUNNERS.md`][tr-7b] §7b — `fakeD1`, `fakeKV` and `fakeR2`, the fakes each child README tests against
+- [`docs/TEST_RUNNERS.md`][tr-7b] §7b — `createFakeD1`, `createFakeKV` and `createFakeR2`, the fakes each child README tests against
 - [`src/testing/README.md`][testing-readme] — the test helpers those fakes ship in
 
 [backup-readme]: ./backup/README.md

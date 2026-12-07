@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { compiledCss, mount, paintedHex } from "../../client/browser.fixture";
-import { contrastRatio } from "../../contracts/theme/color";
+import { computeContrastRatio } from "../../contracts/theme/color";
 import { CRITERION } from "../../contracts/theme/contrast-pairs";
-import { APPEARANCES, TONES, toneVariants } from "./tone";
+import { APPEARANCES, TONES, resolveToneClasses } from "./tone";
 import type { Appearance, Tone } from "./tone";
 
 interface Cell {
@@ -16,7 +16,7 @@ interface Cell {
 }
 
 async function paintCells(page: Page, dark: boolean): Promise<Cell[]> {
-  const cells = TONES.flatMap((tone) => APPEARANCES.map((appearance) => ({ tone, appearance, cls: toneVariants({ tone, appearance }) })));
+  const cells = TONES.flatMap((tone) => APPEARANCES.map((appearance) => ({ tone, appearance, cls: resolveToneClasses({ tone, appearance }) })));
   const html = cells.map(({ tone, appearance, cls }) => `<span id="${tone}-${appearance}" class="inline-block border ${cls}">Aa</span>`).join("");
   await mount(page, `<div class="bg-background p-4">${html}</div>`);
   await page.addStyleTag({
@@ -46,7 +46,7 @@ for (const dark of [false, true]) {
   test(`every tone × appearance cell clears the 1.4.3 floor in ${dark ? "dark" : "light"}`, { tag: "@cross-engine" }, async ({ page }) => {
     const floor = CRITERION["1.4.3"].floor;
     const failing = (await paintCells(page, dark))
-      .map((cell) => ({ ...cell, ratio: Number(contrastRatio(cell.fg, cell.bg).toFixed(2)) }))
+      .map((cell) => ({ ...cell, ratio: Number(computeContrastRatio(cell.fg, cell.bg).toFixed(2)) }))
       .filter((cell) => cell.ratio < floor)
       .map((cell) => `${cell.tone}/${cell.appearance} ${cell.fg} on ${cell.bg} = ${cell.ratio}`);
     expect(failing).toEqual([]);

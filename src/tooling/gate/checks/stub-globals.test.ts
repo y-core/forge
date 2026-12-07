@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { gateFixtureRoot } from "./gate.fixture";
-import { checkStubGlobals, declaredStubGlobals, findStubGlobalReferences } from "./stub-globals";
+import { checkStubGlobals, findDeclaredStubGlobals, findStubGlobalReferences } from "./stub-globals";
 
 const roots: string[] = [];
 
@@ -24,14 +24,14 @@ declare module "node:path" { export function join(...paths: string[]): string; i
 
 const config = (root: string) => ({ root, stubs: [".types"], shared: ["process"], sources: ["src"] });
 
-describe("declaredStubGlobals", () => {
+describe("findDeclaredStubGlobals", () => {
   it("reads the global declarations and none of a module block's members", () => {
-    expect(declaredStubGlobals(STUB)).toEqual(["NodeStdioStream", "process"]);
+    expect(findDeclaredStubGlobals(STUB)).toEqual(["NodeStdioStream", "process"]);
   });
 
   it("reads a module-form file's `declare global` block, and none of its module-scoped declarations", () => {
     const source = `export {};\ninterface Local {}\ndeclare global { interface Leak { a: 1 } var leaked: string; }`;
-    expect(declaredStubGlobals(source)).toEqual(["Leak", "leaked"]);
+    expect(findDeclaredStubGlobals(source)).toEqual(["Leak", "leaked"]);
   });
 });
 

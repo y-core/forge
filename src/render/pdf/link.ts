@@ -1,10 +1,10 @@
 import { pdfContainer, Stack } from "./components";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { LinkProps, PdfElement } from "./types";
 
 /** Takes a reader somewhere when they activate the run it wraps, and says so to the structure tree. @public */
 export function Link(props: LinkProps): PdfElement {
-  const children = toPdfElements(props.children);
+  const children = convertToPdfElements(props.children);
   const inner = Stack({ children });
   return {
     ...pdfContainer(children),

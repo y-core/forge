@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { parseImports, publishedSubpaths, resolveSpecifier } from "./namespace-graph-parse";
 import { importTargets, readPackageImports } from "./package-imports";
@@ -22,7 +22,7 @@ function isClientOwned(file: string, clientDirs: readonly string[]): boolean {
 }
 
 /** Why `file` may not import from the client directory, or `null` when it may. @public */
-export function boundaryViolation(file: string, config: Pick<SsrBoundaryCheckConfig, "clientDirs" | "entryPoints">): string | null {
+export function explainBoundaryViolation(file: string, config: Pick<SsrBoundaryCheckConfig, "clientDirs" | "entryPoints">): string | null {
   const base = file.slice(file.lastIndexOf("/") + 1);
   if (isClientOwned(file, config.clientDirs)) return null;
   // A `.tsx` file renders markup, so it runs in the Worker by definition — no entry-point exemption
@@ -33,7 +33,7 @@ export function boundaryViolation(file: string, config: Pick<SsrBoundaryCheckCon
 }
 
 /** Every published subpath that reaches the browser runtime, as a consumer would spell it. @public */
-export function clientSubpaths(config: SsrBoundaryConfig): Map<string, string> {
+export function listClientSubpaths(config: SsrBoundaryConfig): Map<string, string> {
   return new Map(
     [...publishedSubpaths(config.packageName, config.exports)].filter(
       ([, target]) => isClientOwned(target, config.clientDirs) || config.entryPoints.includes(target.slice(target.lastIndexOf("/") + 1)),
@@ -49,10 +49,10 @@ export function validateSsrBoundary(
   imports: PackageImports = {},
   aliases: TsconfigPaths = NO_PATH_ALIASES,
 ): Finding[] {
-  const reason = boundaryViolation(file, config);
+  const reason = explainBoundaryViolation(file, config);
   if (reason === null) return [];
 
-  const published = clientSubpaths(config);
+  const published = listClientSubpaths(config);
   const crossings = parseImports(source).flatMap((ref) => {
     // Type-only imports are erased at emit, so they cannot drag browser code into a Worker bundle.
     if (ref.kind === "type") return [];
@@ -68,20 +68,20 @@ export function validateSsrBoundary(
   });
 
   if (crossings.length === 0) return [];
-  return [fail("SSR boundary crossed", { file, detail: [reason, ...crossings] })];
+  return [createFailure("SSR boundary crossed", { file, detail: [reason, ...crossings] })];
 }
 
 /** Walks the configured sources and reports every file that imports the browser runtime it may not. @public */
 export function checkSsrBoundary(config: SsrBoundaryCheckConfig): CheckResult {
   const files = config.sources.flatMap((dir) => collectFiles(config.root, dir, SCANNED));
-  if (files.length === 0) return scannedNothing(`\`${config.sources.join("`, `")}\` matched no source`, "ssr-boundary");
+  if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no source`, "ssr-boundary");
   const unresolved = unresolvedSourceEntries(config.root, config.sources);
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const aliases = readTsconfigPaths(config.root);
   if (!aliases.ok)
     return checkResult(
-      [fail(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may reach the browser runtime unseen"] })],
+      [createFailure(aliases.error, { file: "tsconfig.json", detail: ["an alias the gate cannot read may reach the browser runtime unseen"] })],
       "",
     );
 

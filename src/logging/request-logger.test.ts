@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Forge } from "../app/forge-app";
 import { RequestContext } from "../context/types";
 import type { KVNamespace } from "../storage/kv/types";
-import { collectExecutionContext, mockExecutionContext } from "../testing/context";
+import { collectExecutionContext, createMockExecutionContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { createConsoleChannel, withLevels } from "./channels";
 import { createKvLogChannel } from "./kv-channel";
@@ -284,7 +284,7 @@ describe("createRequestLogger — per-request summary record", () => {
       throw new Error("handler exploded");
     });
 
-    const res = await app.fetch(new Request("http://localhost/boom", { signal: AbortSignal.abort() }), {}, mockExecutionContext());
+    const res = await app.fetch(new Request("http://localhost/boom", { signal: AbortSignal.abort() }), {}, createMockExecutionContext());
 
     expect(res.status).toBe(499);
     expect(records).toStrictEqual([]);

@@ -47,11 +47,11 @@ function groupMarkup(type: "single" | "multiple", pressed: number[] = []): Promi
 /** An eager scope whose whole setup is `bindControls`, then start the runtime. */
 async function install(page: Page, initial: unknown): Promise<void> {
   await page.evaluate((seed) => {
-    const signals = window.forgeSignals.signalRecord({ choice: seed });
+    const signals = window.forgeSignals.createSignalRecord({ choice: seed });
     window.demoSignals = signals;
     window.forgeResume.registerScope("demo", { eager: true, setup: ({ root }) => window.forgeBind.bindControls(root, signals) });
     window.forgeResume.resume();
-    window.forgeSignal.effect(() => {
+    window.forgeSignal.createEffect(() => {
       window.lastValue = signals.choice.value;
     });
   }, initial);
@@ -245,7 +245,7 @@ test.describe("bindControls, on a button group — scoping", () => {
     );
     await mount(page, two, EXPOSE);
     await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: "a1", other: "b1" });
+      const signals = window.forgeSignals.createSignalRecord({ choice: "a1", other: "b1" });
       window.forgeResume.registerScope("demo", { eager: true, setup: ({ root }) => window.forgeBind.bindControls(root, signals) });
       window.forgeResume.resume();
     });
@@ -364,7 +364,7 @@ test.describe("bindControls — realm and shadow safety", () => {
       item.dataset.value = "gamma";
       root.append(item);
 
-      const signals = window.forgeSignals.signalRecord({ choice: "alpha" });
+      const signals = window.forgeSignals.createSignalRecord({ choice: "alpha" });
       window.forgeBind.bindControls(root, signals);
       item.click();
 
@@ -377,7 +377,7 @@ test.describe("bindControls — realm and shadow safety", () => {
 
 test.describe("bindControls — controls whose value setter is not a plain string", () => {
   // The `value` setter on a file input throws `InvalidStateError` for anything but `""`, and
-  // `effect` rethrows on its first run, which would leave every sibling control unbound.
+  // `createEffect` rethrows on its first run, which would leave every sibling control unbound.
   test("binds the siblings of a file input rather than aborting the whole scope", async ({ page }) => {
     await mount(
       page,
@@ -386,7 +386,7 @@ test.describe("bindControls — controls whose value setter is not a plain strin
     );
 
     const bound = await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: "alpha", upload: "" });
+      const signals = window.forgeSignals.createSignalRecord({ choice: "alpha", upload: "" });
       const root = document.querySelector("[data-scope]") as HTMLElement;
       try {
         window.forgeBind.bindControls(root, signals);
@@ -409,7 +409,7 @@ test.describe("bindControls — controls whose value setter is not a plain strin
     await mount(page, `<div data-scope="demo"><select id="pick" multiple data-field="choice">${options}</select></div>`, EXPOSE);
 
     const selected = await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: ["a"] as string[] });
+      const signals = window.forgeSignals.createSignalRecord({ choice: ["a"] as string[] });
       window.forgeBind.bindControls(document.querySelector("[data-scope]") as HTMLElement, signals);
       signals.choice.value = ["b", "c"];
       const pick = document.querySelector<HTMLSelectElement>("#pick");
@@ -424,7 +424,7 @@ test.describe("bindControls — controls whose value setter is not a plain strin
     await mount(page, `<div data-scope="demo"><select id="pick" multiple data-field="choice">${options}</select></div>`, EXPOSE);
 
     const read = await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: ["a"] as string[] });
+      const signals = window.forgeSignals.createSignalRecord({ choice: ["a"] as string[] });
       window.forgeBind.bindControls(document.querySelector("[data-scope]") as HTMLElement, signals);
       const pick = document.querySelector<HTMLSelectElement>("#pick");
       if (!pick) return null;
@@ -440,7 +440,7 @@ test.describe("bindControls — controls whose value setter is not a plain strin
     await mount(page, `<div data-scope="demo"><input id="qty" type="number" value="3" data-field="choice"></div>`, EXPOSE);
 
     const after = await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ choice: 3 });
+      const signals = window.forgeSignals.createSignalRecord({ choice: 3 });
       window.forgeBind.bindControls(document.querySelector("[data-scope]") as HTMLElement, signals);
       const qty = document.querySelector<HTMLInputElement>("#qty");
       if (!qty) return null;
@@ -503,7 +503,7 @@ test.describe("bindControls — the signal is the state and the DOM is a paint o
 /** Binds the `demo` scope's `name` field directly, keeping the signal on `window` for {@link nameAgreement}. */
 function bindName(page: Page): Promise<void> {
   return page.evaluate(() => {
-    window.nameSignals = window.forgeSignals.signalRecord({ name: "ada" });
+    window.nameSignals = window.forgeSignals.createSignalRecord({ name: "ada" });
     window.forgeBind.bindControls(document.querySelector("[data-scope='demo']") as HTMLElement, window.nameSignals);
   });
 }
@@ -518,7 +518,7 @@ test.describe("bindControls — the bound Slider's readout", () => {
     await mount(page, html, EXPOSE);
 
     const painted = await page.evaluate(() => {
-      const signals = window.forgeSignals.signalRecord({ fov: 60 });
+      const signals = window.forgeSignals.createSignalRecord({ fov: 60 });
       window.forgeBind.bindControls(document.querySelector("[data-scope='demo']") as HTMLElement, signals);
       signals.fov.value = 90;
       return {
@@ -534,7 +534,10 @@ test.describe("bindControls — the bound Slider's readout", () => {
     const html = await render(Resumable({ name: "demo", children: Slider({ bind: "fov", min: 1, max: 120, value: 60, output: true }) }));
     await mount(page, html, EXPOSE);
     await page.evaluate(() => {
-      window.forgeBind.bindControls(document.querySelector("[data-scope='demo']") as HTMLElement, window.forgeSignals.signalRecord({ fov: 60 }));
+      window.forgeBind.bindControls(
+        document.querySelector("[data-scope='demo']") as HTMLElement,
+        window.forgeSignals.createSignalRecord({ fov: 60 }),
+      );
     });
 
     await page.fill("[data-slot~='slider']", "90");
@@ -593,7 +596,7 @@ test.describe("bindControls — events that stay inside a shadow root", () => {
       const shadow = document.querySelector("#host")?.attachShadow({ mode: "open" });
       if (!shadow) return null;
       shadow.innerHTML = `<input id="on" type="checkbox" data-field="on">`;
-      const signals = window.forgeSignals.signalRecord({ on: false });
+      const signals = window.forgeSignals.createSignalRecord({ on: false });
       window.forgeBind.bindControls(document.querySelector("[data-scope='demo']") as HTMLElement, signals);
       const box = shadow.querySelector<HTMLInputElement>("#on");
       if (!box) return null;
@@ -611,7 +614,7 @@ test.describe("bindControls — events that stay inside a shadow root", () => {
       const shadow = document.querySelector("#host")?.attachShadow({ mode: "open" });
       if (!shadow) return;
       shadow.innerHTML = `<form id="f"><input id="name" value="ada" data-field="name"></form>`;
-      window.nameSignals = window.forgeSignals.signalRecord({ name: "ada" });
+      window.nameSignals = window.forgeSignals.createSignalRecord({ name: "ada" });
       window.forgeBind.bindControls(document.querySelector("[data-scope='demo']") as HTMLElement, window.nameSignals);
       const input = shadow.querySelector<HTMLInputElement>("#name");
       if (!input) return;

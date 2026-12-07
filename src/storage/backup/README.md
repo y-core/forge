@@ -44,12 +44,12 @@ backup.
 
 ## Alerting on a stale backup
 
-`latestD1Backup` answers the newest complete dump, or `null` when there is none, so a health check compares its `takenAt` with the schedule:
+`findLatestD1Backup` answers the newest complete dump, or `null` when there is none, so a health check compares its `takenAt` with the schedule:
 
 ```ts
-import { latestD1Backup } from "@y-core/forge/storage/backup";
+import { findLatestD1Backup } from "@y-core/forge/storage/backup";
 
-const latest = await latestD1Backup(c.env.BACKUPS, { databaseId: c.env.D1_DATABASE_ID });
+const latest = await findLatestD1Backup(c.env.BACKUPS, { databaseId: c.env.D1_DATABASE_ID });
 const stale = latest === null || Date.now() - Date.parse(latest.takenAt) > 26 * 60 * 60 * 1000;
 ```
 

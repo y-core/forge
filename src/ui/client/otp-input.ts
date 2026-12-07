@@ -1,5 +1,5 @@
 import { OTP_LENGTH_ATTR } from "../contracts/otp-input-contract";
-import { ownerDocument } from "./dom";
+import { readOwnerDocument } from "./dom";
 
 const NON_DIGITS = /\D/g;
 
@@ -35,7 +35,7 @@ export function mountOtpInput(root: HTMLElement): () => void {
     const next = normaliseOtpEntry(input.value, input.selectionStart ?? input.value.length, length);
     if (next.value === input.value) return;
     input.value = next.value;
-    if (ownerDocument(root).activeElement === input) input.setSelectionRange(next.caret, next.caret);
+    if (readOwnerDocument(root).activeElement === input) input.setSelectionRange(next.caret, next.caret);
   };
 
   input.addEventListener(

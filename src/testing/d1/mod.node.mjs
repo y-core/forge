@@ -308,19 +308,19 @@ async function explainPlan(d1, query, params = []) {
   return res.results.map(({ id, parent, detail }) => ({ id, parent, detail }));
 }
 var quoted = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function usesIndex(plan, index) {
+function hasIndexLookup(plan, index) {
   const pattern = new RegExp(`\\bUSING (?:COVERING )?INDEX ${quoted(index)}(?:\\s|$)`);
   return plan.some((step) => pattern.test(step.detail));
 }
-function scansTable(plan, name) {
+function hasTableScan(plan, name) {
   const pattern = new RegExp(`^SCAN ${quoted(name)}$`);
   return plan.some((step) => pattern.test(step.detail));
 }
 export {
   explainPlan,
+  hasIndexLookup,
+  hasTableScan,
   openPlatformD1,
   openTestD1,
-  scansTable,
-  testD1Config,
-  usesIndex
+  testD1Config
 };

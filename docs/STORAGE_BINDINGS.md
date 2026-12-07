@@ -24,7 +24,7 @@ audience: consumer
 - §1b `sql` tagged template for queries: the only injection-safe query form
 - §1c resolveD1Client — from the request context: binding selector at request time
 - §1d validateD1Binding — binding validation middleware: first-request shape check
-- §1e uuidv7 — time-ordered primary keys: the monotonic counter, the frozen Workers clock, and the TEXT-versus-BLOB trade
+- §1e generateUuidv7 — time-ordered primary keys: the monotonic counter, the frozen Workers clock, and the TEXT-versus-BLOB trade
 - §1f `checkSchemaHealth` compares the stored fingerprint: detect and report, never heal
 - §1g Transactions — batch() is the boundary: one batch, one transaction; children go by cascade; the zero-rows trap and `requireRowsWritten()`
 - §1h D1's limits and long lists: what the client refuses before sending, binding a long list as one parameter, and keeping a bulk write
@@ -107,9 +107,10 @@ console, at the same floor.
 
 `validateD1Binding` is D1's binding check; §4 owns the rule and the registration every storage namespace shares.
 
-### 1e. uuidv7 — time-ordered primary keys
+### 1e. generateUuidv7 — time-ordered primary keys
 
-`uuidv7()` mints a row id sortable by creation time, so inserts append to the primary-key B-tree's right edge and `ORDER BY id` is a free cursor.
+`generateUuidv7()` mints a row id sortable by creation time, so inserts append to the primary-key B-tree's right edge and `ORDER BY id` is a free
+cursor.
 
 **The 12-bit `rand_a` field carries a monotonic counter, not randomness** (RFC 9562 Method 1, Section 6.2), and on Workers that is load-bearing
 rather than an optimization. `Date.now()` does not advance during synchronous execution — it is frozen at the time of the last I/O as a
@@ -124,9 +125,9 @@ clock-injected state calls `createUuidv7` instead.
 **A UUIDv7 is not a secret.** It discloses its creation time and its mint rate by construction. It is a primary key, never a session token or an
 unguessable URL component.
 
-**`TEXT` is the default; `BLOB` is a per-table density trade.** `uuidv7Bytes()` mints the same value as its raw 16 octets, most-significant first,
-which is the order SQLite's `memcmp` sorts a `BLOB` by — so ordering is identical either way. Storing 16 octets in place of 36 characters saves
-roughly a quarter of the combined table-and-index footprint, and costs readable output in every console query, log line, `wrangler d1 execute`
+**`TEXT` is the default; `BLOB` is a per-table density trade.** `generateUuidv7Bytes()` mints the same value as its raw 16 octets, most-significant
+first, which is the order SQLite's `memcmp` sorts a `BLOB` by — so ordering is identical either way. Storing 16 octets in place of 36 characters
+saves roughly a quarter of the combined table-and-index footprint, and costs readable output in every console query, log line, `wrangler d1 execute`
 result and `json_object()` projection. Take it on tables you do not hand-query, not as a schema-wide default. Both forms come from **one shared
 generator**, so an application mixing them still gets a single global ordering.
 
@@ -203,8 +204,8 @@ would name the same thing twice.
 never executes it, so the caller decides what is atomic. `remove` in `src/auth/stores/factors.ts` is the shipped form: its own delete, batched with
 the security-event, session-revocation and recovery-code fragments that other stores return.
 
-**Pre-generate ids with `uuidv7()` (§1e).** Every statement in a batch is prepared before any runs, so a child row cannot wait on the parent's
-`last_row_id`; a key minted in the Worker is bound into both.
+**Pre-generate ids with `generateUuidv7()` (§1e).** Every statement in a batch is prepared before any runs, so a child row cannot wait on the
+parent's `last_row_id`; a key minted in the Worker is bound into both.
 
 **Invariants live in the schema.** `CHECK`, `NOT NULL`, `UNIQUE` and a foreign key are evaluated inside the transaction, and a violation is what
 aborts the batch. valibot validates the input and words the error for the caller; it never stands in for a constraint.
@@ -310,7 +311,7 @@ table are capped so the whole run stays under the free plan's 50 queries.
 `createKVStore` wraps a raw `KVNamespace`; `KVStoreOptions` holds its options.
 
 <!-- rule:forge-kv-codec-explicit --> Select the codec that matches the format already stored in the namespace, or the format you intend to write:
-the `jsonCodec()` fallback is a default for the common case and never a reading of what the namespace already holds.
+the `createJsonCodec()` fallback is a default for the common case and never a reading of what the namespace already holds.
 
 ### 2c. `KVStore` operations and TTL limits
 
@@ -390,8 +391,8 @@ name — and quotes and backslashes are emitted as quoted-pairs, so a crafted ob
 character shall never reach the `filename=` parameter: `Headers.set` throws on it, turning a legitimate download into a 500.
 
 **The bound method is deliberately not the same.** `store.serveObject(c.request, key, options?)` returns `Promise<Result<Response>>`, through the
-same `result()` wrapper as the store's other operations — the caller maps the failure to HTTP and logs it. The free function keeps returning a
-bare `Response`, because a `404` or a `416` is a _rendered failure_, not an absent value.
+same `captureResult()` wrapper as the store's other operations — the caller maps the failure to HTTP and logs it. The free function keeps returning
+a bare `Response`, because a `404` or a `416` is a _rendered failure_, not an absent value.
 
 What that settles:
 
@@ -472,8 +473,8 @@ its first request (`src/app/forge-app.ts`).
 For arbitrary non-storage env fields, `validateBindings(schema)` builds a `Middleware` from any valibot schema — the storage helpers are thin
 wrappers over it. Its canonical home is `@y-core/forge/context`.
 
-**`bindingSchema(name, methods, label, { optional })` declares one binding; `bindingSetSchema(specs)` declares several in one pass.** Both build
-from the same entry, so the two forms cannot diverge, and an app validates its whole env with one middleware rather than one per binding.
+**`createBindingSchema(name, methods, label, { optional })` declares one binding; `createBindingSetSchema(specs)` declares several in one pass.**
+Both build from the same entry, so the two forms cannot diverge, and an app validates its whole env with one middleware rather than one per binding.
 
 **`optional: true` means an absent binding passes and a present one of the wrong shape still fails.** It relaxes presence, never shape (§4a) — the
 schema-side statement of what `createRateLimiter` under `forge cf dev` and the optional resolvers already do at runtime (§5a). A security-critical

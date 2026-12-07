@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parseDialect } from "./dialect.fixture";
 import type { MarkdownNode, MarkdownParagraph, WalkNode } from "./types";
-import { markdownChildren, walkMarkdown, walkTree } from "./walk";
+import { readMarkdownChildren, walkMarkdown, walkTree } from "./walk";
 
 interface Named extends WalkNode {
   type: string;
@@ -147,14 +147,14 @@ describe("walkMarkdown", () => {
   });
 });
 
-describe("markdownChildren", () => {
+describe("readMarkdownChildren", () => {
   test("treats an image's description as its alt text, not as children", () => {
     const [unit] = parseDialect("![a *b*](u)").units;
     const image = unit?.node.type === "paragraph" ? unit.node.children[0] : undefined;
-    expect(image === undefined ? null : markdownChildren(image)).toEqual([]);
+    expect(image === undefined ? null : readMarkdownChildren(image)).toEqual([]);
   });
 
   test("answers no children for a leaf", () => {
-    expect(markdownChildren({ type: "text", value: "x", start: 0, end: 1 })).toEqual([]);
+    expect(readMarkdownChildren({ type: "text", value: "x", start: 0, end: 1 })).toEqual([]);
   });
 });

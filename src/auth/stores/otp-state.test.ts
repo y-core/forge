@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
-import { uuidToBytes, uuidv7 } from "../../storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
-import { fakeD1 } from "../../testing/fakes";
+import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import type { OtpState, OtpStateStore } from "../types";
@@ -13,8 +13,8 @@ import { openAuthSqlite } from "./otp-state.fixture";
 import type { AuthSqlite } from "./otp-state.fixture";
 import type { OtpStateRow } from "./types";
 
-const USER_ID = uuidv7();
-const OTHER_ID = uuidv7();
+const USER_ID = generateUuidv7();
+const OTHER_ID = generateUuidv7();
 const NOW = 1_700_000_000_000;
 const TTL_MS = 600_000;
 const COOLDOWN_MS = 60_000;
@@ -28,10 +28,10 @@ const JOINED = "FROM auth_otp_state JOIN auth_otp_budget ON auth_otp_budget.user
 const STATE: OtpState = { token: "c2VhbGVk", attempts: 0, issuedAt: NOW, expiresAt: NOW + TTL_MS };
 const ROW: OtpStateRow = { token: STATE.token, attempts: 1, issued_at: STATE.issuedAt, expires_at: STATE.expiresAt };
 
-type FakeDb = ReturnType<typeof fakeD1>;
+type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
-  const db = fakeD1(rows, options);
+  const db = createFakeD1(rows, options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
 }
 
@@ -51,7 +51,7 @@ describe("createOtpStateStore — issuing", () => {
       "INSERT INTO auth_otp_state (user_id, binding, token, issued_at, expires_at) SELECT ?, ?, ?, ?, ? WHERE changes() > 0 " +
         "ON CONFLICT (user_id, binding) DO UPDATE SET token = excluded.token, issued_at = excluded.issued_at, expires_at = excluded.expires_at",
     ]);
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     expect(db.calls.map((call) => call.params)).toEqual([
       [key, NOW],
       [key, NOW, key, BINDING, MAX_PENDING, NOW - COOLDOWN_MS],
@@ -80,7 +80,7 @@ describe("createOtpStateStore — spending a guess", () => {
       `SELECT ${SELECTED} ${JOINED} WHERE auth_otp_state.user_id = ? AND auth_otp_state.binding = ? ` +
         "AND auth_otp_state.expires_at > ? AND changes() > 0",
     ]);
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     const lapsed = NOW - WINDOW_MS;
     expect(db.calls.map((call) => call.params)).toEqual([
       [lapsed, lapsed, NOW, key, lapsed, 3, key, BINDING, NOW],
@@ -99,7 +99,7 @@ describe("createOtpStateStore — spending a guess", () => {
     expect(normalized(db.calls[0]?.sql)).toBe(
       `SELECT ${SELECTED} ${JOINED} WHERE auth_otp_state.user_id = ? AND auth_otp_state.binding = ? AND auth_otp_state.expires_at > ? LIMIT 1`,
     );
-    expect(db.calls[0]?.params).toEqual([uuidToBytes(USER_ID), BINDING, NOW]);
+    expect(db.calls[0]?.params).toEqual([convertUuidToBytes(USER_ID), BINDING, NOW]);
   });
 
   it("reads the live code without spending a guess", async () => {
@@ -115,7 +115,7 @@ describe("createOtpStateStore — spending a guess", () => {
       "DELETE FROM auth_otp_state WHERE user_id = ?",
       "DELETE FROM auth_otp_budget WHERE user_id = ?",
     ]);
-    expect(db.calls.map((call) => call.params)).toEqual([[uuidToBytes(OTHER_ID)], [uuidToBytes(OTHER_ID)]]);
+    expect(db.calls.map((call) => call.params)).toEqual([[convertUuidToBytes(OTHER_ID)], [convertUuidToBytes(OTHER_ID)]]);
   });
 });
 
@@ -130,7 +130,7 @@ describe("createOtpStateStore — discarding one named code", () => {
         "AND last_issued_at = (SELECT issued_at FROM auth_otp_state WHERE user_id = ? AND token = ?)",
       "DELETE FROM auth_otp_state WHERE user_id = ? AND token = ?",
     ]);
-    const key = uuidToBytes(USER_ID);
+    const key = convertUuidToBytes(USER_ID);
     expect(db.calls.map((call) => call.params)).toEqual([
       [key, key, STATE.token],
       [key, STATE.token],
@@ -326,7 +326,7 @@ describe("createOtpStateStore — against SQLite", () => {
     }
     const unbound = await sqlite.d1.binding
       .prepare("INSERT INTO auth_otp_state (user_id, token, issued_at, expires_at) VALUES (?, 'otp', 1, 2)")
-      .bind(uuidToBytes(USER_ID))
+      .bind(convertUuidToBytes(USER_ID))
       .run()
       .then(
         () => "written",

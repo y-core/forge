@@ -17,11 +17,11 @@ export {
   MAX_PDF_IMAGE_BYTES,
   MAX_PDF_IMAGE_PIXELS,
 } from "./limits";
-export { PDF_PAGE_SIZES, pdfContentBox, resolvePdfPage } from "./page";
+export { PDF_PAGE_SIZES, computePdfContentBox, resolvePdfPage } from "./page";
 export { PDF_INK_NAMES, createPdfPalette } from "./palette";
 export { describePdfLayout, formatPdfLayout } from "./layout";
 export { createPdfRenderer } from "./renderer";
-export { toPdfElements } from "./tree";
+export { convertToPdfElements } from "./tree";
 export type {
   BoxProps,
   DividerProps,

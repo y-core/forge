@@ -7,13 +7,13 @@ import {
   isAsciiPunctuation,
   isUnicodePunctuation,
   isUnicodeWhitespace,
-  lineAtOffset,
+  findLineAtOffset,
   normalizeLabel,
 } from "./source";
 
 const ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
-describe("createLineIndex and lineAtOffset", () => {
+describe("createLineIndex and findLineAtOffset", () => {
   test("start a line after each of \\n, \\r\\n and a lone \\r", () => {
     expect([...createLineIndex("a\nb\r\nc\rd")]).toEqual([0, 2, 5, 7]);
   });
@@ -25,7 +25,7 @@ describe("createLineIndex and lineAtOffset", () => {
 
   test("place each offset on its 1-based line, a line ending on the line it ends", () => {
     const starts = createLineIndex("ab\ncd\r\n\nef");
-    expect([0, 1, 2, 3, 5, 6, 7, 8, 9].map((offset) => lineAtOffset(starts, offset))).toEqual([1, 1, 1, 2, 2, 2, 3, 4, 4]);
+    expect([0, 1, 2, 3, 5, 6, 7, 8, 9].map((offset) => findLineAtOffset(starts, offset))).toEqual([1, 1, 1, 2, 2, 2, 3, 4, 4]);
   });
 });
 

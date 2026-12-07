@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { resolve } from "node:path";
 
-import { changelogSectionDigest, parseChangelog } from "../gate/changelog";
+import { deriveChangelogSectionDigest, parseChangelog } from "../gate/changelog";
 import { ReleaseError } from "./types";
 
 /** Reads the `version` field from `package.json` in `cwd`, throwing a {@link ReleaseError} if it is missing or unreadable. */
@@ -64,7 +64,7 @@ export function writeChangelog(cwd: string, file: string, source: string): void 
 export function changelogSectionsSource(source: string): string {
   const parsed = parseChangelog(source);
   if (!parsed.ok) throw new ReleaseError("changelog-malformed", `Cannot record section digests:\n  ${parsed.error.join("\n  ")}`);
-  const sections = Object.fromEntries(parsed.data.versions.map((heading) => [heading.version, changelogSectionDigest(heading.body)]));
+  const sections = Object.fromEntries(parsed.data.versions.map((heading) => [heading.version, deriveChangelogSectionDigest(heading.body)]));
   return `${JSON.stringify(sections, null, 2)}\n`;
 }
 

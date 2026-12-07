@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { gateFixtureRoot } from "./gate.fixture";
-import { boundaryViolation, checkSsrBoundary, clientSubpaths, validateSsrBoundary } from "./ssr-boundary";
+import { explainBoundaryViolation, checkSsrBoundary, listClientSubpaths, validateSsrBoundary } from "./ssr-boundary";
 import type { PackageImports, TsconfigPaths } from "./types";
 
 const CONFIG = { clientDirs: ["src/ui/client", "src/auth/client"], entryPoints: ["client.ts"] } as const;
@@ -18,27 +18,27 @@ const EXPORTS = {
 
 const violations = (file: string, source: string) => validateSsrBoundary(file, source, CONFIG);
 
-describe("boundaryViolation", () => {
+describe("explainBoundaryViolation", () => {
   it("clears a file inside the client directory, which owns the runtime", () => {
-    expect(boundaryViolation("src/ui/client/signal.ts", CONFIG)).toBe(null);
-    expect(boundaryViolation("src/ui/client/nested/deep.ts", CONFIG)).toBe(null);
+    expect(explainBoundaryViolation("src/ui/client/signal.ts", CONFIG)).toBe(null);
+    expect(explainBoundaryViolation("src/ui/client/nested/deep.ts", CONFIG)).toBe(null);
   });
 
   it("clears a registration entry point, which exists to pull the runtime in", () => {
-    expect(boundaryViolation("src/ui/core/client.ts", CONFIG)).toBe(null);
-    expect(boundaryViolation("src/ui/chrome/client.ts", CONFIG)).toBe(null);
+    expect(explainBoundaryViolation("src/ui/core/client.ts", CONFIG)).toBe(null);
+    expect(explainBoundaryViolation("src/ui/chrome/client.ts", CONFIG)).toBe(null);
   });
 
   it("refuses a .tsx entry point too: rendering markup means running in the Worker", () => {
-    expect(boundaryViolation("src/ui/core/client.tsx", CONFIG)).toContain("renders on the server");
+    expect(explainBoundaryViolation("src/ui/core/client.tsx", CONFIG)).toContain("renders on the server");
   });
 
   it("refuses an ordinary module outside the client directory", () => {
-    expect(boundaryViolation("src/ui/core/utils/cn.ts", CONFIG)).toContain("only `client.ts`");
+    expect(explainBoundaryViolation("src/ui/core/utils/cn.ts", CONFIG)).toContain("only `client.ts`");
   });
 
   it("does not mistake a sibling directory with the same prefix for the client one", () => {
-    expect(boundaryViolation("src/ui/client-helpers/thing.ts", CONFIG)).toContain("only `client.ts`");
+    expect(explainBoundaryViolation("src/ui/client-helpers/thing.ts", CONFIG)).toContain("only `client.ts`");
   });
 });
 
@@ -56,7 +56,7 @@ describe("validateSsrBoundary", () => {
 
   it("passes a component that imports only contracts and siblings", () => {
     expect(
-      violations("src/ui/core/button.tsx", 'import { cn } from "./utils/cn";\nimport { stateAttrs } from "../contracts/state-attrs";\n'),
+      violations("src/ui/core/button.tsx", 'import { cn } from "./utils/cn";\nimport { createStateAttrs } from "../contracts/state-attrs";\n'),
     ).toEqual([]);
   });
 
@@ -118,7 +118,7 @@ describe("validateSsrBoundary — a `#` specifier through the `imports` map", ()
 
   it("reports a component reaching a client-owned target through a `#` specifier", () => {
     expect(judge('import { signal } from "#client/signal";\n', { "#client/*": "./src/ui/client/*.ts" })).toEqual([
-      fail("SSR boundary crossed", {
+      createFailure("SSR boundary crossed", {
         file: "src/ui/core/button.tsx",
         detail: ["a `.tsx` file renders on the server, so it may never import the browser runtime", "line 1: `#client/signal`"],
       }),
@@ -150,9 +150,9 @@ describe("validateSsrBoundary — a `#` specifier through the `imports` map", ()
   });
 });
 
-describe("clientSubpaths", () => {
+describe("listClientSubpaths", () => {
   it("collects a subpath inside a client directory and one whose target is a registration entry point", () => {
-    const found = clientSubpaths({ ...CONFIG, packageName: "@y-core/forge", exports: EXPORTS });
+    const found = listClientSubpaths({ ...CONFIG, packageName: "@y-core/forge", exports: EXPORTS });
 
     expect(found.get("@y-core/forge/ui/client")).toBe("src/ui/client/mod.ts");
     expect(found.get("@y-core/forge/ui/core/client")).toBe("src/ui/core/client.ts");
@@ -160,7 +160,7 @@ describe("clientSubpaths", () => {
   });
 
   it("collects nothing when the manifest was not supplied, which is what keeps the rule opt-in", () => {
-    expect(clientSubpaths(CONFIG).size).toBe(0);
+    expect(listClientSubpaths(CONFIG).size).toBe(0);
   });
 });
 
@@ -191,7 +191,9 @@ describe("checkSsrBoundary() — the walk and its vacuity refusal", () => {
     const result = checkSsrBoundary(config(fixtureRoot({ "README.md": "# forge\n" })));
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src/ui` matched no source — refusing to report a green ssr-boundary gate that scanned nothing")]);
+    expect(result.findings).toEqual([
+      createFailure("`src/ui` matched no source — refusing to report a green ssr-boundary gate that scanned nothing"),
+    ]);
     expect(result.summary).toBe("");
   });
 
@@ -277,7 +279,7 @@ describe("validateSsrBoundary — a tsconfig `paths` alias", () => {
 
   it("reports a component reaching the browser runtime through an alias exactly as through its relative form", () => {
     const finding = (specifier: string) =>
-      fail("SSR boundary crossed", {
+      createFailure("SSR boundary crossed", {
         file: "src/ui/core/button.tsx",
         detail: ["a `.tsx` file renders on the server, so it may never import the browser runtime", `line 1: \`${specifier}\``],
       });
@@ -290,7 +292,7 @@ describe("validateSsrBoundary — a tsconfig `paths` alias", () => {
 
   it("reports a component reaching the browser runtime through a `.js`-suffixed alias exactly as through its relative form", () => {
     const finding = (specifier: string) =>
-      fail("SSR boundary crossed", {
+      createFailure("SSR boundary crossed", {
         file: "src/ui/core/button.tsx",
         detail: ["a `.tsx` file renders on the server, so it may never import the browser runtime", `line 1: \`${specifier}\``],
       });
@@ -303,7 +305,7 @@ describe("validateSsrBoundary — a tsconfig `paths` alias", () => {
 
   it("reports a non-entry `.ts` module reaching the browser runtime through an alias, with the entry-point reason", () => {
     expect(judge("src/ui/core/util.ts", 'import { signal } from "@client/signal";\n')).toEqual([
-      fail("SSR boundary crossed", {
+      createFailure("SSR boundary crossed", {
         file: "src/ui/core/util.ts",
         detail: ["only `client.ts` may import the browser runtime from outside `src/ui/client` / `src/auth/client`", "line 1: `@client/signal`"],
       }),

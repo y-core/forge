@@ -2,33 +2,33 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { checkStep } from "../../src/tooling/gate/builders";
-import { checkResult, fail, warn } from "../../src/tooling/gate/finding";
+import { createCheckStep } from "../../src/tooling/gate/builders";
+import { checkResult, createFailure, createWarning } from "../../src/tooling/gate/finding";
 import type { StepOptions } from "../../src/tooling/gate/types";
 import type { CheckResult, CheckStep, Finding, StepRequirement, StepTiers } from "../../src/tooling/gate/types";
 import { type ChangelogCheckConfig, checkChangelog } from "./checks/changelog";
 import { checkDesign, checkDocFences, type DesignCheckConfig, type DocFencesCheckConfig } from "./checks/design";
 import { checkDocs, type DocsCheckConfig } from "./checks/docs";
-import { checkRatchet, type RatchetCheckConfig, readRatchetBaseline, tightenRatchet } from "./checks/ratchet";
+import { checkRatchet, type RatchetCheckConfig, readRatchetBaseline, computeRatchetBaseline } from "./checks/ratchet";
 import { checkRules, type RulesCheckConfig } from "./checks/rules";
-import { libraryDocsDir } from "./corpus/dependency";
+import { resolveLibraryDocsDir } from "./corpus/dependency";
 import { checkDuplicates, type DuplicateCheckConfig } from "./gate/duplicates";
 import { checkWarden, type WardenCheckConfig } from "./gate/warden";
 import { CANON_ROOT } from "./paths";
-import { type CheckFinding, sweepRules } from "./rules/check";
+import { type CheckFinding, matchRulePatterns } from "./rules/check";
 import { loadRegister, loadRuleSources, registerTrees, type RuleSourcesOptions } from "./rules/load";
 import type { Tree } from "./types";
 
 const SQLITE: StepRequirement = { tool: "bun:sqlite", probe: () => "Bun" in globalThis, hint: "run the gate under Bun — `bun run verify`" };
 
 /** Checks the governing documents against the subpaths they are required to cite. @public */
-export function docsStep(config: DocsCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-docs", () => checkDocs(config), options);
+export function createDocsStep(config: DocsCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-docs", () => checkDocs(config), options);
 }
 
 /** Checks the changelog's headings against the current package version, and its released sections against their recorded digests. @public */
-export function changelogStep(config: ChangelogCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-changelog", () => checkChangelog(config), options, {
+export function createChangelogStep(config: ChangelogCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-changelog", () => checkChangelog(config), options, {
     watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json"],
   });
 }
@@ -40,14 +40,14 @@ export interface DesignStepConfig extends Omit<DesignCheckConfig, "floor">, Pick
 }
 
 /** Checks the design corpus against the tree it governs. @public */
-export function designStep(config: DesignStepConfig, options: StepOptions = {}): CheckStep {
-  return checkStep(
+export function createDesignStep(config: DesignStepConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep(
     "validate-design",
     () => {
       const { floor, rulesFile, ...check } = config;
       if (floor === undefined) return checkDesign(check);
       const sources = loadRuleSources({ root: config.root, trees: [], ...(rulesFile === undefined ? {} : { rulesFile }) });
-      if (!sources.ok) return checkResult([fail(sources.error)], "");
+      if (!sources.ok) return checkResult([createFailure(sources.error)], "");
       const statements = new Map(sources.data.flatMap(({ entries }) => entries.map(({ id, statement }) => [id, statement] as const)));
       return checkDesign({ ...check, floor: { file: floor, statements } });
     },
@@ -56,8 +56,8 @@ export function designStep(config: DesignStepConfig, options: StepOptions = {}):
 }
 
 /** Compiles the code fences of the listed documentation against the exports. @public */
-export function docFencesStep(config: DocFencesCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("validate-doc-fences", () => checkDocFences(config), options);
+export function createDocFencesStep(config: DocFencesCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-doc-fences", () => checkDocFences(config), options);
 }
 
 /** What the rules step needs: the check's config, less what the step loads or reads when it runs. @public */
@@ -68,8 +68,8 @@ export interface RulesStepConfig
 }
 
 /** Loads the rule register and holds it to the prose, the lint configs, the gate and the finding sources. @public */
-export function rulesStep(config: RulesStepConfig, options: StepOptions = {}): CheckStep {
-  return checkStep(
+export function createRulesStep(config: RulesStepConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep(
     "validate-rules",
     () => {
       const { stepLabels, rulesFile, canonRulesRoot, ...check } = config;
@@ -80,7 +80,7 @@ export function rulesStep(config: RulesStepConfig, options: StepOptions = {}): C
         ...(rulesFile === undefined ? {} : { rulesFile }),
         ...(canonRulesRoot === undefined ? {} : { canonRulesRoot }),
       });
-      if (!sources.ok) return checkResult([fail(sources.error)], "");
+      if (!sources.ok) return checkResult([createFailure(sources.error)], "");
       return checkRules({ ...check, trees, sources: sources.data, stepLabels: stepLabels() });
     },
     options,
@@ -112,13 +112,13 @@ function measureRatchet(config: RatchetStepConfig): ReturnType<typeof loadRegist
 }
 
 /** Holds the review-only share to the baseline, with a fixer that only lowers it. @public */
-export function ratchetStep(config: RatchetStepConfig, options: StepOptions = {}): CheckStep {
+export function createRatchetStep(config: RatchetStepConfig, options: StepOptions = {}): CheckStep {
   const baseline = config.baseline ?? "config/rules-baseline.json";
-  return checkStep(
+  return createCheckStep(
     "warden:ratchet",
     () => {
       const rules = measureRatchet(config);
-      if (!rules.ok) return checkResult([fail(rules.error)], "");
+      if (!rules.ok) return checkResult([createFailure(rules.error)], "");
       return checkRatchet({ root: config.root, baseline, rules: rules.data });
     },
     options,
@@ -128,7 +128,7 @@ export function ratchetStep(config: RatchetStepConfig, options: StepOptions = {}
         if (!rules.ok) throw new Error(rules.error);
         const current = readRatchetBaseline(config.root, baseline);
         if (!current.ok) throw new Error(current.error);
-        const tightened = tightenRatchet(current.data, rules.data);
+        const tightened = computeRatchetBaseline(current.data, rules.data);
         if (!tightened.ok) throw new Error(tightened.error);
         writeFileSync(resolve(config.root, baseline), `${JSON.stringify(tightened.data, null, 2)}\n`, "utf-8");
         // The repository's formatter has the last word on the file's layout, so a fixed tree passes `format` too.
@@ -159,23 +159,23 @@ export function checkPatterns(config: PatternStepConfig): CheckResult {
     ...(config.rulesFile === undefined ? {} : { rulesFile: config.rulesFile }),
     ...(config.canonRulesRoot === undefined ? {} : { canonRulesRoot: config.canonRulesRoot }),
   });
-  if (!rules.ok) return checkResult([fail(rules.error)], "");
+  if (!rules.ok) return checkResult([createFailure(rules.error)], "");
   const inScope = rules.data.filter((rule) => rule.scope.includes(kind));
-  const report = sweepRules({ root, rules: inScope });
-  if (!report.ok) return checkResult([fail(report.error)], "");
+  const report = matchRulePatterns({ root, rules: inScope });
+  if (!report.ok) return checkResult([createFailure(report.error)], "");
 
   const statements = new Map(inScope.map((rule) => [rule.id, rule.statement]));
   const findings: Finding[] = [];
   const warned = new Map<string, CheckFinding[]>();
   for (const hit of report.data.findings) {
     if (hit.level === "fail") {
-      findings.push(fail(statements.get(hit.rule) ?? hit.rule, { file: hit.file, line: hit.line, rule: hit.rule, detail: [hit.match] }));
+      findings.push(createFailure(statements.get(hit.rule) ?? hit.rule, { file: hit.file, line: hit.line, rule: hit.rule, detail: [hit.match] }));
     } else warned.set(hit.rule, [...(warned.get(hit.rule) ?? []), hit]);
   }
   for (const [rule, hits] of warned) {
     const first = hits[0];
     findings.push(
-      warn(`${hits.length} hit(s) to triage — \`warden check --rules ${rule}\` lists them with the triage`, {
+      createWarning(`${hits.length} hit(s) to triage — \`warden check --rules ${rule}\` lists them with the triage`, {
         rule,
         ...(first === undefined ? {} : { file: first.file, line: first.line }),
       }),
@@ -186,18 +186,18 @@ export function checkPatterns(config: PatternStepConfig): CheckResult {
 }
 
 /** Holds the tree to the register's line patterns, so a rule a pattern decides never waits for a reviewer. @public */
-export function patternStep(config: PatternStepConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("warden:check", () => checkPatterns(config), options);
+export function createPatternStep(config: PatternStepConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("warden:check", () => checkPatterns(config), options);
 }
 
 /** Rebuilds the gate's index and holds the corpus's section ids, citations, filenames and catalogue. @public */
-export function wardenStep(config: WardenCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("warden:index", () => checkWarden(config), options, { requires: SQLITE });
+export function createWardenStep(config: WardenCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("warden:index", () => checkWarden(config), options, { requires: SQLITE });
 }
 
 /** Reports two sections saying the same thing, which the single-home rule forbids. @public */
-export function duplicatesStep(config: DuplicateCheckConfig, options: StepOptions = {}): CheckStep {
-  return checkStep("warden:duplicates", () => checkDuplicates(config), options);
+export function createDuplicatesStep(config: DuplicateCheckConfig, options: StepOptions = {}): CheckStep {
+  return createCheckStep("warden:duplicates", () => checkDuplicates(config), options);
 }
 
 /** What a consuming application needs to state to take the warden rows. @public */
@@ -208,7 +208,7 @@ export interface WardenAppStepOptions {
   packageName: string;
   /** The corpus tree this repository clones. Defaults to `"apps"`. */
   kind?: DocsCheckConfig["kind"];
-  /** Directories a citation may name. Defaults to `canonCitableDirs`; the installed library's own `docs/` is appended, so never list it. */
+  /** Directories a citation may name. Defaults to `listCanonCitableDirs`; the installed library's own `docs/` is appended, so never list it. */
   citableDirs?: NonNullable<DocsCheckConfig["citableDirs"]>;
   /** This repository's own `docs/`; omit where it keeps none. */
   decisionsDir?: string;
@@ -219,21 +219,21 @@ export interface WardenAppStepOptions {
 }
 
 /** The installed canon's `shared` tree and the `kind` tree, relative to `root`, as a citation names them. @public */
-export function canonCitableDirs(root: string, kind: NonNullable<DocsCheckConfig["kind"]>, canonRoot = CANON_ROOT): string[] {
+export function listCanonCitableDirs(root: string, kind: NonNullable<DocsCheckConfig["kind"]>, canonRoot = CANON_ROOT): string[] {
   return [relative(root, join(canonRoot, "shared")), relative(root, join(canonRoot, kind))];
 }
 
 /** The rows every consuming application merges into its table with `mergeTiers`. @public */
-export function wardenAppSteps(options: WardenAppStepOptions): StepTiers {
+export function createWardenAppSteps(options: WardenAppStepOptions): StepTiers {
   const { root } = options;
   const kind = options.kind ?? "apps";
   const scope = { root, kind, dependency: true } as const;
-  const libraryDocs = libraryDocsDir(root);
-  const citableDirs = options.citableDirs ?? canonCitableDirs(root, kind);
+  const libraryDocs = resolveLibraryDocsDir(root);
+  const citableDirs = options.citableDirs ?? listCanonCitableDirs(root, kind);
   return {
     static: [
-      ...(kind === "shared" ? [] : [patternStep({ root, kind })]),
-      docsStep({
+      ...(kind === "shared" ? [] : [createPatternStep({ root, kind })]),
+      createDocsStep({
         root,
         packageName: options.packageName,
         exports: options.exports ?? {},
@@ -243,6 +243,6 @@ export function wardenAppSteps(options: WardenAppStepOptions): StepTiers {
         ...(options.requiredFrontmatter === undefined ? {} : { requiredFrontmatter: options.requiredFrontmatter }),
       }),
     ],
-    unit: [wardenStep(scope), duplicatesStep(scope)],
+    unit: [createWardenStep(scope), createDuplicatesStep(scope)],
   };
 }

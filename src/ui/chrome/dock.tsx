@@ -2,9 +2,9 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { currentAttrs } from "../contracts/state-attrs";
+import { createCurrentAttrs } from "../contracts/state-attrs";
 import type { Size } from "../contracts/types";
-import { presentationAttrs } from "../contracts/vocabulary";
+import { createPresentationAttrs } from "../contracts/vocabulary";
 import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
 import { filterAttrs } from "./navbar-items";
@@ -37,14 +37,14 @@ export const Dock = <G extends string = string>({
   <nav
     aria-label={label}
     data-slot={slotToken("dock", inherited)}
-    {...presentationAttrs({ size })}
+    {...createPresentationAttrs({ size })}
     data-hide-above={hideAbove === "never" ? undefined : hideAbove}
     class={cn(ROOT, HIDE_CLASS[hideAbove], cls)}
     {...rest}>
     <ul data-slot='dock-list' class='m-0 grid h-full list-none auto-cols-fr grid-flow-col p-0'>
       {items.map((item) => (
         <li {...filterAttrs(item, activeFilters)}>
-          <a href={resolveHref(item.href)} data-slot='dock-item' {...currentAttrs(item.current ?? false)} class={cn(ITEM, LABEL_SIZE[size])}>
+          <a href={resolveHref(item.href)} data-slot='dock-item' {...createCurrentAttrs(item.current ?? false)} class={cn(ITEM, LABEL_SIZE[size])}>
             <Icon name={item.icon} width={ICON_PX[size]} height={ICON_PX[size]} aria-hidden='true' />
             <span data-slot='dock-label'>{item.label}</span>
           </a>

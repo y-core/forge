@@ -4,7 +4,7 @@ index 00000000..7d21d975
 --- /dev/null
 +++ b/src/controllers/contact.ts
 @@ -0,0 +1,17 @@
-+import { fragmentResponse } from "@y-core/forge/http";
++import { createFragmentResponse } from "@y-core/forge/http";
 +import { renderPage, renderToString } from "@y-core/forge/render/jsx";
 +
 +import { defineAction, definePage } from "../app/handlers";
@@ -19,7 +19,7 @@ index 00000000..7d21d975
 +
 +export const contactSubmit = defineAction(routes.contactSubmit, {
 +  schema: ContactSchema,
-+  handle: async (data, _c, config) => fragmentResponse(await renderToString(ContactThanks({ name: data.name, siteName: config.siteName }))),
++  handle: async (data, _c, config) => createFragmentResponse(await renderToString(ContactThanks({ name: data.name, siteName: config.siteName }))),
 +});
 diff --git a/src/model/contact.ts b/src/model/contact.ts
 new file mode 100644
@@ -27,12 +27,12 @@ index 00000000..aa658b4b
 --- /dev/null
 +++ b/src/model/contact.ts
 @@ -0,0 +1,9 @@
-+import { formMultilineText, formText, v } from "@y-core/forge/validation";
++import { createFormMultilineText, createFormText, v } from "@y-core/forge/validation";
 +
 +export const ContactSchema = v.strictObject({
-+  name: v.pipe(formText(), v.minLength(1), v.maxLength(100)),
-+  email: v.pipe(formText(), v.email(), v.maxLength(254)),
-+  message: v.pipe(formMultilineText(), v.minLength(10), v.maxLength(2000)),
++  name: v.pipe(createFormText(), v.minLength(1), v.maxLength(100)),
++  email: v.pipe(createFormText(), v.email(), v.maxLength(254)),
++  message: v.pipe(createFormMultilineText(), v.minLength(10), v.maxLength(2000)),
 +});
 +
 +export type ContactMessage = v.InferOutput<typeof ContactSchema>;

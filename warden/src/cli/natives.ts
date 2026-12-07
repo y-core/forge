@@ -10,7 +10,7 @@ import { CliError } from "../../../src/tooling/cli/errors";
 export const DEFAULT_ARCH = "darwin-arm64";
 
 /** Parent package → platform package name; each family spells the platform suffix differently. @public */
-export function bindings(arch: string): Array<{ parent: string; pkg: string }> {
+export function listNativeBindings(arch: string): Array<{ parent: string; pkg: string }> {
   return [
     { parent: "oxlint", pkg: `@oxlint/binding-${arch}` },
     { parent: "oxlint-tsgolint", pkg: `@oxlint-tsgolint/${arch}` },
@@ -18,12 +18,12 @@ export function bindings(arch: string): Array<{ parent: string; pkg: string }> {
 }
 
 /** Spawned as processes rather than `dlopen`'d, so these alone need the executable bit. @public */
-export function executables(arch: string): string[] {
+export function listNativeExecutables(arch: string): string[] {
   return [`node_modules/@oxlint-tsgolint/${arch}/tsgolint`];
 }
 
 /** The version `root` declares for `name`, stripped of its range prefix; null when it declares none. @public */
-export function declaredVersion(root: string, name: string): string | null {
+export function readDeclaredVersion(root: string, name: string): string | null {
   const manifest = join(root, "package.json");
   if (!existsSync(manifest)) throw new CliError("invalid-args", `no package.json in ${root} — run this from a repository root`);
   const pkg = JSON.parse(readFileSync(manifest, "utf-8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -32,7 +32,7 @@ export function declaredVersion(root: string, name: string): string | null {
 }
 
 /** The version already unpacked at `dir`, or null when nothing is installed there. @public */
-export function installedVersion(dir: string): string | null {
+export function readInstalledVersion(dir: string): string | null {
   const manifest = join(dir, "package.json");
   if (!existsSync(manifest)) return null;
   try {
@@ -69,15 +69,15 @@ async function fetchBinding(pkg: string, version: string, target: string): Promi
 }
 
 /** Places the prebuilt bindings for `arch` into `root`'s node_modules, skipping any whose parent is not a dependency. @public */
-export async function placeNatives(root: string, arch: string): Promise<void> {
-  for (const { parent, pkg } of bindings(arch)) {
-    const version = declaredVersion(root, parent);
+export async function installNativeBindings(root: string, arch: string): Promise<void> {
+  for (const { parent, pkg } of listNativeBindings(arch)) {
+    const version = readDeclaredVersion(root, parent);
     if (!version) {
       console.log(`skip     ${pkg} — ${parent} is not a dependency`);
       continue;
     }
     const target = join(root, "node_modules", pkg);
-    if (installedVersion(target) === version) {
+    if (readInstalledVersion(target) === version) {
       console.log(`ok       ${pkg}@${version}`);
       continue;
     }
@@ -87,7 +87,7 @@ export async function placeNatives(root: string, arch: string): Promise<void> {
 
   // The bit is set here and in the tarball, but the macOS side of a shared mount does not always
   // observe it, so the same chmod has to be run from the host before the editor can spawn them.
-  const spawnable = executables(arch).filter((exe) => existsSync(join(root, exe)));
+  const spawnable = listNativeExecutables(arch).filter((exe) => existsSync(join(root, exe)));
   for (const exe of spawnable) chmodSync(join(root, exe), 0o755);
 
   console.log(`\n${arch} bindings in place.`);

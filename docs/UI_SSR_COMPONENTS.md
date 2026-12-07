@@ -85,7 +85,7 @@ the narrow import keeps the barrel from pulling every contract table into the Wo
 **Never pass `style`.** Forge's CSP carries no `style-src 'unsafe-inline'`, so an inline style attribute could never take effect. Use `class` and
 the theme tokens.
 
-The renderer HTML-escapes forwarded values and routes URL-bearing attributes through `safeUrl`, collapsing a `javascript:`-style value to `"#"`.
+The renderer HTML-escapes forwarded values and routes URL-bearing attributes through `sanitizeUrl`, collapsing a `javascript:`-style value to `"#"`.
 **This is automatic; never call it from a component** ([`SECURITY_HARDENING.md`][sh-2d] §2d). htmx selector and JSON attributes are **not**
 sanitized — [`HTMX.md`][h-7] §7 owns that trust obligation.
 
@@ -127,8 +127,8 @@ the attribute's serialized position.
 
 <!-- rule:forge-data-slot-before-spread --> The order is lint-enforced, not conventional: `forge/data-slot-before-spread` fails any JSX
 element carrying a literal `data-slot` before a spread of a **bare identifier** (`{...rest}`, `{...props}`, `{...attrs}`). A computed spread such as
-`{...stateAttrs({ selected })}` is outside the rule: it is built at the call site out of values the component controls, so no caller token can hide
-inside it. It is off for `*.test.tsx` alone, where a probe overrides its own caller token on purpose.
+`{...createStateAttrs({ selected })}` is outside the rule: it is built at the call site out of values the component controls, so no caller token can
+hide inside it. It is off for `*.test.tsx` alone, where a probe overrides its own caller token on purpose.
 
 ### 1e. Switch and slider — painted native inputs
 
@@ -260,7 +260,7 @@ other would turn a no-JS disclosure into a modal that needs `showModal()`, which
 values; `src/ui/README.md` maps prop to component.
 
 <!-- rule:forge-no-variant-prop --> One name answering two questions — which color, and how much emphasis — is what would let `secondary` mean an
-outlined button and a filled chip at once. Asked separately the pair reads identically everywhere, and `toneVariants`
+outlined button and a filled chip at once. Asked separately the pair reads identically everywhere, and `resolveToneClasses`
 ([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e) paints both.
 
 **`orientation` carries the two layout axes and nothing else**, because a stylesheet matches `data-orientation` on exactly that: `Switch`'s label
@@ -370,8 +370,8 @@ everything §3a sets out. **A caller who needs `H` navigation renders their own 
 
 **A Trigger or Close primitive carries the `sm` button box.** `Dialog.Trigger`, `Dialog.Close`, `Drawer.Trigger`, `Drawer.Close`, `Popover.Trigger`,
 `Menu.Trigger` and a bare `Tooltip.Trigger` render `buttonBox({ size: "sm" })` — its height, padding and `focus-ring`, with a transparent border and
-none of `buttonVariants`' paint — and merge the caller's `class` through `cn`, so a caller's padding wins while the height holds the 28px Floor
-([`floor.md`][floor-1f] §1f).
+none of `resolveButtonClasses`' paint — and merge the caller's `class` through `cn`, so a caller's padding wins while the height holds the 28px
+Floor ([`floor.md`][floor-1f] §1f).
 
 <!-- rule:forge-icon-shape-no-size --> `shape` is forwarded to the box; `size-*` replaces the box's width and height but not its `px-3`, which
 squeezes the icon. The prop is `InvokerShape`, which has no `square`: that shape's `h-auto` would trade the height for the parent's width. An

@@ -9,7 +9,7 @@ You keep a repository in step with the fleet's governing corpus: you sync its ag
 from a terminal, and add warden's gate steps to it. warden is the corpus and the machinery that does all three.
 
 `warden/` sits outside `src/` because it is not a runtime namespace and is never Worker-reachable. The import rule runs one way: warden may import
-up into `src/tooling/`, and no module in `src/` imports warden ([`NAMESPACES.md`][n-3a] §3a). `importBoundaryStep` enforces it.
+up into `src/tooling/`, and no module in `src/` imports warden ([`NAMESPACES.md`][n-3a] §3a). `createImportBoundaryStep` enforces it.
 
 ## Getting started
 
@@ -96,7 +96,7 @@ warden catalogue             # print the canon catalogue
 warden catalogue --write     # write it to <root>/warden/CATALOGUE.md instead
 ```
 
-**Only the canon's home repository commits a catalog**, which `wardenStep` asserts where `catalogue` is configured. Both forms read every
+**Only the canon's home repository commits a catalog**, which `createWardenStep` asserts where `catalogue` is configured. Both forms read every
 canon tree off disk, and `--write` refuses a target inside `node_modules`.
 
 ## Choosing a subpath
@@ -105,24 +105,24 @@ Warden's subpaths of `@y-core/forge` are each a barrel. `validate-exports` prove
 to, in both directions, so the barrel is the export list — there is no table here to go stale beside it.
 
 **`@y-core/forge/warden/steps`** is the one to reach for: gate steps ready to merge into a repository's `config/steps.config.ts`. `warden check`
-exits 1 on a `fail` hit, which is what the `warden:check` row of `wardenAppSteps` holds.
+exits 1 on a `fail` hit, which is what the `warden:check` row of `createWardenAppSteps` holds.
 
 **`@y-core/forge/warden/checks`** publishes each check as a pure function from a config to a result, plus the document parsers they are built out of
 — link definitions, numbered sections, fence stripping, frontmatter, the no-rot scan. Take it when you are calling a check outside a step, or
 building a repository-specific check on the same parsers rather than writing a second markdown reader.
 
-**Take `steps` unless you have a reason not to.** It is the whole of what a consuming repository needs: `wardenAppSteps` declares the rows every
-application merges onto its table. `cloudflareWorkerSteps()` cannot emit them because it lives under `src/`, where no module shall import
-warden.
+**Take `steps` unless you have a reason not to.** It is the whole of what a consuming repository needs: `createWardenAppSteps` declares the rows
+every application merges onto its table. `createCloudflareWorkerSteps()` cannot emit them because it lives under `src/`, where no module shall
+import warden.
 
 ```ts
-import { cloudflareWorkerSteps, defineSteps, mergeTiers } from "@y-core/forge/tooling/gate";
-import { wardenAppSteps } from "@y-core/forge/warden/steps";
+import { createCloudflareWorkerSteps, defineStepsConfig, mergeTiers } from "@y-core/forge/tooling/gate";
+import { createWardenAppSteps } from "@y-core/forge/warden/steps";
 
-export default defineSteps({
+export default defineStepsConfig({
   tiers: mergeTiers(
-    cloudflareWorkerSteps({ root: ROOT }),
-    wardenAppSteps({ root: ROOT, packageName: pkg.name, citableDirs: ["docs"] }),
+    createCloudflareWorkerSteps({ root: ROOT }),
+    createWardenAppSteps({ root: ROOT, packageName: pkg.name, citableDirs: ["docs"] }),
   ),
 });
 ```
@@ -131,13 +131,13 @@ Each step's label is fixed, because a label is the `--only` token a developer ty
 
 **The root subpath is the whole of warden, and nothing consumes it but forge's own command.** `import { createWardenCommands } from
 "@y-core/forge/warden"` reaches every module — the corpus parser, the sync, the index and the CLI alike — which is what `warden/src/bin.ts` needs
-and more than any consumer should take. A gate that pulls the root barrel for `docsStep` drags the SQLite index in behind it.
+and more than any consumer should take. A gate that pulls the root barrel for `createDocsStep` drags the SQLite index in behind it.
 
-**`wardenStep`'s `catalogue` option belongs to the canon's home repository alone.** Configure it and the step asserts the committed catalog; leave
-it out and it does not, which is what every consumer wants.
+**`createWardenStep`'s `catalogue` option belongs to the canon's home repository alone.** Configure it and the step asserts the committed catalog;
+leave it out and it does not, which is what every consumer wants.
 
-**`docFencesStep` compiles the `ts` fences of the markdown its `fencedDocs` lists**, each as a module of its own, under its `tsconfig` and with
-the package's `exports` mapped to their sources, as the `validate-doc-fences` row. A README example written against a removed or reshaped API
+**`createDocFencesStep` compiles the `ts` fences of the markdown its `fencedDocs` lists**, each as a module of its own, under its `tsconfig` and
+with the package's `exports` mapped to their sources, as the `validate-doc-fences` row. A README example written against a removed or reshaped API
 fails the gate at its markdown line. Forge's own `fencedDocs` and `untypedSubpaths`, with the reason for each exclusion, are in
 `config/steps.config.ts`.
 

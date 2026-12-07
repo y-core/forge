@@ -3,7 +3,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 
 import type { CacheControlInit } from "../../http/headers";
 import { CacheControl } from "../../http/headers";
-import { assetSecurityHeaders } from "../../security/headers";
+import { listAssetSecurityHeaders } from "../../security/headers";
 import type { SecurityHeadersOptions } from "../../security/types";
 import { buildCursors } from "../../ui/assets/build/cursors";
 import type { SpawnSync } from "../cli/types";
@@ -13,10 +13,10 @@ import { buildCSS } from "./css";
 import { buildFontPacks, buildFontSubsets } from "./font-build";
 import { renderFacesModule } from "./font-emit";
 import { buildFonts } from "./fonts";
-import { buildIcons, iconLinks, iconTarget } from "./icons";
+import { buildIcons, listIconLinks, resolveIconTarget } from "./icons";
 import { buildJS } from "./js";
 import { buildMarks } from "./mark-build";
-import { assetUrlBase, deployRoot, safeJoin } from "./paths";
+import { assetUrlBase, deployRoot, joinWithinBase } from "./paths";
 import { buildRasters } from "./rasters";
 import {
   buildRecordedServiceWorker,
@@ -75,7 +75,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, `${JSON.stringify(packs, null, 2)}\n`);
   }
-  emitFaces(config, packs, (path) => readFileSync(safeJoin(publicDir, path)));
+  emitFaces(config, packs, (path) => readFileSync(joinWithinBase(publicDir, path)));
 
   if (config.marks.length > 0) {
     buildMarks(config.marks, config.root, publicDir);
@@ -209,7 +209,7 @@ export const assets = createManifest(DATA, ${JSON.stringify(publicPrefix)});
   }
 
   if (icons) {
-    const linkEntries = iconLinks(icons)
+    const linkEntries = listIconLinks(icons)
       .map((link) => `  ${JSON.stringify(link)},`)
       .join("\n");
     content += `\nexport const ICON_LINKS: ReadonlyArray<IconLink> = [\n${linkEntries}\n];\n`;
@@ -367,14 +367,14 @@ function emitHeaders(
   securityHeaders: SecurityHeadersOptions,
 ): void {
   const headersPath = join(deployRoot(root, publicDir), HEADERS_FILE);
-  const security = assetSecurityHeaders(securityHeaders);
+  const security = listAssetSecurityHeaders(securityHeaders);
   const blocks = [headerBlock(`${assetUrlBase(publicPrefix)}/*`, hashed ? HASHED_CACHE : { noCache: true }, security)];
 
   // `_headers` applies every matching rule and comma-joins a header set twice, so a prefix glob here
   // would merge the manifest's own `Cache-Control` into an unusable pair of values.
   if (icons) {
     for (const output of icons.outputs) {
-      blocks.push(headerBlock(iconTarget(icons, output).path, output.kind === "manifest" ? MANIFEST_CACHE : ICON_CACHE, security));
+      blocks.push(headerBlock(resolveIconTarget(icons, output).path, output.kind === "manifest" ? MANIFEST_CACHE : ICON_CACHE, security));
     }
   }
 

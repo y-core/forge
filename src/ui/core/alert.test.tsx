@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, tagOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Alert } from "./alert";
 import { TONES } from "./utils/tone";
@@ -20,18 +20,18 @@ describe("Alert", () => {
   });
 
   it("stamps both axes as attributes, so a variant is readable without reading a class list", async () => {
-    expect(attrsOf(await callout())).toEqual({ "data-slot": "alert", "data-tone": "neutral", "data-appearance": "soft" });
+    expect(readAttributes(await callout())).toEqual({ "data-slot": "alert", "data-tone": "neutral", "data-appearance": "soft" });
   });
 
   it("carries no role at any tone, because the page's `<Announcer />` is its one live region", async () => {
     const tones = ["neutral", "primary", "destructive", "success", "warning", "info"] as const;
     const rendered = await Promise.all(tones.map((tone) => callout({ tone })));
 
-    expect(rendered.map((html) => attrOf(html, "role"))).toEqual(tones.map(() => ""));
+    expect(rendered.map((html) => readAttribute(html, "role"))).toEqual(tones.map(() => ""));
   });
 
   it("takes a caller's role, which is how a callout that must announce gets to", async () => {
-    expect(attrsOf(await callout({ role: "status" }))).toEqual({
+    expect(readAttributes(await callout({ role: "status" }))).toEqual({
       "data-slot": "alert",
       "data-tone": "neutral",
       "data-appearance": "soft",
@@ -40,7 +40,7 @@ describe("Alert", () => {
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await callout({ tone: "destructive" }), await callout());
+    const { added, dropped } = diffClasses(await callout({ tone: "destructive" }), await callout());
 
     expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -50,18 +50,18 @@ describe("Alert", () => {
   it("paints no hover fill on the panel in any tone or appearance, since the panel takes no pointer action", async () => {
     const appearances = ["solid", "soft"] as const;
     const panels = await Promise.all(TONES.flatMap((tone) => appearances.map((appearance) => callout({ tone, appearance }))));
-    expect(panels.flatMap((html) => classesOf(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
+    expect(panels.flatMap((html) => readClasses(html).filter((token) => token.startsWith("hover:")))).toEqual([]);
   });
 
   it("gives the solid appearance its own fill and evicts the soft one it conflicts with", async () => {
-    expect(variantClasses(await callout({ tone: "success", appearance: "solid" }), await callout({ tone: "success" }))).toEqual({
+    expect(diffClasses(await callout({ tone: "success", appearance: "solid" }), await callout({ tone: "success" }))).toEqual({
       added: ["border-transparent", "bg-(--tone)", "text-(--tone-fg)", "[--focus-ring:var(--tone-fg)]"],
       dropped: ["border-(--tone-soft-border)", "bg-(--tone-soft)", "text-(--tone-soft-fg)", "[--focus-ring:var(--color-ring)]"],
     });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await callout({ class: "my-custom" })).at(-1)).toBe("my-custom");
+    expect(readClasses(await callout({ class: "my-custom" })).at(-1)).toBe("my-custom");
   });
 
   it("nests the title and the description as sibling slots, in the order they were given", async () => {
@@ -83,26 +83,26 @@ describe("Alert", () => {
       </Alert>,
     );
 
-    expect(attrsOf(html, 'data-slot="alert-title"')).toEqual({ "data-slot": "alert-title", id: "t1" });
-    expect(attrsOf(html, 'data-slot="alert-description"')).toEqual({ "data-slot": "alert-description", role: "note" });
+    expect(readAttributes(html, 'data-slot="alert-title"')).toEqual({ "data-slot": "alert-title", id: "t1" });
+    expect(readAttributes(html, 'data-slot="alert-description"')).toEqual({ "data-slot": "alert-description", role: "note" });
   });
 
   it("stamps the scope its dismiss controller registers, and widens the end padding to clear the button", async () => {
     const html = await callout({ dismissible: true });
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "alert", "data-tone": "neutral", "data-appearance": "soft", "data-scope": "alert" });
-    expect(attrsOf(html, 'data-slot="alert-dismiss"')).toEqual({
+    expect(readAttributes(html)).toEqual({ "data-slot": "alert", "data-tone": "neutral", "data-appearance": "soft", "data-scope": "alert" });
+    expect(readAttributes(html, 'data-slot="alert-dismiss"')).toEqual({
       type: "button",
       "data-slot": "alert-dismiss",
       "aria-label": "Dismiss",
       "data-on-click": "dismiss",
     });
-    expect(variantClasses(html, await callout())).toEqual({ added: ["pe-10"], dropped: ["pe-4"] });
+    expect(diffClasses(html, await callout())).toEqual({ added: ["pe-10"], dropped: ["pe-4"] });
     expect(textNodes(html)).toEqual(["Message", "×"]);
   });
 
   it("paints the dismiss button at full strength on a 32px target, with no opacity utility dimming the glyph", async () => {
-    expect(classesOf(await callout({ dismissible: true }), 'data-slot="alert-dismiss"')).toEqual([
+    expect(readClasses(await callout({ dismissible: true }), 'data-slot="alert-dismiss"')).toEqual([
       "absolute",
       "end-2",
       "top-2",
@@ -122,7 +122,7 @@ describe("Alert", () => {
   it("renders neither the dismiss button nor the scope unless it was asked for one", async () => {
     const html = await callout();
 
-    expect(tagOf(html, 'data-slot="alert-dismiss"')).toBe("");
-    expect(attrOf(html, "data-scope")).toBe("");
+    expect(findTag(html, 'data-slot="alert-dismiss"')).toBe("");
+    expect(readAttribute(html, "data-scope")).toBe("");
   });
 });

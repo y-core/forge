@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { checkFadedText, fadedText } from "./faded-text";
+import { checkFadedText, findFadedText } from "./faded-text";
 import { gateFixtureRoot } from "./gate.fixture";
 import type { ContrastPairInput } from "./types";
 
@@ -28,7 +28,7 @@ const unmeasurable = (token: string): string =>
   `\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`;
 
 const messagesFor = (classes: string, pairs: readonly ContrastPairInput[] = []): string[] =>
-  fadedText("src/ui/x.tsx", `const a = "${classes}";\n`, pairs).map((finding) => finding.message);
+  findFadedText("src/ui/x.tsx", `const a = "${classes}";\n`, pairs).map((finding) => finding.message);
 
 const modifiedAt = (token: string, percent: number, alpha: number): string =>
   `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${alpha}\``;
@@ -37,7 +37,7 @@ const openAtEnd = (quote: string, line: number): string =>
   `a \`${quote}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`;
 
 const stylesheet = (css: string, pairs: readonly ContrastPairInput[] = []): string[] =>
-  fadedText("src/ui/x.css", css, pairs).map((finding) => finding.message);
+  findFadedText("src/ui/x.css", css, pairs).map((finding) => finding.message);
 
 const FOREGROUND_AT_70: ContrastPairInput = {
   token: "--y",
@@ -79,7 +79,7 @@ describe("checkFadedText — the Alert description", () => {
   });
 });
 
-describe("fadedText — which fades it judges", () => {
+describe("findFadedText — which fades it judges", () => {
   for (const classes of [
     "disabled:opacity-50",
     "aria-disabled:opacity-50",
@@ -139,11 +139,11 @@ describe("fadedText — which fades it judges", () => {
   it("reports the line the literal sits on", () => {
     const source = ['const a = "text-sm";', "", 'const b = "text-sm opacity-70";', ""].join("\n");
 
-    expect(fadedText("src/ui/x.tsx", source, []).map((finding) => finding.line)).toEqual([3]);
+    expect(findFadedText("src/ui/x.tsx", source, []).map((finding) => finding.line)).toEqual([3]);
   });
 });
 
-describe("fadedText — a fade an audited alpha pair holds", () => {
+describe("findFadedText — a fade an audited alpha pair holds", () => {
   for (const classes of ["text-destructive-text opacity-70", "text-(--destructive-text) opacity-70"]) {
     it(`passes ${classes} beside a pair auditing that color at that alpha`, () => {
       expect(messagesFor(classes, [DESTRUCTIVE_AT_70])).toEqual([]);
@@ -167,7 +167,7 @@ describe("fadedText — a fade an audited alpha pair holds", () => {
   }
 });
 
-describe("fadedText — a text color's alpha modifier", () => {
+describe("findFadedText — a text color's alpha modifier", () => {
   for (const { input, expected } of [
     { input: "text-foreground/70", expected: [modifiedAt("text-foreground/70", 70, 0.7)] },
     { input: "hover:text-muted-foreground/[0.7]", expected: [modifiedAt("hover:text-muted-foreground/[0.7]", 70, 0.7)] },
@@ -206,9 +206,9 @@ describe("fadedText — a text color's alpha modifier", () => {
   });
 });
 
-describe("fadedText — an `@apply` in a stylesheet", () => {
+describe("findFadedText — an `@apply` in a stylesheet", () => {
   it("fails an opacity fade it applies, at the line of its `@apply`", () => {
-    const findings = fadedText("src/ui/x.css", ".note {\n  @apply text-sm opacity-90;\n}\n", []);
+    const findings = findFadedText("src/ui/x.css", ".note {\n  @apply text-sm opacity-90;\n}\n", []);
 
     expect(findings.map((finding) => [finding.message, finding.line])).toEqual([[fadedAt("opacity-90", 90, 0.9), 2]]);
   });
@@ -285,7 +285,7 @@ describe("fadedText — an `@apply` in a stylesheet", () => {
   });
 
   it("fails a string still open at the end of the file, at the line it opens on", () => {
-    const findings = fadedText("src/ui/x.css", '.y { @apply opacity-50 }\n.a { content: "open', []);
+    const findings = findFadedText("src/ui/x.css", '.y { @apply opacity-50 }\n.a { content: "open', []);
 
     expect(findings.map((finding) => [finding.message, finding.line])).toEqual([
       [fadedAt("opacity-50", 50, 0.5), 1],

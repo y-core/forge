@@ -180,8 +180,8 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 
 54. **Count** submitted controls that can be rejected, then count those wrapped in `FormField` with a `FormField.Label` and a `FormField.Error`.
     Expect equal. `forge-ui-catalog-field-wrapper`
-55. **Grep** `rg 'id="field|for="'` for hand-written field ids. Expect 0; ids come from `fieldId`, `fieldDescriptionId` and `fieldErrorId`.
-    `forge-ui-form-id-helpers`
+55. **Grep** `rg 'id="field|for="'` for hand-written field ids. Expect 0; ids come from `deriveFieldId`, `deriveFieldDescriptionId` and
+    `deriveFieldErrorId`. `forge-ui-form-id-helpers`
 56. **Count** fields that can be invalid, then count those carrying `data-invalid`, `aria-invalid` and an `Icon` together. Expect equal.
     `forge-ui-form-invalid-triple`
 57. **Count** control names imported from both `@y-core/forge/ui/core` and `@y-core/forge/ui/controls` in one module without an alias. Expect 0.

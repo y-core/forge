@@ -1,6 +1,6 @@
 import { base64DecodeOrNull } from "../crypto/primitives/base64";
 import { SECRET_MIN_BYTES } from "../crypto/primitives/strength";
-import { safeCheck, v } from "../validation/mod";
+import { createVouchedCheck, v } from "../validation/mod";
 
 /** The prefix every Standard Webhooks secret carries before its base64 payload. @internal */
 export const WEBHOOK_SECRET_PREFIX = "whsec_";
@@ -15,7 +15,7 @@ function isLongEnoughWebhookSecret(entry: string): boolean {
 export const WebhookSecretSchema = v.pipe(
   v.string(),
   v.trim(),
-  safeCheck(
+  createVouchedCheck(
     (value: string) => value.split(",").every((entry) => isLongEnoughWebhookSecret(entry.trim())),
     `must be comma-separated secrets, each whsec_ followed by base64 of at least ${SECRET_MIN_BYTES} bytes`,
   ),

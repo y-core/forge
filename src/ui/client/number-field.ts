@@ -1,4 +1,4 @@
-import { closestAcross, eventTarget, ownerWindow } from "./dom";
+import { findClosestAcross, readEventTarget, readOwnerWindow } from "./dom";
 
 const STEPPER_SELECTOR = "[data-slot~='number-field-decrement'],[data-slot~='number-field-increment']";
 const NUMBER_DEFAULT_STEP = 1;
@@ -33,7 +33,7 @@ export function mountNumberField(root: HTMLElement): () => void {
   };
 
   const onClick = (event: Event) => {
-    const button = closestAcross(eventTarget(event) as Node | null, STEPPER_SELECTOR);
+    const button = findClosestAcross(readEventTarget(event) as Node | null, STEPPER_SELECTOR);
     if (!button || !root.contains(button)) return;
     if (!input || input.disabled || input.readOnly) return;
 
@@ -55,7 +55,7 @@ export function mountNumberField(root: HTMLElement): () => void {
 
   // The app can disable the input at any time and there is no event for it, so only observation
   // keeps the steppers honest; resolved from the element's own realm, which an iframe has its own of.
-  const Observer = (ownerWindow(root) as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const Observer = (readOwnerWindow(root) as { MutationObserver?: typeof MutationObserver }).MutationObserver;
   const observer = input && Observer ? new Observer(reflect) : null;
   observer?.observe(input as HTMLInputElement, { attributeFilter: ["disabled", "readonly"] });
 

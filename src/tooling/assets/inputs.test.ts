@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "./config";
-import { assetInputs } from "./inputs";
+import { listAssetInputs } from "./inputs";
 import { buildJS } from "./js";
 import { buildServiceWorker } from "./service-worker";
 
@@ -65,9 +65,9 @@ const listing = (files: Record<string, string>): string[] => Object.keys(files).
 
 const configModule = (config: object): string => `export default ${JSON.stringify(config)};\n`;
 
-describe("assetInputs()", () => {
+describe("listAssetInputs()", () => {
   it("answers bundle and service-worker inputs, stylesheets and covered sources, stated paths and the config's closure, never node_modules", async () => {
-    expect(await assetInputs(fixtureRoot(APP), "config/assets.ts", listing(APP))).toEqual([
+    expect(await listAssetInputs(fixtureRoot(APP), "config/assets.ts", listing(APP))).toEqual([
       "art/icons/night.svg",
       "art/icons/star.svg",
       "art/logo.svg",
@@ -91,7 +91,7 @@ describe("assetInputs()", () => {
       "config/site.ts": "export const site = 1;\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual(["config/assets.ts", "config/site.ts"]);
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual(["config/assets.ts", "config/site.ts"]);
   });
 
   it("leaves out an installed package the config module imports", async () => {
@@ -101,7 +101,7 @@ describe("assetInputs()", () => {
       "node_modules/dep/index.js": "export const dep = 1;\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual(["config/assets.ts"]);
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual(["config/assets.ts"]);
   });
 
   it("answers the service worker's own imports when it is the only script built", async () => {
@@ -112,7 +112,11 @@ describe("assetInputs()", () => {
       "src/cache.ts": "export const cache = 1;\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual(["config/assets.ts", "src/cache.ts", "src/sw.ts"]);
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
+      "config/assets.ts",
+      "src/cache.ts",
+      "src/sw.ts",
+    ]);
   });
 
   it("answers the inputs of every bundle, not only the first", async () => {
@@ -130,7 +134,7 @@ describe("assetInputs()", () => {
       "src/c.ts": "export const c = 1;\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
       "config/assets.ts",
       "src/a.ts",
       "src/b.ts",
@@ -152,7 +156,7 @@ describe("assetInputs()", () => {
       "src/main.css": '@import "tailwindcss" source(none);\n@source "./shared.ts";\n',
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
       "config/assets.ts",
       "src/main.css",
       "src/shared.ts",
@@ -160,7 +164,7 @@ describe("assetInputs()", () => {
   });
 });
 
-describe("assetInputs() — stylesheets", () => {
+describe("listAssetInputs() — stylesheets", () => {
   it("answers every listed file when the stylesheet leaves automatic source detection on", async () => {
     const files = {
       "config/assets.ts": configModule({ css: [{ tool: "tailwindcss", input: "src/main.css", output: "css/main.css" }] }),
@@ -169,7 +173,7 @@ describe("assetInputs() — stylesheets", () => {
       "art/unstated.svg": "<svg/>\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
       "art/unstated.svg",
       "config/assets.ts",
       "docs/README.md",
@@ -185,7 +189,7 @@ describe("assetInputs() — stylesheets", () => {
       "packages/ui/node_modules/dep/index.js": "export const dep = 1;\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", Object.keys(files))).toEqual(["config/assets.ts", "src/main.css"]);
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", Object.keys(files))).toEqual(["config/assets.ts", "src/main.css"]);
   });
 
   it("answers a covered file only when the work-tree listing names it", async () => {
@@ -197,7 +201,11 @@ describe("assetInputs() — stylesheets", () => {
     };
     const listed = listing(files).filter((path) => path !== "src/views/unlisted.tsx");
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listed)).toEqual(["config/assets.ts", "src/main.css", "src/views/listed.tsx"]);
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listed)).toEqual([
+      "config/assets.ts",
+      "src/main.css",
+      "src/views/listed.tsx",
+    ]);
   });
 
   it("answers the sources of every stylesheet the config builds", async () => {
@@ -215,7 +223,7 @@ describe("assetInputs() — stylesheets", () => {
       "src/c/view.tsx": "export {};\n",
     };
 
-    expect(await assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
+    expect(await listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).toEqual([
       "config/assets.ts",
       "src/a.css",
       "src/a/view.tsx",
@@ -284,12 +292,12 @@ const STATED: { kind: string; config: object; files: Record<string, string>; exp
   },
 ];
 
-describe("assetInputs() — the paths the config states", () => {
+describe("listAssetInputs() — the paths the config states", () => {
   for (const { kind, config, files, expected } of STATED) {
     it(`answers the paths ${kind} names`, async () => {
       const app = { ...files, "config/assets.ts": configModule(config) };
 
-      expect(await assetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["config/assets.ts", ...expected].sort());
+      expect(await listAssetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["config/assets.ts", ...expected].sort());
     });
 
     for (const missing of expected) {
@@ -297,7 +305,7 @@ describe("assetInputs() — the paths the config states", () => {
         const { [missing]: _gone, ...rest } = files;
         const root = fixtureRoot({ ...rest, "config/assets.ts": configModule(config) });
 
-        await expect(assetInputs(root, "config/assets.ts", listing(rest))).rejects.toThrow(join(root, missing));
+        await expect(listAssetInputs(root, "config/assets.ts", listing(rest))).rejects.toThrow(join(root, missing));
       });
     }
   }
@@ -318,7 +326,7 @@ describe("assetInputs() — the paths the config states", () => {
       "art/icons/star.svg": "<svg/>\n",
     };
 
-    expect(await assetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["art/icons/star.svg", "config/assets.ts"]);
+    expect(await listAssetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["art/icons/star.svg", "config/assets.ts"]);
   });
 
   it("leaves out a stated path under node_modules, once it is there", async () => {
@@ -329,48 +337,48 @@ describe("assetInputs() — the paths the config states", () => {
       "node_modules/icon-set/star.svg": "<svg/>\n",
     };
 
-    expect(await assetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["config/assets.ts"]);
+    expect(await listAssetInputs(fixtureRoot(app), "config/assets.ts", listing(app))).toEqual(["config/assets.ts"]);
   });
 });
 
-describe("assetInputs() — what it cannot resolve", () => {
+describe("listAssetInputs() — what it cannot resolve", () => {
   it("rejects a bundle import that does not resolve", async () => {
     const files = { ...APP, "src/client/helper.ts": 'export { gone } from "./gone";\n' };
 
-    await expect(assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow('Could not resolve "./gone"');
+    await expect(listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow('Could not resolve "./gone"');
   });
 
   it("rejects a service-worker import that does not resolve", async () => {
     const files = { ...APP, "src/client/worker-only.ts": 'export { gone } from "./gone-worker";\n' };
 
-    await expect(assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow('Could not resolve "./gone-worker"');
+    await expect(listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow('Could not resolve "./gone-worker"');
   });
 
   it("rejects a config module whose own import does not resolve", async () => {
     const files = { ...APP, "config/site.ts": 'export { site } from "./gone-site";\n' };
 
-    await expect(assetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow("gone-site");
+    await expect(listAssetInputs(fixtureRoot(files), "config/assets.ts", listing(files))).rejects.toThrow("gone-site");
   });
 
   it("rejects a stylesheet the config names that is not there", async () => {
     const { "src/styles/main.css": _main, ...files } = APP;
     const root = fixtureRoot(files);
 
-    await expect(assetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "src/styles/main.css"));
+    await expect(listAssetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "src/styles/main.css"));
   });
 
   it("rejects a stylesheet that imports one that is not there", async () => {
     const files = { ...APP, "src/styles/main.css": '@import "tailwindcss" source(none);\n@import "./gone.css";\n' };
     const root = fixtureRoot(files);
 
-    await expect(assetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "src/styles/gone.css"));
+    await expect(listAssetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "src/styles/gone.css"));
   });
 
   it("rejects a stated path that is not there", async () => {
     const { "art/mark.svg": _mark, ...files } = APP;
     const root = fixtureRoot(files);
 
-    await expect(assetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "art/mark.svg"));
+    await expect(listAssetInputs(root, "config/assets.ts", listing(files))).rejects.toThrow(join(root, "art/mark.svg"));
   });
 });
 
@@ -408,7 +416,7 @@ const SHAPES: { name: string; build: { conditions?: string[]; define: Record<str
   },
 ];
 
-describe("assetInputs() reads what the build bundles", () => {
+describe("listAssetInputs() reads what the build bundles", () => {
   for (const { name, build, expected } of SHAPES) {
     it(`names the files buildJS bundles for a bundle with ${name}`, async () => {
       const root = fixtureRoot({
@@ -418,7 +426,7 @@ describe("assetInputs() reads what the build bundles", () => {
       const config = await loadConfig({ root, configPath: "config/assets.ts" });
       const { mapping } = await buildJS(config.js.bundles, { outDir: join(root, "public") });
       const built = readFileSync(join(root, "public", mapping["js/main.js"]!), "utf-8");
-      const inputs = await assetInputs(root, "config/assets.ts", []);
+      const inputs = await listAssetInputs(root, "config/assets.ts", []);
 
       expect({ built: bundledBy(built), inputs: inputs.filter((path) => path in MARKERS) }).toEqual({ built: expected, inputs: expected });
     });
@@ -427,7 +435,7 @@ describe("assetInputs() reads what the build bundles", () => {
       const root = fixtureRoot({ ...SHAPED, "config/assets.ts": configModule({ js: { serviceWorker: { entry: "src/main.ts", ...build } } }) });
       const config = await loadConfig({ root, configPath: "config/assets.ts" });
       const written = await buildServiceWorker(config.js.serviceWorker!, { outDir: join(root, "public"), precache: [], version: "" });
-      const inputs = await assetInputs(root, "config/assets.ts", []);
+      const inputs = await listAssetInputs(root, "config/assets.ts", []);
 
       expect({ built: bundledBy(readFileSync(written, "utf-8")), inputs: inputs.filter((path) => path in MARKERS) }).toEqual({
         built: expected,

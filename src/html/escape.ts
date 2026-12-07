@@ -18,7 +18,7 @@ const SAFE_URL_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 export const URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
 
 /** Sanitizes a URL for `href`/`src` attributes, collapsing anything but http/https/mailto/tel to `"#"`. @public */
-export function safeUrl(value: string): string {
+export function sanitizeUrl(value: string): string {
   const normalized = value.replace(URL_NOISE, "").toLowerCase();
   // Protocol-relative URLs (`//host`, `/\host`) carry no scheme, so they bypass scheme detection.
   if (/^[/\\]{2}/.test(normalized)) return "#";

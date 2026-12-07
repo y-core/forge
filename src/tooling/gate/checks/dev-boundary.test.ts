@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkDevBoundary, devOnlySpecifiers } from "./dev-boundary";
+import { checkDevBoundary, readDevOnlySpecifiers } from "./dev-boundary";
 import { gateFixtureRoot } from "./gate.fixture";
 import type { DevBoundaryCheckConfig } from "./types";
 
@@ -21,7 +21,7 @@ function project(files: Record<string, string>, config: Partial<DevBoundaryCheck
   return { root, sources: ["src"], devOnlyDirs: ["src/dev"], ...config };
 }
 
-describe("devOnlySpecifiers", () => {
+describe("readDevOnlySpecifiers", () => {
   it("spells each declared subpath as a consumer would import it", () => {
     const root = mkdtempSync(join(tmpdir(), "forge-dev-"));
     roots.push(root);
@@ -31,7 +31,7 @@ describe("devOnlySpecifiers", () => {
       JSON.stringify({ forge: { devOnly: ["./testing", "./tooling/*"] } }),
     );
 
-    expect(devOnlySpecifiers(root, "@y-core/forge")).toEqual(["@y-core/forge/testing", "@y-core/forge/tooling/*"]);
+    expect(readDevOnlySpecifiers(root, "@y-core/forge")).toEqual(["@y-core/forge/testing", "@y-core/forge/tooling/*"]);
   });
 
   it("returns null for a dependency that is absent or declares nothing", () => {
@@ -40,8 +40,8 @@ describe("devOnlySpecifiers", () => {
     mkdirSync(join(root, "node_modules", "silent"), { recursive: true });
     writeFileSync(join(root, "node_modules", "silent", "package.json"), JSON.stringify({ name: "silent" }));
 
-    expect(devOnlySpecifiers(root, "absent")).toBeNull();
-    expect(devOnlySpecifiers(root, "silent")).toBeNull();
+    expect(readDevOnlySpecifiers(root, "absent")).toBeNull();
+    expect(readDevOnlySpecifiers(root, "silent")).toBeNull();
   });
 });
 
@@ -327,7 +327,7 @@ describe("checkDevBoundary — rule C, only a dev module imports a dev-only one"
 
   it("reports a forbidden published subpath of a dependency that declares `forge.devOnly`", () => {
     const config = project(
-      { "src/worker.ts": 'import { fakeKV } from "@y-core/forge/testing";\nexport default fakeKV;\n' },
+      { "src/worker.ts": 'import { createFakeKV } from "@y-core/forge/testing";\nexport default createFakeKV;\n' },
       { workerConfig: null },
     );
     mkdirSync(join(config.root, "node_modules", "@y-core", "forge"), { recursive: true });

@@ -8,7 +8,7 @@ import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import { err, ok } from "../../result/result";
 import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx } from "../../session/session";
-import { uuidv7 } from "../../storage/db/uuid";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import type { ForgeIcon } from "../../ui/core/types";
 import { AUTH_OTP_COOLDOWN_MS, AUTH_OTP_DIGITS, AUTH_OTP_TTL_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -398,7 +398,7 @@ export function fakeAuthSessionStore(
       if (replaces !== null) rows.delete(bytesToHex(replaces));
       rows.set(bytesToHex(input.tokenHash), {
         userId: input.userId,
-        id: uuidv7(),
+        id: generateUuidv7(),
         signedInAt: input.signedInAt,
         expiresAt: input.signedInAt + absoluteLifetimeMs,
         lastSeenAt: input.signedInAt,

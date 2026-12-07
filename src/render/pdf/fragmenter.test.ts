@@ -5,11 +5,11 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
 import { DEFAULT_ORPHANS, DEFAULT_WIDOWS } from "./limits";
-import { pdfContentBox, resolvePdfPage } from "./page";
+import { computePdfContentBox, resolvePdfPage } from "./page";
 import type { PdfBox, PdfElement, PdfTextNode } from "./types";
 
 const PAPER = resolvePdfPage();
-const CONTENT = pdfContentBox(PAPER);
+const CONTENT = computePdfContentBox(PAPER);
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: CONTENT.bottom - CONTENT.top };
 
 // Lays `element` out with only `room` points left on the page, which is what puts the break inside it.

@@ -16,7 +16,7 @@ import {
   declaredSchemas,
   declaredSeeds,
   defineDbConfig,
-  forgeSchema,
+  deriveForgeSchemaSpecifier,
   loadHostConfig,
   migrationsDirRefusal,
   NO_SCHEMAS,
@@ -136,22 +136,22 @@ describe("declaredMigrations()", () => {
   });
 });
 
-describe("forgeSchema()", () => {
+describe("deriveForgeSchemaSpecifier()", () => {
   const FORGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
   it("names forge's schema by package specifier, so the declared text carries no node_modules segment", () => {
-    expect(forgeSchema("auth")).toBe("@y-core/forge/auth/schema.sql");
+    expect(deriveForgeSchemaSpecifier("auth")).toBe("@y-core/forge/auth/schema.sql");
   });
 
   it("resolves through the package's exports from the app root, keeping the specifier as the declared text", () => {
-    expect(declaredPath(FORGE_ROOT, forgeSchema("auth"))).toEqual({
+    expect(declaredPath(FORGE_ROOT, deriveForgeSchemaSpecifier("auth"))).toEqual({
       path: fileURLToPath(new URL("../../auth/schema.sql", import.meta.url)),
       declared: "@y-core/forge/auth/schema.sql",
     });
   });
 
   it("keeps the specifier as the schema's key in what compose records", () => {
-    const run = context({ schemas: [forgeSchema("auth"), "config/db/schema.sql"] });
+    const run = context({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });
     const keys = declaredSchemas({ ...run, config: { ...run.config, root: FORGE_ROOT } }).map((source) => source.declared);
     expect([keys, keys.some((key) => key.includes("node_modules"))]).toEqual([["@y-core/forge/auth/schema.sql", "config/db/schema.sql"], false]);
   });
@@ -246,7 +246,7 @@ describe("NO_SCHEMAS", () => {
       mkdirSync(join(root, "config"));
       writeFileSync(
         join(root, DEFAULT_DB_CONFIG),
-        `import { defineDbConfig, forgeSchema } from "@y-core/forge/tooling/db/host";\n\n${suggested.trim()}\n`,
+        `import { defineDbConfig, deriveForgeSchemaSpecifier } from "@y-core/forge/tooling/db/host";\n\n${suggested.trim()}\n`,
       );
 
       expect(checkConfigFiles({ root }).findings).toEqual([]);

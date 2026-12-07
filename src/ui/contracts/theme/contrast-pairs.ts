@@ -8,7 +8,7 @@ export const CRITERION: Readonly<Record<Criterion, { floor: number; name: string
 };
 
 /** The step a side resolves to in one mode — the only reader of {@link SideStep}. @public */
-export function sideStep(side: ScaleSide, mode: Mode): number {
+export function resolveSideStep(side: ScaleSide, mode: Mode): number {
   return typeof side.step === "number" ? side.step : side.step[mode];
 }
 
@@ -286,6 +286,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 ];
 
 /** The pairs whose two sides are both steps on a generated scale, narrowed to that shape. @public */
-export function scalePairs(): readonly ScalePair[] {
+export function listScalePairs(): readonly ScalePair[] {
   return CONTRAST_PAIRS.filter((pair): pair is ScalePair => pair.foreground.kind === "scale" && pair.background.kind === "scale");
 }

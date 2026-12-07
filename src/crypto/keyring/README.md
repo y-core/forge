@@ -215,7 +215,7 @@ selector live, which forge reads from Cloudflare, never from your commit:
 - **`ttl`** lists the lifetime of each value the root signs, imported from the constant that sets it, such as `CSRF_MAX_AGE_MS_DEFAULT`. It passes
   once the longest has elapsed since that deployment.
 - **`at-rest`** passes on `swept`: the instant your sweep last finished with no row under the inactive key in that Worker
-  ([Retiring an old secret](#retiring-an-old-secret)). For `AUTH_KEY`, that is when `authKeysRetirable` answered true there
+  ([Retiring an old secret](#retiring-an-old-secret)). For `AUTH_KEY`, that is when `checkAuthKeysRetirable` answered true there
   ([`src/auth/README.md`][auth-rotate]).
 - **`pseudonym`** passes on `reindexed`: the instant you finished moving what the old pseudonyms name in that Worker ([Gotchas](#gotchas)).
 
@@ -259,7 +259,7 @@ and `defineSecrets` refuses a longer one. `forge cf secret rotate --check` fails
 ## Retiring an old secret
 
 Rotate again only once no row is sealed under the old key, because the next rotation overwrites it ([`CRYPTOGRAPHY.md`][c-7c] §7c).
-`atRestKeyId(frame)` reads the key id off a frame without a ring, so you can count the rows whose frame names a key other than
+`deriveAtRestKeyId(frame)` reads the key id off a frame without a ring, so you can count the rows whose frame names a key other than
 `ring.activeKeyId`.
 
 A row nobody opens is never re-sealed on open, so write a sweep and schedule it. Open every row still under an old key and write it back sealed
@@ -267,7 +267,7 @@ under the active one. Build the binding with the same function your app reads th
 never uses:
 
 ```ts
-import { atRestKeyId, openAtRest, sealAtRest } from "@y-core/forge/crypto/keyring";
+import { deriveAtRestKeyId, openAtRest, sealAtRest } from "@y-core/forge/crypto/keyring";
 import { createD1Client, sql } from "@y-core/forge/storage/db";
 
 const db = createD1Client(c.env.DB);
@@ -278,7 +278,7 @@ const rows = await db.query<{ id: string; secret: number[] }>(sql`SELECT id, sec
 if (!rows.ok) throw rows.error;
 for (const row of rows.data) {
   const frame = new Uint8Array(row.secret); // a BLOB reads back from D1 as number[]
-  if (atRestKeyId(frame) === ring.activeKeyId) continue;
+  if (deriveAtRestKeyId(frame) === ring.activeKeyId) continue;
   const opened = await openAtRest(ring, webhookBinding(row.id), frame);
   if (opened.ok) {
     const secret = await sealAtRest(ring, webhookBinding(row.id), opened.data.plaintext);
@@ -317,7 +317,7 @@ but they cannot tell that the hex you gave `importKeyRing` is an auth key. Impor
 **Never use `encodeAuthToken` with a long TTL as an at-rest cipher.** A token is built to expire, and its key is retired on the auth schedule, not
 on yours.
 
-**`atRestKeyId` is unauthenticated.** Use it to count rows, never to decide whether one is genuine ([`CRYPTOGRAPHY.md`][c-7c] §7c).
+**`deriveAtRestKeyId` is unauthenticated.** Use it to count rows, never to decide whether one is genuine ([`CRYPTOGRAPHY.md`][c-7c] §7c).
 
 ---
 

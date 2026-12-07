@@ -59,16 +59,16 @@ async function totpCode(secret, seconds, options = {}) {
 
 // src/testing/totp.ts
 var HASHES = { SHA1: "SHA-1", SHA256: "SHA-256", SHA512: "SHA-512" };
-async function totpCodes(uri, at) {
+async function deriveTotpCodes(uri, at) {
   const params = new URL(uri).searchParams;
   const algorithm = params.get("algorithm") ?? "SHA1";
   const hash = HASHES[algorithm];
-  if (hash === void 0) throw new Error(`totpCodes: unsupported algorithm ${algorithm}`);
+  if (hash === void 0) throw new Error(`deriveTotpCodes: unsupported algorithm ${algorithm}`);
   const secret = base32Decode(params.get("secret") ?? "");
   const options = { hash, period: Number(params.get("period") ?? "30"), digits: Number(params.get("digits") ?? "6") };
   const seconds = at / 1e3;
   return { previous: await totpCode(secret, seconds - options.period, options), current: await totpCode(secret, seconds, options) };
 }
 export {
-  totpCodes
+  deriveTotpCodes
 };

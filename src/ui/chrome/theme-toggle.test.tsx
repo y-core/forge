@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { renderToString } from "../../render/jsx/render-to-string";
-import { attrOf } from "../../testing/markup";
+import { readAttribute } from "../../testing/markup";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
 import { createIcon } from "../core/icon";
@@ -19,8 +19,8 @@ describe("ThemeToggle", () => {
     const glyphs: string[] = [];
     for (const size of ["sm", "md", "lg"] as const) {
       const html = String(await renderToString(<ThemeToggle icon={icon} size={size} />));
-      boxes.push(attrOf(html, "class", 'type="button"'));
-      glyphs.push(attrOf(html, "width", 'data-slot="icon"'));
+      boxes.push(readAttribute(html, "class", 'type="button"'));
+      glyphs.push(readAttribute(html, "width", 'data-slot="icon"'));
     }
 
     expect(boxes).toEqual([TOGGLE_CLASS, TOGGLE_CLASS, TOGGLE_CLASS]);

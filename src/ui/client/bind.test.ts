@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
-import { applyStateAttrs } from "../contracts/state-attrs";
+import { applyStateToElement } from "../contracts/state-attrs";
 import { bindControls, isChosen, paintControl, readControl } from "./bind";
 import { FakeEvent, fakeTree, installCssEscape } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
@@ -153,7 +153,7 @@ describe("paintControl", () => {
 
   it("writes a surrogate's pressed state through the state-attribute writer, then clears it", () => {
     const written = surrogate();
-    applyStateAttrs(written as unknown as Element, { pressed: true });
+    applyStateToElement(written as unknown as Element, { pressed: true });
     const item = surrogate("b");
 
     paintControl(item as unknown as Control, ["b"]);

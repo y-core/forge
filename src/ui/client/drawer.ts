@@ -1,4 +1,13 @@
-import { activeElement, afterTransitions, asElement, closestAcross, contains, eventTarget, ownerDocument, ownerWindow } from "./dom";
+import {
+  readActiveElement,
+  registerAfterTransitions,
+  convertToElement,
+  findClosestAcross,
+  hasDescendant,
+  readEventTarget,
+  readOwnerDocument,
+  readOwnerWindow,
+} from "./dom";
 import { clamp } from "./popover-anchor";
 import type { NavDrawerOptions } from "./types";
 import { MD_DOWN_QUERY, resolveDisclosure, trackViewport } from "./viewport-disclosure";
@@ -31,8 +40,8 @@ function transitionSpan(style: CSSStyleDeclaration): number {
 // `defaultPrevented` is never read: a client-routed link prevents the navigation, yet the reader still left the menu.
 function followsLink(event: MouseEvent, panel: HTMLElement): boolean {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
-  const link = closestAcross(asElement(eventTarget(event)), "a[href]");
-  if (link === null || !contains(panel, link)) return false;
+  const link = findClosestAcross(convertToElement(readEventTarget(event)), "a[href]");
+  if (link === null || !hasDescendant(panel, link)) return false;
   if (link.getAttribute("role") === "button" || link.hasAttribute("download")) return false;
   const target = (link.getAttribute("target") ?? "").toLowerCase();
   return target === "" || target === "_self";
@@ -77,8 +86,8 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   const query = trackViewport("nav-drawer", el, options.query ?? MD_DOWN_QUERY);
   if (query === null) return () => {};
 
-  const win = ownerWindow(el);
-  const doc = ownerDocument(el);
+  const win = readOwnerWindow(el);
+  const doc = readOwnerDocument(el);
   const summary = el.querySelector<HTMLElement>("summary");
   const panel = el.querySelector<HTMLElement>(options.panelSelector ?? DEFAULT_PANEL_SELECTOR);
   if (!panel?.querySelector(FOCUSABLE)) {
@@ -148,7 +157,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     const attempt = () => {
       const first = focusables()[0];
       first?.focus();
-      return first !== undefined && activeElement(el) === first;
+      return first !== undefined && readActiveElement(el) === first;
     };
     if (attempt()) return;
     const budget = Math.max(transitionSpan(win.getComputedStyle(panel)), transitionSpan(win.getComputedStyle(el, "::details-content")));
@@ -191,7 +200,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   const clearAfterExit = () => {
     if (panel === null) return;
     doc.addEventListener("htmx:before:swap", clearClearance, { once: true, capture: true, signal });
-    afterTransitions(panel, () => {
+    registerAfterTransitions(panel, () => {
       doc.removeEventListener("htmx:before:swap", clearClearance, { capture: true });
       clearClearance();
     });
@@ -212,8 +221,8 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     unlock();
     release();
     clearAfterExit();
-    const active = activeElement(el);
-    if (contains(panel, active) || (focusDropped && (active === null || active === doc.body))) summary?.focus();
+    const active = readActiveElement(el);
+    if (hasDescendant(panel, active) || (focusDropped && (active === null || active === doc.body))) summary?.focus();
     focusDropped = false;
   };
 
@@ -230,8 +239,8 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     const first = items[0];
     const last = items.at(-1);
     if (first === undefined || last === undefined) return;
-    const active = activeElement(el);
-    if (!contains(panel, active) && active !== summary) return;
+    const active = readActiveElement(el);
+    if (!hasDescendant(panel, active) && active !== summary) return;
     if ((event as KeyboardEvent).shiftKey) {
       if (active !== first) return;
       event.preventDefault();

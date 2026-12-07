@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
-import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogAlertAttrs, dialogNameAttrs } from "../contracts/dialog-contract";
+import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE, dialogAlertAttrs, createDialogNameAttrs } from "../contracts/dialog-contract";
 import type { DialogAlertFlags, DialogNaming } from "../contracts/types";
 import { createDialogParts } from "./dialog-parts";
 import { slotToken } from "./utils/as-child";
@@ -44,8 +44,8 @@ const DialogRoot: FC<DialogProps> = ({
       id={id}
       data-slot={slotToken("dialog", inherited)}
       role={alerting.role}
-      {...dialogNameAttrs(id, { label, labelledby, titled })}
-      aria-labelledby={mergeIdRefs(ownLabelledBy, [dialogNameAttrs(id, { label, labelledby, titled })["aria-labelledby"]])}
+      {...createDialogNameAttrs(id, { label, labelledby, titled })}
+      aria-labelledby={mergeIdRefs(ownLabelledBy, [createDialogNameAttrs(id, { label, labelledby, titled })["aria-labelledby"]])}
       aria-describedby={mergeIdRefs(describedBy, [alerting["aria-describedby"]])}
       {...(open && !openModal ? { open: true } : {})}
       {...(openModal ? { "data-scope": DIALOG_SCOPE, [DIALOG_OPEN_MODAL_ATTR]: "" } : {})}

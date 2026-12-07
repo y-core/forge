@@ -2,11 +2,11 @@ import process, { argv as processArgv, exit as processExit } from "node:process"
 
 import { resolveColorLevel } from "../term/capability";
 import { createColorize } from "../term/color";
-import { terminalWidth } from "../term/terminal";
+import { readTerminalWidth } from "../term/terminal";
 import { CliError, formatError } from "./errors";
 import { formatHelp } from "./help";
 import { collectFlags, parseArgs } from "./parse";
-import { suggest } from "./suggest";
+import { findClosestCandidate } from "./suggest";
 import type { AnyFlags, CallableCommand, CliContext, CliIO, CommandBase } from "./types";
 
 function validateArgs(command: CommandBase, args: string[]): void {
@@ -50,7 +50,7 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
     io: resolvedIO,
     out: createColorize(resolveColorLevel({ env, isTTY: process.stdout.isTTY === true, argv: tokens })),
     err: createColorize(resolveColorLevel({ env, isTTY: process.stderr.isTTY === true, argv: tokens })),
-    width: terminalWidth(process.stdout),
+    width: readTerminalWidth(process.stdout),
   };
 
   try {
@@ -70,7 +70,7 @@ export async function execute(root: CommandBase, argv?: string[], io?: CliIO): P
     // only be a mistype, so naming it beats surfacing `takes no arguments, got 1`.
     const stopped = remaining[0];
     if (stopped !== undefined && !stopped.startsWith("-") && current.commands.length > 0 && current.args.kind === "none") {
-      const alternative = suggest(
+      const alternative = findClosestCandidate(
         stopped,
         current.commands.map((c) => c.name),
       );

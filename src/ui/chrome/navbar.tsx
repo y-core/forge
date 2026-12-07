@@ -4,8 +4,8 @@
 import type { FC, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_SCOPE } from "../contracts/navbar-contract";
-import { scopeAttrs } from "../contracts/scope-attrs";
-import { stateAttrs } from "../contracts/state-attrs";
+import { createScopeAttrs } from "../contracts/scope-attrs";
+import { createStateAttrs } from "../contracts/state-attrs";
 import type { NavbarAction } from "../contracts/types";
 import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
@@ -169,7 +169,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
       <nav aria-label={ariaLabel} aria-labelledby={ariaLabelledby} {...heightLink}>
         <details
           data-slot={slotToken("navbar", inherited)}
-          {...stateAttrs({ side: resolvedPlacement })}
+          {...createStateAttrs({ side: resolvedPlacement })}
           class={cn(BAR_CLASS, pinsBar ? pinClass : undefined, drawer ? drawerBar : undefined, cls)}
           id={id}
           {...(defaultOpen ? { open: true } : {})}
@@ -185,7 +185,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
           {drawer ? (
             <div
               data-slot='navbar-backdrop'
-              {...scopeAttrs<NavbarAction>({ onClick: "closeNav" })}
+              {...createScopeAttrs<NavbarAction>({ onClick: "closeNav" })}
               aria-hidden='true'
               class={DRAWER_BACKDROP_CLASS}
             />

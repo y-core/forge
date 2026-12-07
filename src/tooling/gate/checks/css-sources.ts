@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 
-import { checkResult, fail, scannedNothing } from "../finding";
+import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassDeclarations, findSourceDirectives } from "./css-parse";
 import { collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
@@ -48,7 +48,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
       const abs = resolve(cssDir, source);
       if (abs !== ui && !abs.startsWith(ui + sep)) {
         findings.push(
-          fail(`@source "${source}" resolves outside ${config.uiDir}/ (${relative(root, abs)})`, {
+          createFailure(`@source "${source}" resolves outside ${config.uiDir}/ (${relative(root, abs)})`, {
             file: `${config.cssDir}/${entry}`,
             detail: [
               `The stylesheet scans ${config.uiDir}/ and nothing else. A namespace outside it ships its own`,
@@ -66,7 +66,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
   const readmeText = existsSync(resolve(root, config.readme)) ? readFileSync(resolve(root, config.readme), "utf-8") : "";
 
   const uiDirs = listDirectories(ui);
-  if (uiDirs.length === 0) return scannedNothing(`\`${config.uiDir}\` holds no directory`, "css-sources");
+  if (uiDirs.length === 0) return createEmptyScanResult(`\`${config.uiDir}\` holds no directory`, "css-sources");
 
   let registered = 0;
   for (const name of uiDirs) {
@@ -80,7 +80,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     if (line !== undefined) {
       if (!readmeText.includes(line)) {
         findings.push(
-          fail(`is opt-in, but ${config.readme} does not publish the line an app must add`, {
+          createFailure(`is opt-in, but ${config.readme} does not publish the line an app must add`, {
             file: dir,
             detail: [
               `Expected verbatim: ${line}`,
@@ -93,7 +93,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     }
 
     findings.push(
-      fail(`no @source path in ${config.cssDir}/ covers it, and it is registered nowhere`, {
+      createFailure(`no @source path in ${config.cssDir}/ covers it, and it is registered nowhere`, {
         file: dir,
         detail: [
           `Add \`@source "../../${name}";\` to the stylesheet if its files declare utility classes and every app needs them,`,
@@ -110,7 +110,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     try {
       if (statSync(abs).isDirectory()) suspects.push(...collectSources(abs));
     } catch {
-      findings.push(fail(`registered class-free, but does not exist on disk`, { file: `${config.uiDir}/${name}` }));
+      findings.push(createFailure(`registered class-free, but does not exist on disk`, { file: `${config.uiDir}/${name}` }));
     }
   }
   for (const name of listFiles(ui, (file) => /\.tsx?$/.test(file) && !isTestSource(file))) suspects.push(resolve(ui, name));
@@ -118,15 +118,15 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
   const quoted = config.quotedClasses ?? new Map<string, string>();
   for (const [file, reason] of quoted) {
     if (!existsSync(resolve(root, file)))
-      findings.push(fail("is registered as quoting classes, but does not exist on disk — delete the entry", { file }));
+      findings.push(createFailure("is registered as quoting classes, but does not exist on disk — delete the entry", { file }));
     else if (reason.trim() === "")
-      findings.push(fail("is registered as quoting classes with no reason — say why its class strings are never rendered", { file }));
+      findings.push(createFailure("is registered as quoting classes with no reason — say why its class strings are never rendered", { file }));
   }
   for (const file of suspects.sort()) {
     if (quoted.has(relative(root, file))) continue;
     for (const { literal, anchors } of findClassDeclarations(readFileSync(file, "utf-8"))) {
       findings.push(
-        fail(`string literal declares utility classes — ${anchors.join(" ")}`, {
+        createFailure(`string literal declares utility classes — ${anchors.join(" ")}`, {
           file: relative(root, file),
           detail: [
             `in: ${literal.length > 120 ? `${literal.slice(0, 120)}…` : literal}`,
@@ -155,7 +155,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
   for (const [dir, files] of unshipped) {
     const at = toPosix(relative(root, dir));
     findings.push(
-      fail("renders utility classes, but no sources.css above it ships them to the consuming app", {
+      createFailure("renders utility classes, but no sources.css above it ships them to the consuming app", {
         file: at,
         detail: [
           ...files.map((file) => toPosix(relative(root, file))),
@@ -173,7 +173,7 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     const uncovered = files.filter((file) => !sources.some((s) => dirname(file) === s || dirname(file).startsWith(s + sep)));
     if (uncovered.length > 0) {
       findings.push(
-        fail("its sources.css does not cover every class-declaring file under it", {
+        createFailure("its sources.css does not cover every class-declaring file under it", {
           file: at,
           detail: [...uncovered.map((file) => toPosix(relative(root, file))), `Add an @source path to ${at}/sources.css that reaches them.`],
         }),
@@ -184,7 +184,10 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     const target = `./${at}/sources.css`;
     if (!exportsTo(config.exports[subpath], target)) {
       findings.push(
-        fail(`its sources.css is not exported as "${subpath}"`, { file: at, detail: [`Map "${subpath}" to "${target}" in package.json exports.`] }),
+        createFailure(`its sources.css is not exported as "${subpath}"`, {
+          file: at,
+          detail: [`Map "${subpath}" to "${target}" in package.json exports.`],
+        }),
       );
     }
 
@@ -192,13 +195,13 @@ export function checkCssSources(config: CssSourcesCheckConfig): CheckResult {
     const readme = resolve(home, "README.md");
     if (!existsSync(readme) || !readFileSync(readme, "utf-8").includes(line)) {
       findings.push(
-        fail("its README.md does not publish the line that imports its sources.css", { file: at, detail: [`Expected verbatim: ${line}`] }),
+        createFailure("its README.md does not publish the line that imports its sources.css", { file: at, detail: [`Expected verbatim: ${line}`] }),
       );
     }
   }
 
   if (findings.some((finding) => finding.level === "fail")) {
-    findings.push(fail("Every utility class the library emits must be textually visible to a consumer's Tailwind scan."));
+    findings.push(createFailure("Every utility class the library emits must be textually visible to a consumer's Tailwind scan."));
   }
 
   return checkResult(

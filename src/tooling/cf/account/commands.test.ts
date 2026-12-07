@@ -10,7 +10,15 @@ import { resolveColorLevel } from "../../term/capability";
 import { createColorize, PLAIN } from "../../term/color";
 import { RESOURCE_TYPES } from "../types";
 import type { SyncNote, SyncResult } from "../types";
-import { createSyncAccountCommand, describeUntouchedZone, failsRun, parseResources, pendingRows, printResults, summariseCommit } from "./commands";
+import {
+  createSyncAccountCommand,
+  describeUntouchedZone,
+  isRunFailing,
+  parseResources,
+  filterPendingRows,
+  printResults,
+  summarizeCommit,
+} from "./commands";
 
 const roots: string[] = [];
 
@@ -346,27 +354,27 @@ describe("printResults()", () => {
   });
 });
 
-describe("summariseCommit()", () => {
+describe("summarizeCommit()", () => {
   const row = (action: SyncResult["action"]): SyncResult => ({ resourceType: "secrets", binding: "S", action });
 
   it("names what --commit would do, so the next step is not a guess", () => {
-    expect(summariseCommit([row("would-create"), row("would-create")])).toBe(
+    expect(summarizeCommit([row("would-create"), row("would-create")])).toBe(
       "(status only — nothing was written. --commit would create 2. Re-run with --commit to apply.)",
     );
   });
 
   it("counts a pruned name as a delete and leaves a stale name kept out of the count", () => {
-    expect(summariseCommit([row("would-delete"), row("would-delete"), row("stale"), row("would-create")])).toBe(
+    expect(summarizeCommit([row("would-delete"), row("would-delete"), row("stale"), row("would-create")])).toBe(
       "(status only — nothing was written. --commit would create 1 and delete 2. Re-run with --commit to apply.)",
     );
   });
 
   it("says nothing would change when only stale names remain", () => {
-    expect(summariseCommit([row("stale"), row("in-sync")])).toBe("(status only — nothing was written, and --commit would change nothing here.)");
+    expect(summarizeCommit([row("stale"), row("in-sync")])).toBe("(status only — nothing was written, and --commit would change nothing here.)");
   });
 
   it("counts only the pending work, not what a deploy owns", () => {
-    expect(summariseCommit([row("would-create"), row("deploy-pushes"), row("drift"), row("remote-only")])).toBe(
+    expect(summarizeCommit([row("would-create"), row("deploy-pushes"), row("drift"), row("remote-only")])).toBe(
       "(status only — nothing was written. --commit would create 1. Re-run with --commit to apply.)",
     );
   });
@@ -374,17 +382,17 @@ describe("summariseCommit()", () => {
   const build = (action: SyncResult["action"]): SyncResult => ({ resourceType: "build_vars", binding: "BUN_VERSION", action });
 
   it("counts a build variable's drift as an update, since --commit overwrites it", () => {
-    expect(summariseCommit([build("drift")])).toBe("(status only — nothing was written. --commit would update 1. Re-run with --commit to apply.)");
+    expect(summarizeCommit([build("drift")])).toBe("(status only — nothing was written. --commit would update 1. Re-run with --commit to apply.)");
   });
 
   it("still leaves a var's drift to the deploy", () => {
-    expect(summariseCommit([{ resourceType: "vars", binding: "V", action: "drift" }])).toBe(
+    expect(summarizeCommit([{ resourceType: "vars", binding: "V", action: "drift" }])).toBe(
       "(status only — nothing was written, and --commit would change nothing here.)",
     );
   });
 
   it("lists creates and updates together in that order", () => {
-    expect(summariseCommit([build("drift"), build("would-create")])).toBe(
+    expect(summarizeCommit([build("drift"), build("would-create")])).toBe(
       "(status only — nothing was written. --commit would create 1 and update 1. Re-run with --commit to apply.)",
     );
   });
@@ -392,13 +400,13 @@ describe("summariseCommit()", () => {
   it("says so plainly when there is nothing to apply", () => {
     // Previously identical to the footer above — a run with six secrets waiting read
     // exactly like one with nothing to do.
-    expect(summariseCommit([row("in-sync"), row("deploy-pushes")])).toBe(
+    expect(summarizeCommit([row("in-sync"), row("deploy-pushes")])).toBe(
       "(status only — nothing was written, and --commit would change nothing here.)",
     );
   });
 });
 
-describe("pendingRows()", () => {
+describe("filterPendingRows()", () => {
   // Spread rather than a defaulted parameter: passing `undefined` explicitly would
   // trigger the default and silently test the opposite of the "never queried" case.
   const row = (action: SyncResult["action"], remote?: Partial<Pick<SyncResult, "remote">>): SyncResult => ({
@@ -411,24 +419,26 @@ describe("pendingRows()", () => {
   const unqueried = (action: SyncResult["action"]): SyncResult => ({ resourceType: "secrets", binding: "S", action });
 
   it("counts the rows a reader would act on", () => {
-    const pending = pendingRows([row("would-create"), row("drift", { remote: true }), row("remote-only", { remote: true })]);
+    const pending = filterPendingRows([row("would-create"), row("drift", { remote: true }), row("remote-only", { remote: true })]);
     expect(pending).toHaveLength(3);
   });
 
   it("settles a row verified equal or already written", () => {
     const settled = [row("in-sync", { remote: true }), row("created", { remote: true }), row("updated", { remote: true })];
-    expect(pendingRows(settled)).toEqual([]);
+    expect(filterPendingRows(settled)).toEqual([]);
   });
 
   it("settles a stale name nobody pruned, and counts one a prune named", () => {
-    expect(pendingRows([row("stale", { remote: true }), row("would-delete", { remote: true })]).map((r) => r.action)).toEqual(["would-delete"]);
+    expect(filterPendingRows([row("stale", { remote: true }), row("would-delete", { remote: true })]).map((r) => r.action)).toEqual([
+      "would-delete",
+    ]);
   });
 
   it("settles a row whose remote was never queried", () => {
     // A declarative binding is reported `deploy-pushes` on every run because nothing
     // reads it. "We did not look" is not evidence of drift, and must not fail a check.
-    expect(pendingRows([unqueried("deploy-pushes")])).toEqual([]);
-    expect(pendingRows([row("deploy-pushes")])).toHaveLength(1);
+    expect(filterPendingRows([unqueried("deploy-pushes")])).toEqual([]);
+    expect(filterPendingRows([row("deploy-pushes")])).toHaveLength(1);
   });
 });
 
@@ -465,7 +475,7 @@ describe("--check and --json", () => {
     });
 
     it("writes the document and nothing else, byte for byte", () => {
-      const report = { scriptName: "proj", results, pending: pendingRows(results).length };
+      const report = { scriptName: "proj", results, pending: filterPendingRows(results).length };
       expect(JSON.stringify(report, null, 2)).toBe(createColorize(3).strip(JSON.stringify(report, null, 2)));
     });
 
@@ -599,25 +609,25 @@ describe("describeUntouchedZone", () => {
   });
 });
 
-describe("failsRun()", () => {
+describe("isRunFailing()", () => {
   const row = (action: SyncResult["action"]): SyncResult => ({ resourceType: "secrets", binding: "B", action });
 
   it("fails on a row the tool could not resolve", () => {
-    expect(failsRun([row("in-sync"), row("error")])).toBe(true);
+    expect(isRunFailing([row("in-sync"), row("error")])).toBe(true);
   });
 
   // A refusal is the tool declining to write, which is a decision the run must carry out to its
   // exit code — otherwise `--check` reports the conflict and still exits 0.
   it("fails on a row the tool declined to write", () => {
-    expect(failsRun([row("in-sync"), row("refused")])).toBe(true);
+    expect(isRunFailing([row("in-sync"), row("refused")])).toBe(true);
   });
 
   it("passes when every row merely reports", () => {
-    expect(failsRun([row("in-sync"), row("remote-only"), row("would-create"), row("drift")])).toBe(false);
+    expect(isRunFailing([row("in-sync"), row("remote-only"), row("would-create"), row("drift")])).toBe(false);
   });
 
   it("passes on no rows at all", () => {
-    expect(failsRun([])).toBe(false);
+    expect(isRunFailing([])).toBe(false);
   });
 });
 

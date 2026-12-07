@@ -1,7 +1,7 @@
 import { basename, dirname, relative, resolve } from "node:path";
 import process from "node:process";
 
-import { secretValueStates } from "../../../config/secrets";
+import { assessSecretValues } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, RootSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { isTurnstileTestingSecret } from "../../../form/turnstile-testing-secrets";
 import { CliError } from "../../cli/errors";
@@ -24,7 +24,7 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, readRemoteSecretNames, secretsTargets, writeSecrets } from "./remote";
+import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 /** Where `secret set` writes: `provided.json` beside the config, or one deployed Worker with the credentials that reach it. */
@@ -100,8 +100,12 @@ function refuseProblems(problems: readonly LocalSecretsProblem[], appDir: string
   return refuse(`nothing was written: ${problems.map((problem) => describeLocalSecretsProblem(problem, appDir)).join("; ")}`);
 }
 
-async function resolveTarget(config: Parameters<typeof secretsTargets>[0], env: string | undefined, deps: SecretCommandDeps): Promise<SetTarget> {
-  const targets = secretsTargets(config, env ?? null);
+async function resolveTarget(
+  config: Parameters<typeof resolveSecretsTargets>[0],
+  env: string | undefined,
+  deps: SecretCommandDeps,
+): Promise<SetTarget> {
+  const targets = resolveSecretsTargets(config, env ?? null);
   const target = targets.ok ? targets.data[0] : undefined;
   if (target === undefined) refuse(`\`${env}\` is not an environment the wrangler config declares`);
   const auth = await resolveCfAuth({
@@ -120,7 +124,7 @@ async function refuseUnusable(
   configPath: string,
   module: string | undefined,
 ) {
-  const state = secretValueStates({ [name]: definition }, { [name]: value }).get(name);
+  const state = assessSecretValues({ [name]: definition }, { [name]: value }).get(name);
   if (state === "missing") refuse(`${name} was given no value; nothing was written`);
   if (state === "invalid") refuse(`${name} fails its declared schema; nothing was written`);
   let fixtures: Readonly<Record<string, string>> | undefined;
@@ -188,7 +192,7 @@ function adoptedKey(value: string, adopt: AdoptSlot): string {
       `${slot} was given a key ring of ${entries.length} keys, and a root holds two: on the deployment that still reads the ring, re-seal every value sealed under a key after the second and drop those keys, then adopt the first key into ${root}_A and the second into ${root}_B; nothing was written`,
     );
   }
-  const state = secretValueStates({ [root]: adopt.definition }, { [slot]: value }).get(slot);
+  const state = assessSecretValues({ [root]: adopt.definition }, { [slot]: value }).get(slot);
   if (state === "missing") refuse(`${slot} was given no value; nothing was written`);
   if (state === "invalid")
     refuse(

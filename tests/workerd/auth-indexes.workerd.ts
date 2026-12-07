@@ -10,8 +10,8 @@ import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createUserStore } from "../../src/auth/stores/users";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client, SqlFragment } from "../../src/storage/db/types";
-import { uuidv7 } from "../../src/storage/db/uuid";
-import { explainPlan, scansTable, type TestD1, usesIndex } from "../../src/testing/d1/mod";
+import { generateUuidv7 } from "../../src/storage/db/uuid";
+import { explainPlan, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
 import { openAuthD1 } from "./auth-d1.fixture";
 
 let db: TestD1;
@@ -64,13 +64,13 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "users.findById reaches its row through sqlite_autoindex_auth_users_1",
-    run: (c) => createUserStore(c).findById(uuidv7()),
+    run: (c) => createUserStore(c).findById(generateUuidv7()),
     at: 0,
     index: "sqlite_autoindex_auth_users_1",
   },
   {
     title: "adminUsers.findById reaches its row through sqlite_autoindex_auth_users_1",
-    run: (c) => createAdminUserStore(c).findById(uuidv7()),
+    run: (c) => createAdminUserStore(c).findById(generateUuidv7()),
     at: 0,
     index: "sqlite_autoindex_auth_users_1",
   },
@@ -82,37 +82,37 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "adminUsers.search under a cursor reaches its rows through auth_users_email_key",
-    run: (c) => createAdminUserStore(c).search("ada", { after: uuidv7() }),
+    run: (c) => createAdminUserStore(c).search("ada", { after: generateUuidv7() }),
     at: 0,
     index: "auth_users_email_key",
   },
   {
     title: "factors.find reaches its row through auth_factors_user_kind",
-    run: (c) => createFactorStore(c).find(uuidv7(), "totp-app"),
+    run: (c) => createFactorStore(c).find(generateUuidv7(), "totp-app"),
     at: 0,
     index: "auth_factors_user_kind",
   },
   {
     title: "factors.listConfirmedKinds reaches the owner's rows through auth_factors_user_kind",
-    run: (c) => createFactorStore(c).listConfirmedKinds(uuidv7(), ["totp-app", "passkey"]),
+    run: (c) => createFactorStore(c).listConfirmedKinds(generateUuidv7(), ["totp-app", "passkey"]),
     at: 0,
     index: "auth_factors_user_kind",
   },
   {
     title: "sessions.listByUser reaches the owner's rows through auth_sessions_user_id",
-    run: (c) => createAuthSessionStore(c).listByUser(uuidv7(), 1),
+    run: (c) => createAuthSessionStore(c).listByUser(generateUuidv7(), 1),
     at: 0,
     index: "auth_sessions_user_id",
   },
   {
     title: "securityEvents.listByUser reaches the account's rows through auth_security_events_user_id",
-    run: (c) => createSecurityEventStore(c).listByUser(uuidv7()),
+    run: (c) => createSecurityEventStore(c).listByUser(generateUuidv7()),
     at: 0,
     index: "auth_security_events_user_id",
   },
   {
     title: "securityEvents.listByUser under a cursor reaches the account's rows through auth_security_events_user_id",
-    run: (c) => createSecurityEventStore(c).listByUser(uuidv7(), { after: uuidv7() }),
+    run: (c) => createSecurityEventStore(c).listByUser(generateUuidv7(), { after: generateUuidv7() }),
     at: 0,
     index: "auth_security_events_user_id",
   },
@@ -124,7 +124,7 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "sessions.revokeOthers reaches the owner's rows through auth_sessions_user_id",
-    run: (c) => createAuthSessionStore(c).revokeOthers(uuidv7(), 1, { keep: new Uint8Array(32) }),
+    run: (c) => createAuthSessionStore(c).revokeOthers(generateUuidv7(), 1, { keep: new Uint8Array(32) }),
     at: 0,
     index: "auth_sessions_user_id",
   },
@@ -142,13 +142,13 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "recoveryCodes.consume reaches the code through auth_recovery_codes_user_hash",
-    run: (c) => createRecoveryCodeStore(c).consume(uuidv7(), uuidv7(), new Uint8Array(32), 1, { keep: null }),
+    run: (c) => createRecoveryCodeStore(c).consume(generateUuidv7(), generateUuidv7(), new Uint8Array(32), 1, { keep: null }),
     at: 0,
     index: "auth_recovery_codes_user_hash",
   },
   {
     title: "adminUsers.claimFirstAdmin checks for an existing admin through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).claimFirstAdmin(uuidv7(), 1),
+    run: (c) => createAdminUserStore(c).claimFirstAdmin(generateUuidv7(), 1),
     at: 0,
     index: "auth_users_active_admin",
   },
@@ -160,19 +160,19 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "adminUsers.setAdmin's demotion counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).setAdmin(uuidv7(), false, 1, uuidv7()),
+    run: (c) => createAdminUserStore(c).setAdmin(generateUuidv7(), false, 1, generateUuidv7()),
     at: 0,
     index: "auth_users_active_admin",
   },
   {
     title: "adminUsers.setDeactivated counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).setDeactivated(uuidv7(), true, 1, uuidv7()),
+    run: (c) => createAdminUserStore(c).setDeactivated(generateUuidv7(), true, 1, generateUuidv7()),
     at: 0,
     index: "auth_users_active_admin",
   },
   {
     title: "adminUsers.remove's guarded delete counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).remove(uuidv7()),
+    run: (c) => createAdminUserStore(c).remove(generateUuidv7()),
     at: 1,
     index: "auth_users_active_admin",
   },
@@ -182,7 +182,7 @@ for (const { title, run, at, index } of lookups) {
   test(title, async () => {
     const fragment = (await preparedBy(db, run))[at] as SqlFragment;
     expect(fragment).toBeDefined();
-    expect(usesIndex(await explainPlan(db, fragment.text, fragment.params), index)).toBe(true);
+    expect(hasIndexLookup(await explainPlan(db, fragment.text, fragment.params), index)).toBe(true);
   });
 }
 
@@ -201,7 +201,7 @@ for (const { title, table, index } of purges) {
     ) as SqlFragment;
     expect(fragment).toBeDefined();
     const plan = await explainPlan(db, fragment.text, fragment.params);
-    expect(usesIndex(plan, index)).toBe(true);
-    expect(scansTable(plan, table)).toBe(false);
+    expect(hasIndexLookup(plan, index)).toBe(true);
+    expect(hasTableScan(plan, table)).toBe(false);
   });
 }

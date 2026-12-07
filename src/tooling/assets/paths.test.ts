@@ -5,36 +5,36 @@ import { join } from "node:path";
 
 import { copyAssets } from "./copy";
 import { buildFonts } from "./fonts";
-import { assetUrlBase, deployRoot, safeJoin } from "./paths";
+import { assetUrlBase, deployRoot, joinWithinBase } from "./paths";
 import { buildSprites } from "./sprites";
 
-describe("safeJoin()", () => {
+describe("joinWithinBase()", () => {
   it("returns the resolved path for in-root inputs", () => {
-    expect(safeJoin("/public", "assets/main.css")).toBe("/public/assets/main.css");
+    expect(joinWithinBase("/public", "assets/main.css")).toBe("/public/assets/main.css");
   });
 
   it("returns the base itself when called with no segments", () => {
-    expect(safeJoin("/public")).toBe("/public");
+    expect(joinWithinBase("/public")).toBe("/public");
   });
 
   it("throws for a single '..' segment", () => {
-    expect(() => safeJoin("/public", "..")).toThrow("[forge-assets]");
+    expect(() => joinWithinBase("/public", "..")).toThrow("[forge-assets]");
   });
 
   it("throws for a relative traversal escaping the root", () => {
-    expect(() => safeJoin("/public", "../escaped.txt")).toThrow("[forge-assets]");
+    expect(() => joinWithinBase("/public", "../escaped.txt")).toThrow("[forge-assets]");
   });
 
   it("throws for nested traversal escaping the root", () => {
-    expect(() => safeJoin("/public", "a/../../b")).toThrow("[forge-assets]");
+    expect(() => joinWithinBase("/public", "a/../../b")).toThrow("[forge-assets]");
   });
 
   it("throws for an absolute path segment that would escape the root", () => {
-    expect(() => safeJoin("/public", "/etc/passwd")).toThrow("[forge-assets]");
+    expect(() => joinWithinBase("/public", "/etc/passwd")).toThrow("[forge-assets]");
   });
 
   it("allows deep nested paths that stay inside the root", () => {
-    expect(safeJoin("/public", "a/b/c/d.js")).toBe("/public/a/b/c/d.js");
+    expect(joinWithinBase("/public", "a/b/c/d.js")).toBe("/public/a/b/c/d.js");
   });
 });
 

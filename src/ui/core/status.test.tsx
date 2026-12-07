@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Status } from "./status";
 
@@ -17,15 +17,20 @@ describe("Status", () => {
   });
 
   it("carries its whole meaning in an accessible name, since a colored dot announces nothing on its own", async () => {
-    expect(attrsOf(await dot())).toEqual({ role: "img", "aria-label": "Idle", "data-slot": "status", "data-tone": "neutral" });
+    expect(readAttributes(await dot())).toEqual({ role: "img", "aria-label": "Idle", "data-slot": "status", "data-tone": "neutral" });
   });
 
   it("names the tone it was given on the attribute a stylesheet and a reader both key on", async () => {
-    expect(attrsOf(await dot({ tone: "success" }))).toEqual({ role: "img", "aria-label": "Idle", "data-slot": "status", "data-tone": "success" });
+    expect(readAttributes(await dot({ tone: "success" }))).toEqual({
+      role: "img",
+      "aria-label": "Idle",
+      "data-slot": "status",
+      "data-tone": "success",
+    });
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await dot({ tone: "success" }), await dot());
+    const { added, dropped } = diffClasses(await dot({ tone: "success" }), await dot());
 
     expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -33,19 +38,19 @@ describe("Status", () => {
   });
 
   it("exchanges one size class at lg rather than stacking a second diameter", async () => {
-    expect(variantClasses(await dot({ size: "lg" }), await dot())).toEqual({ added: ["size-3"], dropped: ["size-2.5"] });
+    expect(diffClasses(await dot({ size: "lg" }), await dot())).toEqual({ added: ["size-3"], dropped: ["size-2.5"] });
   });
 
   it("exchanges one size class at sm rather than stacking a second diameter", async () => {
-    expect(variantClasses(await dot({ size: "sm" }), await dot())).toEqual({ added: ["size-2"], dropped: ["size-2.5"] });
+    expect(diffClasses(await dot({ size: "sm" }), await dot())).toEqual({ added: ["size-2"], dropped: ["size-2.5"] });
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await dot({ class: "ring-2" })).at(-1)).toBe("ring-2");
+    expect(readClasses(await dot({ class: "ring-2" })).at(-1)).toBe("ring-2");
   });
 
   it("forwards an id and a data attribute, with the value escaped", async () => {
-    expect(attrsOf(await dot({ id: "s1", "data-note": "a&b" }))).toEqual({
+    expect(readAttributes(await dot({ id: "s1", "data-note": "a&b" }))).toEqual({
       role: "img",
       "aria-label": "Idle",
       "data-slot": "status",
@@ -56,7 +61,7 @@ describe("Status", () => {
   });
 
   it("composes an inherited slot token after its own, so both stylesheets still reach it", async () => {
-    expect(attrsOf(await dot({ "data-slot": "inherited" }))).toEqual({
+    expect(readAttributes(await dot({ "data-slot": "inherited" }))).toEqual({
       role: "img",
       "aria-label": "Idle",
       "data-slot": "status inherited",

@@ -1,7 +1,7 @@
 import type { HxResponseHeaders, HxResponseProps } from "./types";
 
 /** Converts typed htmx response directives into an `HX-*` header map, omitting unset values. @public */
-export function hxHeaders(p: HxResponseProps): HxResponseHeaders {
+export function createHxHeaders(p: HxResponseProps): HxResponseHeaders {
   const out: HxResponseHeaders = {};
   const add = (key: string, val: string | undefined) => {
     if (val !== undefined && val !== "") out[key] = val;

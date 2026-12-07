@@ -1,10 +1,10 @@
 import type { ModernCssReportedId, ModernCssRuleId } from "../../lint/types";
-import { blankComments, lineAt, suppressedBy } from "./source-scan";
+import { maskComments, findLineAtIndex, createSuppressionReader } from "./source-scan";
 import type { CssBlock, ModernCssFinding } from "./types";
 
 /** A `/* modern-css-allow: <rule> — <reason> *​/` comment on `line` or the one above it. @public */
 export const isModernCssSuppressed: (lines: readonly string[], line: number, ruleId: ModernCssReportedId) => boolean =
-  suppressedBy("modern-css-allow");
+  createSuppressionReader("modern-css-allow");
 
 interface Frame {
   preludeStart: number;
@@ -52,14 +52,14 @@ const PERCENT_PADDING = /(?<![\w-])padding-bottom\s*:\s*(\d+(?:\.\d+)?%)/g;
 
 /** Percentage bottom padding standing in for a ratio box. @public */
 export function findAspectRatioPadding(source: string, file: string): ModernCssFinding[] {
-  const css = blankComments(source);
+  const css = maskComments(source);
   const lines = source.split("\n");
   const findings: ModernCssFinding[] = [];
 
   for (const block of findCssBlocks(css)) {
     if (!/(?<![\w-])position\s*:\s*relative/.test(block.body)) continue;
     for (const match of block.body.matchAll(PERCENT_PADDING)) {
-      const line = lineAt(css, block.start + match.index);
+      const line = findLineAtIndex(css, block.start + match.index);
       if (isModernCssSuppressed(lines, line, "forge-ui-platform-aspect-ratio")) continue;
       findings.push({
         file,
@@ -74,7 +74,7 @@ export function findAspectRatioPadding(source: string, file: string): ModernCssF
 
 /** The offset-and-translate centring idiom. @public */
 export function findTranslateCentering(source: string, file: string): ModernCssFinding[] {
-  const css = blankComments(source);
+  const css = maskComments(source);
   const lines = source.split("\n");
   const findings: ModernCssFinding[] = [];
 
@@ -84,7 +84,7 @@ export function findTranslateCentering(source: string, file: string): ModernCssF
     const translate = /translate\(\s*-50%\s*,\s*-50%\s*\)/.exec(block.body);
     if (translate === null) continue;
 
-    const line = lineAt(css, block.start + translate.index);
+    const line = findLineAtIndex(css, block.start + translate.index);
     if (isModernCssSuppressed(lines, line, "forge-ui-platform-centering")) continue;
     findings.push({
       file,
@@ -97,7 +97,7 @@ export function findTranslateCentering(source: string, file: string): ModernCssF
 }
 
 function scanLines(source: string, file: string, ruleId: ModernCssRuleId, pattern: RegExp, detail: (hit: string) => string): ModernCssFinding[] {
-  const scanned = blankComments(source).split("\n");
+  const scanned = maskComments(source).split("\n");
   const lines = source.split("\n");
   const findings: ModernCssFinding[] = [];
 
@@ -156,7 +156,7 @@ export function findWebkitScrollbar(source: string, file: string): ModernCssFind
 
 /** A selector declared a second time under a `prefers-color-scheme` query. @public */
 export function findDuplicatedColorScheme(source: string, file: string): ModernCssFinding[] {
-  const css = blankComments(source);
+  const css = maskComments(source);
   const lines = source.split("\n");
   const blocks = findCssBlocks(css);
   const underScheme = (block: CssBlock): boolean => block.ancestors.some((prelude) => prelude.includes("prefers-color-scheme"));
@@ -165,7 +165,7 @@ export function findDuplicatedColorScheme(source: string, file: string): ModernC
 
   for (const block of blocks) {
     if (block.prelude === "" || !underScheme(block) || !outside.has(block.prelude)) continue;
-    const line = lineAt(css, block.start);
+    const line = findLineAtIndex(css, block.start);
     if (isModernCssSuppressed(lines, line, "forge-ui-platform-light-dark")) continue;
     findings.push({
       file,
@@ -191,7 +191,7 @@ const LOGICAL_PROPERTY: Readonly<Record<string, string>> = {
 const PHYSICAL_PROPERTY = /(?<![\w-])((?:margin|padding)-(?:left|right)|left|right)\s*:([^;}]*)/g;
 
 function findPhysicalProperties(source: string, file: string): ModernCssFinding[] {
-  const scanned = blankComments(source).split("\n");
+  const scanned = maskComments(source).split("\n");
   const lines = source.split("\n");
   const findings: ModernCssFinding[] = [];
 

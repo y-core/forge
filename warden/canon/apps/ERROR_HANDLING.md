@@ -18,7 +18,7 @@ description: "The one Result primitive, how failures cross a layer boundary, the
 ## 0. Quick Reference
 
 - §1 Predictable failures return a `Result`: the single failure channel and its constructors
-- §1a The unified `Result` primitive: `Result<T,E>`, `ok`/`err`, `result`, `toError`
+- §1a The unified `Result` primitive: `Result<T,E>`, `ok`/`err`, `captureResult`, `convertToError`
 - §1b Narrowing a result: the single guard and the early return
 - §1c Domain aliases narrow the failure type: shapes that narrow only the failure type
 - §2 Failures crossing a layer boundary: what each layer may return
@@ -47,7 +47,7 @@ description: "The one Result primitive, how failures cross a layer boundary, the
 There is exactly **one** result primitive. Take it from the shared library; do not redefine it per application:
 
 ```ts
-import { ok, err, result, toError, type Result } from "@y-core/forge/result";
+import { ok, err, captureResult, convertToError, type Result } from "@y-core/forge/result";
 ```
 
 `Result`'s type declaration owns its shape. **Return `Result` from any function that can fail predictably** — a service call, a parse, a lookup.
@@ -64,7 +64,7 @@ conventions.
 
 ```ts
 const parsed = validateContact(formData);
-if (!parsed.ok) return fragmentResponse(renderValidationErrors(parsed.error), 422);
+if (!parsed.ok) return createFragmentResponse(renderValidationErrors(parsed.error), 422);
 const contact = parsed.data; // narrowed — no cast
 ```
 
@@ -194,7 +194,7 @@ timing out, a verification endpoint unreachable.
 const sent = await emailService.send(contact);
 if (!sent.ok) {
   requestLog.get(c).error("email: send failed", { error: sent.error.message });
-  return fragmentResponse(renderError("Service temporarily unavailable. Please try again later."), 503);
+  return createFragmentResponse(renderError("Service temporarily unavailable. Please try again later."), 503);
 }
 ```
 

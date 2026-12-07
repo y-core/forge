@@ -7,7 +7,7 @@ import { place } from "./elements";
 import { Field, Heading } from "./form";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { paginate } from "./paginate";
-import { toPdfElements } from "./tree";
+import { convertToPdfElements } from "./tree";
 import type { PdfBox, PdfContent, PdfDocument, PdfElement, PdfNode } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
@@ -16,7 +16,7 @@ function nodesOf(content: PdfContent): PdfNode[] {
   const cursor = createCursor(undefined);
   cursor.newPage();
   const from = cursor.pages.at(-1)?.nodes.length ?? 0;
-  for (const element of toPdfElements(content)) place(cursor, element, MEASURE);
+  for (const element of convertToPdfElements(content)) place(cursor, element, MEASURE);
   return (cursor.pages.at(-1)?.nodes ?? []).slice(from);
 }
 
@@ -84,14 +84,14 @@ describe("the call shape the JSX claim rests on", () => {
   });
 });
 
-describe("toPdfElements", () => {
+describe("convertToPdfElements", () => {
   test("flattens arrays and drops what renders nothing", () => {
     const element = Text({ children: "x" });
-    expect(toPdfElements([element, null, undefined, false, [element]])).toEqual([element, element]);
+    expect(convertToPdfElements([element, null, undefined, false, [element]])).toEqual([element, element]);
   });
 
   test("passes an element through untouched, so a hand-written tree needs no lowering", () => {
     const element = Text({ children: "x" });
-    expect(toPdfElements(element)).toEqual([element]);
+    expect(convertToPdfElements(element)).toEqual([element]);
   });
 });

@@ -1,6 +1,6 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import { getAppContext } from "../../context/types";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../../crypto/keyring/resolver";
 import { requestLog } from "../../logging/request-logger";
@@ -8,7 +8,7 @@ import { verifySignedObjectUrl } from "./signing";
 import type { SignedObjectLinkOptions, SignedUrlFailure } from "./types";
 
 /** Typed accessor for the object key `createSignedObjectGuard` verified on this request. @public */
-export const signedObjectKey = contextVar<string>("signedObjectKey");
+export const signedObjectKey = createContextVar<string>("signedObjectKey");
 
 /** Middleware that admits only a valid signed object URL and exposes its verified key through `signedObjectKey`. @public */
 export function createSignedObjectGuard<Bindings = Record<string, unknown>>(options: SignedObjectLinkOptions<Bindings>): Middleware {

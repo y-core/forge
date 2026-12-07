@@ -2,12 +2,12 @@ import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 
 import { linkDefinitions, stripFences } from "../checks/docs";
-import { chunkDocument, frontmatter, opening } from "../corpus/chunk";
-import { fnv1a } from "../corpus/hash";
-import { headerOf, relationsOf } from "../corpus/relate";
+import { chunkDocument, parseFrontmatter, opening } from "../corpus/chunk";
+import { hashFnv1a } from "../corpus/hash";
+import { readHeaderBlock, extractRelations } from "../corpus/relate";
 import { renderStatements } from "../rules/render";
 import type { Chunk, Relation, SourceDoc } from "../types";
-import { stampSchemaVersion } from "./db";
+import { writeSchemaVersion } from "./db";
 
 /** What one build did, for a caller reporting it. @public */
 export interface BuildReport {
@@ -41,7 +41,7 @@ export function load(sources: readonly SourceDoc[], packageName?: string, statem
     const raw = readFileSync(doc.file, "utf-8");
     const source = renderStatements(raw, statements);
     const stat = statSync(doc.file) as { size: number; mtimeMs?: number };
-    const declared = frontmatter(source);
+    const declared = parseFrontmatter(source);
     const { title, description } = declared.title === "" && declared.description === "" ? opening(source) : declared;
     const chunks = chunkDocument(doc, source);
     return {
@@ -49,10 +49,10 @@ export function load(sources: readonly SourceDoc[], packageName?: string, statem
       title: title === "" ? doc.path : title,
       description,
       chunks,
-      relations: relationsOf(doc, chunks, headerOf(source), sources, packageName, destinations(source)),
+      relations: extractRelations(doc, chunks, readHeaderBlock(source), sources, packageName, destinations(source)),
       size: stat.size,
       mtime: stat.mtimeMs ?? 0,
-      hash: fnv1a(raw),
+      hash: hashFnv1a(raw),
     };
   });
 }
@@ -104,7 +104,7 @@ export function build(
       for (const relation of entry.relations) insertRelation.run(relation.from, relation.kind, relation.to ?? null, relation.raw);
     }
 
-    stampSchemaVersion(db);
+    writeSchemaVersion(db);
   });
 
   write();

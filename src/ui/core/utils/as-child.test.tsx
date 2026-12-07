@@ -5,10 +5,10 @@ import { describe, expect, it } from "bun:test";
 import { escapeHtml } from "../../../html/escape";
 import { createElement } from "../../../render/jsx/element";
 import type { FC, JSX } from "../../../render/jsx/types";
-import { attrOf, attrsOf } from "../../../testing/markup";
+import { readAttribute, readAttributes } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import { MENU_ITEM_CLASS } from "../../contracts/menu-contract";
-import { Button, buttonBox, buttonVariants } from "../button";
+import { Button, buttonBox, resolveButtonClasses } from "../button";
 import { Input } from "../input";
 import { Link } from "../link";
 import { Menu } from "../menu";
@@ -25,12 +25,12 @@ const MESSAGE = "test compound with asChild requires exactly one JSX element chi
 
 const base = { slot: "probe", class: "probe-class", props: {}, message: MESSAGE };
 
-const ghostItem = (overrides: Parameters<typeof buttonVariants>[0] = {}): string =>
-  buttonVariants({ tone: "neutral", appearance: "ghost", size: "sm", ...overrides });
+const ghostItem = (overrides: Parameters<typeof resolveButtonClasses>[0] = {}): string =>
+  resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm", ...overrides });
 
 const TOOLBAR_ITEM_CLASS = ghostItem();
 const BUTTON_ICON_CLASS = ghostItem({ shape: "icon" });
-const BUTTON_DEFAULT_CLASS = buttonVariants();
+const BUTTON_DEFAULT_CLASS = resolveButtonClasses();
 
 const TOOLTIP_TRIGGER_CLASS = "cursor-default focus-ring";
 const TRIGGER_BOX_CLASS = cn(buttonBox({ size: "sm" }), "border-transparent");
@@ -196,7 +196,7 @@ describe("cloneAsChild — a component that renders a form control keeps its own
       </Tooltip.Trigger>,
     ];
 
-    expect(await Promise.all(triggers.map(async (el) => attrOf(await render(el), "type", 'aria-describedby="t"')))).toEqual([
+    expect(await Promise.all(triggers.map(async (el) => readAttribute(await render(el), "type", 'aria-describedby="t"')))).toEqual([
       "checkbox",
       "checkbox",
       "range",
@@ -208,7 +208,7 @@ describe("cloneAsChild — a component that renders a form control keeps its own
 describe("cloneAsChild — a component child carrying an href is a link", () => {
   it("is withdrawn from navigation and marked aria-disabled when the compound is disabled", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild disabled>
             <Link href='/next'>Next</Link>
@@ -228,7 +228,7 @@ describe("cloneAsChild — a component child carrying an href is a link", () => 
 
   it("is withdrawn from navigation and marked aria-disabled when the compound is loading", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild loading>
             <Link href='/next'>Next</Link>
@@ -250,7 +250,7 @@ describe("cloneAsChild — a component child carrying an href is a link", () => 
   it("is withdrawn from navigation by an aria-disabled the compound resolved, not only by the option", async () => {
     const options = { ...base, props: { "aria-disabled": "true" } };
 
-    expect(attrsOf(await render(cloneAsChild(<ProbeLink href='/docs'>Docs</ProbeLink>, options)))).toEqual({
+    expect(readAttributes(await render(cloneAsChild(<ProbeLink href='/docs'>Docs</ProbeLink>, options)))).toEqual({
       "aria-disabled": "true",
       role: "link",
       tabindex: "0",
@@ -260,7 +260,7 @@ describe("cloneAsChild — a component child carrying an href is a link", () => 
 
   it("keeps its href and gains no disabled state when the compound is enabled", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild>
             <Link href='/next'>Next</Link>
@@ -485,7 +485,7 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
       </Button>,
     );
 
-    expect(attrOf(html, "aria-describedby")).toBe("own compound");
+    expect(readAttribute(html, "aria-describedby")).toBe("own compound");
   });
 
   it("keeps the child's aria-labelledby and appends the compound's after it", async () => {
@@ -497,7 +497,7 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
       </Button>,
     );
 
-    expect(attrOf(html, "aria-labelledby")).toBe("own compound");
+    expect(readAttribute(html, "aria-labelledby")).toBe("own compound");
   });
 
   it("names an id the child and the compound share once", async () => {
@@ -509,7 +509,7 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
       </Button>,
     );
 
-    expect(attrOf(html, "aria-describedby")).toBe("own shared");
+    expect(readAttribute(html, "aria-describedby")).toBe("own shared");
   });
 
   it("emits neither attribute when neither side sets one", async () => {
@@ -519,7 +519,7 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
       </Button>,
     );
 
-    expect(attrsOf(html)).toEqual({ href: "/x", "data-slot": "button" });
+    expect(readAttributes(html)).toEqual({ href: "/x", "data-slot": "button" });
   });
 
   it("merges through Link asChild as well as Button", async () => {
@@ -531,6 +531,6 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
       </Link>,
     );
 
-    expect(attrOf(html, "aria-labelledby")).toBe("own compound");
+    expect(readAttribute(html, "aria-labelledby")).toBe("own compound");
   });
 });

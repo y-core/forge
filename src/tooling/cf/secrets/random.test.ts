@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
 import { isHexKey } from "../../../crypto/primitives/strength";
-import { randomSecret } from "./random";
+import { generateSecret } from "./random";
 
-describe("randomSecret", () => {
+describe("generateSecret", () => {
   it("returns 32 bytes as 64 hex characters by default", () => {
-    expect(randomSecret()).toMatch(/^[0-9a-f]{64}$/);
+    expect(generateSecret()).toMatch(/^[0-9a-f]{64}$/);
   });
 
   const sizes: { bytes: number; length: number }[] = [
@@ -16,15 +16,15 @@ describe("randomSecret", () => {
 
   for (const { bytes, length } of sizes) {
     it(`returns ${bytes} bytes as ${length} lower-case hex characters`, () => {
-      expect(randomSecret(bytes)).toMatch(new RegExp(`^[0-9a-f]{${length}}$`));
+      expect(generateSecret(bytes)).toMatch(new RegExp(`^[0-9a-f]{${length}}$`));
     });
   }
 
   it("returns a value a key root's slot takes", () => {
-    expect(isHexKey(randomSecret())).toBe(true);
+    expect(isHexKey(generateSecret())).toBe(true);
   });
 
   it("returns a different value on each call", () => {
-    expect(new Set(Array.from({ length: 16 }, () => randomSecret())).size).toBe(16);
+    expect(new Set(Array.from({ length: 16 }, () => generateSecret())).size).toBe(16);
   });
 });

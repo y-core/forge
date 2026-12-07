@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf } from "../../testing/markup";
+import { readAttribute } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { buttonVariants } from "../core/button";
+import { resolveButtonClasses } from "../core/button";
 import { ToggleGroup } from "./toggle-group";
 
 const GROUP_CLASS = "group/toggle-group flex justify-center min-w-0 border-0 m-0 p-0";
@@ -20,7 +20,7 @@ const ITEM_SEGMENT =
 
 const ITEM_STATE = "has-[:checked]:bg-primary has-[:checked]:text-primary-foreground has-[:checked]:hover:bg-primary";
 
-const ITEM_CLASS = buttonVariants({ tone: "neutral", appearance: "ghost", size: "sm", class: `${ITEM_SEGMENT} ${ITEM_STATE}` }).replaceAll(
+const ITEM_CLASS = resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm", class: `${ITEM_SEGMENT} ${ITEM_STATE}` }).replaceAll(
   "&",
   "&amp;",
 );
@@ -112,6 +112,6 @@ describe("controls/ToggleGroup — the root's type reaches a bound item", () => 
       </ToggleGroup>,
     );
 
-    expect(attrOf(html, "type", 'data-slot="toggle-group-input"')).toBe("checkbox");
+    expect(readAttribute(html, "type", 'data-slot="toggle-group-input"')).toBe("checkbox");
   });
 });

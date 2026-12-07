@@ -81,7 +81,7 @@ export function formatSummary(input: SummaryInput, style: Colorize = PLAIN): str
     return `${style.red("✗")} ${input.gate} — failed at \`${input.failedAt.label}\` (${progress}, ${formatDuration(input.ms)})${scoped}`;
   }
   if (input.passed === 0) {
-    // The same refusal `selectSteps` makes at selection time, restated where the run can only learn it.
+    // The same refusal `selectStepRuns` makes at selection time, restated where the run can only learn it.
     return `${style.red("✗")} ${input.gate} — every step skipped (0 of ${input.selected} ran, ${formatDuration(input.ms)}) — refusing to report a green gate that ran nothing${scoped}`;
   }
   const plural = input.passed === 1 ? "step" : "steps";

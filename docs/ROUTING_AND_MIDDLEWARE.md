@@ -41,7 +41,7 @@ audience: consumer
 - §3g A slice exports its contribution as data: the list the app root passes each factory, keys not labels, and the alternatives rejected
 - §3h The session is a typed chain slot: the asserted slot, `subject: "session"`, the root-owned CSRF policy, auth sessions, cookies
 - §4 `context` is a public subpath: the public typed-accessor surface
-- §4a contextVar Typed Accessor: building a namespace's own accessor, and the published ones
+- §4a createContextVar Typed Accessor: building a namespace's own accessor, and the published ones
 - §5 Loader, action and view lifecycle: loader, action, and view shapes
 - §5a Loader — definePage GET Data Source: data or a short-circuit Response
 - §5b Action — the mutation terminal step: both builders' shapes and the validate-before-side-effect rule
@@ -338,7 +338,7 @@ normative statement of that order; every other page defers here**:
   matches included (§1e), and verified as §3f gives. A group's `exclude` does not reach the router's final stage, and `unboundPaths` still demands a
   token, so an endpoint taking a tokenless mutation — one a server or tool calls, such as an MCP or JSON API endpoint, or a state-free `POST` such
   as a preview — goes on the policy's `exclude`, where nothing is minted or armed, or it answers `403`. On a page that a narrowed `paths` or an
-  `exclude` leaves uncovered, `authNav` gives a signed-in viewer a link to the sign-out confirm page in place of the form.
+  `exclude` leaves uncovered, `renderAuthNav` gives a signed-in viewer a link to the sign-out confirm page in place of the form.
 - **Every WebSocket upgrade is origin-checked, in a guard group or not.** The stage runs `createOriginProtection` on an upgrade alone, allowing the
   request's own origin and the dev build's extra origins; a plain request passes it untouched. `upgradeOrigin` adds origins, as an array or a
   per-request resolver, and `false` drops the stage. An upgrade inside a group with `origin` meets both checks, so an origin that group admits
@@ -361,9 +361,9 @@ URL they match**, even where the `paths` beside them match. Each takes `app.use`
 
 **Every slot except `securityHeaders` is optional**, and omitting one leaves the order of the rest alone. `before[]`, `globals[]` and a group's
 `shape[]` and `guards[]` take prebuilt `Middleware`, keeping `app` free of route-specific dependencies. **A consumer's own global middleware goes in
-`before[]` or `globals[]`**, so the chain stays the builder's to register: `before[]` for tracing that wraps everything, `requestId` included
-(§3d permits it), `globals[]` for whatever needs the session. Only `trustCfHeaders`, `onRefuse` and `rateLimits` are published ahead of
-`before[]`, so a rate limit there behaves as one anywhere else.
+`before[]` or `globals[]`**, so the chain stays the builder's to register: `before[]` for tracing that wraps everything,
+`createRequestIdMiddleware()` included (§3d permits it), `globals[]` for whatever needs the session. Only `trustCfHeaders`, `onRefuse` and
+`rateLimits` are published ahead of `before[]`, so a rate limit there behaves as one anywhere else.
 
 **A group's `shape[]` holds its request-shape guards**, such as method and content-type checks, ahead of `origin`. **A group's `origin` and
 `rateLimit` are policy data, not middleware**: the chain expands each group into the order above, and spreading `group.guards` alone silently drops
@@ -471,13 +471,13 @@ Rejected:
 
 ## 4. `context` is a public subpath
 
-`@y-core/forge/context` is a **public subpath**: consumers need its `Middleware` and `AppContext` types and the `contextVar` accessor, which sit
-over fetch-router's `RequestContext`. It is also the canonical home of `validateBindings`, `validateEnv` and `ConfigKey`.
+`@y-core/forge/context` is a **public subpath**: consumers need its `Middleware` and `AppContext` types and the `createContextVar` accessor, which
+sit over fetch-router's `RequestContext`. It is also the canonical home of `validateBindings`, `validateEnv` and `ConfigKey`.
 
-### 4a. `contextVar` typed accessor
+### 4a. `createContextVar` typed accessor
 
 **Consumer code reads a namespace's published accessor — `requestIdCtx` from `security`, `csrfMinterCtx` from `form` — never an ad-hoc context
-slot**; `contextVar` is what a namespace builds its own with.
+slot**; `createContextVar` is what a namespace builds its own with.
 
 **`csrfFieldCtx` (from `form`) is a published accessor with a rule attached.** The CSRF policy's mint stage sets it to the token's field before it
 arms anything, so it is present on every request the policy covers, refused or not.
@@ -503,8 +503,8 @@ middleware, so each header is set in one place rather than in every loader that 
 
 ### 5c. View — `definePage` render function
 
-<!-- rule:forge-view-no-io --> A view builds a `Response` — typically `renderToString` over a JSX tree wrapped with `htmlResponse` — and reads the
-nonce with `getNonce(c)`.
+<!-- rule:forge-view-no-io --> A view builds a `Response` — typically `renderToString` over a JSX tree wrapped with `createHtmlResponse` — and reads
+the nonce with `getNonce(c)`.
 
 ### 5d. The `AppContext` surface
 
@@ -566,9 +566,9 @@ own mounts:** `auth/web` states `{ title, robots: "noindex" }` from inside the l
 to keep its tag from colliding with a consumer's base. **Every page forge mounts is `noindex`**: a sign-in, account or admin page and a log viewer
 each say who a deployment's users are, and none is a page a search result should land on.
 
-**`metaTags(meta, { nonce })` turns a descriptor into markup** and `createPageShell` calls it, so the bare floor and a consumer's shell render the
-same tags in the same order and no shell re-implements the escaping. **`mergeMeta(base, page)` merges a page over the site's base**, shallow at the
-top and one level deep for `og` and `twitter`, since a plain spread drops a base `og` whole once a page states one of its fields; `extra` is
+**`renderMetaTags(meta, { nonce })` turns a descriptor into markup** and `createPageShell` calls it, so the bare floor and a consumer's shell render
+the same tags in the same order and no shell re-implements the escaping. **`mergeMeta(base, page)` merges a page over the site's base**, shallow at
+the top and one level deep for `og` and `twitter`, since a plain spread drops a base `og` whole once a page states one of its fields; `extra` is
 concatenated base-first.
 
 What the descriptor deliberately does not do:
@@ -578,11 +578,11 @@ What the descriptor deliberately does not do:
 - **forge derives neither `canonical` nor `og.image`, and renders each as given**, so a relative value reaches the crawler unresolved. A Worker
   behind a proxy sees a `c.url` that is not the public URL, so
   a derived canonical would be wrong in exactly the deployments where it matters. The shell's closure knows the site's origin; forge does not.
-- **`canonical` is not rendered beside `noindex`.** `metaTags` drops it when `robots` is or includes `noindex`, so a site canonical merged under a
-  `noindex` page sends crawlers no conflicting signal; `mergeMeta` stays a plain merge. A robots tag in `extra` does not count.
+- **`canonical` is not rendered beside `noindex`.** `renderMetaTags` drops it when `robots` is or includes `noindex`, so a site canonical merged
+  under a `noindex` page sends crawlers no conflicting signal; `mergeMeta` stays a plain merge. A robots tag in `extra` does not count.
 - **`jsonLd` is a field rather than an `extra` entry**, because the `application/ld+json` element it renders needs this request's nonce
-  ([`SECURITY_HARDENING.md`][sh-2d] §2d), which `metaTags` is handed in `options` and an `extra` entry has no way to receive. Given none, it renders
-  nothing rather than an element the policy would refuse.
+  ([`SECURITY_HARDENING.md`][sh-2d] §2d), which `renderMetaTags` is handed in `options` and an `extra` entry has no way to receive. Given none, it
+  renders nothing rather than an element the policy would refuse.
 
 ---
 
@@ -595,7 +595,7 @@ teaches the calls, and `forge cf sync zone` writes the rules ([`BUILD_TOOLING.md
 
 **What a crawler may index, what a sitemap advertises and what the edge lets through are derived from the route map, never kept by hand beside
 it.** A route map already knows the entire served surface, so a second list is one that drifts from it. A site config takes its pages from
-`routePaths`, and `pages` is a plain `string[]`, which keeps `site` a leaf whose schema validates plain data.
+`listRoutePaths`, and `pages` is a plain `string[]`, which keeps `site` a leaf whose schema validates plain data.
 
 **Every function in `site` is a pure transform of strings and data, with no `fs` and no `fetch`**, so the same code serves a build step, a Worker
 route and a CLI.

@@ -1,6 +1,6 @@
 import type { ModernCssReportedId } from "../../lint/types";
 import { findCssBlocks, isModernCssSuppressed } from "./modern-css-parse";
-import { balancedSpan, blankSourceComments, lineAt } from "./source-scan";
+import { findClosingBracket, maskSourceComments, findLineAtIndex } from "./source-scan";
 import type { ModernCssFinding, ModernCssSourceContext } from "./types";
 
 interface Emitter {
@@ -11,20 +11,20 @@ interface Emitter {
 }
 
 function emit(out: Emitter, index: number, ruleId: ModernCssReportedId, detail: string): void {
-  const line = lineAt(out.scanned, index);
+  const line = findLineAtIndex(out.scanned, index);
   if (isModernCssSuppressed(out.lines, line, ruleId)) return;
   out.findings.push({ file: out.file, line, ruleId, detail });
 }
 
 function emitter(source: string, file: string): Emitter {
-  return { file, lines: source.split("\n"), scanned: blankSourceComments(source), findings: [] };
+  return { file, lines: source.split("\n"), scanned: maskSourceComments(source), findings: [] };
 }
 
 function callRegions(source: string, pattern: RegExp): { start: number; body: string }[] {
   const out: { start: number; body: string }[] = [];
   for (const match of source.matchAll(pattern)) {
     const open = match.index + match[0].length - 1;
-    const close = balancedSpan(source, open);
+    const close = findClosingBracket(source, open);
     if (close === -1) continue;
     out.push({ start: open + 1, body: source.slice(open + 1, close) });
   }
@@ -70,7 +70,7 @@ export function openingTag(source: string, index: number): string {
   let at = open + 1;
   while (at < source.length && source[at] !== ">") {
     if (source[at] === "{") {
-      const close = balancedSpan(source, at);
+      const close = findClosingBracket(source, at);
       if (close === -1) return source.slice(open);
       at = close;
     }
@@ -312,7 +312,7 @@ const CROSS_DOCUMENT_OPT_IN = /(?:^|;)\s*navigation\s*:\s*auto\s*(?:;|$)/;
 
 /** Whether a stylesheet opts its documents' navigations into a view transition with `@view-transition { navigation: auto; }`. @internal */
 export function declaresCrossDocumentTransition(css: string): boolean {
-  return findCssBlocks(blankSourceComments(css)).some((block) => block.prelude === "@view-transition" && CROSS_DOCUMENT_OPT_IN.test(block.body));
+  return findCssBlocks(maskSourceComments(css)).some((block) => block.prelude === "@view-transition" && CROSS_DOCUMENT_OPT_IN.test(block.body));
 }
 
 // A cross-document navigation is animated by the stylesheet's opt-in alone: `startViewTransition()` is the same-document API,
@@ -501,7 +501,7 @@ function openStateOf(prelude: string): ":popover-open" | "[open]" | undefined {
   for (const match of prelude.matchAll(SCOPED_STATE)) {
     if (match.index < cursor) continue;
     const open = match.index + match[0].length - 1;
-    const close = balancedSpan(prelude, open);
+    const close = findClosingBracket(prelude, open);
     remainder += prelude.slice(cursor, open);
     cursor = close === -1 ? prelude.length : close + 1;
   }

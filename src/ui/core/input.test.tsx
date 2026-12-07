@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { attrOf, attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { fieldAttr } from "../server/field-attr";
+import { createFieldAttr } from "../server/field-attr";
 import { Input } from "./input";
 
 const SIZE_CLASSES = [
@@ -25,12 +25,12 @@ describe("Input", () => {
   });
 
   it("carries only the slot and the size a stylesheet keys on when the caller sets nothing", async () => {
-    expect(attrsOf(await render(<Input />))).toEqual({ "data-slot": "input", "data-size": "md" });
+    expect(readAttributes(await render(<Input />))).toEqual({ "data-slot": "input", "data-size": "md" });
   });
 
   it("forwards every native attribute the caller set, a boolean one bare", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Input
             id='email'
@@ -59,7 +59,7 @@ describe("Input", () => {
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Input class='my-input' />)).at(-1)).toBe("my-input");
+    expect(readClasses(await render(<Input class='my-input' />)).at(-1)).toBe("my-input");
   });
 
   it("has no `bind`, so a signal handed to it stamps no `data-field` for the client to attach to", async () => {
@@ -68,13 +68,13 @@ describe("Input", () => {
       <Input bind='email' />,
     );
 
-    expect("data-field" in attrsOf(markup)).toBe(false);
+    expect("data-field" in readAttributes(markup)).toBe(false);
   });
 });
 
 describe("Input — format", () => {
   it("stamps the scope its controller resumes from and the template, and never a format attribute", async () => {
-    expect(attrsOf(await render(<Input format='#### ####' />))).toEqual({
+    expect(readAttributes(await render(<Input format='#### ####' />))).toEqual({
       "data-slot": "input",
       "data-scope": "input-format",
       "data-format": "#### ####",
@@ -83,21 +83,21 @@ describe("Input — format", () => {
   });
 
   it("emits neither attribute for an empty template, which is the unformatted render", async () => {
-    expect(attrsOf(await render(<Input format='' />))).toEqual({ "data-slot": "input", "data-size": "md" });
+    expect(readAttributes(await render(<Input format='' />))).toEqual({ "data-slot": "input", "data-size": "md" });
   });
 
   it("paints the value through the template on the server, so the no-JS render already reads grouped", async () => {
     for (const { format, value, expected } of PAINTED) {
-      expect(attrOf(await render(<Input format={format} value={value} />), "value")).toBe(expected);
+      expect(readAttribute(await render(<Input format={format} value={value} />), "value")).toBe(expected);
     }
   });
 
   it("repaints an already formatted value to itself rather than accumulating separators", async () => {
-    expect(attrOf(await render(<Input format='#### #### #### ####' value='4111 1111 1111 1111' />), "value")).toBe("4111 1111 1111 1111");
+    expect(readAttribute(await render(<Input format='#### #### #### ####' value='4111 1111 1111 1111' />), "value")).toBe("4111 1111 1111 1111");
   });
 
   it("emits no value at all when the caller passed none", async () => {
-    expect(attrsOf(await render(<Input format='##/##' name='expiry' />))).toEqual({
+    expect(readAttributes(await render(<Input format='##/##' name='expiry' />))).toEqual({
       "data-slot": "input",
       "data-scope": "input-format",
       "data-format": "##/##",
@@ -107,23 +107,23 @@ describe("Input — format", () => {
   });
 
   it("leaves a bound field's value raw for its signal, yet still stamps the scope so the client controller warns", async () => {
-    const markup = await render(<Input format='##/##' value='1226' {...fieldAttr("expiry")} />);
-    expect(attrOf(markup, "value")).toBe("1226");
-    expect(attrOf(markup, "data-scope")).toBe("input-format");
-    expect(attrOf(markup, "data-format")).toBe("##/##");
-    expect(attrOf(markup, "data-field")).toBe("expiry");
+    const markup = await render(<Input format='##/##' value='1226' {...createFieldAttr("expiry")} />);
+    expect(readAttribute(markup, "value")).toBe("1226");
+    expect(readAttribute(markup, "data-scope")).toBe("input-format");
+    expect(readAttribute(markup, "data-format")).toBe("##/##");
+    expect(readAttribute(markup, "data-field")).toBe("expiry");
   });
 
   it("lets a caller's own scope and template win the spread, which is the forwarding contract", async () => {
-    expect(attrOf(await render(<Input format='##/##' data-scope='mine' />), "data-scope")).toBe("mine");
-    expect(attrOf(await render(<Input format='##/##' data-format='##-##' />), "data-format")).toBe("##-##");
+    expect(readAttribute(await render(<Input format='##/##' data-scope='mine' />), "data-scope")).toBe("mine");
+    expect(readAttribute(await render(<Input format='##/##' data-format='##-##' />), "data-format")).toBe("##-##");
   });
 });
 
 describe("Input — size, invalid and busy", () => {
   it("names its size on the attribute a caller and a stylesheet both read", async () => {
     for (const size of ["sm", "md", "lg"] as const) {
-      expect(attrOf(await render(<Input size={size} />), "data-size")).toBe(size);
+      expect(readAttribute(await render(<Input size={size} />), "data-size")).toBe(size);
     }
   });
 
@@ -131,12 +131,12 @@ describe("Input — size, invalid and busy", () => {
     const md = await render(<Input />);
 
     for (const { size, added, dropped } of SIZE_CLASSES) {
-      expect(variantClasses(await render(<Input size={size} />), md)).toEqual({ added, dropped });
+      expect(diffClasses(await render(<Input size={size} />), md)).toEqual({ added, dropped });
     }
   });
 
   it("stamps data-invalid beside the aria attribute, so the stylesheet and the reader agree", async () => {
-    expect(attrsOf(await render(<Input invalid />))).toEqual({
+    expect(readAttributes(await render(<Input invalid />))).toEqual({
       "data-slot": "input",
       "data-size": "md",
       "data-invalid": "",
@@ -145,11 +145,11 @@ describe("Input — size, invalid and busy", () => {
   });
 
   it("stamps data-busy beside the aria attribute while it waits", async () => {
-    expect(attrsOf(await render(<Input busy />))).toEqual({ "data-slot": "input", "data-size": "md", "data-busy": "", "aria-busy": "true" });
+    expect(readAttributes(await render(<Input busy />))).toEqual({ "data-slot": "input", "data-size": "md", "data-busy": "", "aria-busy": "true" });
   });
 
   it("the explicit invalid boolean wins over a descriptor that says otherwise", async () => {
-    expect(attrsOf(await render(<Input field={{ name: "email" }} invalid />))).toEqual({
+    expect(readAttributes(await render(<Input field={{ name: "email" }} invalid />))).toEqual({
       "data-slot": "input",
       "data-size": "md",
       id: "field-email",
@@ -162,6 +162,6 @@ describe("Input — size, invalid and busy", () => {
   // `state-invalid` sets `border-color` *and* `--tw-ring-color`, so without a group key of its own
   // it shares `ring-*`'s slot and a caller's ring deletes it.
   it("keeps state-invalid when the caller supplies a ring of their own", async () => {
-    expect(variantClasses(await render(<Input class='ring-primary' />), await render(<Input />))).toEqual({ added: ["ring-primary"], dropped: [] });
+    expect(diffClasses(await render(<Input class='ring-primary' />), await render(<Input />))).toEqual({ added: ["ring-primary"], dropped: [] });
   });
 });

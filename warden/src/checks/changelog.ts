@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { captureStreams } from "../../../src/tooling/cli/proc";
-import { changelogSectionDigest, parseChangelog } from "../../../src/tooling/gate/changelog";
-import { checkResult, fail, warn } from "../../../src/tooling/gate/finding";
+import { deriveChangelogSectionDigest, parseChangelog } from "../../../src/tooling/gate/changelog";
+import { checkResult, createFailure, createWarning } from "../../../src/tooling/gate/finding";
 import { compareSemVer, parseSemVer } from "../../../src/tooling/gate/semver";
 import type { ChangelogDocument } from "../../../src/tooling/gate/types";
 import type { CheckResult, Finding, SemVer } from "../../../src/tooling/gate/types";
@@ -31,17 +31,17 @@ function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<st
   const findings: Finding[] = [];
   for (const heading of parsed.versions) {
     const recorded = sections[heading.version];
-    const digest = changelogSectionDigest(heading.body);
+    const digest = deriveChangelogSectionDigest(heading.body);
     if (recorded === undefined) {
       findings.push(
-        fail(
+        createFailure(
           `\`${heading.version}\` has no recorded section digest — \`bun run release\` records one as it promotes, so a heading written by hand has none. Move the body under \`## [Unreleased]\` and release it.`,
           { file, line: heading.line + 1 },
         ),
       );
     } else if (recorded !== digest) {
       findings.push(
-        fail(
+        createFailure(
           `\`${heading.version}\`'s section has been edited since it was released — \`[Unreleased]\` is the only section to write in. Move the change there.`,
           { file, line: heading.line + 1 },
         ),
@@ -51,7 +51,7 @@ function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<st
   const headings = new Set(parsed.versions.map((heading) => heading.version));
   for (const version of Object.keys(sections)) {
     if (!headings.has(version))
-      findings.push(fail(`a section digest is recorded for \`${version}\`, which the changelog no longer carries`, { file }));
+      findings.push(createFailure(`a section digest is recorded for \`${version}\`, which the changelog no longer carries`, { file }));
   }
   return findings;
 }
@@ -73,7 +73,7 @@ function releaseGapFindings(parsed: ChangelogDocument, releasedVersions: readonl
       return released !== null && compareSemVer(released, oldest) >= 0;
     })
     .map((version) =>
-      fail(
+      createFailure(
         `\`${version}\` was released (its tag exists) but the changelog has no section for it — only the oldest releases may be trimmed. Restore the section and its digest.`,
         { file },
       ),
@@ -94,7 +94,7 @@ export function validateChangelog(
   for (const heading of parsed.versions) {
     const first = seen.get(heading.version);
     if (first !== undefined) {
-      findings.push(fail(`duplicate version \`${heading.version}\` (first seen at line ${first})`, { file, line: heading.line + 1 }));
+      findings.push(createFailure(`duplicate version \`${heading.version}\` (first seen at line ${first})`, { file, line: heading.line + 1 }));
     } else {
       seen.set(heading.version, heading.line + 1);
     }
@@ -108,7 +108,9 @@ export function validateChangelog(
     const b = parseSemVer(below.version);
     if (a === null || b === null) continue;
     if (compareSemVer(a, b) <= 0) {
-      findings.push(fail(`\`${below.version}\` is not below \`${above.version}\` — versions run newest first`, { file, line: below.line + 1 }));
+      findings.push(
+        createFailure(`\`${below.version}\` is not below \`${above.version}\` — versions run newest first`, { file, line: below.line + 1 }),
+      );
     }
   }
 
@@ -118,17 +120,20 @@ export function validateChangelog(
     if (above === undefined || below === undefined) continue;
     if (below.date > above.date) {
       findings.push(
-        fail(`\`${below.version}\` is dated ${below.date}, after \`${above.version}\` (${above.date}) above it`, { file, line: below.line + 1 }),
+        createFailure(`\`${below.version}\` is dated ${below.date}, after \`${above.version}\` (${above.date}) above it`, {
+          file,
+          line: below.line + 1,
+        }),
       );
     }
   }
 
   const topmost = parsed.versions[0];
   if (topmost === undefined) {
-    findings.push(warn("no released version headings yet — the version-equality invariant cannot be checked", { file }));
+    findings.push(createWarning("no released version headings yet — the version-equality invariant cannot be checked", { file }));
   } else if (topmost.version !== packageVersion) {
     findings.push(
-      fail(
+      createFailure(
         `topmost released version \`${topmost.version}\` does not equal package.json's \`${packageVersion}\` — a released heading was hand-written, or a release was not completed. Move the body under \`## [Unreleased]\` and let the release command promote it.`,
         { file, line: topmost.line + 1 },
       ),
@@ -137,12 +142,12 @@ export function validateChangelog(
 
   const headingVersions = new Set(parsed.versions.map((heading) => heading.version));
   for (const version of parsed.linkRefs) {
-    if (!headingVersions.has(version)) findings.push(fail(`link definition \`[${version}]\` names a version with no heading`, { file }));
+    if (!headingVersions.has(version)) findings.push(createFailure(`link definition \`[${version}]\` names a version with no heading`, { file }));
   }
   const defined = new Set(parsed.linkRefs);
   for (const heading of parsed.versions) {
     if (!defined.has(heading.version)) {
-      findings.push(warn(`\`[${heading.version}]\` has no link reference definition — it renders as literal text`, { file }));
+      findings.push(createWarning(`\`[${heading.version}]\` has no link reference definition — it renders as literal text`, { file }));
     }
   }
 
@@ -175,16 +180,16 @@ export function checkChangelog(config: ChangelogCheckConfig): CheckResult {
   const title = config.title ?? "# Changelog";
   const path = resolve(config.root, file);
 
-  if (!existsSync(path)) return checkResult([fail("file does not exist", { file })], "");
+  if (!existsSync(path)) return checkResult([createFailure("file does not exist", { file })], "");
 
   const source = readFileSync(path, "utf-8");
   const findings: Finding[] = [];
 
-  if (source.split("\n")[0] !== title) findings.push(fail(`first line is not \`${title}\``, { file, line: 1 }));
+  if (source.split("\n")[0] !== title) findings.push(createFailure(`first line is not \`${title}\``, { file, line: 1 }));
 
   const parsed = parseChangelog(source);
   if (!parsed.ok) {
-    findings.push(...parsed.error.map((error) => fail(error, { file })));
+    findings.push(...parsed.error.map((error) => createFailure(error, { file })));
     return checkResult(findings, "");
   }
 

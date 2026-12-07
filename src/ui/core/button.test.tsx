@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
-import { attrsOf, classesOf, variantClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button } from "./button";
 import { createIcon } from "./icon";
@@ -34,16 +34,16 @@ describe("Button", () => {
   });
 
   it("defaults to type=button, so a button inside a form does not submit it by accident", async () => {
-    expect(attrsOf(await render(<Button>Click</Button>))).toEqual({ type: "button", "data-slot": "button" });
+    expect(readAttributes(await render(<Button>Click</Button>))).toEqual({ type: "button", "data-slot": "button" });
   });
 
   it("passes type=submit and disabled through to the element that acts on them", async () => {
-    expect(attrsOf(await render(<Button type='submit'>Click</Button>))).toEqual({ type: "submit", "data-slot": "button" });
-    expect(attrsOf(await render(<Button disabled>Click</Button>))).toEqual({ type: "button", "data-slot": "button", disabled: "" });
+    expect(readAttributes(await render(<Button type='submit'>Click</Button>))).toEqual({ type: "submit", "data-slot": "button" });
+    expect(readAttributes(await render(<Button disabled>Click</Button>))).toEqual({ type: "button", "data-slot": "button", disabled: "" });
   });
 
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
-    const { added, dropped } = variantClasses(await render(<Button tone='destructive'>Delete</Button>), await render(<Button>Click</Button>));
+    const { added, dropped } = diffClasses(await render(<Button tone='destructive'>Delete</Button>), await render(<Button>Click</Button>));
 
     expect(added.every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(dropped.every((token) => token.startsWith("[--tone"))).toBe(true);
@@ -52,7 +52,7 @@ describe("Button", () => {
 
   it("gives the outline appearance the input border as its resting secondary chrome, and evicts the fill", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Button tone='neutral' appearance='outline'>
             Click
@@ -81,7 +81,7 @@ describe("Button", () => {
 
   it("gives the ghost appearance the accent hover and keeps its border transparent", async () => {
     expect(
-      variantClasses(
+      diffClasses(
         await render(
           <Button tone='neutral' appearance='ghost'>
             Click
@@ -101,7 +101,7 @@ describe("Button", () => {
   });
 
   it("renders the link appearance as underlined tone text with no fill of its own", async () => {
-    expect(variantClasses(await render(<Button appearance='link'>Docs</Button>), await render(<Button>Click</Button>))).toEqual({
+    expect(diffClasses(await render(<Button appearance='link'>Docs</Button>), await render(<Button>Click</Button>))).toEqual({
       added: ["bg-transparent", "text-(--tone-text)", "[--focus-ring:var(--color-ring)]", "underline-offset-4", "hover:underline"],
       dropped: [
         "bg-(--tone)",
@@ -116,14 +116,14 @@ describe("Button", () => {
     const md = await render(<Button>Click</Button>);
 
     for (const { size, added, dropped } of SIZES) {
-      expect(variantClasses(await render(<Button size={size}>Click</Button>), md)).toEqual({ added, dropped });
+      expect(diffClasses(await render(<Button size={size}>Click</Button>), md)).toEqual({ added, dropped });
     }
   });
 
   it("makes an icon shape a square of its own size, trading the horizontal padding for a width", async () => {
     for (const { size, added, dropped } of ICON_SHAPES) {
       expect(
-        variantClasses(
+        diffClasses(
           await render(
             <Button shape='icon' size={size}>
               x
@@ -149,11 +149,11 @@ describe("Button", () => {
   it("stretches a square shape to its container and rounds a circle to a pill", async () => {
     const md = await render(<Button>x</Button>);
 
-    expect(variantClasses(await render(<Button shape='square'>x</Button>), md)).toEqual({
+    expect(diffClasses(await render(<Button shape='square'>x</Button>), md)).toEqual({
       added: ["aspect-square", "h-auto", "w-full", "p-0"],
       dropped: ["h-control-md", "px-4"],
     });
-    expect(variantClasses(await render(<Button shape='circle'>x</Button>), md)).toEqual({
+    expect(diffClasses(await render(<Button shape='circle'>x</Button>), md)).toEqual({
       added: ["w-control-md", "rounded-selector", "px-0"],
       dropped: ["rounded-field", "px-4"],
     });
@@ -164,14 +164,14 @@ describe("Button", () => {
   it("marks a loading button unavailable as well as busy, keeping it focusable where it stands", async () => {
     const html = await render(<Button loading>Save</Button>);
 
-    expect(attrsOf(html)).toEqual({ type: "button", "data-slot": "button", "aria-busy": "true", "aria-disabled": "true", "data-busy": "" });
+    expect(readAttributes(html)).toEqual({ type: "button", "data-slot": "button", "aria-busy": "true", "aria-disabled": "true", "data-busy": "" });
     expect(childrenOf(html)).toBe("Save");
   });
 
-  // The rule `menuItemAttrs` states: the platform runs `command` before any listener forge owns, so
+  // The rule `createMenuItemAttrs` states: the platform runs `command` before any listener forge owns, so
   // a control that announces itself unavailable must not carry one at all.
   it("withholds the invoker while loading, the one activation route no sink can refuse", async () => {
-    const loading = attrsOf(
+    const loading = readAttributes(
       await render(
         <Button loading commandfor='confirm' command='show-modal'>
           Delete…
@@ -181,7 +181,7 @@ describe("Button", () => {
 
     expect(loading).not.toHaveProperty("command");
     expect(loading).not.toHaveProperty("commandfor");
-    const idle = attrsOf(
+    const idle = readAttributes(
       await render(
         <Button commandfor='confirm' command='show-modal'>
           Delete…
@@ -199,13 +199,13 @@ describe("Button", () => {
       </Button>,
     );
 
-    expect(attrsOf(html, 'data-slot="spinner"')).toEqual({ "data-slot": "spinner" });
-    expect(classesOf(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-4"]);
+    expect(readAttributes(html, 'data-slot="spinner"')).toEqual({ "data-slot": "spinner" });
+    expect(readClasses(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-4"]);
     expect(childrenOf(html).endsWith("</span>Save")).toBe(true);
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Button class='px-8'>Click</Button>)).at(-1)).toBe("px-8");
+    expect(readClasses(await render(<Button class='px-8'>Click</Button>)).at(-1)).toBe("px-8");
   });
 
   it("with asChild merges the recipe, the busy hooks and the slot onto the single element child", async () => {
@@ -217,7 +217,7 @@ describe("Button", () => {
 
     // The href goes with it: an anchor follows it on Enter whatever ARIA says, so a loading link that
     // kept one would navigate mid-request — the same rule `cloneAsChild` applies to a disabled anchor.
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       "aria-busy": "true",
       "aria-disabled": "true",
       "data-busy": "",
@@ -225,8 +225,8 @@ describe("Button", () => {
       tabindex: "0",
       "data-slot": "button",
     });
-    expect(classesOf(html)).toEqual(
-      classesOf(
+    expect(readClasses(html)).toEqual(
+      readClasses(
         await render(
           <Button tone='neutral' appearance='ghost'>
             Docs
@@ -243,7 +243,7 @@ describe("Button", () => {
       </Button>,
     );
 
-    expect(attrsOf(html)).toEqual({
+    expect(readAttributes(html)).toEqual({
       "aria-busy": "true",
       "aria-disabled": "true",
       "data-busy": "",
@@ -252,7 +252,7 @@ describe("Button", () => {
       tabindex: "0",
       "data-slot": "button",
     });
-    expect(classesOf(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-6"]);
+    expect(readClasses(html, 'data-slot="icon"')).toEqual(["motion-safe:animate-spin", "size-6"]);
     expect(childrenOf(html).endsWith("</span>Docs")).toBe(true);
   });
 
@@ -271,7 +271,7 @@ describe("Button", () => {
 
   it("lets an asChild button child keep its own type when the caller states none", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild aria-label='Save'>
             <button type='submit'>Save</button>
@@ -283,7 +283,7 @@ describe("Button", () => {
 
   it("still stamps type=button on an asChild child that states none", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild aria-label='Go'>
             <button>Go</button>
@@ -295,7 +295,7 @@ describe("Button", () => {
 
   it("lets the caller's own type win over the child's", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Button asChild type='reset'>
             <button type='submit'>Clear</button>

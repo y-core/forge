@@ -6,7 +6,7 @@ export { Avatar } from "./avatar";
 export { Badge } from "./badge";
 export type { BadgeAppearance } from "./types";
 export { Breadcrumbs } from "./breadcrumbs";
-export { Button, buttonVariants } from "./button";
+export { Button, resolveButtonClasses } from "./button";
 export type { ButtonProps } from "./types";
 export { Card } from "./card";
 export { Carousel } from "./carousel";
@@ -16,7 +16,14 @@ export { Collapsible } from "./collapsible";
 export { Dialog } from "./dialog";
 export { Drawer } from "./drawer";
 export { EmptyState } from "./empty-state";
-export { FIELD_LABEL_CLASSES, fieldControlProps, fieldDescribedBy, fieldDescriptionId, fieldErrorId, fieldId } from "./field";
+export {
+  FIELD_LABEL_CLASSES,
+  mergeFieldControlProps,
+  deriveFieldDescribedBy,
+  deriveFieldDescriptionId,
+  deriveFieldErrorId,
+  deriveFieldId,
+} from "./field";
 export type { FieldDescribedByOptions } from "./types";
 export type { FieldDescriptor } from "./types";
 export { FormField } from "./field-layout";
@@ -73,4 +80,4 @@ export type { TurnstileProps } from "./types";
 export { cn } from "./utils/cn";
 export { cva } from "./utils/cva";
 export type { CompoundVariant, VariantProps } from "./utils/types";
-export { toneSurface, toneVariants } from "./utils/tone";
+export { resolveToneSurfaceClasses, resolveToneClasses } from "./utils/tone";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { formMultilineText, formText } from "./form-text";
+import { createFormMultilineText, createFormText } from "./form-text";
 import { v } from "./validation";
 
 /** The parsed output of a text schema, or a thrown failure — so a value case never narrows the union itself. */
@@ -17,7 +17,7 @@ function issuesFor(schema: v.GenericSchema<string, string>, input: unknown): v.B
   return [...result.issues];
 }
 
-/** A prototype-less body bag, which is what `formToObject` hands a schema. */
+/** A prototype-less body bag, which is what `convertFormToObject` hands a schema. */
 function body(entries: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const bag: Record<string, unknown> = Object.create(null);
   for (const key of Object.keys(entries)) bag[key] = entries[key];
@@ -35,7 +35,7 @@ const NON_STRINGS: { name: string; input: unknown; message: string }[] = [
   { name: "a File", input: new File(["x"], "cv.txt"), message: "Invalid type: Expected string but received Blob" },
 ];
 
-describe("formText", () => {
+describe("createFormText", () => {
   const cases: { name: string; input: string; expected: string }[] = [
     { name: "trims leading whitespace", input: "  Jane", expected: "Jane" },
     { name: "trims trailing whitespace", input: "Jane  ", expected: "Jane" },
@@ -52,13 +52,13 @@ describe("formText", () => {
 
   for (const c of cases) {
     it(c.name, () => {
-      expect(parsed(formText(), c.input)).toBe(c.expected);
+      expect(parsed(createFormText(), c.input)).toBe(c.expected);
     });
   }
 
   it("makes a composed minLength refuse a whitespace-only value, which is the required-field bypass", () => {
-    const RequiredName = v.pipe(formText(), v.minLength(1));
-    expect(parsed(formText(), "   ")).toBe("");
+    const RequiredName = v.pipe(createFormText(), v.minLength(1));
+    expect(parsed(createFormText(), "   ")).toBe("");
     const issues = issuesFor(RequiredName, "   ");
     expect(issues.map((issue) => issue.type)).toEqual(["min_length"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid length: Expected >=1 but received 0"]);
@@ -66,7 +66,7 @@ describe("formText", () => {
   });
 
   it("accepts a value that is non-empty after trimming under the same composed minLength", () => {
-    expect(parsed(v.pipe(formText(), v.minLength(1)), "  Jane  ")).toBe("Jane");
+    expect(parsed(v.pipe(createFormText(), v.minLength(1)), "  Jane  ")).toBe("Jane");
   });
 
   const preserved: { name: string; input: string; expected: string }[] = [
@@ -78,20 +78,20 @@ describe("formText", () => {
 
   for (const c of preserved) {
     it(`preserves ${c.name}`, () => {
-      expect(parsed(formText(), c.input)).toBe(c.expected);
+      expect(parsed(createFormText(), c.input)).toBe(c.expected);
     });
   }
 
   for (const c of NON_STRINGS) {
     it(`refuses ${c.name} as a type issue`, () => {
-      const issues = issuesFor(formText(), c.input);
+      const issues = issuesFor(createFormText(), c.input);
       expect(issues.map((issue) => issue.type)).toEqual(["string"]);
       expect(issues.map((issue) => issue.message)).toEqual([c.message]);
     });
   }
 });
 
-describe("formMultilineText", () => {
+describe("createFormMultilineText", () => {
   const cases: { name: string; input: string; expected: string }[] = [
     { name: "folds a CRLF pair to a line feed", input: "a\r\nb", expected: "a\nb" },
     { name: "folds consecutive CRLF pairs to consecutive line feeds", input: "a\r\n\r\nb", expected: "a\n\nb" },
@@ -108,12 +108,12 @@ describe("formMultilineText", () => {
 
   for (const c of cases) {
     it(c.name, () => {
-      expect(parsed(formMultilineText(), c.input)).toBe(c.expected);
+      expect(parsed(createFormMultilineText(), c.input)).toBe(c.expected);
     });
   }
 
   it("makes a composed minLength refuse a whitespace-only value carrying a CRLF", () => {
-    const RequiredMessage = v.pipe(formMultilineText(), v.minLength(1));
+    const RequiredMessage = v.pipe(createFormMultilineText(), v.minLength(1));
     const issues = issuesFor(RequiredMessage, "   \r\n  ");
     expect(issues.map((issue) => issue.type)).toEqual(["min_length"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid length: Expected >=1 but received 0"]);
@@ -121,11 +121,11 @@ describe("formMultilineText", () => {
   });
 
   it("lets a composed maxLength count a folded break as one character", () => {
-    expect(parsed(v.pipe(formMultilineText(), v.maxLength(3)), "a\r\nb")).toBe("a\nb");
+    expect(parsed(v.pipe(createFormMultilineText(), v.maxLength(3)), "a\r\nb")).toBe("a\nb");
   });
 
-  it("refuses the same input under the unfolded formText at the same maxLength", () => {
-    const issues = issuesFor(v.pipe(formText(), v.maxLength(3)), "a\r\nb");
+  it("refuses the same input under the unfolded createFormText at the same maxLength", () => {
+    const issues = issuesFor(v.pipe(createFormText(), v.maxLength(3)), "a\r\nb");
     expect(issues.map((issue) => issue.type)).toEqual(["max_length"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid length: Expected <=3 but received 4"]);
     expect(issues.map((issue) => issue.received)).toEqual(["4"]);
@@ -133,7 +133,7 @@ describe("formMultilineText", () => {
 
   for (const c of NON_STRINGS) {
     it(`refuses ${c.name} as a type issue`, () => {
-      const issues = issuesFor(formMultilineText(), c.input);
+      const issues = issuesFor(createFormMultilineText(), c.input);
       expect(issues.map((issue) => issue.type)).toEqual(["string"]);
       expect(issues.map((issue) => issue.message)).toEqual([c.message]);
     });
@@ -142,7 +142,7 @@ describe("formMultilineText", () => {
 
 describe("form text primitives — composition", () => {
   it("parses a v.strictObject of both primitives to plain strings", () => {
-    const ContactSchema = v.strictObject({ name: formText(), message: formMultilineText() });
+    const ContactSchema = v.strictObject({ name: createFormText(), message: createFormMultilineText() });
     const result = v.safeParse(ContactSchema, body({ name: "  Jane  ", message: "  first\r\nsecond  " }));
     if (!result.success) throw new Error("expected the contact schema to accept this body");
     const name: string = result.output.name;
@@ -152,7 +152,7 @@ describe("form text primitives — composition", () => {
   });
 
   it("reports the failing field by name when a v.strictObject field refuses its value", () => {
-    const ContactSchema = v.strictObject({ name: formText() });
+    const ContactSchema = v.strictObject({ name: createFormText() });
     const issues = issuesFor(ContactSchema.entries.name, 42);
     expect(issues.map((issue) => issue.type)).toEqual(["string"]);
     const nested = v.safeParse(ContactSchema, body({ name: 42 }));
@@ -161,15 +161,15 @@ describe("form text primitives — composition", () => {
   });
 
   it("trims through v.optional when the value is present", () => {
-    expect(v.safeParse(v.optional(formText()), "  Jane  ")).toEqual({ typed: true, success: true, output: "Jane", issues: undefined });
+    expect(v.safeParse(v.optional(createFormText()), "  Jane  ")).toEqual({ typed: true, success: true, output: "Jane", issues: undefined });
   });
 
   it("passes undefined through v.optional untouched", () => {
-    expect(v.safeParse(v.optional(formText()), undefined)).toEqual({ typed: true, success: true, output: undefined, issues: undefined });
+    expect(v.safeParse(v.optional(createFormText()), undefined)).toEqual({ typed: true, success: true, output: undefined, issues: undefined });
   });
 
   it("trims every element through v.array, including one that collapses to empty", () => {
-    expect(v.safeParse(v.array(formText()), ["  a", "b  ", "  "])).toEqual({
+    expect(v.safeParse(v.array(createFormText()), ["  a", "b  ", "  "])).toEqual({
       typed: true,
       success: true,
       output: ["a", "b", ""],
@@ -178,7 +178,7 @@ describe("form text primitives — composition", () => {
   });
 
   it("folds every element through v.array of the multiline variant", () => {
-    expect(v.safeParse(v.array(formMultilineText()), ["a\r\nb", "  c\r\n  "])).toEqual({
+    expect(v.safeParse(v.array(createFormMultilineText()), ["a\r\nb", "  c\r\n  "])).toEqual({
       typed: true,
       success: true,
       output: ["a\nb", "c"],
@@ -191,7 +191,7 @@ describe("form text primitives — the shapes the reader hands through", () => {
   const file = new File(["  resume  "], "cv.txt", { type: "text/plain" });
 
   it("refuses a File on a key rather than coercing it", () => {
-    const TextOnKey = v.strictObject({ attachment: formText() });
+    const TextOnKey = v.strictObject({ attachment: createFormText() });
     const issues = issuesFor(TextOnKey.entries.attachment, file);
     expect(issues.map((issue) => issue.type)).toEqual(["string"]);
     expect(issues.map((issue) => issue.message)).toEqual(["Invalid type: Expected string but received Blob"]);
@@ -208,7 +208,7 @@ describe("form text primitives — the shapes the reader hands through", () => {
   });
 
   it("refuses a repeated key's array on a scalar text field", () => {
-    const TagOnKey = v.strictObject({ tag: formText() });
+    const TagOnKey = v.strictObject({ tag: createFormText() });
     const result = v.safeParse(TagOnKey, body({ tag: ["a ", " b"] }));
     expect(!result.success && result.issues.map((issue) => issue.type)).toEqual(["string"]);
     expect(!result.success && result.issues.map((issue) => issue.message)).toEqual(["Invalid type: Expected string but received Array"]);
@@ -216,7 +216,7 @@ describe("form text primitives — the shapes the reader hands through", () => {
   });
 
   it("accepts the same repeated key when the schema declares v.array, trimming each element", () => {
-    const TagsSchema = v.strictObject({ tag: v.array(formText()) });
+    const TagsSchema = v.strictObject({ tag: v.array(createFormText()) });
     expect(v.safeParse(TagsSchema, body({ tag: ["a ", " b"] }))).toEqual({
       typed: true,
       success: true,
@@ -226,7 +226,7 @@ describe("form text primitives — the shapes the reader hands through", () => {
   });
 
   it("leaves an absent optional field absent — the primitive does not resurrect the absence collapse", () => {
-    const NoteSchema = v.strictObject({ note: v.optional(formText()) });
+    const NoteSchema = v.strictObject({ note: v.optional(createFormText()) });
     const result = v.safeParse(NoteSchema, body({}));
     expect(result.success).toBe(true);
     expect(result.success && Object.hasOwn(result.output, "note")).toBe(false);
@@ -234,7 +234,7 @@ describe("form text primitives — the shapes the reader hands through", () => {
   });
 
   it("trims that same optional field when the caller did send it", () => {
-    const NoteSchema = v.strictObject({ note: v.optional(formText()) });
+    const NoteSchema = v.strictObject({ note: v.optional(createFormText()) });
     expect(v.safeParse(NoteSchema, body({ note: "  hi  " }))).toEqual({ typed: true, success: true, output: { note: "hi" }, issues: undefined });
   });
 });

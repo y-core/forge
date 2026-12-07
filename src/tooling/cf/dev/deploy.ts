@@ -11,7 +11,7 @@ import type { CliContext, CommandBase, FlagDefs, SpawnSync } from "../../cli/typ
 import { PLAIN } from "../../term/color";
 import { loadWranglerConfig } from "../config/parse";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
-import { loadDeclaredSecrets, readRemoteSecretStatus, secretsTargets } from "../secrets/remote";
+import { loadDeclaredSecrets, readRemoteSecretStatus, resolveSecretsTargets } from "../secrets/remote";
 import { BUILD_DEPLOY_STEP } from "../secrets/status";
 import { renderSecretStatus } from "../secrets/status";
 import type { CfCredentialEnv, ForgeDeployVerb } from "../types";
@@ -48,7 +48,7 @@ const hazard = (message: string, detail: readonly string[] = [UNARMED_DETAIL]): 
 
 function ciOverrideHazards(file: string, config: WranglerConfig, env: string | null, override: string | undefined): DeployHazard[] {
   if (!override) return [];
-  const targets = secretsTargets(config, env);
+  const targets = resolveSecretsTargets(config, env);
   const worker = targets.ok ? targets.data[0]?.scriptName : undefined;
   if (worker === override) return [];
   const message =

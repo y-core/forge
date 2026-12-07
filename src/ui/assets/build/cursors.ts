@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import type { CursorsConfig } from "../../../tooling/assets/types";
 import { splitLightDark } from "../../contracts/theme/theme-contract";
-import { parseColor, toHex } from "./color";
+import { parseColor, convertRgbToHex } from "./color";
 import { readThemeTokens, resolveToken } from "./css-tokens";
 import { extractRootAttrs, splitSvgRoot, wrapRootAttrs } from "./svg-symbols";
 
@@ -67,7 +67,7 @@ function resolveCssVars(svg: string, tokens: Map<string, string>, dark: boolean,
     if (raw === null) throw new Error(`[forge-assets] cursor "${key}" references missing token "${name}" via cssvar()`);
     const rgb = parseColor(raw);
     if (!rgb) throw new Error(`[forge-assets] cursor "${key}" token "${name}" resolved to an unparseable color: ${raw}`);
-    return toHex(rgb);
+    return convertRgbToHex(rgb);
   });
 }
 
@@ -132,7 +132,7 @@ export function buildCursors(config: CursorsConfig, cssText: string): Record<str
           if (!signalRgb) {
             throw new Error(`[forge-assets] cursor "${entry.key}" token "${signalToken}" resolved to an unparseable color: ${signalRaw}`);
           }
-          signal = toHex(signalRgb);
+          signal = convertRgbToHex(signalRgb);
         }
 
         const svg = substitute(templateContent, { viewBox: meta.viewBox, markup: meta.markup, signal }, meta);

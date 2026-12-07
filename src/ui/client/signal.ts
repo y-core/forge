@@ -96,7 +96,7 @@ function refuseReactiveWrite(): never {
   );
 }
 
-/** Creates a reactive signal; reading inside an `effect` or `computed` automatically subscribes. @public */
+/** Creates a reactive signal; reading inside an `createEffect` or `createComputed` automatically subscribes. @public */
 export function createSignal<T>(initial: T): Signal<T> {
   let current = initial;
   const source: Source = { version: 0, subs: new Set() };
@@ -121,7 +121,7 @@ export function createSignal<T>(initial: T): Signal<T> {
 }
 
 /** Runs `fn` immediately, re-runs it whenever any signal read inside it changes, and returns a dispose function. @public */
-export function effect(fn: () => void): () => void {
+export function createEffect(fn: () => void): () => void {
   const node: EffectNode = {
     disposed: false,
     deps: new Map(),
@@ -156,7 +156,7 @@ export function effect(fn: () => void): () => void {
 }
 
 /** Derives a read-only signal, evaluated on read and re-derived only when a source it read has moved; disposing its owner freezes it. @public */
-export function computed<T>(fn: () => T): ReadonlySignal<T> {
+export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
   let value = undefined as T;
   let evaluated = false;
   const node: DerivedNode = {

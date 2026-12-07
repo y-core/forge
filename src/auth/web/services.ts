@@ -1,4 +1,4 @@
-import { contextVar } from "../../context/accessor";
+import { createContextVar } from "../../context/accessor";
 import type { AppContext } from "../../context/types";
 import { assertUnwrappedKeyRing } from "../../crypto/keyring/resolver";
 import type { KeyRing } from "../../crypto/keyring/types";
@@ -211,8 +211,8 @@ export function createAuthRequestServices<Bindings = Record<string, unknown>>(
   assertUnwrappedKeyRing("createAuthRequestServices", options.auth.ring);
   assertStorePrefixes(options.prefixes);
   assertOfferNames(options.secondFactors);
-  const baseMemo = contextVar<Promise<SessionBase>>("createAuthRequestServices.sessions");
-  const memo = contextVar<Promise<AuthRequestServices>>("createAuthRequestServices");
+  const baseMemo = createContextVar<Promise<SessionBase>>("createAuthRequestServices.sessions");
+  const memo = createContextVar<Promise<AuthRequestServices>>("createAuthRequestServices");
   const base = (c: AppContext<Bindings>): Promise<SessionBase> => {
     const held = baseMemo.getOptional(c);
     if (held !== undefined) return held;

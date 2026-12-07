@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { attrsOf, classesOf, tagOf } from "../../testing/markup";
+import { readAttributes, readClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Accordion } from "./accordion";
 import { createIcon } from "./icon";
@@ -27,12 +27,12 @@ describe("Accordion", () => {
   it("stacks its items in a column, carrying nothing but its slot", async () => {
     const html = await render(<Accordion>content</Accordion>);
 
-    expect(attrsOf(html)).toEqual({ "data-slot": "accordion" });
+    expect(readAttributes(html)).toEqual({ "data-slot": "accordion" });
     expect(textNodes(html)).toEqual(["content"]);
   });
 
   it("appends a caller class after its own, so the caller's wins a conflict", async () => {
-    expect(classesOf(await render(<Accordion class='my-accordion'>content</Accordion>)).at(-1)).toBe("my-accordion");
+    expect(readClasses(await render(<Accordion class='my-accordion'>content</Accordion>)).at(-1)).toBe("my-accordion");
   });
 
   it("forwards attributes onto the trigger summary rather than swallowing them", async () => {
@@ -42,13 +42,13 @@ describe("Accordion", () => {
       </Accordion.Trigger>,
     );
 
-    expect(tagOf(html).startsWith("<summary ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "accordion-trigger", id: "trg1", "data-testid": "trigger" });
+    expect(findTag(html).startsWith("<summary ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "accordion-trigger", id: "trg1", "data-testid": "trigger" });
   });
 
   it("forwards attributes onto the content, escaped", async () => {
     expect(
-      attrsOf(
+      readAttributes(
         await render(
           <Accordion.Content id='cnt1' data-note='a&b'>
             Body
@@ -61,12 +61,12 @@ describe("Accordion", () => {
   it("renders a closed item, which is a details element carrying no open attribute", async () => {
     const html = await render(<Accordion.Item>Body</Accordion.Item>);
 
-    expect(tagOf(html).startsWith("<details ")).toBe(true);
-    expect(attrsOf(html)).toEqual({ "data-slot": "accordion-item" });
+    expect(findTag(html).startsWith("<details ")).toBe(true);
+    expect(readAttributes(html)).toEqual({ "data-slot": "accordion-item" });
   });
 
   it("emits the native open attribute for an open item, which is what actually holds it open", async () => {
-    expect(attrsOf(await render(<Accordion.Item open>Body</Accordion.Item>))).toEqual({ "data-slot": "accordion-item", open: "" });
+    expect(readAttributes(await render(<Accordion.Item open>Body</Accordion.Item>))).toEqual({ "data-slot": "accordion-item", open: "" });
   });
 });
 
@@ -77,7 +77,7 @@ describe("Accordion nesting", () => {
         <Accordion.Trigger icon={icon}>Section</Accordion.Trigger>
       </Accordion.Item>,
     );
-    const groupClasses = (selector: string) => classesOf(html, selector).filter((name) => name.startsWith("group"));
+    const groupClasses = (selector: string) => readClasses(html, selector).filter((name) => name.startsWith("group"));
 
     expect({ root: groupClasses('data-slot="accordion-item"'), chevron: groupClasses('data-slot="icon"') }).toEqual({ root: [], chevron: [] });
   });

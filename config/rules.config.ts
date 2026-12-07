@@ -398,7 +398,7 @@ export default defineRules([
   },
   {
     id: "forge-vouched-message-env-key",
-    statement: "A `safeCheck` message shall name the requirement, not an env key.",
+    statement: "A `createVouchedCheck` message shall name the requirement, not an env key.",
     detectors: [{ kind: "lint", key: "forge/vouched-message-env-key" }],
   },
   {
@@ -486,7 +486,7 @@ export default defineRules([
   },
   {
     id: "forge-context-typed-accessor",
-    statement: "Code shall read and write a context slot through its typed `contextVar` accessor, not by a raw string key.",
+    statement: "Code shall read and write a context slot through its typed `createContextVar` accessor, not by a raw string key.",
     detectors: [
       {
         kind: "rg",
@@ -508,20 +508,20 @@ export default defineRules([
   },
   {
     id: "forge-safe-url-renderer-only",
-    statement: "A JSX view shall not call `safeUrl` or `escapeAttribute`, because the renderer already applies both.",
+    statement: "A JSX view shall not call `sanitizeUrl` or `escapeAttribute`, because the renderer already applies both.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(safeUrl|escapeAttribute)\(`,
+        pattern: String.raw`\b(sanitizeUrl|escapeAttribute)\(`,
         paths: ["src/"],
         include: ["*.tsx"],
         exclude: ["src/html/**", "src/render/**", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/auth/web/views/verify.tsx", "<a href={safeUrl(next)}>Continue</a>"]],
+          hits: [["src/auth/web/views/verify.tsx", "<a href={sanitizeUrl(next)}>Continue</a>"]],
           passes: [
-            ["src/app/error-page.ts", 'html`<a href="${safeUrl(home)}">`'],
-            ["src/render/jsx/attributes.tsx", "return safeUrl(value);"],
+            ["src/app/error-page.ts", 'html`<a href="${sanitizeUrl(home)}">`'],
+            ["src/render/jsx/attributes.tsx", "return sanitizeUrl(value);"],
           ],
         },
       },
@@ -601,7 +601,7 @@ export default defineRules([
   },
   {
     id: "forge-kv-codec-explicit",
-    statement: "Code shall pass `codec` to every `createKVStore` call rather than leaning on its `jsonCodec()` fallback.",
+    statement: "Code shall pass `codec` to every `createKVStore` call rather than leaning on its `createJsonCodec()` fallback.",
     detectors: [
       {
         kind: "rg",
@@ -615,7 +615,7 @@ export default defineRules([
             ["src/logging/kv-channel.ts", "const store = createKVStore(env.LOGS);"],
             ["src/logging/kv-channel.ts", 'const store = createKVStore(env.LOGS, { prefix: "logs" });'],
           ],
-          passes: [["src/logging/kv-channel.ts", 'const store = createKVStore(env.LOGS, { prefix: "logs", codec: textCodec() });']],
+          passes: [["src/logging/kv-channel.ts", 'const store = createKVStore(env.LOGS, { prefix: "logs", codec: createTextCodec() });']],
         },
       },
     ],
@@ -890,7 +890,7 @@ export default defineRules([
   {
     id: "forge-factory-verb-first",
     statement:
-      "A runtime barrel's export whose declared return type is a behavior type shall begin with a factory verb, unless `NAMESPACES.md` §5e names it a carve-out.",
+      "A function a barrel other than `warden`'s publishes shall begin with a verb of the closed list or `with`/`when`, and one named for a made thing's suffix shall begin with `create` or `derive` unless it is a predicate, unless `NAMESPACES.md` §5e places it in the contract class.",
     detectors: [{ kind: "test", path: "src/factory-names.test.ts" }],
   },
   {
@@ -1047,14 +1047,14 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(spyOn|mock)\(\s*fake[A-Z]\w*|mock\.module\(\s*["'][^"']*testing/`,
+        pattern: String.raw`\b(spyOn|mock)\(\s*createFake[A-Z]\w*|mock\.module\(\s*["'][^"']*testing/`,
         paths: ["src/", "tests/", "warden/src/"],
         include: ["*.test.ts", "*.test.tsx"],
         exclude: ["warden/src/rules/check.test.ts"],
         level: "fail",
         examples: {
           hits: [
-            ["src/storage/kv/store.test.ts", 'spyOn(fakeKV(), "put");'],
+            ["src/storage/kv/store.test.ts", 'spyOn(createFakeKV(), "put");'],
             ["src/storage/kv/store.test.ts", 'mock.module("../../testing/fakes", () => ({}));'],
           ],
           passes: [["src/tooling/assets/icons.test.ts", 'await mock.module("sharp", () => ({ default: stub }));']],
@@ -1169,7 +1169,7 @@ export default defineRules([
           "An option a third-party widget reads is not forge's vocabulary — `Turnstile`'s `data-size` is Cloudflare's; a forge state or presentation hook spelled by hand is the defect.",
         examples: {
           hits: [["src/ui/core/badge.tsx", '<span data-tone="primary">']],
-          passes: [["src/ui/core/badge.tsx", "<span {...presentationAttrs({ tone })}>"]],
+          passes: [["src/ui/core/badge.tsx", "<span {...createPresentationAttrs({ tone })}>"]],
         },
       },
     ],
@@ -1247,13 +1247,13 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bcn\(\s*\w+Variants\(`,
+        pattern: String.raw`\bcn\(\s*(?:\w+Variants|resolve\w+Classes)\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/ui/core/button.tsx", "class={cn(buttonVariants({ tone }), cls)}"]],
-          passes: [["src/ui/core/button.tsx", "class={buttonVariants({ tone, class: cls })}"]],
+          hits: [["src/ui/core/button.tsx", "class={cn(resolveButtonClasses({ tone }), cls)}"]],
+          passes: [["src/ui/core/button.tsx", "class={resolveButtonClasses({ tone, class: cls })}"]],
         },
       },
     ],
@@ -1826,7 +1826,7 @@ export default defineRules([
   },
   {
     id: "forge-db-schema-by-specifier",
-    statement: "A host config shall name forge's own schema with `forgeSchema`, not by a `node_modules/` path.",
+    statement: "A host config shall name forge's own schema with `deriveForgeSchemaSpecifier`, not by a `node_modules/` path.",
     detectors: [
       {
         kind: "rg",
@@ -1836,7 +1836,9 @@ export default defineRules([
         level: "fail",
         examples: {
           hits: [["config/db.config.ts", 'export default defineDbConfig({ schemas: ["node_modules/@y-core/forge/src/auth/schema.sql"] });']],
-          passes: [["config/db.config.ts", 'export default defineDbConfig({ schemas: [forgeSchema("auth"), "config/db/schema.sql"] });']],
+          passes: [
+            ["config/db.config.ts", 'export default defineDbConfig({ schemas: [deriveForgeSchemaSpecifier("auth"), "config/db/schema.sql"] });'],
+          ],
         },
       },
     ],
@@ -2006,11 +2008,11 @@ export default defineRules([
   },
   {
     id: "forge-rawhtml-escaped",
-    statement: "Every dynamic string interpolated into `rawHtml` or raw concatenation shall pass through `escapeHtml` first.",
+    statement: "Every dynamic string interpolated into `markSafeHtml` or raw concatenation shall pass through `escapeHtml` first.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`rawHtml\(\s*\x60[^\x60]*\$\{(?!escapeHtml\()`,
+        pattern: String.raw`markSafeHtml\(\s*\x60[^\x60]*\$\{(?!escapeHtml\()`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -2018,8 +2020,8 @@ export default defineRules([
         triage:
           "A hit is legitimate when every unescaped interpolation on the line is a module constant, an attribute name forge owns, or a value already `SafeHtml`; a string that came from a request or a caller is the breach.",
         examples: {
-          hits: [["src/render/htmx/fragment.ts", "  return rawHtml(`<p>${message}</p>`);"]],
-          passes: [["src/render/htmx/fragment.ts", "  return rawHtml(`<p>${escapeHtml(message)}</p>`);"]],
+          hits: [["src/render/htmx/fragment.ts", "  return markSafeHtml(`<p>${message}</p>`);"]],
+          passes: [["src/render/htmx/fragment.ts", "  return markSafeHtml(`<p>${escapeHtml(message)}</p>`);"]],
         },
       },
     ],
@@ -2058,7 +2060,7 @@ export default defineRules([
   {
     id: "forge-htmx-trusted-selectors",
     statement:
-      "A selector-, trigger- or JSON-valued htmx attribute that `hxAttrs` or a pattern helper produces shall come from developer-authored source, never from request input.",
+      "A selector-, trigger- or JSON-valued htmx attribute that `createHxAttrs` or a pattern helper produces shall come from developer-authored source, never from request input.",
     detectors: [
       {
         kind: "rg",
@@ -2095,8 +2097,8 @@ export default defineRules([
         triage:
           "A hit is legitimate when the interpolated or braced value is a literal or a module constant written by a developer; one built from props, request data or stored content is the breach, and `escapeHtml` does not make an `hx-on` body safe.",
         examples: {
-          hits: [["src/render/htmx/fragment.ts", '  return rawHtml(`<button hx-on:click="${handler}">go</button>`);']],
-          passes: [["src/render/htmx/fragment.ts", "  return rawHtml(`<button hx-on:click=\"htmx.trigger(this, 'go')\">go</button>`);"]],
+          hits: [["src/render/htmx/fragment.ts", '  return markSafeHtml(`<button hx-on:click="${handler}">go</button>`);']],
+          passes: [["src/render/htmx/fragment.ts", "  return markSafeHtml(`<button hx-on:click=\"htmx.trigger(this, 'go')\">go</button>`);"]],
         },
       },
     ],
@@ -2288,7 +2290,7 @@ export default defineRules([
   {
     id: "forge-client-repaint-pinned",
     statement:
-      "Every `src/ui/client` controller that calls `applyStateAttrs` shall have a co-located test that reads an `aria-` attribute and a state attribute.",
+      "Every `src/ui/client` controller that calls `applyStateToElement` shall have a co-located test that reads an `aria-` attribute and a state attribute.",
     detectors: [{ kind: "test", path: "src/ui/contracts/state-attrs.test.ts" }],
   },
   {
@@ -2528,9 +2530,9 @@ export default defineRules([
         triage:
           "A read that branches on the reason or feeds a log line is the sanctioned use, as `src/security/refusal.ts` and `src/auth/web/guards.ts` do; a reason interpolated into a body, a header or a `Response` is the leak.",
         examples: {
-          hits: [["src/app/api.ts", "  onRefuse: (_c, refusal) => jsonResponse({ reason: refusal.reason }, refusal.status),"]],
+          hits: [["src/app/api.ts", "  onRefuse: (_c, refusal) => createJsonResponse({ reason: refusal.reason }, refusal.status),"]],
           passes: [
-            ["src/app/api.ts", "  onRefuse: (_c, refusal) => jsonResponse({ status: refusal.status }, refusal.status),"],
+            ["src/app/api.ts", "  onRefuse: (_c, refusal) => createJsonResponse({ status: refusal.status }, refusal.status),"],
             ["src/app/refusal.test.tsx", '    expect(refusal.reason).toBe("cross-site");'],
           ],
         },

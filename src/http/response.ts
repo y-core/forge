@@ -22,17 +22,17 @@ export function createRedirectResponse(location: string | URL, init?: ResponseIn
 }
 
 /** Constructs a full-page HTML `Response` with a leading `<!DOCTYPE html>`; throws on a caller-supplied `content-type`. @public */
-export function htmlResponse(body: string | SafeHtml, status = 200, headers?: Record<string, string>): Response {
+export function createHtmlResponse(body: string | SafeHtml, status = 200, headers?: Record<string, string>): Response {
   if (headers && Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
-    throw new Error("htmlResponse: content-type is fixed for HTML responses — remove it from headers");
+    throw new Error("createHtmlResponse: content-type is fixed for HTML responses — remove it from headers");
   }
   return new Response(withDoctype(String(body)), { status, headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
 }
 
 /** Constructs a JSON `Response`; throws on a caller-supplied `content-type`. @public */
-export function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
+export function createJsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
   if (headers && Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
-    throw new Error("jsonResponse: content-type is fixed for JSON responses — remove it from headers");
+    throw new Error("createJsonResponse: content-type is fixed for JSON responses — remove it from headers");
   }
   return new Response(JSON.stringify(body), { status, headers: { ...headers, "content-type": "application/json; charset=utf-8" } });
 }
@@ -46,17 +46,17 @@ export function problemResponse(status: number, title: string): Response {
 }
 
 /** Constructs a PDF `Response` from rendered bytes; throws on a caller-supplied `content-type`. @public */
-export function pdfResponse(body: BufferSource, status = 200, headers?: Record<string, string>): Response {
+export function createPdfResponse(body: BufferSource, status = 200, headers?: Record<string, string>): Response {
   if (headers && Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
-    throw new Error("pdfResponse: content-type is fixed for PDF responses — remove it from headers");
+    throw new Error("createPdfResponse: content-type is fixed for PDF responses — remove it from headers");
   }
   return new Response(body, { status, headers: { ...headers, "content-type": "application/pdf" } });
 }
 
 /** Constructs an HTML fragment `Response` with no DOCTYPE; throws on a caller-supplied `content-type`. @public */
-export function fragmentResponse(body: string | SafeHtml, status = 200, headers?: Record<string, string>): Response {
+export function createFragmentResponse(body: string | SafeHtml, status = 200, headers?: Record<string, string>): Response {
   if (headers && Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
-    throw new Error("fragmentResponse: content-type is fixed for HTML responses — remove it from headers");
+    throw new Error("createFragmentResponse: content-type is fixed for HTML responses — remove it from headers");
   }
   return new Response(String(body), { status, headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
 }

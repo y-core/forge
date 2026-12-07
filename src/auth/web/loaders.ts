@@ -1,6 +1,6 @@
 import type { AppContext } from "../../context/types";
 import { CSRF_HEADER_DEFAULT } from "../../form/constants";
-import { mintCsrf } from "../../form/csrf";
+import { issueCsrfToken } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
 import { sessionCtx } from "../../session/session";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
@@ -17,7 +17,7 @@ async function owedSiteData<Bindings>(c: AppContext<Bindings>, options: AuthWebO
   const owed = sessionCtx.getOptional(c)?.get(AUTH_SITE_DATA_OWED_SESSION_KEY) === true || (await hasSiteDataOwedCookie(c));
   if (!owed) return undefined;
   const path = options.paths.auth.signoutSiteData();
-  return { path, csrfToken: await mintCsrf(c, path), csrfHeader: csrfHeaderCtx.getOptional(c) ?? CSRF_HEADER_DEFAULT };
+  return { path, csrfToken: await issueCsrfToken(c, path), csrfHeader: csrfHeaderCtx.getOptional(c) ?? CSRF_HEADER_DEFAULT };
 }
 
 /** Resolves one page against this request and renders it, or answers the refusal the resolver gave. */

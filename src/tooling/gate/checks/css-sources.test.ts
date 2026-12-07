@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
-import { fail } from "../finding";
+import { createFailure } from "../finding";
 import { checkCssSources } from "./css-sources";
 import type { CssSourcesCheckConfig } from "./types";
 
@@ -52,7 +52,9 @@ describe("checkCssSources() — the passing tree", () => {
     const result = checkCssSources(config({ "src/css/tailwind.css": SCAN_ALL, "README.md": "# forge\n" }));
 
     expect(result.ok).toBe(false);
-    expect(result.findings).toEqual([fail("`src/ui` holds no directory — refusing to report a green css-sources gate that scanned nothing")]);
+    expect(result.findings).toEqual([
+      createFailure("`src/ui` holds no directory — refusing to report a green css-sources gate that scanned nothing"),
+    ]);
     expect(result.summary).toBe("");
   });
 });
@@ -254,7 +256,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
           "and put its `@import` line in src/ns/README.md.",
         ],
       },
-      fail(AGGREGATE),
+      createFailure(AGGREGATE),
     ]);
   });
 
@@ -297,7 +299,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
         file: "src/ns",
         detail: ["src/ns/card.tsx", "Add an @source path to src/ns/sources.css that reaches them."],
       },
-      fail(AGGREGATE),
+      createFailure(AGGREGATE),
     ]);
   });
 
@@ -318,7 +320,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
         file: "src/ns",
         detail: ['Map "./ns/sources.css" to "./src/ns/sources.css" in package.json exports.'],
       },
-      fail(AGGREGATE),
+      createFailure(AGGREGATE),
     ]);
   });
 
@@ -344,7 +346,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
         file: "src/ns",
         detail: ['Expected verbatim: @import "pkg/ns/sources.css"'],
       },
-      fail(AGGREGATE),
+      createFailure(AGGREGATE),
     ]);
   });
 
@@ -398,7 +400,7 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
         file: "src/family/one",
         detail: ['Expected verbatim: @import "pkg/family/one/sources.css"'],
       },
-      fail(AGGREGATE),
+      createFailure(AGGREGATE),
     ]);
   });
 

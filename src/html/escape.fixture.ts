@@ -1,4 +1,4 @@
-/** The scheme rule as a table, asserted against `safeUrl` and against the `ui/contracts` copy of it. */
+/** The scheme rule as a table, asserted against `sanitizeUrl` and against the `ui/contracts` copy of it. */
 export const URL_SCHEME_CASES: ReadonlyArray<{ input: string; expected: string }> = [
   { input: "https://example.com/a?b=1", expected: "https://example.com/a?b=1" },
   { input: "http://example.com", expected: "http://example.com" },

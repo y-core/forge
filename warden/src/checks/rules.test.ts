@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import type { CheckResult } from "../../../src/tooling/gate/types";
 import type { RuleEntry, RuleSource } from "../rules/types";
-import { rulesStep } from "../steps";
+import { createRulesStep } from "../steps";
 import { checkRules, type RulesCheckConfig } from "./rules";
 
 const roots: string[] = [];
@@ -609,14 +609,14 @@ describe("checkRules() — finding sources", () => {
   });
 });
 
-describe("rulesStep()", () => {
+describe("createRulesStep()", () => {
   const files = {
     "config/rules.config.ts": `export default [{ id: "forge-a", statement: "The author shall not do a.", detectors: [{ kind: "step", label: "late" }] }];\n`,
   };
 
   it("is labelled validate-rules, and touches no disk when built", () => {
     const { sources: _sources, ...config } = configFor("/nowhere/forge-no-such-root");
-    const step = rulesStep({ ...config, stepLabels: () => [] });
+    const step = createRulesStep({ ...config, stepLabels: () => [] });
 
     expect(step.label).toBe("validate-rules");
   });
@@ -625,7 +625,7 @@ describe("rulesStep()", () => {
     const root = fixture(files);
     let labels: readonly string[] = [];
     const { sources: _sources, plugin: _plugin, ...config } = configFor(root);
-    const step = rulesStep({ ...config, canonRulesRoot: join(root, "rules"), stepLabels: () => labels });
+    const step = createRulesStep({ ...config, canonRulesRoot: join(root, "rules"), stepLabels: () => labels });
     labels = ["late"];
 
     const result = await step.run("static");
@@ -636,7 +636,7 @@ describe("rulesStep()", () => {
 
   it("fails, naming the file, when the rule file does not load", async () => {
     const root = fixture({ "config/rules.config.ts": "export default {};\n" });
-    const step = rulesStep({ ...configFor(root), canonRulesRoot: join(root, "rules"), stepLabels: () => [] });
+    const step = createRulesStep({ ...configFor(root), canonRulesRoot: join(root, "rules"), stepLabels: () => [] });
 
     const result = await step.run("static");
 

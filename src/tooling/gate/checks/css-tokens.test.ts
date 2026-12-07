@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { deriveClassGroups } from "./class-groups-parse";
-import { checkCssTokens, findThemeTokens, overloadedRoots, scanCssTokens } from "./css-tokens";
+import { checkCssTokens, findThemeTokens, findOverloadedRoots, scanCssTokens } from "./css-tokens";
 import { loadDesignSystem } from "./design-system";
 import type { ClassGroupTable, CssTokensCheckConfig } from "./types";
 
@@ -58,19 +58,19 @@ describe("findThemeTokens", () => {
   });
 });
 
-describe("overloadedRoots", () => {
+describe("findOverloadedRoots", () => {
   it("names a root whose enumerated values carry one concern and every other name another", () => {
-    const roots = overloadedRoots(TABLE);
+    const roots = findOverloadedRoots(TABLE);
     expect(roots.get("text")?.has("2xl")).toBe(true);
     expect(roots.get("text")?.has("hero")).toBe(false);
   });
 
   it("does not name a root that carries one concern", () => {
-    expect(overloadedRoots(TABLE).has("text-size")).toBe(false);
+    expect(findOverloadedRoots(TABLE).has("text-size")).toBe(false);
   });
 
   it("finds Tailwind's `text` root overloaded and the reserved `text-size` root not", async () => {
-    const roots = overloadedRoots(deriveClassGroups(await loadDesignSystem(resolve(ROOT, CONFIG.stylesheet))));
+    const roots = findOverloadedRoots(deriveClassGroups(await loadDesignSystem(resolve(ROOT, CONFIG.stylesheet))));
 
     expect(roots.get("text")?.has("2xl")).toBe(true);
     expect(roots.get("text")?.has("hero")).toBe(false);
