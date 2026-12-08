@@ -51,7 +51,6 @@ afterEach(() => {
   }
 });
 
-/** An app named `app` with a wrangler config and the declaration at `module`, its secrets folder empty. */
 function freshApp(module = "src/app/secrets.ts"): { app: string; config: string; secrets: string } {
   const root = mkdtempSync(join(tmpdir(), "forge-secret-command-"));
   roots.push(root);
@@ -269,7 +268,6 @@ const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: READ_TOKE
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 const SETTLED_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "TURNSTILE_SECRET_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
 
-/** An app whose top level and `staging` blocks are settled, with every local value set, so only the deployed Worker decides. */
 function deployedApp(): string {
   const { app, secrets } = freshApp();
   writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "app", ...SETTLED_BLOCK, env: { dev: {}, staging: SETTLED_BLOCK } }));
@@ -277,7 +275,6 @@ function deployedApp(): string {
   return app;
 }
 
-/** A Cloudflare holding `names` on every Worker (`null`: no such Worker), recording each request; it answers only reads. */
 function cloudflare(names: readonly string[] | null): { fetch: typeof globalThis.fetch; sent: string[] } {
   const sent: string[] = [];
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {

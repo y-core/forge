@@ -29,15 +29,12 @@ export const RecoveryCodeField: FC<{ fieldError: string | undefined; icon: Forge
   </FormField>
 );
 
-/** What the page says about the codes the account already holds. */
 function standingNote(remaining: number | null): string {
   if (remaining === null) return "You have no recovery codes yet.";
   if (remaining === 1) return "You have 1 unused recovery code left.";
   return `You have ${remaining} unused recovery codes left.`;
 }
 
-// Design Read: a signed-in visitor who has just stepped up, keeping a way back in; the one action is
-// generating a set and typing one back; failure is a code that is not in the set — the field's error.
 /** The recovery-code page: the codes left, and a new set shown once until one of it is typed back. @public */
 export const RecoveryCodesView: FC<RecoveryCodesViewProps> = ({
   remaining,

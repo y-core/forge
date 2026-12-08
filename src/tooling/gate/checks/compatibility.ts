@@ -5,10 +5,8 @@ import type { CheckResult, Finding } from "../types";
 import type { CompatibilityCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
-/** Forge's own posture: the pure Workers/V8 surface, plus the module registry's semantics. */
 const REQUIRED_FLAGS = ["no_nodejs_compat", "no_nodejs_compat_v2", "new_module_registry"] as const;
 
-/** The flag a `no_*` requirement refuses, so the contradiction set needs no second list to declare it. */
 function refused(flag: string): string | undefined {
   return flag.startsWith("no_") ? flag.slice(3) : undefined;
 }
@@ -17,7 +15,6 @@ function quoteAll(flags: readonly string[]): string {
   return flags.map((flag) => JSON.stringify(flag)).join(", ");
 }
 
-/** Every finding one deployment block owes, and how many of the required flags it holds. */
 function judgeBlock(block: WranglerDeployment, prefix: string, required: readonly string[], file: string): { findings: Finding[]; held: number } {
   const key = `\`${prefix}compatibility_flags\``;
   const stated = block.compatibility_flags;
@@ -53,7 +50,6 @@ function judgeBlock(block: WranglerDeployment, prefix: string, required: readonl
   return { findings, held };
 }
 
-/** Every finding one Worker config owes, how many required flags it holds, and how many deployments wrangler builds from it. */
 function judgeConfig(
   root: string,
   file: string,

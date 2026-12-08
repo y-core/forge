@@ -46,7 +46,6 @@ export function walk(dir: string, base = dir): string[] {
     .sort();
 }
 
-/** Each named block of an overlay, between `<!-- slot:name -->` and `<!-- /slot -->`; anything outside a block but blank lines is refused. */
 function overlayBlocks(overlay: string, file: string): Map<string, string> {
   const blocks = new Map<string, string>();
   let open: { name: string; lines: string[] } | undefined;

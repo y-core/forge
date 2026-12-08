@@ -74,7 +74,7 @@ export function selectD1Entry(entries: readonly D1DatabaseConfig[], db: string |
   return match;
 }
 
-/** Normalises one config entry into the shape every verb reads, with paths made absolute. */
+/** Normalizes one config entry into the shape every verb reads, with paths made absolute. */
 export function toD1Entry(entry: D1DatabaseConfig, configPath: string): D1Entry {
   const databaseName = entry.database_name ?? entry.binding;
   // The name becomes part of a backup directory's name, and of the path a standby database lives under.
@@ -98,7 +98,14 @@ export function resolveDbConfig(request: DbConfigRequest): DbConfig {
   const env = request.env ?? null;
   const entries = d1Entries(loaded.config, env);
   // `standby:<name>` names the standby database, not a config entry; every other place's suffix does.
-  const chosen = selectD1Entry(entries, request.db ?? (target.place === "standby" ? null : target.database), configPath);
+  const named = target.place === "standby" ? null : target.database;
+  const chosen = selectD1Entry(entries, request.db ?? named, configPath);
+  if (request.db !== undefined && named !== null && selectD1Entry(entries, named, configPath) !== chosen) {
+    throw new CliError(
+      "invalid-args",
+      `--target ${request.target} and --db ${request.db} name different d1_databases entries in ${configPath} — name the database once, or the same one in both`,
+    );
+  }
   const entry = toD1Entry(chosen, configPath);
 
   const refusal = refuseRemote(target.place, target.place === "preview" ? entry.previewDatabaseId : entry.databaseId);

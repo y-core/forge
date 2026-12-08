@@ -171,13 +171,14 @@ describe("loadConfig()", () => {
     expect(config.site?.outDir).toBe(join(root, "dist"));
   });
 
-  it("resolves every read path against the root — css input, js entry, copy and raster sources", async () => {
+  it("resolves every read path against the root — css input, js entry, copy, raster and font subset sources", async () => {
     const root = appRoot(
       `export default {
         css: [{ tool: "tailwindcss", input: "src/styles/main.css", output: "css/main.css" }],
         js: { bundles: [{ entry: "src/client/main.ts", outdir: "js" }] },
         copy: [{ from: "vendor/lib.css", to: "css/lib.css" }],
         rasters: [{ from: "brand/logo.svg", to: "img/logo.png", width: 360 }],
+        fonts: { subsets: [{ family: "Inter", from: "fonts/inter.ttf", to: "fonts/inter.woff2", covering: "abc" }] },
       };`,
     );
     const config = await loadConfig({ root });
@@ -186,6 +187,7 @@ describe("loadConfig()", () => {
     expect(config.js.bundles[0]?.entry).toBe(join(root, "src", "client", "main.ts"));
     expect(config.copy[0]?.from).toBe(join(root, "vendor", "lib.css"));
     expect(config.rasters[0]?.from).toBe(join(root, "brand", "logo.svg"));
+    expect(config.fonts.subsets[0]?.from).toBe(join(root, "fonts", "inter.ttf"));
   });
 
   it("carries a bundle's precache: false through to the resolved bundle", async () => {

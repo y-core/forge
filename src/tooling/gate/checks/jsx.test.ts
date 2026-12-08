@@ -15,7 +15,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway repository root holding exactly the files given. */
 function fixtureRoot(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "forge-jsx-check-"));
   roots.push(root);

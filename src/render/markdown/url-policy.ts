@@ -35,9 +35,9 @@ export function createUrlPolicy({ linkProtocols, srcProtocols }: UrlPolicyOption
   return ({ value, attribute }) => {
     const protocols = byAttribute.get(attribute) ?? [];
     if (!hasListedProtocol(value, protocols)) return false;
-    const normalised = trimControls(value);
-    if (PROTOCOL_RELATIVE.test(normalised)) return false;
-    const scheme = URL_SCHEME.exec(normalised)?.[1];
+    const normalized = trimControls(value);
+    if (PROTOCOL_RELATIVE.test(normalized)) return false;
+    const scheme = URL_SCHEME.exec(normalized)?.[1];
     return scheme === undefined || protocols.includes(scheme.toLowerCase());
   };
 }

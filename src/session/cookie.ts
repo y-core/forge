@@ -20,7 +20,13 @@ const EXPIRY_LIMIT = 9_999_999_999;
 
 const SIGNED_COOKIE_PURPOSE = "signed-cookie";
 
-/** The epoch second past which a value serialized under `attributes`, else under `lifetime`, stops verifying, or `null` where neither binds one. */
+// The type already keeps `"None"` out; this holds the line against an `as any` or a plain-JS caller,
+// whose cross-site cookie would otherwise ride every request the CSRF policy was not looking at.
+function refuseCrossSiteSameSite(caller: string, name: string, sameSite: string | undefined): void {
+  if (sameSite === "Strict" || sameSite === "Lax") return;
+  throw new Error(`${caller}: "${name}" is a signed cookie, so its sameSite must be "Strict" or "Lax" (got ${String(sameSite)})`);
+}
+
 function expiryOf(attributes: ResolvedAttributes, lifetime: number | undefined): number | null {
   const now = Math.floor(Date.now() / 1000);
   let at: number;
@@ -69,6 +75,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
     httpOnly: COOKIE_ATTRIBUTES_DEFAULT.httpOnly,
     secure: COOKIE_ATTRIBUTES_DEFAULT.secure,
   };
+  refuseCrossSiteSameSite("createSignedCookie", name, defaults.sameSite);
   refuseHostPrefixScope("createSignedCookie", name, defaults);
   refuseInsecurePrefix("createSignedCookie", name, defaults);
   if (expiryOf(mergeAttributes(defaults, undefined), lifetime) === null)
@@ -133,6 +140,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
       // Re-forced over the override, not merely set in the defaults: the override wins in the merge,
       // so an `as any` or a decorating wrapper could otherwise relax what the type refuses to take.
       const merged = mergeAttributes(defaults, { ...attributes, httpOnly: true, secure: true });
+      refuseCrossSiteSameSite("serialize", name, merged.sameSite);
       refuseHostPrefixScope("serialize", name, merged);
       refuseInsecurePrefix("serialize", name, merged);
       // `""` short-circuits both directions: the destroy path costs no encode and no HMAC.

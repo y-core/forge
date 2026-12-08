@@ -68,7 +68,6 @@ class FakeDocument {
   }
 }
 
-/** A nav whose links carry `hrefs`, over targets named `t-1…t-n` in the order given by `positions`. */
 function fixture(hrefs: string[], positions: number[] = []): { doc: FakeDocument; root: Element; targets: FakeElement[] } {
   const doc = new FakeDocument();
   const targets = positions.map((order, index) => {

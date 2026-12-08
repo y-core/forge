@@ -188,7 +188,7 @@ describe("the constant tables", () => {
     expect(ZONE_PHASES).toEqual({ redirect: "http_request_dynamic_redirect", firewall: "http_request_firewall_custom" });
   });
 
-  it("lists the codes each failure class is recognised by", () => {
+  it("lists the codes each failure class is recognized by", () => {
     expect(CF_ERROR_CODES).toEqual({
       notFound: [7000, 7003, 10009],
       auth: [9106, 9107, 9109, 10000],

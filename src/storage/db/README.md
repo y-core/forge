@@ -297,7 +297,8 @@ another each time `recheckMs` has passed (`SCHEMA_RECHECK_MS` in [`health.ts`](h
 schema differs from the one `forge db migrate` certified, and re-reads it on the same interval, so drift that starts mid-isolate shows up within one
 interval. Every part reads the binding by `name`; pass `client` for the client's options and `logger` for the monitor's records and the client's,
 unless `client.logger` names another. The monitor and the health route share that read, so polling the health route adds no D1 reads while the
-schema matches.
+schema matches. A shared read whose request ended before it settled is one workerd will never settle elsewhere, so the next reader drops it and
+reads again.
 
 Which schema states fail the check, what the monitor logs at which level, and why nothing here ever repairs the schema are
 [`STORAGE_BINDINGS.md`][sb-1f] §1f's. The repair is `forge db migrate` on the CLI ([`DATABASE_MANAGEMENT.md`][dm]). The low-level pieces

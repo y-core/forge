@@ -92,7 +92,7 @@ export type PasskeyAuthenticationReason =
   | "challenge-not-found"
   | "session-mismatch"
   | "sign-count-reused"
-  | "unrecognised"
+  | "unrecognized"
   | "unsupported-algorithm";
 
 /** The assertion response of a finished ceremony, base64url as the browser's JSON carries it. @public */
@@ -113,6 +113,8 @@ export interface PasskeyAssertionCredential {
 export interface PasskeyAuthenticationInput {
   readonly sessionId: string;
   readonly credential: PasskeyAssertionCredential;
+  /** Where the ceremony was made from, which the `factor-guesses` event its use may record names. */
+  readonly origin: AuthWriteOrigin;
 }
 
 /** What an authentication ceremony is held against, and where its outcome is recorded. @public */
@@ -134,6 +136,8 @@ export interface PasskeyAuthentication {
   readonly signCount: number;
   readonly backedUp: boolean;
   readonly userVerified: boolean;
+  /** The wrong authenticator-app codes this use cleared, where they reached that factor's default `maxAttempts` and `factor-guesses` was recorded; `null` otherwise. */
+  readonly guesses: number | null;
 }
 
 /** Which ceremony a `clientDataJSON` belongs to. @public */

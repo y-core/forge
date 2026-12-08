@@ -1,6 +1,8 @@
+import { NUMBER_FIELD_INPUT_SLOT, NUMBER_FIELD_STEPPER_SLOTS } from "../contracts/number-field-contract";
 import { findClosestAcross, readEventTarget, readOwnerWindow } from "./dom";
 
-const STEPPER_SELECTOR = "[data-slot~='number-field-decrement'],[data-slot~='number-field-increment']";
+const INCREMENT_SELECTOR = `[data-slot~='${NUMBER_FIELD_STEPPER_SLOTS.increment}']`;
+const STEPPER_SELECTOR = `[data-slot~='${NUMBER_FIELD_STEPPER_SLOTS.decrement}'],${INCREMENT_SELECTOR}`;
 const NUMBER_DEFAULT_STEP = 1;
 
 function numberBound(raw: string | null): number | undefined {
@@ -23,7 +25,7 @@ function stepWithoutGranularity(input: HTMLInputElement, direction: 1 | -1): voi
 
 /** Mounts the stepper buttons for `<NumberField>` and returns a disposer. */
 export function mountNumberField(root: HTMLElement): () => void {
-  const input = root.querySelector<HTMLInputElement>("[data-slot~='number-field-input']");
+  const input = root.querySelector<HTMLInputElement>(`[data-slot~='${NUMBER_FIELD_INPUT_SLOT}']`);
 
   // Reflected rather than left to SSR: a stepper that looks live and does nothing is worse than one
   // that is visibly out of reach, and `readOnly` has no attribute of its own on a `<button>`.
@@ -39,7 +41,7 @@ export function mountNumberField(root: HTMLElement): () => void {
 
     // `matches`, not `dataset.slot === …`: `data-slot` is a token list, and an equality test would
     // silently fall through to `stepDown()` on an increment button carrying a second token.
-    const direction = button.matches("[data-slot~='number-field-increment']") ? 1 : -1;
+    const direction = button.matches(INCREMENT_SELECTOR) ? 1 : -1;
     if (input.getAttribute("step")?.toLowerCase() === "any") stepWithoutGranularity(input, direction);
     else if (direction > 0) input.stepUp();
     else input.stepDown();

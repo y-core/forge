@@ -4,8 +4,8 @@ import type { D1Client } from "../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { CredentialStore } from "../types";
 import { authSecurityEventStatement } from "./events";
-import { authFactorRemovalOutcome, authRecoveryCascade, authSecondFactorRemains } from "./factors";
-import { readCredential, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
+import { authFactorGuessesRecorded, authFactorGuessStatements, authRecoveryCascade, authSecondFactorRemains } from "./factors";
+import { authGuardedDeleteOutcome, readCredential, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import { authSessionRevocation } from "./sessions";
 import type { CredentialRow } from "./types";
 
@@ -58,16 +58,31 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       });
     },
 
-    async recordUse(id, signCount, backedUp, at) {
+    async recordUse(id, signCount, backedUp, at, guessFloor, origin) {
       // The counter rule is the statement's, not the caller's: comparing in JS and writing after is
       // a read followed by a write, and a captured assertion replayed between them lands twice.
       const key = uuidKey(id);
-      if (!key) return ok(false);
-      const outcome = await db.execute(
-        sql`UPDATE auth_credentials SET sign_count = ${signCount}, backed_up = ${backedUp ? 1 : 0}, last_used_at = ${at}, updated_at = ${at}
-            WHERE id = ${key} AND (sign_count < ${signCount} OR (sign_count = 0 AND ${signCount} = 0))`,
+      if (!key) return ok({ used: false, guesses: null });
+      const owner = sql`(SELECT user_id FROM auth_credentials WHERE id = ${key})`;
+      const advances = sql`(sign_count < ${signCount} OR (sign_count = 0 AND ${signCount} = 0))`;
+      // The guesses are read and recorded before the write that clears them, on the same condition that write lands on.
+      const guessed = authFactorGuessStatements(
+        owner,
+        guessFloor,
+        origin,
+        at,
+        sql`EXISTS (SELECT 1 FROM auth_credentials WHERE id = ${key} AND ${advances})`,
       );
-      return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("credentials.recordUse", outcome.error));
+      const outcome = await db.batch<{ guesses: number }>([
+        ...guessed,
+        sql`UPDATE auth_credentials SET sign_count = ${signCount}, backed_up = ${backedUp ? 1 : 0}, last_used_at = ${at}, updated_at = ${at}
+            WHERE id = ${key} AND ${advances}`,
+        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL
+            WHERE user_id = ${owner} AND (failed_total > 0 OR locked_at IS NOT NULL) AND changes() > 0`,
+      ]);
+      if (!outcome.ok) return err(storeError("credentials.recordUse", outcome.error));
+      const used = (outcome.data[2]?.rowsWritten ?? 0) > 0;
+      return ok({ used, guesses: authFactorGuessesRecorded(outcome.data[0]?.results[0], outcome.data[1]?.rowsWritten ?? 0) });
     },
 
     async relabel(id, userId, label, at) {
@@ -101,7 +116,12 @@ export function createCredentialStore(db: D1Client): CredentialStore {
         ...authRecoveryCascade(owner),
       ]);
       if (!outcome.ok) return err(storeError("credentials.removeForUser", outcome.error));
-      return authFactorRemovalOutcome("credentials.removeForUser", outcome.data[0]?.results[0], outcome.data[3]?.rowsWritten ?? 0);
+      return authGuardedDeleteOutcome(
+        "credentials.removeForUser",
+        outcome.data[0]?.results[0],
+        outcome.data[3]?.rowsWritten ?? 0,
+        "second-factor-required",
+      );
     },
   };
 }

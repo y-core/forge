@@ -5,7 +5,6 @@ import type { MarkdownRules } from "./types";
 
 const ALIASED: MarkdownRules = { fence: { style: "backtick", requireLanguage: true, aliases: { typescript: "ts", sh: "bash" } } };
 
-/** The messages one document produces, in the order the check reports them. */
 function messages(source: string, rules: MarkdownRules = {}): string[] {
   return validateMarkdown("doc.md", parseMarkdown(source), rules).map((finding) => `${finding.level} ${finding.line}: ${finding.message}`);
 }
@@ -73,6 +72,20 @@ describe("splitTableRow()", () => {
 });
 
 describe("validateMarkdown() — the mechanical rules", () => {
+  it("fails a fence that is never closed, at the line that opened it", () => {
+    expect(messages("# T\n\n```ts\ncode\n\n* bad\n")).toEqual([
+      "fail 3: code fence is never closed, so every line after it is read as code and goes unchecked",
+    ]);
+  });
+
+  it("reads a CRLF document's headings, and fails its line endings", () => {
+    expect(messages("# T\r\n\r\n```ts\r\ncode\r\n```\r\n\r\n# Second\r\n")).toEqual([
+      "fail 7: second level-1 heading — a document has one title",
+      "fail 1: CRLF line endings — write LF",
+    ]);
+    expect(fixed("# T\r\n\r\ntext\r\n")).toBe("# T\n\ntext\n");
+  });
+
   it("reports a padded table once, at its first line", () => {
     expect(messages("| A   | B |\n| --- | --- |\n")).toEqual(["fail 1: table is padded — one space per cell side"]);
   });

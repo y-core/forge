@@ -120,7 +120,7 @@ describe("isBindAttrRefused", () => {
   });
 
   it("refuses every spelling of the htmx attributes htmx evaluates as script or swap configuration", () => {
-    for (const base of ["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config"]) {
+    for (const base of ["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config", "hx-boost"]) {
       for (const attribute of [base, `data-${base}`, `${base}:inherited`, `${base}:append`, base.toUpperCase()]) {
         expect(isBindAttrRefused(attribute)).toBe(true);
       }
@@ -131,15 +131,34 @@ describe("isBindAttrRefused", () => {
     for (const attribute of ["hx-status:404", "hx-status:5xx", "data-hx-status:2xx"]) expect(isBindAttrRefused(attribute)).toBe(true);
   });
 
-  it("admits htmx attributes outside the script-evaluating set", () => {
-    expect(isBindAttrRefused("hx-swap")).toBe(false);
+  // HTMX.md §7: a selector or sync expression picks what a swap overwrites or what a request carries,
+  // and a signal is seeded from `data-island-state`, as reachable as a request parameter.
+  it("refuses every spelling of the htmx attributes htmx reads as a selector or a sync expression", () => {
+    for (const base of [
+      "hx-target",
+      "hx-swap",
+      "hx-select",
+      "hx-select-oob",
+      "hx-swap-oob",
+      "hx-include",
+      "hx-indicator",
+      "hx-disable",
+      "hx-sync",
+    ]) {
+      for (const attribute of [base, `data-${base}`, `${base}:inherited`, `${base}:append`, base.toUpperCase()]) {
+        expect(isBindAttrRefused(attribute)).toBe(true);
+      }
+    }
+  });
+
+  it("admits htmx attributes outside the script-evaluating and selector sets", () => {
     expect(isBindAttrRefused("data-hx-get")).toBe(false);
-    expect(isBindAttrRefused("hx-disable")).toBe(false);
+    expect(isBindAttrRefused("hx-push-url")).toBe(false);
   });
 
   it("admits an htmx attribute that only shares a prefix with a refused one", () => {
-    expect(isBindAttrRefused("hx-target")).toBe(false);
-    expect(isBindAttrRefused("data-hx-swap:inherited")).toBe(false);
+    expect(isBindAttrRefused("hx-targets")).toBe(false);
+    expect(isBindAttrRefused("data-hx-swapped")).toBe(false);
     expect(isBindAttrRefused("hx-triggered")).toBe(false);
     expect(isBindAttrRefused("hx-statusx")).toBe(false);
   });

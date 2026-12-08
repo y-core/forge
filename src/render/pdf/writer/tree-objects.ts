@@ -19,13 +19,20 @@ export function pageIsTransparent(page: PdfPage): boolean {
   );
 }
 
+// A `/URI` action is 7-bit ASCII, so a character past it travels as its UTF-8 percent-escapes, as
+// a browser would send it; `preparePdfRender` has refused control characters and lone surrogates.
+function asciiUri(uri: string): string {
+  return uri.replace(/[^\u0020-\u007e]/gu, (character) => encodeURIComponent(character));
+}
+
 /** One link annotation, with its rectangle flipped into user space and its action resolved. @internal */
 export function annotObject(link: PdfLink, height: number, pageId: (index: number) => number, key?: number, words?: string): string {
   const up = (y: number): number => height - y;
   const rect = `[${num(link.x)} ${num(up(link.y + link.height))} ${num(link.x + link.width)} ${num(up(link.y))}]`;
   // `/Border [0 0 0]` is what stops a viewer drawing its own rectangle over a run already set to
-  // read as a link; the annotation is the behaviour, not the appearance.
-  const action = "uri" in link.target ? `/A << /S /URI /URI (${pdfString(link.target.uri)}) >>` : `/Dest [${pageId(link.target.page)} 0 R /Fit]`;
+  // read as a link; the annotation is the behavior, not the appearance.
+  const action =
+    "uri" in link.target ? `/A << /S /URI /URI (${pdfString(asciiUri(link.target.uri))}) >>` : `/Dest [${pageId(link.target.page)} 0 R /Fit]`;
   // An `/OBJR` is a forward edge only, so the annotation names its own key: it is how a reader who
   // tabbed to a link walks back to the element describing it.
   const parent = key === undefined ? "" : ` /StructParent ${key}`;

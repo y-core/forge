@@ -1,3 +1,4 @@
+import { ok } from "../../../../result/result";
 import { KV_STORAGE_PERMISSION } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { KvNamespaceConfig } from "../../types";
@@ -13,15 +14,15 @@ export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
   extract: (config) => config.kv_namespaces ?? [],
   list: async (client, accountId) => {
     const res = await client.list(path(accountId), CF_OPERATIONS.listKvNamespaces);
-    return res.ok ? { ok: true, data: res.data.map((ns) => ({ id: ns.id, name: ns.title })) } : res;
+    return res.ok ? ok(res.data.map((ns) => ({ id: ns.id, name: ns.title }))) : res;
   },
   create: async (client, accountId, name) => {
     const res = await client.post(path(accountId), { title: name }, CF_OPERATIONS.createKvNamespace);
-    return res.ok ? { ok: true, data: { id: res.data.id, name: res.data.title } } : res;
+    return res.ok ? ok({ id: res.data.id, name: res.data.title }) : res;
   },
   naming: derivePrefixedName,
   hasWritableId: true,
-  destroysData: false,
+  destroysData: true,
   nameHead: prefixedNameHead,
   declared: (block, prefix) =>
     (block.kv_namespaces ?? [])

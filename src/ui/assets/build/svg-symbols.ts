@@ -17,15 +17,13 @@ export function extractViewBoxes(spriteContent: string): Record<string, string> 
 
 // Copied rather than imported from `html/escape`: `ui/assets/build` declares no edge to `html`, so
 // the import that would share this class fails `validate-namespace-graph`.
-/** C0/C1 controls and spaces, which browsers ignore when resolving a scheme. */
 // oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars
 const URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
 
-/** Characters XML 1.0 forbids: C0 controls other than tab, LF and CR, U+FFFE, U+FFFF, and a surrogate half without its partner. */
+// XML 1.0 forbids C0 controls other than tab, LF and CR, U+FFFE, U+FFFF, and a lone surrogate.
 // oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0 control chars
 const XML_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
-/** Named references this decoder knows, spelled as HTML spells them; a name is matched case-sensitively and only with its `;`. */
 const NAMED_REFS = new Map([
   ["AMP", "&"],
   ["GT", ">"],
@@ -41,10 +39,9 @@ const NAMED_REFS = new Map([
   ["quot", '"'],
 ]);
 
-/** A numeric reference, whose `;` the HTML parser does not require, or a named one with or without its `;`. */
+// The HTML parser does not require a numeric reference's `;`.
 const CHAR_REF = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|([A-Za-z][A-Za-z0-9]*)(;?))/g;
 
-/** The character one reference stands for, or null when the decoder does not know it. */
 function decodeCharRef(
   hex: string | undefined,
   decimal: string | undefined,
@@ -56,7 +53,6 @@ function decodeCharRef(
   return code <= 0x10ffff ? String.fromCodePoint(code) : null;
 }
 
-/** Decodes an attribute value in one pass, or null when it holds a reference the decoder does not know or a character XML forbids. */
 function decodeAttrValue(value: string): string | null {
   let known = true;
   const decoded = value.replace(CHAR_REF, (match, hex?: string, decimal?: string, name?: string, semicolon?: string) => {
@@ -67,7 +63,6 @@ function decodeAttrValue(value: string): string | null {
   return known && !XML_FORBIDDEN.test(decoded) ? decoded : null;
 }
 
-/** Decodes text in one pass, leaving a reference the decoder does not know as literal text and removing every character XML forbids. */
 function decodeSvgText(text: string): string {
   const decoded = text.replace(
     CHAR_REF,
@@ -76,12 +71,10 @@ function decodeSvgText(text: string): string {
   return decoded.replace(new RegExp(XML_FORBIDDEN.source, "g"), "");
 }
 
-/** The scheme a browser would resolve a decoded attribute value to, with the characters it ignores removed. */
 function resolvedScheme(value: string): string {
   return value.replace(URL_NOISE, "").toLowerCase();
 }
 
-/** The graphics elements kept, by lowercased name; every other element is dropped with everything it contains. */
 const SVG_ELEMENTS = new Set([
   "circle",
   "clippath",
@@ -134,16 +127,13 @@ const SVG_ELEMENTS = new Set([
   "use",
 ]);
 
-/** Elements whose content is raw text, so no element can nest inside them. */
 const RAW_TEXT_ELEMENTS = new Set(["script", "style"]);
 
-/** Elements kept with their text alone; an element inside one is dropped, so no nested `title` can open an HTML raw-text run. */
+// An element inside one is dropped, so no nested `title` can open an HTML raw-text run.
 const TEXT_ONLY_ELEMENTS = new Set(["desc", "title"]);
 
-/** SMIL elements that retarget one attribute of the element they sit in. */
 const RETARGETING_ELEMENTS = new Set(["animate", "animatetransform", "set"]);
 
-/** The attribute names a SMIL animation may retarget: presentation and geometry, never a URL. */
 const ANIMATABLE_ATTRS = new Set([
   "color",
   "cx",
@@ -178,49 +168,40 @@ const ANIMATABLE_ATTRS = new Set([
   "y2",
 ]);
 
-/** Attributes a browser resolves as a URL, so a scheme in one of them executes. */
+// A browser resolves these as a URL, so a scheme in one of them executes.
 const URL_VALUED_ATTRS = new Set(["action", "data", "formaction", "poster", "src"]);
 
-/** Attributes that reference another element, kept only when the reference stays inside the document. */
 const REFERENCE_ATTRS = new Set(["href", "xlink:href"]);
 
-/** The only namespace-prefixed attributes kept; any other prefix can rebind a name to a meaning the allowlists never saw. */
 const PREFIXED_ATTRS = new Set(["xlink:href", "xml:lang", "xml:space"]);
 
-/** The namespace declarations the root may keep, each only when bound to the namespace its name implies. */
 const ROOT_NAMESPACES = new Map([
   ["xmlns", "http://www.w3.org/2000/svg"],
   ["xmlns:xlink", "http://www.w3.org/1999/xlink"],
 ]);
 
-/** A CSS `url()` whose argument, past whitespace and an opening quote, is anything but a `#` fragment. */
 const EXTERNAL_CSS_URL = /url\((?!\s*["']?#)/;
 
-/** CSS functions that fetch a bare string as `url()` fetches its argument. */
+// These fetch a bare string as `url()` fetches its argument.
 const CSS_FETCHING_FUNCTION = /(?:image-set|image|src)\(/;
 
-/** An event handler is spelled `on` plus letters and nothing else, which is what keeps `only-child` out. */
 const HANDLER_ATTR = /^on[a-z]+$/i;
 
-/** A tag name the serializer may re-emit; the tokenizer accepts `<` in one, and emitting that reopens a tag. */
 const TAG_NAME = /^[A-Za-z][A-Za-z0-9:_.-]*$/;
 
-/** An attribute name the serializer may re-emit. */
 const ATTR_NAME = /^[A-Za-z_:][A-Za-z0-9_.:-]*$/;
 
-/** One attribute as the tokenizer read it, its value already decoded. */
 interface SvgAttr {
   name: string;
   value: string;
 }
 
-/** Every construct the sanitizer understands; anything else in the source is dropped rather than re-emitted. */
+// Anything outside this set is dropped rather than re-emitted.
 type SvgToken =
   | { kind: "text"; text: string }
   | { kind: "start"; name: string; attrs: readonly SvgAttr[]; selfClosing: boolean; duplicated: boolean }
   | { kind: "end"; name: string };
 
-/** Reads one tag's attributes from `start`, with the index just past the tag that closed them; a value the decoder cannot read is left out. */
 function readAttrs(markup: string, start: number): { attrs: SvgAttr[]; duplicated: boolean; selfClosing: boolean; next: number } {
   const attrs: SvgAttr[] = [];
   const names: string[] = [];
@@ -269,7 +250,6 @@ function readAttrs(markup: string, start: number): { attrs: SvgAttr[]; duplicate
   return { attrs, duplicated: new Set(names).size !== names.length, selfClosing, next: p };
 }
 
-/** The index just past a raw-text element's closing tag, or `null` when the markup carries none. */
 function skipRawText(markup: string, from: number, name: string): number | null {
   const close = new RegExp(`</${name}(?=[\\s/>]|$)`, "gi");
   close.lastIndex = from;
@@ -279,13 +259,11 @@ function skipRawText(markup: string, from: number, name: string): number | null 
   return gt === -1 ? markup.length : gt + 1;
 }
 
-/** Whether a SMIL element names an attribute that is safe to animate. */
 function retargetsSafely(attrs: readonly SvgAttr[]): boolean {
   const target = attrs.find((attr) => attr.name.toLowerCase() === "attributename");
   return target !== undefined && ANIMATABLE_ATTRS.has(target.value.trim().toLowerCase());
 }
 
-/** Reads markup into tokens, dropping comments, declarations and raw-text elements with their content. */
 function lexSvg(markup: string): SvgToken[] {
   const tokens: SvgToken[] = [];
   let i = 0;
@@ -337,7 +315,6 @@ function lexSvg(markup: string): SvgToken[] {
   return tokens;
 }
 
-/** A stack of open elements that finds the innermost one of a name, and pops back to it, at a cost of the pops alone. */
 interface ElementStack {
   readonly size: number;
   readonly insideTextOnly: boolean;
@@ -346,25 +323,20 @@ interface ElementStack {
   popTo(depth: number): string[];
 }
 
-/** A tally of the tokens the admit loop reads and the units of work it and its element stacks do. */
 interface SanitizeSteps {
   tokens: number;
   steps: number;
 }
 
-/** Where an element stack keeps its open elements. */
 interface StackStore {
   list<T>(): T[];
   map<K, V>(): Map<K, V>;
 }
 
-/** Plain arrays and maps, for the sanitizer as it runs in production. */
 const PLAIN_STORE: StackStore = { list: () => [], map: () => new Map() };
 
-/** An array index as a property key, the only key whose read touches one element. */
 const ARRAY_INDEX = /^(?:0|[1-9][0-9]*)$/;
 
-/** A map that adds a step to `counter` for each key it reads or writes. */
 class CountedMap<K, V> extends Map<K, V> {
   readonly #counter: SanitizeSteps;
 
@@ -389,7 +361,6 @@ class CountedMap<K, V> extends Map<K, V> {
   }
 }
 
-/** Storage that adds a step to `counter` for every element read, however the stack reaches it, so a scan cannot go uncounted. */
 function countStackReads(counter: SanitizeSteps): StackStore {
   return {
     list: <T>() =>
@@ -403,7 +374,6 @@ function countStackReads(counter: SanitizeSteps): StackStore {
   };
 }
 
-/** Creates an empty element stack over `store`. */
 function createElementStack(store: StackStore): ElementStack {
   const names = store.list<string>();
   const depths = store.map<string, number[]>();
@@ -441,14 +411,12 @@ function createElementStack(store: StackStore): ElementStack {
   };
 }
 
-/** Whether a start tag may be kept, given whether a `title` or `desc` is open around it. */
 function admitsElement(token: SvgToken & { kind: "start" }, insideTextOnly: boolean): boolean {
   if (token.duplicated || insideTextOnly) return false;
   const name = token.name.toLowerCase();
   return SVG_ELEMENTS.has(name) || (RETARGETING_ELEMENTS.has(name) && retargetsSafely(token.attrs));
 }
 
-/** Keeps what the allowlists admit, balanced: a dropped element goes with everything up to its own close or its parent's, each close names its start tag, and the first kept tag is the root. */
 function admitTokens(tokens: readonly SvgToken[], counter?: SanitizeSteps): SvgToken[] {
   const store = counter === undefined ? PLAIN_STORE : countStackReads(counter);
   const tally = counter ?? { tokens: 0, steps: 0 };
@@ -498,24 +466,20 @@ function admitTokens(tokens: readonly SvgToken[], counter?: SanitizeSteps): SvgT
   return kept;
 }
 
-/** Reads markup into the tokens the sanitizer keeps, adding the admit loop's work to `counter` when one is given. */
 function tokenize(markup: string, counter?: SanitizeSteps): SvgToken[] {
   return admitTokens(lexSvg(markup), counter);
 }
 
-/** Whether a reference resolves to a `#` fragment of this document. */
 function isLocalReference(value: string): boolean {
   return value.replace(/^[\t\n\f\r ]+/, "").startsWith("#");
 }
 
-/** Whether an attribute value, read as CSS, can fetch anything from outside the document. */
 function fetchesExternally(value: string): boolean {
   const css = value.toLowerCase();
   // A CSS escape can spell `url(` in any number of ways, so any escape at all fails closed.
   return css.includes("\\") || EXTERNAL_CSS_URL.test(css) || CSS_FETCHING_FUNCTION.test(css);
 }
 
-/** Whether one attribute may be re-emitted: a valid name, no handler, no prefix beyond the few kept, and no reference that leaves the document. */
 function admitsAttr(attr: SvgAttr, atRoot: boolean): boolean {
   if (!ATTR_NAME.test(attr.name) || HANDLER_ATTR.test(attr.name)) return false;
   const name = attr.name.toLowerCase();
@@ -528,17 +492,15 @@ function admitsAttr(attr: SvgAttr, atRoot: boolean): boolean {
   return !scheme.startsWith("javascript:") && !scheme.startsWith("data:text/html");
 }
 
-/** Escapes decoded text so none of it reads as markup or as a reference. */
 function escapeSvgText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-/** Writes one decoded attribute double-quoted, so no `<`, `>` or quote in its value reads as markup. */
+// Double-quoted, so no `<`, `>` or quote in a value reads as markup.
 function serializeAttr(name: string, value: string): string {
   return `${name}="${value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")}"`;
 }
 
-/** Writes the tokens back out. */
 function serialize(tokens: readonly SvgToken[]): string {
   let out = "";
   for (const token of tokens) {
@@ -568,7 +530,6 @@ const PROPAGATABLE_ATTRS = ["fill", "stroke", "stroke-width", "stroke-linecap", 
 
 type RootPresentationAttrs = Partial<Record<(typeof PROPAGATABLE_ATTRS)[number], string>>;
 
-/** ARIA attributes whose value is a list of element ids. */
 const IDREF_LIST_ATTRS = new Set([
   "aria-activedescendant",
   "aria-controls",
@@ -580,10 +541,8 @@ const IDREF_LIST_ATTRS = new Set([
   "aria-owns",
 ]);
 
-/** SMIL timing attributes, whose `id.event` values name another element. */
 const SMIL_TIMING_ATTRS = new Set(["begin", "end"]);
 
-/** Picks the propagating presentation attributes out of a root's attributes, the first spelling of each winning. */
 function pickRootAttrs(attrs: readonly SvgAttr[]): RootPresentationAttrs {
   const picked: RootPresentationAttrs = {};
   for (const name of PROPAGATABLE_ATTRS) {
@@ -609,7 +568,6 @@ export function wrapRootAttrs(inner: string, rootAttrs: Partial<Record<string, s
   return attrs.length === 0 ? inner : `<g ${attrs.join(" ")}>${inner}</g>`;
 }
 
-/** The tokens after the root start tag up to its matching close, or to the end when it never closes. */
 function readRootChildren(tokens: readonly SvgToken[], from: number): readonly SvgToken[] {
   let depth = 1;
   for (let i = from; i < tokens.length; i++) {
@@ -622,7 +580,6 @@ function readRootChildren(tokens: readonly SvgToken[], from: number): readonly S
   return tokens.slice(from);
 }
 
-/** The root `<svg>` start token and the tokens it encloses, or null when the tokens hold none. */
 function readSvgRoot(tokens: readonly SvgToken[]): { root: SvgToken & { kind: "start" }; children: readonly SvgToken[] } | null {
   const rootAt = tokens.findIndex((token) => token.kind === "start" && token.name.toLowerCase() === "svg");
   const root = tokens[rootAt];
@@ -637,7 +594,6 @@ export function splitSvgRoot(content: string): { rootTag: string; inner: string 
   return { rootTag: read.root.attrs.map((attr) => serializeAttr(attr.name, attr.value)).join(" "), inner: serialize(read.children) };
 }
 
-/** Rewrites every id the tokens declare to `${symbolId}__${id}`, along with each reference to one of them. */
 function prefixIds(tokens: readonly SvgToken[], symbolId: string): SvgToken[] {
   const ids = new Set(
     tokens.flatMap((token) =>
@@ -649,11 +605,15 @@ function prefixIds(tokens: readonly SvgToken[], symbolId: string): SvgToken[] {
 
   const rewriteValue = (name: string, value: string): string => {
     if (name === "id") return scope(value);
-    if (name === "href" || name === "xlink:href") return value.startsWith("#") ? `#${scope(value.slice(1))}` : value;
+    if (name === "href" || name === "xlink:href") {
+      // The URL parser drops the C0 and space characters this strips, so `" #g"` names `#g` too.
+      const ref = value.replace(URL_NOISE, "");
+      return ref.startsWith("#") ? `#${scope(ref.slice(1))}` : value;
+    }
     if (IDREF_LIST_ATTRS.has(name)) return value.replace(/[^\s]+/g, scope);
     if (SMIL_TIMING_ATTRS.has(name))
       return value.replace(/(^|;)(\s*)([^;\s.]+)\./g, (_, lead: string, space: string, id: string) => `${lead}${space}${scope(id)}.`);
-    return value.replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/g, (match, quote: string, id: string) =>
+    return value.replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/gi, (match, quote: string, id: string) =>
       ids.has(id) ? `url(${quote}#${scope(id)}${quote})` : match,
     );
   };

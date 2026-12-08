@@ -33,7 +33,6 @@ const ADA = fakeAuthUser({ id: "u1", email: "ada@example.com", isAdmin: true });
 
 type Method = keyof AuthSessionStore;
 
-/** A `fakeAuthSessionStore` over `users` recording every method it was asked to run, with any method replaceable. */
 function recordingStore(users: readonly AuthUser[] = [ADA], overrides: Partial<AuthSessionStore> = {}, options?: AuthSessionStoreOptions) {
   const inner = fakeAuthSessionStore(users, new Map(), options);
   const calls: Method[] = [];
@@ -61,7 +60,6 @@ async function keyOf(token: unknown): Promise<string> {
   return bytesToHex(await sha256(String(token)));
 }
 
-/** A row created for `userId` through the real `establishAuthSession`, answering the token its session carried. */
 async function signedInToken(store: AuthSessionStore, userId = "u1", at = NOW): Promise<string> {
   const scratch = createSession("scratch");
   const created = await establishAuthSession(scratch, store, userId, at, at, { kind: "email-otp" });
@@ -69,7 +67,6 @@ async function signedInToken(store: AuthSessionStore, userId = "u1", at = NOW): 
   return String(scratch.get(AUTH_SESSION_TOKEN_KEY));
 }
 
-/** A session holding `data` as loaded, so `dirty` starts false and reports only what the call under test did. */
 function loaded(data: Record<string, unknown>) {
   return createSession<Record<string, unknown>>("sid-1", [data, {}]);
 }

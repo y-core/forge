@@ -42,6 +42,27 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   },
   auth: { "crypto/keyring": "value", logging: "value", session: "value", "storage/db": "value" },
   "auth/client": { auth: "value", http: "value", "ui/client": "value", "ui/core": "value" },
+  "auth/issuer": {
+    app: "type",
+    auth: "value",
+    "auth/web": "value",
+    form: "value",
+    logging: "value",
+    "render/jsx": "type",
+    session: "value",
+    "storage/db": "value",
+    "ui/core": "value",
+  },
+  "auth/relying": {
+    app: "type",
+    auth: "value",
+    "auth/web": "value",
+    http: "value",
+    logging: "value",
+    security: "value",
+    session: "value",
+    "storage/db": "value",
+  },
   "auth/web": {
     app: "value",
     auth: "value",
@@ -140,6 +161,18 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
 /** Declared edges narrowed to the only files of their target the source may import. */
 export const EDGE_MODULES: Record<string, Record<string, readonly string[]>> = {
   auth: { session: ["src/session/kv-storage.ts"] },
+  "auth/relying": {
+    auth: [
+      "src/auth/clients/back-channel.ts",
+      "src/auth/clients/pkce.ts",
+      "src/auth/clients/types.ts",
+      "src/auth/config.ts",
+      "src/auth/errors.ts",
+      "src/auth/factors/types.ts",
+      "src/auth/limits.ts",
+      "src/auth/types.ts",
+    ],
+  },
   "render/markdown/editor/client": { "render/markdown": ["src/render/markdown/editing.ts", "src/render/markdown/trusted-types.ts"] },
   "render/markdown/editor/textarea/client": { "render/markdown": ["src/render/markdown/editing.ts"], "ui/client": ["src/ui/client/dom.ts"] },
 };

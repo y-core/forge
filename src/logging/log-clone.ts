@@ -26,7 +26,7 @@ export function cloneLogValue(value: unknown, decide: (key: string) => LogKeyVer
       const toJson = (input as { toJSON?: () => unknown }).toJSON;
       if (typeof toJson === "function") return walk(toJson.call(input));
       if (Array.isArray(input)) return input.map((item) => walk(item));
-      if (input instanceof Map) return { type: "Map", entries: [...input].map(([key, val]) => [walk(key), walk(val)]) };
+      if (input instanceof Map) return { type: "Map", entries: [...input].flatMap(entry) };
       if (input instanceof Set) return { type: "Set", values: [...input].map((item) => walk(item)) };
       return Object.fromEntries(
         Object.entries(input as Record<string, unknown>).flatMap(([key, val]) => {
@@ -38,6 +38,13 @@ export function cloneLogValue(value: unknown, decide: (key: string) => LogKeyVer
     } finally {
       openPath.delete(input);
     }
+  }
+
+  function entry([key, val]: [unknown, unknown]): unknown[][] {
+    if (typeof key !== "string") return [[walk(key), walk(val)]];
+    const verdict = decide(key);
+    if (verdict === "remove") return [];
+    return [[key, verdict === "mask" ? LOG_REDACTED : field(key, val)]];
   }
 
   function field(key: string, input: unknown): unknown {

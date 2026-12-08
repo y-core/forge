@@ -61,7 +61,6 @@ describe("computeCompositeColor()", () => {
   });
 });
 
-/** The hex each shipped scheme step paints, per mode. */
 const PAINTED: Readonly<Record<string, Readonly<Record<Mode, readonly string[]>>>> = {
   "theme-neutral.css gray": {
     light: ["#f9f9f9", "#fcfcfc", "#f0f0f0", "#e8e8e8", "#e0e0e0", "#d9d9d9", "#cecece", "#bbbbbb", "#8d8d8d", "#838383", "#646464", "#202020"],

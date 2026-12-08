@@ -1,6 +1,6 @@
 import type { Result } from "../../../result/types";
 
-/** How slanted a face is; a requested italic is never synthesised from a roman. @public */
+/** How slanted a face is; a requested italic is never synthesized from a roman. @public */
 export type PdfFontStyle = "normal" | "italic" | "oblique";
 
 /** A face's weight on the CSS scale, where 400 is regular and 700 bold. @public */

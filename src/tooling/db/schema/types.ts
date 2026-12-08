@@ -267,7 +267,7 @@ export interface ComposeOutcome {
 export interface SchemaCheckReport {
   /** Null for a checkout that declares a schema and composes nothing, where the check is that the declarations execute. */
   readonly snapshotPath: string | null;
-  /** Each declared schema and the digest the snapshot holds for it. */
+  /** Each declared schema, as `config/db.config.ts` names it. */
   readonly schemas: readonly string[];
   /** Null when nothing is declared and no snapshot exists, so there is nothing to hold in step. */
   readonly problems: readonly string[] | null;

@@ -1,13 +1,17 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { createCredentialStore } from "./credentials";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
+import { createFactorStore } from "./factors";
+import { openAuthSqlite } from "./schema.fixture";
+import type { AuthSqlite } from "./schema.fixture";
+import { createAuthSessionStore } from "./sessions";
 import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
 
 const USER_ID = generateUuidv7();
@@ -25,7 +29,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(
@@ -99,26 +103,31 @@ describe("createCredentialStore", () => {
 
   it("records a use with the new sign count, the backup flag and the timestamp", async () => {
     const [client, db] = writerOf(() => 1);
-    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000)).toEqual({ ok: true, data: true });
-    expect(db.calls[0]?.params).toEqual([12, 1, 8_000, 8_000, convertUuidToBytes(OTHER_ID), 12, 12]);
+    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN)).toEqual({
+      ok: true,
+      data: { used: true, guesses: null },
+    });
+    expect(db.calls[2]?.params).toEqual([12, 1, 8_000, 8_000, convertUuidToBytes(OTHER_ID), 12, 12]);
   });
 
   it("reports a use recorded against a missing credential, rather than returning success", async () => {
     const [client] = writerOf(() => 0);
-    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000)).toEqual({ ok: true, data: false });
+    expect(await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN)).toEqual({
+      ok: true,
+      data: { used: false, guesses: null },
+    });
   });
 
   it("carries the sign-count rule in the statement, so the database and not the caller refuses a repeat", async () => {
     const [client, db] = writerOf(() => 1);
-    await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000);
-    expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe(
+    await createCredentialStore(client).recordUse(OTHER_ID, 12, true, 8_000, 5, ORIGIN);
+    expect(db.calls[2]?.sql.replace(/\s+/g, " ")).toBe(
       "UPDATE auth_credentials SET sign_count = ?, backed_up = ?, last_used_at = ?, updated_at = ? WHERE id = ? AND (sign_count < ? OR (sign_count = 0 AND ? = 0))",
     );
   });
 });
 
 describe("createCredentialStore — ownership-scoped writes", () => {
-  /** Answers a write the way the database would: the last bound parameter is the owner the statement demands. */
   function ownedBy(userId: string): [D1Client, FakeDb] {
     const owner = convertUuidToBytes(userId);
     return writerOf((_sql, params) => (sameBytes(params.at(-1), owner) ? 1 : 0));
@@ -127,7 +136,6 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   const FLOOR = ["totp-app", "passkey"] as const;
   const PROBE = "SELECT (SELECT COUNT(*) FROM auth_credentials WHERE id = ? AND user_id = ?) AS present";
 
-  /** A store whose probe answers `present` and `removable`, and whose writes report `written` for each statement. */
   function probed(present: number, removable: number, written: (sql: string) => number): [D1Client, FakeDb] {
     return clientOf((sql) => (squashSql(sql).startsWith(PROBE) ? [{ present, removable }] : []), { rowsWritten: written });
   }
@@ -272,5 +280,111 @@ describe("createCredentialStore — ownership-scoped writes", () => {
   it("has no unscoped delete left to reach for", () => {
     const [client] = clientOf();
     expect("remove" in createCredentialStore(client)).toBe(false);
+  });
+});
+
+describe("createCredentialStore — recordUse clears a factor lock, against SQLite", () => {
+  const SECOND_USER = generateUuidv7();
+  let sqlite: AuthSqlite;
+  let credentialId: string;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    for (const userId of [USER_ID, SECOND_USER]) {
+      await sqlite.signUp(userId);
+      await createFactorStore(sqlite.client).enroll({ userId, kind: "totp-app", secret: new Uint8Array([1]), confirmedAt: 1_000 }, 1_000);
+    }
+    const created = await createCredentialStore(sqlite.client).create(
+      { userId: USER_ID, credentialId: "cred-1", publicKey: new Uint8Array([1, 2]), algorithm: -7, signCount: 5 },
+      1_000,
+      { keep: null },
+    );
+    if (!created.ok) throw new Error("create failed");
+    credentialId = created.data.id;
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 30, locked_at = 2_000").run();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  async function totpLock(userId: string) {
+    return sqlite.d1.binding
+      .prepare("SELECT failed_total, locked_at FROM auth_factors WHERE user_id = ? AND kind = 'totp-app'")
+      .bind(convertUuidToBytes(userId))
+      .first<Record<string, unknown>>();
+  }
+
+  async function guessEvents() {
+    const listed = await sqlite.d1.binding
+      .prepare(
+        `SELECT user_id = ? AS owned, factor_kind, session_id IS NOT NULL AND session_id = (SELECT id FROM auth_sessions WHERE token_hash = ?) AS acting, at
+         FROM auth_security_events WHERE type = 'factor-guesses'`,
+      )
+      .bind(convertUuidToBytes(USER_ID), ACTING_SESSION)
+      .all<Record<string, unknown>>();
+    return listed.results;
+  }
+
+  async function setFailedTotal(failedTotal: number) {
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = ?, locked_at = NULL").bind(failedTotal).run();
+  }
+
+  it("clears the owner's authenticator-app count and lock when the sign count advances, and no other user's", async () => {
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+      ok: true,
+      data: { used: true, guesses: 30 },
+    });
+    expect([await totpLock(USER_ID), await totpLock(SECOND_USER)]).toEqual([
+      { failed_total: 0, locked_at: null },
+      { failed_total: 30, locked_at: 2_000 },
+    ]);
+  });
+
+  it("clears nothing, records nothing and answers false for a reused sign count", async () => {
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 5, false, 3_000, 5, { keep: null })).toEqual({
+      ok: true,
+      data: { used: false, guesses: null },
+    });
+    expect(await totpLock(USER_ID)).toEqual({ failed_total: 30, locked_at: 2_000 });
+    expect(await guessEvents()).toEqual([]);
+  });
+
+  it("records one factor-guesses row for the authenticator app, from the acting session, where the cleared count reaches the floor", async () => {
+    await createAuthSessionStore(sqlite.client).create(
+      { tokenHash: ACTING_SESSION, userId: USER_ID, signedInAt: 1_000, signedInWith: "email-otp" },
+      null,
+    );
+    await setFailedTotal(5);
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: ACTING_SESSION })).toEqual({
+      ok: true,
+      data: { used: true, guesses: 5 },
+    });
+    expect(await guessEvents()).toEqual([{ owned: 1, factor_kind: "totp-app", acting: 1, at: 3_000 }]);
+    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+  });
+
+  it("records nothing and answers no count where the cleared count is one below the floor, and still clears it", async () => {
+    await setFailedTotal(4);
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+      ok: true,
+      data: { used: true, guesses: null },
+    });
+    expect(await guessEvents()).toEqual([]);
+    expect(await totpLock(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+  });
+
+  it("records nothing and answers no count for an unconfirmed authenticator app, however many codes its enrollment refused", async () => {
+    await setFailedTotal(30);
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET confirmed_at = NULL WHERE kind = 'totp-app'").run();
+    expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 6, false, 3_000, 5, { keep: null })).toEqual({
+      ok: true,
+      data: { used: true, guesses: null },
+    });
+    expect(await guessEvents()).toEqual([]);
   });
 });

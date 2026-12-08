@@ -161,7 +161,8 @@ loaded. The worker caches assets only, never a page's HTML.
 worker is built after the manifest is written, so it may import `@assets` too.
 
 It is a classic script: register it with `navigator.serviceWorker.register("/sw.js")`. Its `/sw.js` URL sits outside the `publicPrefix` rule in
-`_headers`, so it is never marked immutable, and a `publicPrefix` of `/` fails the build for that reason. Only `forge assets build` builds it;
+`_headers`, so the asset CSP, under which a worker can fetch nothing, never reaches it, and a `publicPrefix` of `/` fails the build for that
+reason. Only `forge assets build` builds it;
 `build js` builds `js.bundles` alone. Remove `js.serviceWorker` and the next build deletes the `sw.js` it wrote, leaving a
 hand-written one in place.
 
@@ -186,7 +187,9 @@ forge assets gen types          # the generated module from config alone — no 
 install path.
 
 **`--minify` switches content hashing.** Without it every emitted file keeps its logical name, the manifest maps each key to itself, and the
-`_headers` rule is `no-cache`. With it each file gets an 8-character stem — `styles.abc12345.css` — and the rule becomes immutable. Use it for
+`_headers` rule is `no-cache`. With it each CSS, sprite and JS file gets an 8-character stem — `styles.abc12345.css` — and `_headers` gives each
+hashed file a rule of its own that marks it immutable. A copied file, raster or font keeps its name, so it keeps the platform's revalidating
+`public, max-age=0, must-revalidate`. Use it for
 production and leave it off in dev, where a stable filename is easier to reason about.
 
 ---
@@ -483,8 +486,8 @@ in the pipeline calls them, and forge keeps no watch state of its own ([`ASSET_P
 
 ## Serving assets without the Worker
 
-Every rule `_headers` holds also carries the request-independent security headers, so a file can skip the Worker without losing them. Pass the
-options your app gives `createSecurityHeaders`, so both read from one value:
+The `publicPrefix` rule and every icon rule carry the request-independent security headers, so a file can skip the Worker without losing
+them. Pass the options your app gives `createSecurityHeaders`, so both read from one value:
 
 ```ts
 import { defineAssetsConfig } from "@y-core/forge/tooling/assets";
@@ -495,12 +498,16 @@ export default defineAssetsConfig({ securityHeaders /* , paths, css, js … */ }
 
 ```text
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
   strict-transport-security: max-age=63072000; includeSubDomains; preload
   x-content-type-options: nosniff
   cross-origin-resource-policy: same-origin
   content-security-policy: default-src 'none'; frame-ancestors 'none'; sandbox
+
+/assets/css/app.abc12345.css
+  Cache-Control: public, max-age=31536000, immutable
 ```
+
+A hashed file's own rule sets `Cache-Control` alone, because Cloudflare applies every matching rule and comma-joins a header that two of them set.
 
 Then exclude the prefix from the Worker:
 

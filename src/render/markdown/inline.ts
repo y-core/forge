@@ -435,7 +435,6 @@ function createInlineParser(content: string, context: InlineContext) {
     return code < 128 ? special[code] === 1 : syntax.triggers.has(code) || syntax.delimiters.has(code);
   }
 
-  /** Answers where a construct the parser would act on starts and the end of an inert run starting at `at` otherwise. */
   function inertUntil(at: number): { active: boolean; end: number } {
     const code = content.charCodeAt(at);
     const constructs = syntax.triggers.get(code);

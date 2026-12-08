@@ -9,7 +9,6 @@ import { maskComments, collectFiles, findLineAtIndex } from "./source-scan";
 import type { ClassGroupTable } from "./types";
 import type { CssTokensCheckConfig } from "./types";
 
-/** One `@theme` token, with the line it is declared on. */
 interface ThemeToken {
   property: string;
   line: number;

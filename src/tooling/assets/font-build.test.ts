@@ -102,7 +102,7 @@ describe("buildFont", () => {
 
 describe("the subsetter is cached per wasm path, which is the key it takes", () => {
   test("a second path instantiates its own module rather than reusing the first", async () => {
-    // A byte-identical copy at a second path: same behaviour, different module, so the only way both
+    // A byte-identical copy at a second path: same behavior, different module, so the only way both
     // subsets can succeed is if the path reached the cache lookup.
     const copy = join(tmpdir(), `harfbuzz-subset-${Date.now()}.wasm`);
     writeFileSync(copy, new Uint8Array(await file(WASM).arrayBuffer()));

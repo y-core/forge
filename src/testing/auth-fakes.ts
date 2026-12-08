@@ -6,7 +6,6 @@ import type { FakeAuthUser } from "./types";
 
 const EPOCH = 1;
 
-/** One `auth_sessions` row, its owner held as the hex of the key bytes the store binds. */
 interface SessionSeed {
   readonly userKey: string;
   readonly signedInAt: number;
@@ -18,7 +17,6 @@ interface SessionSeed {
   readonly device: string | null;
 }
 
-/** The challenge, nonce, session and security event rows one `createFakeAuthD1` holds, so a take spends, a replay loses and a revoked session stays gone. */
 interface AuthEphemera {
   readonly challenges: Map<string, { value: string; expiresAt: number }>;
   readonly nonces: Set<string>;
@@ -35,14 +33,12 @@ interface AuthEphemera {
   readonly emailChanges: Map<string, number>;
 }
 
-/** A valid UUID for a factor row the caller did not name one for. */
 function derivedId(index: number): string {
   return `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`;
 }
 
 // The longer statements are written across several lines, so the text one arrives as carries the
 // source's own indentation; folding it away is what lets a branch be read off the store verbatim.
-/** One statement with every run of whitespace collapsed to a single space. */
 function squash(sql: string): string {
   return sql.replace(/\s+/g, " ").trim();
 }
@@ -64,7 +60,6 @@ const SESSION_LIST =
 
 const SESSION_REVOCATION = /^DELETE FROM auth_sessions WHERE user_id = \?( AND token_hash != \?)?( AND (changes\(\) > 0|id = \?))?$/;
 
-/** The rows `answer` gives a statement, read past the `LIMIT 1` `queryOne` appends to a read. */
 function firstRowOf(sql: string, answer: (statement: string) => Record<string, unknown>[]): Record<string, unknown>[] {
   const inner = FIRST_ROW.exec(sql)?.[1];
   return inner === undefined ? answer(sql) : answer(inner).slice(0, 1);
@@ -87,24 +82,21 @@ function idKey(user: FakeAuthUser): string {
   return user.id.replaceAll("-", "").toLowerCase();
 }
 
-/** The accounts in the `ORDER BY id DESC` order a listing pages through — bytewise on a UUIDv7 key is time order. */
 function newestFirst(users: readonly FakeAuthUser[]): FakeAuthUser[] {
   return [...users].sort((left, right) => (idKey(left) < idKey(right) ? 1 : idKey(left) > idKey(right) ? -1 : 0));
 }
 
-/** Whether an account sorts strictly after a page cursor, which is what `id < ?` selects under that order. */
 function pastCursor(user: FakeAuthUser, cursor: unknown): boolean {
   return cursor instanceof Uint8Array && idKey(user) < hex(cursor);
 }
 
-/** Orders two strings by their UTF-8 bytes, which is how a `BINARY` column compares them. */
+// A `BINARY` column compares strings by their UTF-8 bytes.
 function compareBinary(left: string, right: string): number {
   const [a, b] = [new TextEncoder().encode(left), new TextEncoder().encode(right)];
   for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return (a[i] ?? 0) - (b[i] ?? 0);
   return a.length - b.length;
 }
 
-/** Whether an account's email key falls in the `email_key >= ? AND email_key < ?` range the admin store searches. */
 function inKeyRange(user: FakeAuthUser, from: unknown, to: unknown): boolean {
   const key = user.emailKey ?? user.email.toLowerCase();
   return typeof from === "string" && compareBinary(key, from) >= 0 && (to === null || (typeof to === "string" && compareBinary(key, to) < 0));
@@ -134,6 +126,8 @@ function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
     secret: factor.secret ?? null,
     last_counter: factor.lastCounter ?? null,
     failed_attempts: factor.failedAttempts ?? 0,
+    failed_total: 0,
+    locked_at: null,
     confirmed_at: factor.confirmedAt === undefined ? EPOCH : factor.confirmedAt,
     created_at: EPOCH,
     updated_at: EPOCH,
@@ -142,7 +136,6 @@ function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
 
 // Matched on the whole statement rather than a substring: the auth stores issue a fixed set, and a
 // near-miss answering the wrong rows is worse for a consumer than answering none.
-/** The rows one statement selects, or `null` when this fake models no such statement. */
 function respond(
   users: readonly FakeAuthUser[],
   ephemera: AuthEphemera,
@@ -314,10 +307,10 @@ function respond(
   }
   if (
     sql ===
-    "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND created_at <= ? ORDER BY created_at LIMIT ?) RETURNING rowid"
+    "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ? ORDER BY created_at LIMIT ?) RETURNING rowid"
   ) {
     const doomed = users
-      .filter((user) => user.emailVerifiedAt === null && (user.createdAt ?? EPOCH) <= Number(params[0]))
+      .filter((user) => user.emailVerifiedAt === null && user.isAdmin !== true && (user.createdAt ?? EPOCH) <= Number(params[0]))
       .sort((left, right) => (left.createdAt ?? EPOCH) - (right.createdAt ?? EPOCH))
       .slice(0, Number(params[1]))
       .map((user) => hex(convertUuidToBytes(user.id)));
@@ -326,10 +319,10 @@ function respond(
   }
   if (
     sql ===
-    "SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present, (SELECT COUNT(*) FROM auth_users WHERE id = ? AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)) AS deletable"
+    "SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present, (SELECT COUNT(*) FROM auth_users WHERE id = ? AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)) AS removable"
   ) {
     const key = keyOf(params[0]);
-    return [{ present: users.some((user) => hex(convertUuidToBytes(user.id)) === key) ? 1 : 0, deletable: removableOwner(users, key) ? 1 : 0 }];
+    return [{ present: users.some((user) => hex(convertUuidToBytes(user.id)) === key) ? 1 : 0, removable: removableOwner(users, key) ? 1 : 0 }];
   }
   // The one read that spends what it reads, which is the whole of the store's single-statement
   // guarantee: a second take finds nothing, so two requests cannot be handed one challenge.
@@ -347,7 +340,6 @@ function respond(
   return null;
 }
 
-/** Deletes every session row `doomed` picks, answering how many went. */
 function dropSessions(ephemera: AuthEphemera, doomed: (key: string, seed: SessionSeed) => boolean): number {
   const keys = [...ephemera.sessions].filter(([key, seed]) => doomed(key, seed)).map(([key]) => key);
   for (const key of keys) ephemera.sessions.delete(key);
@@ -358,7 +350,6 @@ function keyOf(value: unknown): string | null {
   return value instanceof Uint8Array ? hex(value) : null;
 }
 
-/** Whether the seeded account `key` names passes `NOT_LAST_ADMIN` — present, and not the last admin who could sign in. */
 function removableOwner(users: readonly FakeAuthUser[], key: string | null): boolean {
   const found = users.find((user) => hex(convertUuidToBytes(user.id)) === key);
   if (found === undefined) return false;
@@ -366,7 +357,6 @@ function removableOwner(users: readonly FakeAuthUser[], key: string | null): boo
   return found.isAdmin !== true || (found.deactivatedAt ?? null) !== null || activeAdmins > 1;
 }
 
-/** The rows one `auth_users` deactivation, reactivation, deletion, email-change claim or address move reports written, or `null` when this fake models no such statement. */
 function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   if (
     sql ===
@@ -419,14 +409,12 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   return null;
 }
 
-/** Removes the account `key` names, with the session and security event rows its deletion cascades to. */
 function removeAccount(ephemera: AuthEphemera, key: string): void {
   ephemera.removed.add(key);
   dropSessions(ephemera, (_key, seed) => seed.userKey === key);
   ephemera.events.splice(0, ephemera.events.length, ...ephemera.events.filter((event) => keyOf(event.user_id) !== key));
 }
 
-/** The seeded accounts as the deactivations, reactivations and deletions written so far leave them. */
 function accountsOf(users: readonly FakeAuthUser[], ephemera: AuthEphemera): readonly FakeAuthUser[] {
   if (ephemera.accounts.size === 0 && ephemera.removed.size === 0) return users;
   return users
@@ -437,7 +425,6 @@ function accountsOf(users: readonly FakeAuthUser[], ephemera: AuthEphemera): rea
     });
 }
 
-/** The rows one `auth_sessions` write reports written, or `null` when this fake models no such statement. */
 function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   const owner = keyOf(params[0]);
   if (
@@ -499,7 +486,6 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   return null;
 }
 
-/** The rows one `auth_security_events` insert reports written, or `null` when this fake models no such statement or cannot decide its guard. */
 function writeSecurityEvent(ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   const matched = SECURITY_EVENT_INSERT.exec(sql);
   if (!matched) return null;
@@ -524,7 +510,6 @@ function writeSecurityEvent(ephemera: AuthEphemera, sql: string, params: readonl
   return 1;
 }
 
-/** The rows one ephemeral write reports written, or `null` when this fake models no such statement. */
 function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   const account = writeAccount(users, ephemera, sql, params);
   if (account !== null) return account;

@@ -245,7 +245,6 @@ describe("get", () => {
 });
 
 describe("shared cookie attributes", () => {
-  /** Sets one message under `flash`, then reads it back; answers the set's and the read's Set-Cookie. */
   async function setThenRead(flash: ReturnType<typeof createFlash>): Promise<{ set: string; clear: string }> {
     const setApp = new Forge();
     mapHandler(setApp, "GET", "/", async (c) => {
@@ -559,33 +558,4 @@ describe("ring — over the app's Bindings", () => {
     const declared = () => createFlash<AppEnv>({ ring: (env) => importKeyRing([env.FLASH_SECRET]) });
     void [missing, declared];
   });
-});
-
-describe("ring — cast past its type to read the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  const SECRET = "df7bc215d10b817ca5757fe2b023738f06d7ccb1de2f33087c06428643c8ee3b";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => ReturnType<typeof importKeyRing>;
-  const unconverted: { name: string; resolve: ContextResolver }[] = [
-    { name: "c.env", resolve: (c) => importKeyRing([c.env.FLASH_SECRET]) },
-    { name: "c.get", resolve: (c) => importKeyRing([c.get("FLASH_SECRET")]) },
-  ];
-
-  for (const { name, resolve } of unconverted) {
-    it(`answers the first request that sets a flash with the rewrite, for a ring reading ${name}`, async () => {
-      const flash = createFlash({ ring: resolve as KeyRingResolver });
-      const app = new Forge<{ FLASH_SECRET: string }>();
-      app.setOnError((err) => new Response(err.message, { status: 500 }));
-      mapHandler(app, "GET", "/", async (c) => {
-        await flash.success(c, "saved");
-        return new Response("ok");
-      });
-      const res = await app.request("/", {}, { FLASH_SECRET: SECRET });
-      expect({ status: res.status, body: await res.text(), cookies: res.headers.getSetCookie() }).toEqual({
-        status: 500,
-        body: HANDED_ENV,
-        cookies: [],
-      });
-    });
-  }
 });

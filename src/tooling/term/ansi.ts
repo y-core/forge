@@ -4,9 +4,11 @@ export const ESC = "\u001B";
 /** The single-byte `CSI`, an alternative opener some terminals still emit. @public */
 export const CSI = "\u009B";
 
-/** One escape sequence as a pattern string: a CSI/SGR sequence, or an OSC 8 introducer terminated by `BEL` or `ESC \`. @internal */
+/** One escape sequence as a pattern string: a CSI/SGR sequence, an OSC such as an OSC 8 link up to its `BEL` or `ESC \`, or a DCS, SOS, PM or APC string up to its `ESC \`, either running to the next `ESC` or the end when unterminated. @internal */
 export const ANSI_PATTERN =
-  "[\\u001B\\u009B](?:[[()#;?]{0,10}(?:\\d{1,4}(?:;\\d{0,4})*)?[0-9A-ORZcf-nqry=><]|\\]8;;[^\\u0007\\u001B]{0,100}(?:\\u0007|\\u001B\\\\))";
+  "[\\u001B\\u009B][[()#;?]{0,10}(?:\\d{1,4}(?:;\\d{0,4})*)?[0-9A-ORZcf-nqry=><]" +
+  "|\\u001B\\][^\\u0007\\u001B]*(?:\\u0007|\\u001B\\\\|(?=\\u001B)|$)" +
+  "|\\u001B[PX^_][^\\u001B]*(?:\\u001B\\\\|(?=\\u001B)|$)";
 
 /** An SGR sequence alone — the subset that changes how following text is drawn — with its parameters captured. @internal */
 export const SGR_PATTERN = "\\u001B\\[([0-9;]*)m";

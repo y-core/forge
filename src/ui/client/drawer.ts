@@ -1,3 +1,4 @@
+import { NAVBAR_BACKDROP_SLOT } from "../contracts/navbar-contract";
 import {
   readActiveElement,
   registerAfterTransitions,
@@ -19,14 +20,14 @@ const FOCUSABLE =
   "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
 
 // An app's backdrop is a sibling `div` like the panel, so the default keys on what a panel holds rather than on markup it may not carry.
-const DEFAULT_PANEL_SELECTOR = `:scope > :not(summary, [data-slot~='navbar-backdrop']):has(${FOCUSABLE})`;
+const DEFAULT_PANEL_SELECTOR = `:scope > :not(summary, [data-slot~='${NAVBAR_BACKDROP_SLOT}']):has(${FOCUSABLE})`;
 
 const CLEAR_TOP_PROPERTY = "--forge-nav-drawer-clear-top";
 const CLEAR_BOTTOM_PROPERTY = "--forge-nav-drawer-clear-bottom";
 
 const mountedDrawers = new WeakMap<Element, () => void>();
 
-// The reflected `popover` normalises case and an invalid value to `manual`, which never light-dismisses.
+// The reflected `popover` normalizes case and an invalid value to `manual`, which never light-dismisses.
 function ownsEscape(panel: HTMLElement | null): boolean {
   return panel !== null && [...panel.querySelectorAll<HTMLElement>(OPEN_SURFACE)].some((surface) => surface.popover !== "manual");
 }

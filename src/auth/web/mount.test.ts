@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
@@ -16,16 +16,31 @@ import { createAnonymousSession } from "../../session/anonymous";
 import { sessionCtx } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import type { D1DatabaseLike } from "../../storage/db/types";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import type { KVNamespace } from "../../storage/kv/types";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { nullLogger } from "../../testing/context";
 import { createFakeKV } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
+import { deriveTotpCodes } from "../../testing/totp";
 import type { FakeAuthUser } from "../../testing/types";
-import { AUTH_SESSION_MAX_MS } from "../config";
+import {
+  AUTH_FRESH_STEP_UP_MS,
+  AUTH_OTP_COOLDOWN_MS,
+  AUTH_OTP_GUESS_CEILING,
+  AUTH_OTP_UNLOCK_TTL_MS,
+  AUTH_SESSION_IDLE_MS,
+  AUTH_SESSION_MAX_MS,
+} from "../config";
 import { AuthStoreError } from "../errors";
 import { createFactorRegistry } from "../factors/registry";
-import type { AuthFactorService, AuthIdentifyingFactorService, AuthSecondFactorKind, AuthSecondFactorService } from "../factors/types";
+import type {
+  AuthFactorService,
+  AuthIdentifyingFactorService,
+  AuthSecondFactorKind,
+  AuthSecondFactorRequirement,
+  AuthSecondFactorService,
+} from "../factors/types";
 import { createSigninFlow } from "../flows/signin";
 import { createSignupFlow } from "../flows/signup";
 import { importAuthKeyRing, resolveAuthServices } from "../keys/ring";
@@ -35,6 +50,7 @@ import {
   PASSKEY_MODE_ATTR,
   PASSKEY_OPTIONS_PATH_ATTR,
   PASSKEY_OPTIONS_TOKEN_ATTR,
+  PASSKEY_REDIRECT_ATTR,
   PASSKEY_VERIFY_PATH_ATTR,
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../passkey-contract";
@@ -43,17 +59,19 @@ import { createAdminUserStore } from "../stores/admin-users";
 import { createChallengeStore } from "../stores/challenges";
 import { createCredentialStore } from "../stores/credentials";
 import { createFactorStore } from "../stores/factors";
+import { openAuthSqlite } from "../stores/schema.fixture";
+import type { AuthSqlite } from "../stores/schema.fixture";
 import { createAuthSessionStore } from "../stores/sessions";
 import { createUserStore } from "../stores/users";
 import type {
   AuthCredential,
   AuthFactor,
+  AuthMessage,
   AuthFactorKind,
   AuthSessionStore,
   AuthUser,
   CredentialStore,
   FactorStore,
-  NonceStore,
   OtpStateStore,
   UserStore,
 } from "../types";
@@ -61,7 +79,7 @@ import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { registerApproval } from "./approval";
 import { createAuthGuards, requireAuth, resolveAuth } from "./guards";
 import { authCtx } from "./identity";
-import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
@@ -69,9 +87,11 @@ import type { AuthGuardChainOptions, AuthRequestServices, AuthRequestServicesRes
 import {
   attrOf,
   attrsOf,
+  elementOf,
   elementsOf,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
+  FAKE_UNLIMITED_GROUPS,
   FAKE_TURNSTILE,
   fakeApproval,
   fakeLimiterContribution,
@@ -91,7 +111,6 @@ import {
   textOf,
 } from "./web.fixture";
 
-/** Exactly the bindings a Worker mounting auth declares. */
 interface MountEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly KV: KVNamespace;
@@ -108,21 +127,19 @@ const adminMap = defineAdminRoutes("/admin");
 
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
-/** Every store this request runs against, built from the bindings the request carries. */
 function requestStores(c: AppContext<MountEnv>) {
   const db = createD1Client(c.env.DB as never);
-  const enrolments = createFactorStore(db);
+  const enrollments = createFactorStore(db);
   return {
     users: createUserStore(db),
     sessions: createAuthSessionStore(db),
     credentials: createCredentialStore(db),
-    enrolments,
+    enrollments,
     challenges: createChallengeStore(createD1Client(c.env.DB as never)),
-    factors: fakeFactorRegistry(["passkey"], ["passkey"], enrolments),
+    factors: fakeFactorRegistry(["passkey"], ["passkey"], enrollments),
   };
 }
 
-/** `build` as the services resolver the guards and the pages share, built once per request as `createAuthRequestServices` builds its own. */
 function perRequestServices(
   build: (c: AppContext<MountEnv>) => AuthRequestServices | Promise<AuthRequestServices>,
 ): AuthRequestServicesResolver<MountEnv> {
@@ -137,35 +154,32 @@ function perRequestServices(
   return Object.assign(resolve, {
     sessions: async (c: AppContext<MountEnv>) => (await resolve(c)).sessions,
     absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
+    idleTimeoutMs: AUTH_SESSION_IDLE_MS,
   });
 }
 
-/** The per-request services every guard, loader and action runs against. */
 const services = perRequestServices((c) => {
   const stores = requestStores(c);
   return fakeAuthServices({
     users: stores.users,
     sessions: stores.sessions,
     credentials: stores.credentials,
-    enrolments: stores.enrolments,
+    enrollments: stores.enrollments,
     factors: stores.factors,
   });
 });
 
-/** The registry the enrolment guards read, the one this request's services hold. */
 async function factorRegistryFor(c: AppContext<MountEnv>) {
   return (await services(c)).factors;
 }
 
 const options: AuthWebOptions<MountEnv> = { resolveServices: services, paths, icon: fakeAuthIcon, turnstile: FAKE_TURNSTILE };
 
-/** The app's admin-only page answers a non-administrator; every other refusal is declined to the chain's hook, else forge's default. */
 const adminPage: RefuseHook<MountEnv> = (_c, refusal) =>
   refusal.guard === "admin"
     ? new Response("<p>Administrators only.</p>", { status: refusal.status, headers: { "content-type": "text/html; charset=utf-8" } })
     : undefined;
 
-/** What an app adds around the auth mount: its own guard groups ahead of auth's, and per-group limits. */
 interface MountExtras {
   readonly guards?: readonly MiddlewareGuardGroup<MountEnv>[];
   readonly rateLimit?: AuthGuardChainOptions<MountEnv>["rateLimit"];
@@ -176,7 +190,6 @@ interface MountExtras {
   readonly csrfExclude?: readonly string[];
 }
 
-/** The whole mount, in the order AUTH_MOUNTING.md §1 gives it. */
 function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras = {}): Forge<MountEnv> {
   const app = new Forge<MountEnv>(nullLogger);
   app.setShell(createPageShell({ stylesheet: "/assets/app.css", script: "/assets/auth.js" }));
@@ -199,9 +212,10 @@ function mount(mounted: AuthWebOptions<MountEnv> = options, extras: MountExtras 
       createAuthGuards<MountEnv>({
         routes: { auth: authMap, account: accountMap, admin: adminMap },
         auth: { services, signinPath: paths.auth.signin() },
-        enrolment: {
+        web: mounted,
+        enrollment: {
           factors: (c) => factorRegistryFor(c),
-          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+          enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -233,7 +247,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
     expect(res.status).toBe(200);
 
     const html = await res.text();
-    expect(html.startsWith("<!DOCTYPE html><html")).toBe(true);
+    expect(html).toBe(`<!DOCTYPE html>${elementOf(html, "html", 'lang="en"')}`);
     expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe("Sign in");
     expect(attrsOf(html, 'rel="stylesheet"')).toEqual({ rel: "stylesheet", href: "/assets/app.css" });
     expect(attrsOf(html, 'type="module"')).toEqual({ type: "module", src: "/assets/auth.js" });
@@ -321,7 +335,6 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
         .find((set) => set.startsWith("__Host-session="))
         ?.split(";")[0] ?? "";
 
-    /** Posts a valid sign-in padded to exactly `bytes` in a second `_csrf` field, which the policy reads past and the action drops. */
     async function signinOf(bytes: number) {
       const prefix = `${new URLSearchParams({ email: "ada@example.com", ...SOLVED_TURNSTILE_FIELD, _csrf: token }).toString()}&_csrf=`;
       const res = await app.request(
@@ -354,9 +367,13 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
     });
   });
 
-  it("refuses a cross-origin POST to the sign-in endpoint", async () => {
-    const res = await mount().request("/auth/signin", { method: "POST", headers: { origin: "https://evil.example.com" } }, env());
-    expect(res.status).toBe(403);
+  it("refuses a cross-origin POST to the sign-in endpoint, and still serves the page to a cross-origin GET", async () => {
+    const posted = await mount().request("/auth/signin", { method: "POST", headers: { origin: "https://evil.example.com" } }, env());
+    const page = await mount().request("/auth/signin", { headers: { origin: "https://evil.example.com" } }, env());
+    expect({
+      posted: { status: posted.status, body: await posted.text() },
+      page: { status: page.status, title: /<title>([^<]*)<\/title>/.exec(await page.text())?.[1] },
+    }).toEqual({ posted: { status: 403, body: "Forbidden" }, page: { status: 200, title: "Sign in" } });
   });
 
   it("refuses a cross-origin sign-in POST without reading its body", async () => {
@@ -385,7 +402,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
   });
 
   it("answers an anonymous ceremony POST whose JSON body carries no token header a 400 problem+json, and the 401 JSON only once it carries a valid one", async () => {
-    const ceremonyPath = "/auth/enrol/passkey/register/finish";
+    const ceremonyPath = "/auth/enroll/passkey/register/finish";
     const app = mount();
     mapHandler(app, "GET", "/test/mint", async (c) => new Response(await issueCsrfToken(c, ceremonyPath)));
     const bindings = env();
@@ -419,7 +436,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
 describe("the AUTH_MOUNTING.md §1 mount under a csrf exclude reaching into auth's route maps", () => {
   const refusalOf = (route: string, entry: string) =>
     new Error(
-      `applyMiddlewareChain: contribution 1's guard group \`/auth/signin, /auth/signup, /auth/signout, /auth/signout/site-data\`'s route \`${route}\` mints a CSRF token, but the csrf policy's exclude entry \`${entry}\` skips it — narrow the entry so it leaves the route covered.`,
+      `applyMiddlewareChain: contribution 1's guard group \`/auth/signin, /auth/signup, /auth/signout, /auth/signout/site-data, /auth/unlock/:token, /auth/unlock\`'s route \`${route}\` mints a CSRF token, but the csrf policy's exclude entry \`${entry}\` skips it — narrow the entry so it leaves the route covered.`,
     );
 
   for (const { name, exclude, route, entry } of [
@@ -490,17 +507,6 @@ describe("the AUTH_MOUNTING.md §1 mount under a csrf exclude reaching into auth
 
 describe("the auth guard table under an app's overlapping `/account/*` group, with a csrf policy (BOUNDARIES §2c)", () => {
   const ceremonyPath = "/account/passkeys/register/begin";
-  const unlimitedGroups = {
-    auth: false,
-    "auth.verify": false,
-    "auth.verify.ceremony": false,
-    "auth.enrol": false,
-    "auth.enrol.ceremony": false,
-    account: false,
-    "admin.users": false,
-    "admin.elevate": false,
-  } as const;
-
   function ceremonyWorld(allowed = true) {
     const events: string[] = [];
     const counter: RateLimit = {
@@ -520,7 +526,7 @@ describe("the auth guard table under an app's overlapping `/account/*` group, wi
     };
     const app = mount(options, {
       guards: [slice],
-      rateLimit: { ...unlimitedGroups, "account.passkeyCeremony": { binding: "LIMITER" } },
+      rateLimit: { ...FAKE_UNLIMITED_GROUPS, "account.passkeyCeremony": { binding: "LIMITER" } },
       trustCfHeaders: true,
     });
     mapHandler(app, "GET", "/test/mint", async (c) => new Response(await issueCsrfToken(c, ceremonyPath)));
@@ -584,7 +590,6 @@ describe("the auth guard table under an app's overlapping `/account/*` group, wi
 
 const CODE = "123456";
 
-/** An in-memory user store the flows can add accounts to. */
 function memoryUsers(): UserStore & { readonly rows: readonly AuthUser[] } {
   const rows: AuthUser[] = [];
   return {
@@ -619,7 +624,6 @@ function memoryUsers(): UserStore & { readonly rows: readonly AuthUser[] } {
   };
 }
 
-/** An in-memory factor store whose rows an enrolment ceremony can confirm. */
 function memoryFactors(): FactorStore {
   const rows: AuthFactor[] = [];
   return {
@@ -627,7 +631,7 @@ function memoryFactors(): FactorStore {
     find: async (userId, kind) => ok(rows.find((row) => row.userId === userId && row.kind === kind) ?? null),
     listConfirmedKinds: async (userId, kinds) =>
       ok(rows.filter((row) => row.userId === userId && kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)),
-    enrol: async (input, at) => {
+    enroll: async (input, at) => {
       const row: AuthFactor = {
         id: `f${rows.length + 1}`,
         userId: input.userId,
@@ -635,6 +639,8 @@ function memoryFactors(): FactorStore {
         secret: input.secret ?? null,
         lastCounter: null,
         failedAttempts: 0,
+        failedTotal: 0,
+        lockedAt: null,
         lastVerifiedAt: null,
         confirmedAt: input.confirmedAt ?? null,
         createdAt: at,
@@ -648,7 +654,8 @@ function memoryFactors(): FactorStore {
       if (row) rows[rows.indexOf(row)] = { ...row, confirmedAt: at, updatedAt: at };
       return ok(row !== undefined);
     },
-    countAttempt: async (userId, kind) => ok(rows.find((row) => row.userId === userId && row.kind === kind) ?? null),
+    countAttempt: async (userId, kind) =>
+      ok({ factor: rows.find((row) => row.userId === userId && row.kind === kind) ?? null, lockStarted: false }),
     recordVerification: async () => ok(true),
     replaceSecret: async () => ok(true),
     countSecretsNotUnder: async () => ok(0),
@@ -660,8 +667,7 @@ function memoryFactors(): FactorStore {
   };
 }
 
-/** A credential store over `credentials` whose rename and remove change the rows the next list reads, and whose last remove drops the passkey row in `enrolments`. */
-function memoryCredentials(credentials: AuthCredential[], enrolments: FactorStore): CredentialStore {
+function memoryCredentials(credentials: AuthCredential[], enrollments: FactorStore): CredentialStore {
   const owned = (id: string, userId: string) => credentials.findIndex((held) => held.id === id && held.userId === userId);
   return {
     ...fakeAuthCredentialStore(credentials),
@@ -674,16 +680,15 @@ function memoryCredentials(credentials: AuthCredential[], enrolments: FactorStor
     removeForUser: async (id, userId, at, origin) => {
       const index = owned(id, userId);
       if (index >= 0) credentials.splice(index, 1);
-      const factor = await enrolments.find(userId, "passkey");
+      const factor = await enrollments.find(userId, "passkey");
       if (factor.ok && factor.data !== null && !credentials.some((held) => held.userId === userId)) {
-        await enrolments.remove(factor.data.id, userId, at, origin, []);
+        await enrollments.remove(factor.data.id, userId, at, origin, []);
       }
       return index >= 0 ? ok("changed" as const) : ok("not-found" as const);
     },
   };
 }
 
-/** A factor service that accepts `CODE` and records its enrolment in `store`, and a passkey's in `credentials` under the name it carried. */
 function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorStore, credentials: AuthCredential[] = []): AuthFactorService<kind> {
   const base = {
     kind,
@@ -694,13 +699,13 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
     reissueAfterMs: kind === "email-otp" ? 60_000 : null,
     createChallenge: async () => ok({ kind, expiresAt: 9_999_999 }),
     verifyChallenge: async (userId: string, presented: string, at: number) =>
-      presented.includes(CODE) ? ok({ kind, userId, verifiedAt: at }) : err("unrecognised" as const),
-    listEnrolments: async (userId: string) => {
+      presented.includes(CODE) ? ok({ kind, userId, verifiedAt: at }) : err("unrecognized" as const),
+    listEnrollments: async (userId: string) => {
       const found = await store.find(userId, kind);
       return found.ok ? ok(found.data ? [found.data] : []) : err(found.error);
     },
   };
-  if (kind === "email-otp") return { ...base, enrolment: "implicit" };
+  if (kind === "email-otp") return { ...base, enrollment: "implicit" };
   const challenge = { kind, expiresAt: 9_999_999, options: { secret: "JBSWY3DP", uri: `otpauth://totp/${kind}` } };
   const replacing = new Set<string>();
   const confirmedRow = async (userId: string) => {
@@ -710,7 +715,7 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
   const app =
     kind === "totp-app"
       ? {
-          peekEnrolment: async (userId: string) => {
+          peekEnrollment: async (userId: string) => {
             const held = await store.find(userId, kind);
             if (!held.ok) return err("unavailable" as const);
             if (held.data?.confirmedAt != null) return err("already-enrolled" as const);
@@ -729,7 +734,7 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
             const held = await store.find(userId, kind);
             if (!held.ok || held.data === null) return err("not-enrolled" as const);
             if (!replacing.has(userId)) return err("expired" as const);
-            if (!presented.includes(CODE)) return err("unrecognised" as const);
+            if (!presented.includes(CODE)) return err("unrecognized" as const);
             replacing.delete(userId);
             return ok(held.data);
           },
@@ -738,20 +743,20 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
   return {
     ...base,
     ...app,
-    enrolment: "explicit",
-    beginEnrolment: async (userId: string, at: number) => {
+    enrollment: "explicit",
+    beginEnrollment: async (userId: string, at: number) => {
       const held = await store.find(userId, kind);
       if (!held.ok) return err("unavailable" as const);
-      if (!held.data) await store.enrol({ userId, kind, confirmedAt: null }, at);
+      if (!held.data) await store.enroll({ userId, kind, confirmedAt: null }, at);
       return ok(challenge);
     },
-    completeEnrolment: async (userId: string, presented: string, at: number) => {
-      if (!presented.includes(CODE)) return err("unrecognised" as const);
+    completeEnrollment: async (userId: string, presented: string, at: number) => {
+      if (!presented.includes(CODE)) return err("unrecognized" as const);
       const held = await store.find(userId, kind);
       if (!held.ok) return err("unavailable" as const);
       let row = held.data;
       if (row === null) {
-        const created = await store.enrol({ userId, kind, confirmedAt: null }, at);
+        const created = await store.enroll({ userId, kind, confirmedAt: null }, at);
         if (!created.ok) return err("unavailable" as const);
         row = created.data;
       }
@@ -765,13 +770,21 @@ function driveableFactor<kind extends AuthFactorKind>(kind: kind, store: FactorS
   };
 }
 
-/** Begins the authenticator-app enrolment a sign-in owes from its page's button, then confirms it with `CODE`. */
-async function enrolApp(ada: ReturnType<typeof visitor>): Promise<Response> {
-  await ada.form("/auth/enrol/totp", {}, "/auth/enrol/totp/begin");
-  return ada.form("/auth/enrol/totp", { code: CODE });
+async function enrollApp(ada: ReturnType<typeof visitor>): Promise<Response> {
+  await ada.form("/auth/enroll/totp", {}, "/auth/enroll/totp/begin");
+  return ada.form("/auth/enroll/totp", { code: CODE });
 }
 
-/** The whole mount again, this time over stores a drive-through can change and a clock it can move; `passkey` offers a passkey and `optionalApp` an optional authenticator app beside `stepUp`, which is required where given, and `signOut` and `signoutClearsSiteData` are the mount's sign-out mode. */
+function urlOn(html: string, attr: "href" | "action", path: string): string {
+  return (new RegExp(`\\s${attr}="(${path}[^"]*)"`).exec(html)?.[1] ?? "").replaceAll("&amp;", "&");
+}
+
+async function enrollAppFrom(ada: ReturnType<typeof visitor>, page: string): Promise<string> {
+  const begun = await ada.form(page, {}, "/auth/enroll/totp/begin");
+  const confirmed = await ada.form(begun.headers.get("location") ?? "", { code: CODE });
+  return confirmed.headers.get("location") ?? "";
+}
+
 function flowMount(
   stepUp: AuthSecondFactorKind | null,
   {
@@ -779,16 +792,20 @@ function flowMount(
     optionalApp = false,
     signOut,
     signoutClearsSiteData,
+    returnParam,
+    csrfNow,
   }: {
     readonly passkey?: boolean;
     readonly optionalApp?: boolean;
     readonly signOut?: AuthWebOptions["signOut"];
     readonly signoutClearsSiteData?: boolean | undefined;
+    readonly returnParam?: string | undefined;
+    readonly csrfNow?: () => number;
   } = {},
 ): { readonly app: Forge<MountEnv>; readonly settle: () => Promise<void>; readonly advance: (ms: number) => void } {
   const users = memoryUsers();
   const sessions = fakeAuthSessionStore(users.rows);
-  const enrolments = memoryFactors();
+  const enrollments = memoryFactors();
   const credentials: AuthCredential[] = [];
   let clock = 1_750_000_000_000;
   const now = () => clock;
@@ -800,48 +817,49 @@ function flowMount(
     ...(passkey ? (["passkey"] as const) : []),
     ...(optionalApp ? (["totp-app"] as const) : []),
   ];
-  const seconds = kinds.map((kind) => driveableFactor(kind, enrolments, credentials) as AuthSecondFactorService);
-  const primary = driveableFactor("email-otp", enrolments) as AuthIdentifyingFactorService;
+  const seconds = kinds.map((kind) => driveableFactor(kind, enrollments, credentials) as AuthSecondFactorService);
+  const primary = driveableFactor("email-otp", enrollments) as AuthIdentifyingFactorService;
   const factors = createFactorRegistry(
-    enrolments,
+    enrollments,
     seconds.length === 0 ? { primary } : { primary, second: fakeSecondFactorOffering(seconds, stepUp === null ? [] : [stepUp]) },
   );
 
   const otpState: OtpStateStore = {
-    issue: () => Promise.resolve(ok(true)),
-    countAttempt: () => Promise.resolve(ok(null)),
+    issue: () => Promise.resolve(ok({ status: "issued" as const })),
+    countAttempt: () => Promise.resolve(ok({ state: null, lockStarted: false, lockedAt: null })),
     read: () => Promise.resolve(ok(null)),
     discard: () => Promise.resolve(ok()),
-    clear: () => Promise.resolve(ok()),
+    clear: () => Promise.resolve(ok(null)),
+    unlock: () => Promise.resolve(ok(false)),
   };
-  const nonces: NonceStore = { markConsumed: () => Promise.resolve(ok(true)) };
 
   const flowServices = perRequestServices(async () => {
     const ring = await importAuthKeyRing(["d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65"]);
     return fakeAuthServices({
       users,
       sessions,
-      credentials: memoryCredentials(credentials, enrolments),
-      enrolments,
+      credentials: memoryCredentials(credentials, enrollments),
+      enrollments,
       factors,
-      signin: createSigninFlow({ keys: ring, users, state: otpState, nonces, factors, defer }),
+      signin: createSigninFlow({ keys: ring, users, state: otpState, factors, defer }),
       signup: createSignupFlow({ users, factors, defer }),
     });
   });
-  const flowOptions: AuthWebOptions<MountEnv> = { ...options, now, resolveServices: flowServices, signOut, signoutClearsSiteData };
+  const flowOptions: AuthWebOptions<MountEnv> = { ...options, now, resolveServices: flowServices, signOut, signoutClearsSiteData, returnParam };
 
   const app = new Forge<MountEnv>(nullLogger);
   applyMiddlewareChain<MountEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
     session: createAnonymousSession<MountEnv>({ ring: (bindings) => importKeyRing([bindings.SESSION_SECRET]), storage: "cookie" }),
-    csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
+    csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session", ...(csrfNow === undefined ? {} : { now: csrfNow }) },
     contributions: [
       createAuthGuards<MountEnv>({
         routes: { auth: authMap, account: accountMap, admin: adminMap },
         auth: { services: flowServices, signinPath: paths.auth.signin(), now },
-        enrolment: {
+        web: flowOptions,
+        enrollment: {
           factors: () => factors,
-          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+          enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
           now,
@@ -879,7 +897,6 @@ function flowMount(
   };
 }
 
-/** One visitor keeping their cookies across requests, as a browser does: what a response sets is kept, and what it expires is dropped. */
 function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
   const jar = new Map<string, string>();
   let cookie = "";
@@ -896,7 +913,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** The cookie names the visitor holds. */
   const holds = (): readonly string[] => [...jar.keys()];
 
   async function get(path: string): Promise<Response> {
@@ -905,7 +921,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** The action, token and Turnstile action of the page's form posting to `actionPath`, as the page rendered them. */
   async function formOf(
     url: string,
     actionPath?: string,
@@ -913,8 +928,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     const page = await get(url);
     const path = actionPath ?? new URL(url, "http://localhost").pathname;
     const html = await page.text();
-    // The rendered action rather than the page path: the return-to the guard minted travels on it,
-    // and a test that posts to the path instead proves nothing about whether it survives.
     const block =
       html.split("<form").find((part) => new URL(/action="([^"]*)"/.exec(part)?.[1] ?? "/", "http://localhost").pathname === path) ?? "";
     const action = (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&");
@@ -923,7 +936,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return { action, token, challenge };
   }
 
-  /** Posts `fields` as a same-origin form, carrying the visitor's cookie. */
   async function post(path: string, fields: Record<string, string>, headers: Record<string, string> = {}): Promise<Response> {
     const res = keep(
       await mounted.app.request(
@@ -940,7 +952,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** Posts one of the page's forms, to its own action and with its own token, its challenge solved, as a browser would. */
   async function form(url: string, fields: Record<string, string>, actionPath?: string): Promise<Response> {
     const { action, token, challenge } = await formOf(url, actionPath);
     if (challenge === undefined) return post(action, { ...fields, _csrf: token });
@@ -948,7 +959,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return post(action, { ...fields, ...SOLVED_TURNSTILE_FIELD, _csrf: token });
   }
 
-  /** Posts `payload` as JSON with `token` in the header, as the browser controller does. */
   async function json(path: string, token: string, payload: unknown): Promise<Response> {
     return keep(
       await mounted.app.request(
@@ -963,7 +973,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     );
   }
 
-  /** The ceremony calls a page's contract attributes promise, each ready to post whenever the visitor gets to it. */
   async function contract(page: string) {
     const html = await (await get(page)).text();
     const attr = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1] ?? "";
@@ -975,7 +984,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     };
   }
 
-  /** The ceremony pair a browser controller would drive, read off the page's own contract attributes. */
   async function ceremony(page: string, nickname?: string): Promise<Response> {
     const held = await contract(page);
     await held.begin();
@@ -984,7 +992,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** Sends the htmx write a page's form carries for `method`, to its own path and with the token from its own `hx-headers`. */
   async function hx(formHtml: string, method: "PATCH" | "DELETE", fields: Record<string, string> = {}): Promise<Response> {
     const headers = JSON.parse(attrOf(formHtml, 'data-slot="form"', "hx-headers").replaceAll("&quot;", '"')) as Record<string, string>;
     const res = keep(
@@ -1002,7 +1009,6 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  /** Posts the storage clear a page's site-data scope asks for, to its own path with its own token, as the browser controller does. */
   async function beacon(html: string): Promise<Response> {
     const scope = `data-scope="${SITE_DATA_SCOPE}"`;
     const res = keep(
@@ -1027,20 +1033,8 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
 }
 
 describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS.md §3e)", () => {
-  const CEREMONIES = ["/auth/verify/passkey/begin", "/auth/enrol/passkey/register/begin", "/account/passkeys/register/begin"];
+  const CEREMONIES = ["/auth/verify/passkey/begin", "/auth/enroll/passkey/register/begin", "/account/passkeys/register/begin"];
   const PROBLEM = "application/problem+json; charset=utf-8";
-  const unlimited = {
-    auth: false,
-    "auth.verify": false,
-    "auth.verify.ceremony": false,
-    "auth.enrol": false,
-    "auth.enrol.ceremony": false,
-    account: false,
-    "account.passkeyCeremony": false,
-    "admin.users": false,
-    "admin.elevate": false,
-  } as const;
-
   const htmlRefuse: RefuseHook<MountEnv> = (_c, refusal) =>
     new Response("<p>refused</p>", { status: refusal.status, headers: { "content-type": "text/html; charset=utf-8" } });
   const chainRefuse: RefuseHook<MountEnv> = (c, refusal) =>
@@ -1122,10 +1116,10 @@ describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS
       const app = mount(options, {
         authRefuse: htmlRefuse,
         rateLimit: {
-          ...unlimited,
+          ...FAKE_UNLIMITED_GROUPS,
           auth: limited,
           "auth.verify.ceremony": limited,
-          "auth.enrol.ceremony": limited,
+          "auth.enroll.ceremony": limited,
           "account.passkeyCeremony": limited,
         },
         trustCfHeaders: true,
@@ -1200,7 +1194,7 @@ describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS
   });
 
   it("keeps Retry-After on an over-limit 429 the documented hook declines", async () => {
-    const app = mount(options, { rateLimit: { ...unlimited, auth: { binding: "LIMITER" } }, trustCfHeaders: true });
+    const app = mount(options, { rateLimit: { ...FAKE_UNLIMITED_GROUPS, auth: { binding: "LIMITER" } }, trustCfHeaders: true });
     const bindings = { ...env(), LIMITER: { limit: async () => ({ success: false }) } satisfies RateLimit };
 
     const res = await formPost(app, "/auth/signin", bindings, { email: "ada@example.com" });
@@ -1226,7 +1220,7 @@ describe("the auth groups' refusal hooks, driven through the mount (FORGE_ERRORS
   });
 
   it("answers the 503 of an absent limiter binding the documented hook declines with the chain's hook, else forge's default without Retry-After", async () => {
-    const limited = { rateLimit: { ...unlimited, auth: { binding: "LIMITER" } }, trustCfHeaders: true };
+    const limited = { rateLimit: { ...FAKE_UNLIMITED_GROUPS, auth: { binding: "LIMITER" } }, trustCfHeaders: true };
 
     const chainedRes = await formPost(mount(options, { ...limited, onRefuse: chainRefuse }), "/auth/signin", env(), { email: "ada@example.com" });
     const unhookedRes = await formPost(mount(options, limited), "/auth/signin", env(), { email: "ada@example.com" });
@@ -1250,15 +1244,15 @@ describe("a second factor, driven through the mount", () => {
       expect((await ada.form("/auth/signup", { email: "ada@example.com" })).headers.get("location")).toBe("/auth/verify");
       const signedIn = await ada.form("/auth/verify", { code: CODE });
       expect(signedIn.status).toBe(303);
-      const enrolAt = stepUp === "totp-app" ? "/auth/enrol/totp" : "/auth/enrol/passkey";
-      expect(signedIn.headers.get("location")).toBe(enrolAt);
+      const enrollAt = stepUp === "totp-app" ? "/auth/enroll/totp" : "/auth/enroll/passkey";
+      expect(signedIn.headers.get("location")).toBe(enrollAt);
 
-      expect((await ada.get("/account/factors")).headers.get("location")).toBe(enrolAt);
+      expect((await ada.get("/account/factors")).headers.get("location")).toBe(`${enrollAt}?next=%2Faccount%2Ffactors`);
 
-      const enrolled = stepUp === "totp-app" ? await enrolApp(ada) : await ada.ceremony(enrolAt);
+      const enrolled = stepUp === "totp-app" ? await enrollApp(ada) : await ada.ceremony(enrollAt);
       expect(enrolled.status).toBe(stepUp === "totp-app" ? 303 : 200);
 
-      expect((await ada.get("/account/factors")).headers.get("location")).toBe("/auth/verify");
+      expect((await ada.get("/account/factors")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Ffactors");
       const stepped = stepUp === "totp-app" ? await ada.form("/auth/verify", { code: CODE }) : await ada.ceremony("/auth/verify");
       expect(stepped.status).toBe(stepUp === "totp-app" ? 303 : 200);
 
@@ -1275,7 +1269,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
 
     const returning = visitor(mounted, bindings);
     const refused = await returning.get("/app/dashboard");
@@ -1298,7 +1292,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
 
     const returning = visitor(mounted, bindings);
     const refused = await returning.get("/app/dashboard");
@@ -1320,7 +1314,7 @@ describe("a second factor, driven through the mount", () => {
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
 
     const returning = visitor(mounted, bindings);
     expect((await returning.form("/auth/signin", { email: "ada@example.com" })).headers.get("location")).toBe("/auth/verify");
@@ -1328,11 +1322,139 @@ describe("a second factor, driven through the mount", () => {
     expect(signedIn.status).toBe(303);
     expect(signedIn.headers.get("location")).toBe("/auth/verify");
 
-    const refused = await returning.get("/app/dashboard");
-    expect(refused.status).toBe(303);
-    expect(refused.headers.get("location")).toBe("/auth/verify");
+    const answerOf = async (res: Response) => ({ status: res.status, location: res.headers.get("location"), body: await res.text() });
+    const refused = { status: 303, location: "/auth/verify?next=%2Fapp%2Fdashboard", body: "" };
+    expect([await answerOf(await returning.get("/app/dashboard")), await answerOf(await returning.get("/app/dashboard"))]).toEqual([
+      refused,
+      refused,
+    ]);
+  });
 
-    expect(await (await returning.get("/app/dashboard")).text()).not.toContain("dashboard");
+  it("returns a session sent to verify by an owed step-up to the request it was refused, and refuses an off-origin `next`", async () => {
+    const mounted = flowMount("totp-app");
+    const bindings = env();
+
+    const ada = visitor(mounted, bindings);
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await enrollApp(ada);
+
+    const returning = visitor(mounted, bindings);
+    await returning.form("/auth/signin", { email: "ada@example.com" });
+    await returning.form("/auth/verify", { code: CODE });
+
+    const authorize = "/app/dashboard?client_id=app&state=s1";
+    const refused = await returning.get(authorize);
+    const next = `next=${encodeURIComponent(authorize)}`;
+    expect([refused.status, refused.headers.get("location")]).toEqual([303, `/auth/verify?${next}`]);
+
+    const offOrigin = await returning.form("/auth/verify?next=https%3A%2F%2Fevil.example%2F", { code: CODE });
+    expect(offOrigin.headers.get("location")).toBe("/account/recovery-codes");
+
+    const stepped = await returning.form(refused.headers.get("location") ?? "", { code: CODE });
+    expect(stepped.headers.get("location")).toBe(`/account/recovery-codes?${next}`);
+  });
+
+  for (const stepUp of ["passkey", "totp-app"] as const) {
+    it(`carries a new account that must enroll ${stepUp} from the page it asked for, through sign-up, verify and enrollment, back to that page`, async () => {
+      const ada = visitor(flowMount(stepUp), env());
+      const authorize = "/app/dashboard?client_id=app&state=s1";
+      const next = `next=${encodeURIComponent(authorize)}`;
+      const enrollAt = stepUp === "passkey" ? "/auth/enroll/passkey" : "/auth/enroll/totp";
+
+      const refused = await ada.get(authorize);
+      const signupAt = urlOn(await (await ada.get(refused.headers.get("location") ?? "")).text(), "href", "/auth/signup");
+      const started = await ada.form(signupAt, { email: "ada@example.com" });
+      const signedIn = await ada.form(started.headers.get("location") ?? "", { code: CODE });
+      const enrollPage = signedIn.headers.get("location") ?? "";
+      const detour = (await ada.get(`/auth/verify?${next}`)).headers.get("location");
+      const enrolled =
+        stepUp === "passkey"
+          ? attrOf(await (await ada.get(enrollPage)).text(), PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&")
+          : await enrollAppFrom(ada, enrollPage);
+      if (stepUp === "passkey") expect((await ada.ceremony(enrollPage)).status).toBe(200);
+      const verifyAt = stepUp === "passkey" ? ((await ada.get(enrolled)).headers.get("location") ?? "") : enrolled;
+      const landed =
+        stepUp === "passkey"
+          ? attrOf(await (await ada.get(verifyAt)).text(), PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&")
+          : ((await ada.form(verifyAt, { code: CODE })).headers.get("location") ?? "");
+      if (stepUp === "passkey") expect((await ada.ceremony(verifyAt)).status).toBe(200);
+      const codesPage = await ada.get(landed);
+
+      expect({
+        signin: refused.headers.get("location"),
+        signup: signupAt,
+        verify: started.headers.get("location"),
+        enroll: enrollPage,
+        detour,
+        enrolled,
+        stepUp: verifyAt,
+        landed,
+        codes: [codesPage.status, urlOn(await codesPage.text(), "action", "/account/recovery-codes")],
+        dashboard: await (await ada.get(authorize)).text(),
+      }).toEqual({
+        signin: `/auth/signin?${next}`,
+        signup: `/auth/signup?${next}`,
+        verify: `/auth/verify?${next}`,
+        enroll: `${enrollAt}?${next}`,
+        detour: `${enrollAt}?${next}`,
+        enrolled: stepUp === "passkey" ? `/account/recovery-codes?${next}` : `/auth/verify?${next}`,
+        stepUp: stepUp === "passkey" ? `/auth/verify?next=${encodeURIComponent(`/account/recovery-codes?${next}`)}` : `/auth/verify?${next}`,
+        landed: `/account/recovery-codes?${next}`,
+        codes: [200, `/account/recovery-codes?${next}`],
+        dashboard: "dashboard",
+      });
+    });
+  }
+
+  it("carries the return-to through an owed enrollment under a custom `AuthWebOptions.returnParam`, never under `next`", async () => {
+    const ada = visitor(flowMount("totp-app", { returnParam: "back" }), env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const back = "back=%2Faccount%2Fsessions";
+
+    const refused = await ada.get("/account/sessions");
+    const enrollPage = refused.headers.get("location") ?? "";
+    const html = await (await ada.get(enrollPage)).text();
+    const begun = await ada.form(enrollPage, {}, "/auth/enroll/totp/begin");
+    const enrolled = await ada.form(begun.headers.get("location") ?? "", { code: CODE });
+    const verifyAt = enrolled.headers.get("location") ?? "";
+    const landed = (await ada.form(verifyAt, { code: CODE })).headers.get("location") ?? "";
+
+    expect({
+      refused: [refused.status, enrollPage],
+      begin: urlOn(html, "action", "/auth/enroll/totp/begin"),
+      begun: begun.headers.get("location"),
+      enrolled: verifyAt,
+      landed,
+    }).toEqual({
+      refused: [303, `/auth/enroll/totp?${back}`],
+      begin: `/auth/enroll/totp/begin?${back}`,
+      begun: `/auth/enroll/totp?${back}`,
+      enrolled: `/auth/verify?${back}`,
+      landed: `/account/recovery-codes?${back}`,
+    });
+  });
+
+  it("refuses an off-origin `next` at every hop of a new account's enrollment, landing it on the settled pages instead", async () => {
+    const ada = visitor(flowMount("passkey"), env());
+
+    for (const offOrigin of ["https://evil.example/", "//evil.example/", "/\\evil.example/"]) {
+      const asked = `next=${encodeURIComponent(offOrigin)}`;
+      const signupAt = urlOn(await (await ada.get(`/auth/signin?${asked}`)).text(), "href", "/auth/signup");
+      expect(signupAt).toBe("/auth/signup");
+    }
+
+    const started = await ada.form("/auth/signup?next=https%3A%2F%2Fevil.example%2F", { email: "ada@example.com" });
+    const signedIn = await ada.form(started.headers.get("location") ?? "", { code: CODE });
+    const enrollPage = await (await ada.get("/auth/enroll/passkey?next=%2F%2Fevil.example%2F")).text();
+
+    expect({
+      verify: started.headers.get("location"),
+      enroll: signedIn.headers.get("location"),
+      enrolled: attrOf(enrollPage, PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR),
+      detour: (await ada.get("/auth/verify?next=https%3A%2F%2Fevil.example%2F")).headers.get("location"),
+    }).toEqual({ verify: "/auth/verify", enroll: "/auth/enroll/passkey", enrolled: "/account/recovery-codes", detour: "/auth/enroll/passkey" });
   });
 
   it("presents the verify page as a step-up rather than a sign-in once a session owes one", async () => {
@@ -1341,7 +1463,7 @@ describe("a second factor, driven through the mount", () => {
 
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
 
     const page = await (await ada.get("/auth/verify")).text();
     expect(textOf(page, "div", 'data-slot="card-description"')).toBe("Enter the current code from your authenticator app.");
@@ -1354,38 +1476,29 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
   const DASHBOARD = [200, null] as const;
   const SIGNED_OUT = [302, "/auth/signin?next=%2Fapp%2Fdashboard"] as const;
 
-  let restore: (() => void)[] = [];
-  afterEach(() => {
-    for (const undo of restore) undo();
-    restore = [];
-  });
-
-  /** Holds `Date.now`, which the CSRF policy reads, at the real time it was called; returns the setter. */
-  function holdClock(): (ms: number) => void {
-    const start = Date.now();
-    const clock = spyOn(Date, "now").mockReturnValue(start);
-    restore.push(() => clock.mockRestore());
-    return (ms) => clock.mockReturnValue(start + ms);
+  function csrfClock(): { readonly now: () => number; readonly advance: (ms: number) => void } {
+    const start = 1_750_000_000_000;
+    let at = start;
+    return { now: () => at, advance: (ms) => void (at = start + ms) };
   }
 
   function answerOf(res: Response): readonly [number, string | null] {
     return [res.status, res.headers.get("location")];
   }
 
-  /** Ada, signed up, enrolled and stepped up, so the guarded dashboard serves her. */
-  async function signedInAda() {
-    const ada = visitor(flowMount("totp-app"), env());
+  async function signedInAda(csrfNow = csrfClock().now) {
+    const ada = visitor(flowMount("totp-app", { csrfNow }), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     expect(answerOf(await ada.get("/app/dashboard"))).toEqual(DASHBOARD);
     return ada;
   }
 
   it("sends a sign-out a minute past a day to the confirm page, keeps the session, and signs out from that page's form", async () => {
-    const ada = await signedInAda();
-    const advance = holdClock();
+    const { now, advance } = csrfClock();
+    const ada = await signedInAda(now);
     const { token } = await ada.formOf("/auth/signout");
     advance(DAY + MINUTE);
 
@@ -1406,8 +1519,8 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
   });
 
   it("signs out directly a minute short of a day", async () => {
-    const ada = await signedInAda();
-    const advance = holdClock();
+    const { now, advance } = csrfClock();
+    const ada = await signedInAda(now);
     const { token } = await ada.formOf("/auth/signout");
     advance(DAY - MINUTE);
 
@@ -1418,8 +1531,8 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
   });
 
   it("answers an htmx sign-out a minute past a day with a 204 carrying HX-Redirect to the confirm page, and keeps the session", async () => {
-    const ada = await signedInAda();
-    const advance = holdClock();
+    const { now, advance } = csrfClock();
+    const ada = await signedInAda(now);
     const { token } = await ada.formOf("/auth/signout");
     advance(DAY + MINUTE);
 
@@ -1448,9 +1561,8 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
   });
 
   it("still refuses a stale or missing token on a POST other than the sign-out at 403", async () => {
-    const mounted = flowMount("totp-app");
-    const anonymous = visitor(mounted, env());
-    const advance = holdClock();
+    const { now, advance } = csrfClock();
+    const anonymous = visitor(flowMount("totp-app", { csrfNow: now }), env());
     const { token } = await anonymous.formOf("/auth/signin");
     advance(DAY + MINUTE);
 
@@ -1476,7 +1588,6 @@ describe("a sign-out, driven through the mount", () => {
     readonly token: string;
   }
 
-  /** Ada signed up and in on a mount signing out in `signOut`'s mode, holding a cart the app set and a sign-in token minted before she signs out. */
   async function signedInWithCart(signOut?: AuthWebOptions["signOut"], signoutClearsSiteData?: boolean) {
     const mounted = flowMount(null, { signOut, signoutClearsSiteData });
     mapHandler(mounted.app, "GET", "/cart", async (c) => {
@@ -1554,7 +1665,6 @@ describe("a sign-out clearing site data, driven through the mount", () => {
   const UNMARKED = `${OWED}=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`;
   const SCOPE = 'data-scope="auth-site-data"';
 
-  /** Ada signed up and in on a mount clearing site data on sign-out, in `signOut`'s mode. */
   async function signedIn(signOut?: AuthWebOptions["signOut"]) {
     const mounted = flowMount(null, { signOut, signoutClearsSiteData: true });
     const ada = visitor(mounted, env());
@@ -1673,13 +1783,12 @@ describe("a sign-out clearing site data, driven through the mount", () => {
 describe("beginning an authenticator-app setup, driven through the mount", () => {
   const answerOf = (res: Response) => ({ status: res.status, location: res.headers.get("location") });
 
-  /** A visitor who signed up and verified, owing the authenticator app where `owed`, and holding a confirmed one where `settled`. */
   async function signedUp(mounted: ReturnType<typeof flowMount>, { settled = false } = {}) {
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     if (settled) {
-      await enrolApp(ada);
+      await enrollApp(ada);
       await ada.form("/auth/verify", { code: CODE });
     }
     return ada;
@@ -1692,7 +1801,7 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
     const refusals = [];
     const pages = [];
     for (const [ada, page, begin] of [
-      [owed, "/auth/enrol/totp", "/auth/enrol/totp/begin"],
+      [owed, "/auth/enroll/totp", "/auth/enroll/totp/begin"],
       [optional, "/account/totp", "/account/totp/begin"],
       [settled, "/account/totp/replace", "/account/totp/replace/begin"],
     ] as const) {
@@ -1708,7 +1817,7 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
         { status: 403, body: "Forbidden" },
       ],
       pages: [
-        { begins: "/auth/enrol/totp/begin", secret: "" },
+        { begins: "/auth/enroll/totp/begin", secret: "" },
         { begins: "/account/totp/begin", secret: "" },
         { begins: "/account/totp/replace/begin", secret: "" },
       ],
@@ -1757,8 +1866,8 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
 
   it("begins with the token each page rendered, returning to that page with its secret on it", async () => {
     const owed = await signedUp(flowMount("totp-app"));
-    const enrol = answerOf(await owed.form("/auth/enrol/totp", {}, "/auth/enrol/totp/begin"));
-    const enrolPage = await (await owed.get("/auth/enrol/totp")).text();
+    const enroll = answerOf(await owed.form("/auth/enroll/totp", {}, "/auth/enroll/totp/begin"));
+    const enrollPage = await (await owed.get("/auth/enroll/totp")).text();
 
     const optional = await signedUp(flowMount(null, { optionalApp: true }));
     const account = answerOf(await optional.form("/account/totp", {}, "/account/totp/begin"));
@@ -1769,11 +1878,11 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
     const replacePage = await (await settled.get("/account/totp/replace")).text();
 
     expect({
-      answers: [enrol, account, replace],
-      secrets: [enrolPage, accountPage, replacePage].map((html) => textOf(html, "code", 'data-ref="totp-secret"')),
+      answers: [enroll, account, replace],
+      secrets: [enrollPage, accountPage, replacePage].map((html) => textOf(html, "code", 'data-ref="totp-secret"')),
     }).toEqual({
       answers: [
-        { status: 303, location: "/auth/enrol/totp" },
+        { status: 303, location: "/auth/enroll/totp" },
         { status: 303, location: "/account/totp" },
         { status: 303, location: "/account/totp/replace" },
       ],
@@ -1786,20 +1895,21 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
     const begin = await optional.formOf("/account/totp", "/account/totp/begin");
     await optional.post(begin.action, { _csrf: begin.token });
     const confirm = await optional.formOf("/account/totp");
+    const onBegin = await optional.post("/account/totp/begin", { _csrf: confirm.token });
     expect({
       confirmToken: confirm.token !== "" && confirm.token !== begin.token,
-      onBegin: (await optional.post("/account/totp/begin", { _csrf: confirm.token })).status,
-    }).toEqual({ confirmToken: true, onBegin: 403 });
+      onBegin: { status: onBegin.status, body: await onBegin.text() },
+    }).toEqual({ confirmToken: true, onBegin: { status: 403, body: "Forbidden" } });
   });
 
-  it("creates no enrolment however often the enrol page is opened", async () => {
+  it("creates no enrollment however often the enroll page is opened", async () => {
     const owed = await signedUp(flowMount("totp-app"));
     const pages = [];
-    for (let opened = 0; opened < 2; opened++) pages.push(await (await owed.get("/auth/enrol/totp")).text());
+    for (let opened = 0; opened < 2; opened++) pages.push(await (await owed.get("/auth/enroll/totp")).text());
     expect({
       begins: pages.map((html) => attrOf(html, 'method="post"', "action")),
       secrets: pages.map((html) => tagOf(html, 'data-ref="totp-secret"')),
-    }).toEqual({ begins: ["/auth/enrol/totp/begin", "/auth/enrol/totp/begin"], secrets: ["", ""] });
+    }).toEqual({ begins: ["/auth/enroll/totp/begin", "/auth/enroll/totp/begin"], secrets: ["", ""] });
   });
 });
 
@@ -1807,12 +1917,11 @@ describe("adding a passkey from the account pages, driven through the mount", ()
   const FRESH_STEP_UP_MS = 15 * 60_000;
   const STALE = { status: 403, body: { error: "This change needs a fresh verification." } };
 
-  /** A visitor who signed up, enrolled the required authenticator app and proved it, so they owe nothing. */
   async function settled(mounted: ReturnType<typeof flowMount>) {
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     expect((await ada.get("/account/factors")).status).toBe(200);
     return ada;
@@ -1823,26 +1932,30 @@ describe("adding a passkey from the account pages, driven through the mount", ()
     return elementsOf(html, "span", 'data-ref="credential-label"').map((span) => textOf(span, "span", 'data-ref="credential-label"'));
   };
 
-  it("lets a settled visitor with a fresh step-up follow the list's enrol link, finish the ceremony, and see the passkey listed", async () => {
+  it("lets a settled visitor with a fresh step-up follow the list's enroll link, finish the ceremony, and see the passkey listed", async () => {
     const ada = await settled(flowMount("totp-app", { passkey: true }));
 
-    const enrolAt = attrOf(await (await ada.get("/account/passkeys")).text(), 'data-ref="passkey-enrol"', "href");
-    expect(enrolAt).toBe("/account/passkeys/new");
-    expect((await ada.get(enrolAt)).status).toBe(200);
+    const enrollAt = attrOf(await (await ada.get("/account/passkeys")).text(), 'data-ref="passkey-enroll"', "href");
+    expect(enrollAt).toBe("/account/passkeys/new");
+    const page = await ada.get(enrollAt);
+    expect({ status: page.status, landing: attrOf(await page.text(), PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR) }).toEqual({
+      status: 200,
+      landing: "/account/recovery-codes",
+    });
 
-    const finished = await ada.ceremony(enrolAt, "Work laptop");
-    expect({ status: finished.status, body: await finished.json() }).toEqual({ status: 200, body: { redirect: "/account/recovery-codes" } });
+    const finished = await ada.ceremony(enrollAt, "Work laptop");
+    expect({ status: finished.status, body: await finished.json() }).toEqual({ status: 200, body: {} });
     expect(await labelsOn(ada)).toEqual(["Work laptop"]);
   });
 
-  it("sends a stale step-up from the enrolment page to verify, and serves the page once it is proved again", async () => {
+  it("sends a stale step-up from the enrollment page to verify, and serves the page once it is proved again", async () => {
     const mounted = flowMount("totp-app", { passkey: true });
     const ada = await settled(mounted);
     mounted.advance(FRESH_STEP_UP_MS);
 
     const refused = await ada.get("/account/passkeys/new");
     expect({ status: refused.status, location: refused.headers.get("location") }).toEqual({
-      status: 302,
+      status: 303,
       location: "/auth/verify?next=%2Faccount%2Fpasskeys%2Fnew",
     });
 
@@ -1863,23 +1976,25 @@ describe("adding a passkey from the account pages, driven through the mount", ()
     expect(await labelsOn(ada)).toEqual([]);
   });
 
-  it("still sends a visitor who owes a passkey enrolment to the pending route, not the account page", async () => {
+  it("still sends a visitor who owes a passkey enrollment to the pending route, not the account page", async () => {
     const ada = visitor(flowMount("passkey"), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
 
     const refused = await ada.get("/account/passkeys/new");
-    expect({ status: refused.status, location: refused.headers.get("location") }).toEqual({ status: 303, location: "/auth/enrol/passkey" });
+    expect({ status: refused.status, location: refused.headers.get("location") }).toEqual({
+      status: 303,
+      location: "/auth/enroll/passkey?next=%2Faccount%2Fpasskeys%2Fnew",
+    });
   });
 });
 
 describe("managing several passkeys from the account list, driven through the mount", () => {
-  /** A visitor who signed up and settled on the authenticator app, then enrolled one passkey per name in `labels`. */
   async function holding(labels: readonly string[]) {
     const ada = visitor(flowMount("totp-app", { passkey: true }), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     for (const label of labels) expect((await ada.ceremony("/account/passkeys/new", label)).status).toBe(200);
     return ada;
@@ -1919,7 +2034,7 @@ describe("managing several passkeys from the account list, driven through the mo
     const removeLast = async () => {
       const rows = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
       const html = await (await ada.hx(rows.at(-1) ?? "", "DELETE")).text();
-      return { labels: labelsIn(html), prompt: attrOf(html, 'data-ref="passkey-backup-enrol"', "href") };
+      return { labels: labelsIn(html), prompt: attrOf(html, 'data-ref="passkey-backup-enroll"', "href") };
     };
 
     expect([await removeLast(), await removeLast()]).toEqual([
@@ -1937,22 +2052,21 @@ describe("managing several passkeys from the account list, driven through the mo
     expect({ status: res.status, labels: labelsIn(await listOf(ada)) }).toEqual({ status: 200, labels: ["Home desktop", "Phone"] });
   });
 
-  it("prompts for a backup passkey, linking to enrolment, only while the visitor holds exactly one", async () => {
-    const prompts = async (labels: readonly string[]) => attrOf(await listOf(await holding(labels)), 'data-ref="passkey-backup-enrol"', "href");
+  it("prompts for a backup passkey, linking to enrollment, only while the visitor holds exactly one", async () => {
+    const prompts = async (labels: readonly string[]) => attrOf(await listOf(await holding(labels)), 'data-ref="passkey-backup-enroll"', "href");
 
     expect([await prompts([]), await prompts(["Work laptop"]), await prompts(["Work laptop", "Phone"])]).toEqual(["", "/account/passkeys/new", ""]);
   });
 });
 
 describe("removing the last passkey, driven through the mount", () => {
-  /** Signs up, enrols one passkey on `enrolAt`, removes it from the list, then signs in from a second browser and answers where the code sent it. */
-  async function signInAfterRemoval(mounted: ReturnType<typeof flowMount>, enrolAt: string): Promise<string | null> {
+  async function signInAfterRemoval(mounted: ReturnType<typeof flowMount>, enrollAt: string): Promise<string | null> {
     const bindings = env();
     const ada = visitor(mounted, bindings);
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    expect((await ada.ceremony(enrolAt, "Work laptop")).status).toBe(200);
-    if (enrolAt === "/auth/enrol/passkey") expect((await ada.ceremony("/auth/verify")).status).toBe(200);
+    expect((await ada.ceremony(enrollAt, "Work laptop")).status).toBe(200);
+    if (enrollAt === "/auth/enroll/passkey") expect((await ada.ceremony("/auth/verify")).status).toBe(200);
     const [row = ""] = elementsOf(await (await ada.get("/account/passkeys")).text(), "li", 'data-ref="credential"');
     expect((await ada.hx(row, "DELETE")).status).toBe(200);
 
@@ -1965,19 +2079,18 @@ describe("removing the last passkey, driven through the mount", () => {
     expect(await signInAfterRemoval(flowMount(null, { passkey: true }), "/account/passkeys/new")).toBe("/account/passkeys");
   });
 
-  it("sends the user to enrol again where the factor is mandatory, rather than to a step-up nothing can answer", async () => {
-    expect(await signInAfterRemoval(flowMount("passkey"), "/auth/enrol/passkey")).toBe("/auth/enrol/passkey");
+  it("sends the user to enroll again where the factor is mandatory, rather than to a step-up nothing can answer", async () => {
+    expect(await signInAfterRemoval(flowMount("passkey"), "/auth/enroll/passkey")).toBe("/auth/enroll/passkey");
   });
 });
 
 describe("the session list, driven through the mount", () => {
-  /** Ada signed up, enrolled and proved the authenticator app in one browser, and signed in and stepped up in another. */
   async function twoBrowsers() {
     const mounted = flowMount("totp-app");
     const ada = visitor(mounted, env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
-    await enrolApp(ada);
+    await enrollApp(ada);
     await ada.form("/auth/verify", { code: CODE });
     const other = visitor(mounted, env());
     await other.form("/auth/signin", { email: "ada@example.com" });
@@ -1989,7 +2102,7 @@ describe("the session list, driven through the mount", () => {
 
   const rowsOn = async (who: ReturnType<typeof visitor>) => {
     const html = await (await who.get("/account/sessions")).text();
-    return elementsOf(html, "li", 'data-ref="session"').map((row) => row.includes('data-ref="session-current"'));
+    return elementsOf(html, "li", 'data-ref="session"').map((row) => textOf(row, "span", 'data-ref="session-current"').trim());
   };
 
   it("lists both browsers with only the reading one marked, and signs out everywhere else, leaving only the current session", async () => {
@@ -2004,9 +2117,9 @@ describe("the session list, driven through the mount", () => {
       left: await rowsOn(ada),
       other: (await other.get("/account/sessions")).headers.get("location"),
     }).toEqual({
-      listed: [false, true],
+      listed: ["", "This device"],
       answer: { status: 303, location: "/account/sessions" },
-      left: [true],
+      left: ["This device"],
       other: "/auth/signin?next=%2Faccount%2Fsessions",
     });
   });
@@ -2014,14 +2127,14 @@ describe("the session list, driven through the mount", () => {
   it("signs out the one other browser a row's form names, with the token the page minted once for every row", async () => {
     const { ada, other } = await twoBrowsers();
     const html = await (await ada.get("/account/sessions")).text();
-    const row = elementsOf(html, "li", 'data-ref="session"').find((held) => !held.includes('data-ref="session-current"')) ?? "";
-    const session = /name="session" value="([^"]+)"/.exec(row)?.[1] ?? "";
+    const row = elementsOf(html, "li", 'data-ref="session"').find((held) => elementOf(held, "span", 'data-ref="session-current"') === "") ?? "";
+    const session = attrOf(row, 'name="session"', "value");
 
     const res = await ada.form("/account/sessions", { session }, "/account/sessions/revoke");
 
     expect({ status: res.status, left: await rowsOn(ada), other: (await other.get("/account/sessions")).headers.get("location") }).toEqual({
       status: 303,
-      left: [true],
+      left: ["This device"],
       other: "/auth/signin?next=%2Faccount%2Fsessions",
     });
   });
@@ -2090,12 +2203,12 @@ describe("the mount with Turnstile on the sign-in form", () => {
 
     expect({
       widget: { sitekey: widget["data-sitekey"], action: widget["data-action"] },
-      refused: refused.status,
+      refused: { status: refused.status, fieldError: textOf(await refused.text(), "p", 'data-slot="field-error"') },
       admitted: { status: admitted.status, location: admitted.headers.get("location") },
       sent,
     }).toEqual({
       widget: { sitekey: "site-key-public", action: "auth-signin" },
-      refused: 422,
+      refused: { status: 422, fieldError: "Verification failed. Please try again." },
       admitted: { status: 303, location: "/auth/verify" },
       sent: [{ secret: "secret-key-private", response: "solved" }],
     });
@@ -2109,23 +2222,22 @@ const HYBRID_ACCOUNTS: readonly FakeAuthUser[] = [
   { id: ADA_ID, email: "ada@example.com" },
 ];
 
-/** The services of a deployment whose only factor is the emailed code, which any address answers with `CODE`, its session store built by `sessionStore`. */
 function hybridServicesOver(
   sessionStore: (c: AppContext<MountEnv>) => AuthSessionStore = (c) => createAuthSessionStore(createD1Client(c.env.DB as never)),
 ): AuthRequestServicesResolver<MountEnv> {
   return perRequestServices((c) => {
     const db = createD1Client(c.env.DB as never);
     const users = createUserStore(db);
-    const enrolments = createFactorStore(db);
+    const enrollments = createFactorStore(db);
     return fakeAuthServices({
       users,
       sessions: sessionStore(c),
-      enrolments,
-      factors: fakeFactorRegistry([], [], enrolments),
+      enrollments,
+      factors: fakeFactorRegistry([], [], enrollments),
       signin: fakeAuthSigninFlow({
         complete: async (email, presented) => {
           const found = await users.findByEmailKey(email.toLowerCase());
-          if (presented !== CODE || !found.ok || found.data === null) return err("unrecognised" as const);
+          if (presented !== CODE || !found.ok || found.data === null) return err("unrecognized" as const);
           return ok({ user: found.data, kind: "email-otp" as const, resolution: { status: "satisfied" as const } });
         },
       }),
@@ -2134,11 +2246,22 @@ function hybridServicesOver(
   });
 }
 
-/** One session middleware for every path, an anonymous funnel page at `/fica` outside every auth group, and the approval prompt. */
-function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServicesResolver<MountEnv> = hybridServicesOver()): Forge<MountEnv> {
+function hybridMount(
+  storage: "cookie" | "kv",
+  hybridServices: AuthRequestServicesResolver<MountEnv> = hybridServicesOver(),
+  now?: () => number,
+  { clockGuards = false }: { readonly clockGuards?: boolean } = {},
+): Forge<MountEnv> {
+  const guardClock = clockGuards && now !== undefined ? { now } : {};
   const app = new Forge<MountEnv>(nullLogger);
   const ring = (bindings: MountEnv) => importKeyRing([bindings.SESSION_SECRET]);
-  const hybridOptions: AuthWebOptions<MountEnv> = { resolveServices: hybridServices, paths, icon: fakeAuthIcon, turnstile: FAKE_TURNSTILE };
+  const hybridOptions: AuthWebOptions<MountEnv> = {
+    resolveServices: hybridServices,
+    paths,
+    icon: fakeAuthIcon,
+    turnstile: FAKE_TURNSTILE,
+    ...(now === undefined ? {} : { now }),
+  };
   const approval = fakeApproval({ origin: { allowedOrigins: ["http://localhost"] }, turnstile: FAKE_TURNSTILE });
   applyMiddlewareChain<MountEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
@@ -2152,12 +2275,14 @@ function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServic
     contributions: [
       createAuthGuards<MountEnv>({
         routes: { auth: authMap, account: accountMap, admin: adminMap },
-        auth: { services: hybridServices, signinPath: paths.auth.signin() },
-        enrolment: {
+        auth: { services: hybridServices, signinPath: paths.auth.signin(), ...guardClock },
+        web: hybridOptions,
+        enrollment: {
           factors: async (c) => (await hybridServices(c)).factors,
-          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+          enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
+          ...guardClock,
         },
         origin: { allowedOrigins: ["http://localhost"] },
         onRefuse: adminPage,
@@ -2174,7 +2299,6 @@ function hybridMount(storage: "cookie" | "kv", hybridServices: AuthRequestServic
   return app;
 }
 
-/** A KV binding counting every call made on it, by method. */
 function countingKV(): { readonly kv: KVNamespace; readonly calls: string[] } {
   const calls: string[] = [];
   const kv = createFakeKV();
@@ -2193,7 +2317,6 @@ function countingKV(): { readonly kv: KVNamespace; readonly calls: string[] } {
   };
 }
 
-/** The bindings of one deployment over `HYBRID_ACCOUNTS`, with what each binding was asked. */
 function hybridEnv() {
   const db = createFakeAuthD1(HYBRID_ACCOUNTS);
   const counted = countingKV();
@@ -2206,7 +2329,6 @@ function hybridEnv() {
   };
 }
 
-/** One browser over the hybrid mount, keeping its cookie, and reading each form's own token as a browser would. */
 function browser(app: Forge<MountEnv>, bindings: MountEnv) {
   let cookie = "";
   const cookies: string[] = [];
@@ -2222,9 +2344,9 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
     return res;
   }
 
-  async function form(url: string, fields: Record<string, string>): Promise<Response> {
+  async function form(url: string, fields: Record<string, string>, actionPath?: string): Promise<Response> {
     const html = await (await send(url)).text();
-    const path = new URL(url, "http://localhost").pathname;
+    const path = actionPath ?? new URL(url, "http://localhost").pathname;
     const block =
       html.split("<form").find((part) => new URL(/action="([^"]*)"/.exec(part)?.[1] ?? "/", "http://localhost").pathname === path) ?? "";
     const action = (/action="([^"]*)"/.exec(block)?.[1] ?? path).replaceAll("&amp;", "&");
@@ -2238,7 +2360,6 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
     });
   }
 
-  /** Submits the admin edit form for `id` as its `hx-patch` sends it, with the token from its `hx-headers`. */
   async function editAccount(id: string, fields: { role: string; status: string }): Promise<Response> {
     const html = await (await send(`/admin/users/${id}/edit`)).text();
     const headers = JSON.parse(attrOf(html, 'data-slot="form"', "hx-headers").replaceAll("&quot;", '"')) as Record<string, string>;
@@ -2254,8 +2375,314 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
     return form(started.headers.get("location") ?? "", { code: CODE });
   }
 
-  return { get: (path: string) => send(path), form, editAccount, signIn, holding: () => cookie, cookies };
+  return { get: (path: string) => send(path), send, form, editAccount, signIn, holding: () => cookie, cookies };
 }
+
+const LOCK_SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";
+
+describe("an emailed-code lock and its unlock link, driven through the mount over SQLite", () => {
+  const LOCKED_ID = generateUuidv7();
+  const OPEN_ID = generateUuidv7();
+  // The real time, not a fixed instant: the guards resolve a signed-in session against the wall clock.
+  const START = Date.now();
+  const COOLDOWN_MS = 60_000;
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(LOCKED_ID);
+    await sqlite.signUp(OPEN_ID);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const addressOf = (userId: string) => `${userId}@example.test`;
+
+  function lockScene() {
+    let clock = START;
+    const sent: AuthMessage[] = [];
+    const deferred: Promise<unknown>[] = [];
+    const lockServices = createAuthRequestServices<MountEnv>({
+      auth: { ring: () => importAuthKeyRing([LOCK_SECRET]) },
+      db: (c) => createD1Client(c.env.DB as never),
+      notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
+      defer: () => (work) => void deferred.push(work),
+      confirmUrl: (_c, token) => token,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock({ token })}`,
+    });
+    const app = hybridMount("cookie", lockServices, () => clock);
+    const bindings: MountEnv = { ...env(), DB: sqlite.d1.binding as never, LIMITER: { limit: async () => ({ success: true }) } };
+    const settle = async () => {
+      while (deferred.length > 0) await Promise.all(deferred.splice(0));
+    };
+    return { app, bindings, sent, settle, at: () => clock, advance: (ms: number) => void (clock += ms), browser: () => browser(app, bindings) };
+  }
+
+  async function atCeiling(userId: string): Promise<void> {
+    await sqlite.d1.binding
+      .prepare(
+        "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total) VALUES (?, 0, 3, 0, ?) " +
+          "ON CONFLICT (user_id) DO UPDATE SET failed_total = excluded.failed_total",
+      )
+      .bind(convertUuidToBytes(userId), AUTH_OTP_GUESS_CEILING)
+      .run();
+  }
+
+  const lockOf = (userId: string) =>
+    sqlite.d1.binding
+      .prepare("SELECT failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
+      .bind(convertUuidToBytes(userId))
+      .first<{ failed_total: number; locked_at: number | null }>();
+
+  const mailsTo = (sent: readonly AuthMessage[], userId: string) => sent.filter((message) => message.to === addressOf(userId));
+
+  async function lockThroughThePage(scene: ReturnType<typeof lockScene>, userId: string) {
+    await atCeiling(userId);
+    const holder = scene.browser();
+    const asked = await holder.form("/auth/signin", { email: addressOf(userId) });
+    await scene.settle();
+    const code = mailsTo(scene.sent, userId).findLast((message) => message.kind === "otp");
+    const wrong = code?.kind === "otp" && code.code === "000000" ? "111111" : "000000";
+    const refused = await holder.form(asked.headers.get("location") ?? "", { code: wrong });
+    const answer = { status: refused.status, html: await refused.text() };
+    await scene.settle();
+    const link = mailsTo(scene.sent, userId).findLast((message) => message.kind === "otp-unlock");
+    return { answer, url: link?.kind === "otp-unlock" ? link.url : "", expiresAt: link?.kind === "otp-unlock" ? link.expiresAt : 0 };
+  }
+
+  async function pressUnlock(holder: ReturnType<typeof browser>, url: string, origin = "http://localhost") {
+    const page = await (await holder.get(new URL(url).pathname)).text();
+    const token = /name="token" value="([^"]+)"/.exec(page)?.[1] ?? "";
+    const csrf = /name="_csrf" value="([^"]+)"/.exec(page)?.[1] ?? "";
+    return sendUnlock(holder, token, csrf, origin);
+  }
+
+  function sendUnlock(holder: ReturnType<typeof browser>, token: string, csrf: string, origin: string) {
+    return holder.send("/auth/unlock", {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token, _csrf: csrf }).toString(),
+    });
+  }
+
+  const masked = (html: string, ...addresses: string[]) =>
+    addresses
+      .reduce((text, address) => text.replaceAll(address, "<address>"), html)
+      .replace(/value="[^"]{20,}"/g, 'value="<token>"')
+      .replace(/&quot;X-CSRF-Token&quot;:&quot;[^&]+&quot;/g, "<csrf>");
+
+  it("starts the lock on the thirty-first wrong code with the page an unknown address gets, and mails the holder an absolute unlock link", async () => {
+    const scene = lockScene();
+    const { answer, url, expiresAt } = await lockThroughThePage(scene, LOCKED_ID);
+    const stranger = scene.browser();
+    const strangerAsked = await stranger.form("/auth/signin", { email: "nobody@example.test" });
+    const strangerRefused = await stranger.form(strangerAsked.headers.get("location") ?? "", { code: "000000" });
+    expect({
+      status: answer.status,
+      notice: textOf(answer.html, "div", 'data-slot="alert-description"'),
+      same: masked(answer.html, addressOf(LOCKED_ID)) === masked(await strangerRefused.text(), "nobody@example.test"),
+      lock: await lockOf(LOCKED_ID),
+      url: url.startsWith("http://localhost/auth/unlock/"),
+      expiresAt,
+      events: (await sqlite.d1.rows<{ type: string }>("SELECT type FROM auth_security_events WHERE type = 'otp-locked'")).length,
+    }).toEqual({
+      status: 422,
+      notice: "That did not match. Ask for a new code and try again.",
+      same: true,
+      lock: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: START },
+      url: true,
+      expiresAt: START + AUTH_OTP_UNLOCK_TTL_MS,
+      events: 1,
+    });
+  });
+
+  it("answers a locked account's sign-in request and the verify page after it exactly as an open account's, mailing the link once per cooldown and no code", async () => {
+    const scene = lockScene();
+    await lockThroughThePage(scene, LOCKED_ID);
+    scene.advance(COOLDOWN_MS);
+    const before = scene.sent.length;
+    const locked = scene.browser();
+    const open = scene.browser();
+    const lockedAsked = await locked.form("/auth/signin", { email: addressOf(LOCKED_ID) });
+    const openAsked = await open.form("/auth/signin", { email: addressOf(OPEN_ID) });
+    const lockedPage = masked(await (await locked.get(lockedAsked.headers.get("location") ?? "")).text(), addressOf(LOCKED_ID));
+    const openPage = masked(await (await open.get(openAsked.headers.get("location") ?? "")).text(), addressOf(OPEN_ID));
+    await scene.settle();
+    const firstRound = scene.sent.slice(before).map((message) => [message.to === addressOf(LOCKED_ID) ? "locked" : "open", message.kind]);
+    scene.advance(COOLDOWN_MS);
+    await locked.form("/auth/signin", { email: addressOf(LOCKED_ID) });
+    await scene.settle();
+    expect({
+      asked: [lockedAsked.status, lockedAsked.headers.get("location")],
+      openAsked: [openAsked.status, openAsked.headers.get("location")],
+      samePage: lockedPage === openPage,
+      firstRound,
+      afterCooldown: mailsTo(scene.sent, LOCKED_ID).map((message) => message.kind),
+      codes: (await sqlite.d1.rows<{ held: number }>(`SELECT COUNT(*) AS held FROM auth_otp_state WHERE issued_at > ${START}`))[0]?.held,
+    }).toEqual({
+      asked: [303, "/auth/verify"],
+      openAsked: [303, "/auth/verify"],
+      samePage: true,
+      firstRound: [
+        ["locked", "otp-unlock"],
+        ["open", "otp"],
+      ],
+      afterCooldown: ["otp", "otp-unlock", "otp-unlock", "otp-unlock"],
+      codes: 1,
+    });
+  });
+
+  it("answers a resend for a locked account with the redirect an open account's gets, mailing the link in place of a code, signed in or not", async () => {
+    const scene = lockScene();
+    const signedIn = { locked: scene.browser(), open: scene.browser() };
+    for (const [holder, userId] of [
+      [signedIn.locked, LOCKED_ID],
+      [signedIn.open, OPEN_ID],
+    ] as const) {
+      const asked = await holder.form("/auth/signin", { email: addressOf(userId) });
+      await scene.settle();
+      const code = mailsTo(scene.sent, userId).findLast((message) => message.kind === "otp");
+      await holder.form(asked.headers.get("location") ?? "", { code: code?.kind === "otp" ? code.code : "" });
+    }
+    const pending = { locked: scene.browser(), open: scene.browser() };
+    await pending.locked.form("/auth/signin", { email: addressOf(LOCKED_ID) });
+    scene.advance(1);
+    await pending.open.form("/auth/signin", { email: addressOf(OPEN_ID) });
+    await scene.settle();
+    await sqlite.d1.binding
+      .prepare("UPDATE auth_otp_budget SET failed_total = ?, locked_at = ? WHERE user_id = ?")
+      .bind(AUTH_OTP_GUESS_CEILING, START, convertUuidToBytes(LOCKED_ID))
+      .run();
+    scene.advance(COOLDOWN_MS);
+    const before = scene.sent.length;
+    const resent = [];
+    for (const holder of [pending.locked, pending.open, signedIn.locked, signedIn.open]) {
+      const answer = await holder.form("/auth/verify", {}, "/auth/verify/resend");
+      resent.push([answer.status, answer.headers.get("location")]);
+      scene.advance(COOLDOWN_MS);
+    }
+    await scene.settle();
+    const kinds = scene.sent.slice(before).map((message) => [message.to === addressOf(LOCKED_ID) ? "locked" : "open", message.kind]);
+    const location = (answer: unknown[]) => String(answer[1]).replace(/resent=\d+/, "resent=<at>");
+    expect({
+      anonymous: location(resent[0] ?? []) === location(resent[1] ?? []),
+      stepUp: location(resent[2] ?? []) === location(resent[3] ?? []),
+      statuses: resent.map((answer) => answer[0]),
+      kinds,
+    }).toEqual({
+      anonymous: true,
+      stepUp: true,
+      statuses: [303, 303, 303, 303],
+      kinds: [
+        ["locked", "otp-unlock"],
+        ["open", "otp"],
+        ["locked", "otp-unlock"],
+        ["open", "otp"],
+      ],
+    });
+  });
+
+  it("opens the link on a page that spends nothing, clears the lock on the button, tells the holder once and lands on sign-in saying so", async () => {
+    const scene = lockScene();
+    const { url } = await lockThroughThePage(scene, LOCKED_ID);
+    const holder = scene.browser();
+    const opened = await holder.get(new URL(url).pathname);
+    const page = await opened.text();
+    const reopened = await (await holder.get(new URL(url).pathname)).text();
+    const before = scene.sent.length;
+    const pressed = await pressUnlock(holder, url);
+    await scene.settle();
+    const landed = await (await holder.get(pressed.headers.get("location") ?? "")).text();
+    expect({
+      opened: opened.status,
+      form: [
+        elementsOf(page, "form", 'data-slot="form"').length,
+        attrOf(page, 'data-ref="unlock"', "type"),
+        url.endsWith(attrOf(page, 'name="token"', "value")),
+      ],
+      reopened: elementsOf(reopened, "div", 'data-ref="unlock-refused"').length,
+      pressed: [pressed.status, pressed.headers.get("location")],
+      landed: elementsOf(landed, "div", 'data-ref="signin-unlocked"').length,
+      lock: await lockOf(LOCKED_ID),
+      told: scene.sent.slice(before).map((message) => (message.kind === "security-event" ? [message.to, message.notice.type] : message.kind)),
+      events: (await sqlite.d1.rows<{ type: string }>("SELECT type FROM auth_security_events WHERE type = 'locks-cleared'")).length,
+    }).toEqual({
+      opened: 200,
+      form: [1, "submit", true],
+      reopened: 0,
+      pressed: [303, "/auth/signin?unlocked=1"],
+      landed: 1,
+      lock: { failed_total: 0, locked_at: null },
+      told: [[addressOf(LOCKED_ID), "locks-cleared"]],
+      events: 1,
+    });
+  });
+
+  it("refuses a spent link, a lapsed one and garbage with the refusal page, telling nobody, and mails a code again once unlocked", async () => {
+    const scene = lockScene();
+    const { url } = await lockThroughThePage(scene, LOCKED_ID);
+    const holder = scene.browser();
+    await pressUnlock(holder, url);
+    await scene.settle();
+    const before = scene.sent.length;
+    const signin = await holder.get("/auth/signin");
+    const page = { status: signin.status, title: /<title>([^<]*)<\/title>/.exec(await signin.text())?.[1] };
+    const csrfOfUnlock = await (await holder.get(new URL(url).pathname)).text();
+    const spent = await sendUnlock(
+      holder,
+      url.slice(url.lastIndexOf("/") + 1),
+      /name="_csrf" value="([^"]+)"/.exec(csrfOfUnlock)?.[1] ?? "",
+      "http://localhost",
+    );
+    const spentHtml = await spent.text();
+    const garbage = await (await holder.get("/auth/unlock/bm90LWEtbGluaw")).text();
+    await scene.settle();
+    const told = scene.sent.slice(before).map((message) => message.kind);
+    scene.advance(COOLDOWN_MS);
+    await holder.form("/auth/signin", { email: addressOf(LOCKED_ID) });
+    await scene.settle();
+    expect({
+      page,
+      spent: [
+        spent.status,
+        elementsOf(spentHtml, "div", 'data-ref="unlock-refused"').length,
+        elementsOf(spentHtml, "form", 'data-slot="form"').length,
+      ],
+      garbage: [elementsOf(garbage, "div", 'data-ref="unlock-refused"').length, elementsOf(garbage, "form", 'data-slot="form"').length],
+      told,
+      next: mailsTo(scene.sent, LOCKED_ID).at(-1)?.kind,
+    }).toEqual({ page: { status: 200, title: "Sign in" }, spent: [422, 1, 0], garbage: [1, 0], told: [], next: "otp" });
+  });
+
+  it("refuses a link opened past its lifetime", async () => {
+    const scene = lockScene();
+    const { url } = await lockThroughThePage(scene, LOCKED_ID);
+    scene.advance(AUTH_OTP_UNLOCK_TTL_MS);
+    const html = await (await scene.browser().get(new URL(url).pathname)).text();
+    expect([elementsOf(html, "div", 'data-ref="unlock-refused"').length, elementsOf(html, "form", 'data-slot="form"').length]).toEqual([1, 0]);
+  });
+
+  it("refuses the button pressed from another origin, clearing nothing, and admits the same press from this one", async () => {
+    const scene = lockScene();
+    const { url } = await lockThroughThePage(scene, LOCKED_ID);
+    const holder = scene.browser();
+    const crossed = await pressUnlock(holder, url, "https://evil.example");
+    const held = await lockOf(LOCKED_ID);
+    const same = await pressUnlock(holder, url);
+    expect({
+      crossed: { status: crossed.status, body: await crossed.text() },
+      held: held?.locked_at,
+      same: same.status,
+      lock: await lockOf(LOCKED_ID),
+    }).toEqual({ crossed: { status: 403, body: "Forbidden" }, held: START, same: 303, lock: { failed_total: 0, locked_at: null } });
+  });
+});
 
 describe("one session mount serving a funnel and a signed-in area", () => {
   for (const storage of ["cookie", "kv"] as const) {
@@ -2377,7 +2804,6 @@ describe("deactivating a signed-in account from the admin page", () => {
 });
 
 describe('the auth session stores one request builds, under `storage: "cookie"`', () => {
-  /** A session-store factory recording the method and path of the request each store it builds was built for. */
   function countingSessionStores() {
     const built: string[] = [];
     const factory = (c: AppContext<MountEnv>): AuthSessionStore => {
@@ -2423,14 +2849,13 @@ describe("a mandatory app beside an optional passkey, driven through the mount",
     const ada = visitor(flowMount("totp-app", { passkey: true }), env());
     await ada.form("/auth/signup", { email: "ada@example.com" });
     const signedIn = await ada.form("/auth/verify", { code: CODE });
-    expect({ signedIn: answerOf(signedIn), choice: (await ada.get("/auth/enrol")).status }).toEqual({
-      signedIn: { status: 303, location: "/auth/enrol/totp" },
+    expect({ signedIn: answerOf(signedIn), choice: (await ada.get("/auth/enroll")).status }).toEqual({
+      signedIn: { status: 303, location: "/auth/enroll/totp" },
       choice: 404,
     });
   });
 });
 
-/** Auth session stores over the deployment's D1, every call answering `unavailable` while `outage.down` is set and recording its method in `outage.asked`. */
 function switchableSessionStores() {
   const outage = { down: false, asked: [] as string[] };
   const factory = (c: AppContext<MountEnv>): AuthSessionStore => {
@@ -2503,7 +2928,6 @@ describe("the chain's session slot with the auth session store down (ROUTING_AND
   });
 });
 
-/** A deployment's four key rings, each its own comma-joined, newest-first variable. */
 interface RingEnv extends Record<string, unknown> {
   readonly DB: D1DatabaseLike;
   readonly SESSION_SECRETS: string;
@@ -2551,7 +2975,6 @@ function rotated(bindings: RingEnv, ring: RingName): RingEnv {
   return { ...bindings, [variable]: `${ROTATED_IN_SECRETS[ring]},${bindings[variable]}` };
 }
 
-/** The auth mount under four independent rings, with a route minting and a route checking a value under each. */
 function ringMount(): Forge<RingEnv> {
   const app = new Forge<RingEnv>(nullLogger);
   const ringServices = createAuthRequestServices<RingEnv>({
@@ -2560,6 +2983,7 @@ function ringMount(): Forge<RingEnv> {
     notifier: () => ({ send: async () => ok() }),
     defer: () => () => undefined,
     confirmUrl: (_c, token) => token,
+    unlockUrl: (_c, token) => token,
   });
   applyMiddlewareChain<RingEnv>(app, {
     securityHeaders: { styleSrc: ["'self'"], scriptSrc: ["'self'"] },
@@ -2570,9 +2994,10 @@ function ringMount(): Forge<RingEnv> {
       createAuthGuards<RingEnv>({
         routes: { auth: authMap, account: accountMap, admin: adminMap },
         auth: { services: ringServices, signinPath: paths.auth.signin() },
-        enrolment: {
+        web: {},
+        enrollment: {
           factors: async (c) => (await ringServices(c)).factors,
-          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+          enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -2615,7 +3040,6 @@ interface RingArtifacts {
   readonly app: string;
 }
 
-/** A session cookie noting `note`, and a CSRF token, an auth token and an app signature, each minted under `bindings`, the token bound to the session `held` names. */
 async function mintUnder(app: Forge<RingEnv>, bindings: RingEnv, note: string, held?: string): Promise<RingArtifacts> {
   const noted = await app.request(`/note?set=${note}`, held === undefined ? {} : { headers: { cookie: held } }, bindings);
   const cookie =
@@ -2627,7 +3051,6 @@ async function mintUnder(app: Forge<RingEnv>, bindings: RingEnv, note: string, h
   return { cookie, csrf: await text("/csrf-token"), auth: await text("/auth-token"), app: await text("/receipt") };
 }
 
-/** What `bindings` makes of each artifact: the note its session holds, the answer to a submission carrying its token from `csrfCookie`'s session, and each verdict. */
 async function verdictsUnder(app: Forge<RingEnv>, bindings: RingEnv, artifacts: RingArtifacts, csrfCookie: string) {
   const text = async (path: string, init: RequestInit = {}) => (await app.request(path, init, bindings)).text();
   const submitted = await app.request(
@@ -2686,6 +3109,130 @@ describe("the session, CSRF, auth and app rings rotate independently through the
       csrf: "403 Forbidden",
       auth: "authentic",
       app: "verified",
+    });
+  });
+});
+
+describe("a pending authenticator-app setup, driven through the mount over SQLite", () => {
+  const USER_ID = generateUuidv7();
+  const ADDRESS = `${USER_ID}@example.test`;
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  function appScene(requirement: AuthSecondFactorRequirement) {
+    let clock = Date.now();
+    const sent: AuthMessage[] = [];
+    const deferred: Promise<unknown>[] = [];
+    const appServices = createAuthRequestServices<MountEnv>({
+      auth: { ring: () => importAuthKeyRing([LOCK_SECRET]) },
+      db: (c) => createD1Client(c.env.DB as never),
+      notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
+      defer: () => (work) => void deferred.push(work),
+      confirmUrl: (_c, token) => token,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock({ token })}`,
+      secondFactors: { "totp-app": { requirement, issuer: "Forge" } },
+    });
+    const app = hybridMount("cookie", appServices, () => clock, { clockGuards: true });
+    const bindings: MountEnv = { ...env(), DB: sqlite.d1.binding as never, LIMITER: { limit: async () => ({ success: true }) } };
+
+    async function signedIn() {
+      const holder = browser(app, bindings);
+      const asked = await holder.form("/auth/signin", { email: ADDRESS });
+      while (deferred.length > 0) await Promise.all(deferred.splice(0));
+      const mailed = sent.findLast((message) => message.kind === "otp");
+      const landed = await holder.form(asked.headers.get("location") ?? "", { code: mailed?.kind === "otp" ? mailed.code : "" });
+      clock += AUTH_OTP_COOLDOWN_MS;
+      return { holder, landed: landed.headers.get("location") ?? "" };
+    }
+
+    return { signedIn, at: () => clock, advance: (ms: number) => void (clock += ms) };
+  }
+
+  const setupOf = (html: string) => ({
+    secret: textOf(html, "code", 'data-ref="totp-secret"'),
+    uri: textOf(html, "code", 'data-ref="totp-uri"').replaceAll("&amp;", "&"),
+  });
+
+  const appRows = async () => {
+    const listed = await sqlite.d1.binding
+      .prepare("SELECT confirmed_at FROM auth_factors WHERE kind = 'totp-app'")
+      .all<{ confirmed_at: number | null }>();
+    return listed.results.map((row) => (row.confirmed_at === null ? "pending" : "confirmed"));
+  };
+
+  it("sends a stale session to verify while another session's setup is pending, shows a fresh one no secret, and lets the beginner confirm", async () => {
+    const scene = appScene("optional");
+    const stale = await scene.signedIn();
+    scene.advance(AUTH_FRESH_STEP_UP_MS);
+    const ada = await scene.signedIn();
+    await ada.holder.form("/account/totp", {}, "/account/totp/begin");
+    const begun = setupOf(await (await ada.holder.get("/account/totp")).text());
+
+    const staleRes = await stale.holder.get("/account/totp");
+    const staleBody = await staleRes.text();
+    const other = await scene.signedIn();
+    const otherRes = await other.holder.get("/account/totp");
+    const otherHtml = await otherRes.text();
+
+    const shown = setupOf(await (await ada.holder.get("/account/totp")).text());
+    const { current } = await deriveTotpCodes(shown.uri, scene.at());
+    const confirmed = await ada.holder.form("/account/totp", { code: current });
+
+    expect({
+      begun: begun.secret !== "",
+      stale: { status: staleRes.status, location: staleRes.headers.get("location"), body: staleBody },
+      other: { status: otherRes.status, begin: attrOf(otherHtml, 'method="post"', "action"), secret: setupOf(otherHtml).secret },
+      resumed: shown.secret === begun.secret,
+      confirmed: confirmed.status,
+      rows: await appRows(),
+    }).toEqual({
+      begun: true,
+      stale: { status: 303, location: "/auth/verify?next=%2Faccount%2Ftotp", body: "" },
+      other: { status: 200, begin: "/account/totp/begin", secret: "" },
+      resumed: true,
+      confirmed: 303,
+      rows: ["confirmed"],
+    });
+  });
+
+  it("shows a second session owing the setup no secret another began, and lets the beginner confirm with no detour to verify first", async () => {
+    const scene = appScene("mandatory");
+    const first = await scene.signedIn();
+    const second = await scene.signedIn();
+    const owed = { first: new URL(first.landed, "http://localhost").pathname, second: new URL(second.landed, "http://localhost").pathname };
+    const begun = await first.holder.form(first.landed, {}, "/auth/enroll/totp/begin");
+    const page = begun.headers.get("location") ?? "";
+    const shown = setupOf(await (await first.holder.get(page)).text());
+    const elsewhere = setupOf(await (await second.holder.get(second.landed)).text());
+    const { current } = await deriveTotpCodes(shown.uri, scene.at());
+    const confirmed = (await first.holder.form(page, { code: current })).headers.get("location") ?? "";
+
+    expect({
+      owed,
+      begunTo: new URL(page, "http://localhost").pathname,
+      shown: shown.secret !== "",
+      elsewhere: elsewhere.secret,
+      confirmedTo: confirmed,
+      rows: await appRows(),
+    }).toEqual({
+      owed: { first: "/auth/enroll/totp", second: "/auth/enroll/totp" },
+      begunTo: "/auth/enroll/totp",
+      shown: true,
+      elsewhere: "",
+      confirmedTo: "/auth/verify",
+      rows: ["confirmed"],
     });
   });
 });

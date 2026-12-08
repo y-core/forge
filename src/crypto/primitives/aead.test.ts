@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { AEAD_NONCE_BYTES, AEAD_TAG_BYTES, aeadNonce, aeadOpen, aeadSeal, importAeadKey } from "./aead";
-import { randomBytes, utf8Decode, utf8Encode } from "./mod";
+import { randomBytes, utf8Decode, utf8Encode } from "./bytes";
 
 const PLAINTEXT = utf8Encode("aurora@example.test");
 

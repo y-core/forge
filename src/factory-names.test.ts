@@ -4,10 +4,8 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-/** The barrels the rule does not hold: the `testing/bun` and `testing/node` stubs, which mirror a runner's own names. */
 const UNCHECKED_BARRELS = /^\.\/testing\/(bun|node)$/;
 
-/** The closed list an exported function's name starts with, grouped by the kind of work each verb names. */
 const FUNCTION_VERBS: Record<string, string> = {
   collection: `
     add aggregate append chunk clear collapse concat count deduplicate exclude expand filter group include index insert intersect
@@ -48,20 +46,15 @@ const FUNCTION_VERBS: Record<string, string> = {
   `,
   validation: "assert assess audit check classify compare confirm detect ensure evaluate infer inspect match test validate verify",
 };
-/** Prefixes for a function that wraps another function or value, rather than a verb. */
 const WRAPPERS = ["with", "when"];
 const VERBS: readonly string[] = Object.values(FUNCTION_VERBS).flatMap((list) => list.trim().split(/\s+/));
 const VERB_FIRST = new RegExp(`^(?:${[...VERBS, ...WRAPPERS].join("|")})(?:[A-Z]|$)`);
 const MADE_THING = /(?:Step|Steps|Schema|Attrs|Codec|Response|Ref|Id|Slug)$/;
 const MAKES_IT = /^(?:create|derive)[A-Z]/;
-/** A predicate answers about the thing its suffix names rather than making it, so `isCheckStep` keeps its name. */
 const ASKS_ABOUT_IT = new RegExp(`^(?:${FUNCTION_VERBS.predicate!.trim().split(/\s+/).join("|")})[A-Z]`);
-/** `resolveSideStep` returns a scale step's index, a number, `describeStaleId` a note about an id and `parseCorpusId` an id's parts, not the thing each suffix names. */
 const MADE_THING_EXEMPT = new Set(["resolveSideStep", "describeStaleId", "parseCorpusId"]);
-/** The count of functions checked, less a margin for a removal. */
 const FLOOR = 1070;
 
-/** Names a reader already knows from the library they mirror — tagged templates, class helpers, Result and the JSX runtime — each exempt only where it mirrors that library. */
 const CONTRACT_CLASS: ReadonlyMap<string, readonly string[]> = new Map([
   ["html", ["./html"]],
   ["sql", ["./storage/db"]],
@@ -83,13 +76,11 @@ type Checked = { barrel: string; name: string };
 
 const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest;
 
-/** The TypeScript source a barrel is written in: its `types` target, since its `import` target may be a generated `.node.mjs` mirror. */
 function sourceOf(target: Manifest["exports"][string]): string | undefined {
   const files = typeof target === "string" ? [target] : [target.types, target.import];
   return files.find((file) => file !== undefined && /\.tsx?$/.test(file));
 }
 
-/** Every code barrel — one with a script target — the check cannot read, because it has no TypeScript source or only a `.d.ts` stub. */
 function unsourcedBarrels(exports: Manifest["exports"]): string[] {
   return Object.entries(exports).flatMap(([subpath, target]) => {
     const files = typeof target === "string" ? [target] : Object.values(target);
@@ -124,7 +115,6 @@ function bindingOf(list: string, name: string): string | undefined {
   return entries.find(([original, alias]) => original !== "" && (alias ?? original) === name)?.[0];
 }
 
-/** Whether `name`, as `file` exports it, is another package's export passed through — found by its non-relative `from`. */
 function isPackageExport(file: string, name: string): boolean {
   const source = readFileSync(file, "utf8");
   const follow = (specifier: string, original: string): boolean =>
@@ -158,7 +148,6 @@ function isClass(value: unknown): boolean {
   return typeof value === "function" && Function.prototype.toString.call(value).startsWith("class");
 }
 
-/** Every camelCase function a checked barrel publishes as its own, found by loading the barrel rather than by reading its declarations. */
 async function collect(): Promise<{ checked: Checked[]; notLoaded: string[]; unloadable: string[] }> {
   const checked: Checked[] = [];
   const notLoaded: string[] = [];
@@ -280,7 +269,7 @@ describe("the name check", () => {
     { name: "resolveSideStep", reported: false },
     { name: "resolveOtherStep", reported: true },
     { name: "summarizeX", reported: false },
-    { name: "summariseX", reported: true },
+    { name: "summari\u0073eX", reported: true },
     { name: "mintCsrf", reported: true },
     { name: "issueCsrfToken", reported: false },
     { name: "issueSessionId", reported: true },

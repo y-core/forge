@@ -5,12 +5,10 @@ import { serializeScriptJson } from "../html/html";
 import type { JSXNode } from "../render/jsx/types";
 import type { MetaOptions, MetaTag, PageMeta, RobotsDirective } from "./types";
 
-/** A `robots` value as the one string the tag carries. */
 function robotsContent(robots: RobotsDirective | readonly RobotsDirective[]): string {
   return typeof robots === "string" ? robots : robots.join(", ");
 }
 
-/** One `extra` entry as its element. */
 function extraTag(tag: MetaTag): JSXNode {
   if ("tagName" in tag) return <link rel={tag.rel} href={tag.href} />;
   if ("property" in tag) return <meta property={tag.property} content={tag.content} />;

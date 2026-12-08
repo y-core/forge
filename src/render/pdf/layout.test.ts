@@ -140,9 +140,9 @@ describe("the format puts one drawing on one line", () => {
     expect(linesOf(doc).join("\n")).toContain(String.raw`text="a \"quoted\" answer"`);
   });
 
-  // Unnormalised, one drawing writes two different lines depending on the sign of a rounding error —
+  // Unnormalized, one drawing writes two different lines depending on the sign of a rounding error —
   // the churn the fixed-width scheme exists to stop, and the one line of the formatter it costs.
-  test("normalises a value that rounds to negative zero, rather than writing -0.000", () => {
+  test("normalizes a value that rounds to negative zero, rather than writing -0.000", () => {
     const doc: PdfDocument = { title: "Declaration", content: [Text({ children: "Du Toit", tracking: -0.0001 })] };
     const drawn = linesOf(doc).find((line) => line.includes('text="Du Toit"'));
     expect(drawn).toContain("tracking=0.000");

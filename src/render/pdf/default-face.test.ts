@@ -57,12 +57,10 @@ function textsOf(doc: PdfDocument, options: PdfRendererOptions = DEFAULTED): Pdf
   return described.data.pages.flatMap((page) => page.nodes.flatMap((node) => (node.kind === "text" ? [node] : [])));
 }
 
-/** Every font resource a content stream selects, in the order it selects them. */
 function resourcesOf(stream: string): string[] {
   return [...stream.matchAll(/BT \/(\S+) /g)].map((found) => found[1] ?? "");
 }
 
-/** Every font resource a page declares, whether or not any run selects it. */
 function declaredOf(file: string): string[] {
   return [...(/\/Font << ([^>]*) >>/.exec(file)?.[1] ?? "").matchAll(/\/(\S+) \d+ 0 R/g)].map((found) => found[1] ?? "");
 }

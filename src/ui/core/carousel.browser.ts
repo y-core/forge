@@ -60,15 +60,15 @@ test("a dot anchor scrolls its slide to the strip's start with no script", { tag
   expect(Math.abs(after.scrollLeft - (after.itemLeft - after.stripLeft))).toBeLessThanOrEqual(1);
 });
 
-test("a centre-snapping slide settles on the strip's centre", { tag: "@cross-engine" }, async ({ page }) => {
+test("a center-snapping slide settles on the strip's center", { tag: "@cross-engine" }, async ({ page }) => {
   await mountCarousel(page, "center");
   await page.click("a[href='#c-2']");
   const after = await geometry(page, "c-2");
-  const itemCentre = after.itemLeft - after.stripLeft + after.itemWidth / 2 - after.scrollLeft;
-  expect(Math.abs(itemCentre - after.stripWidth / 2)).toBeLessThanOrEqual(1);
+  const itemCenter = after.itemLeft - after.stripLeft + after.itemWidth / 2 - after.scrollLeft;
+  expect(Math.abs(itemCenter - after.stripWidth / 2)).toBeLessThanOrEqual(1);
 });
 
-// Chromium focuses a scrollable element even without `tabindex`, so this proves the behaviour WCAG
+// Chromium focuses a scrollable element even without `tabindex`, so this proves the behavior WCAG
 // 2.1.1 requires and not the attribute, which `carousel.test.tsx` asserts instead.
 test("the strip takes focus from the keyboard and scrolls with the arrow keys", { tag: "@cross-engine" }, async ({ page }) => {
   await mountCarousel(page, "start");

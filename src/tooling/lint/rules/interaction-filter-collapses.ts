@@ -9,7 +9,6 @@ const ZERO_EXTENT = /^(?:(?:max-)?[hw]|size)-(?:0|\[0(?:px|rem|em|%)?\])$/;
 
 const FILTER_ITEM = "Filter.Item";
 
-/** The utility a token applies once its variants are read off, any `!` important marker dropped. */
 function utilityOf(token: string): string {
   let depth = 0;
   let start = 0;
@@ -22,7 +21,6 @@ function utilityOf(token: string): string {
   return token.slice(start).replace(/^!|!$/g, "");
 }
 
-/** The first token, as written, whose utility takes its element out of layout or sight. */
 function collapsingUtility(text: string): string | undefined {
   return text.split(/\s+/).find((token) => {
     if (token === "") return false;
@@ -31,14 +29,12 @@ function collapsingUtility(text: string): string | undefined {
   });
 }
 
-/** Every identifier named anywhere under `node`. */
 function identifierNames(node: AstNode, out = new Set<string>()): Set<string> {
   if (node.type === "Identifier") out.add((node as IdentifierNode).name);
   for (const child of childrenOf(node)) identifierNames(child, out);
   return out;
 }
 
-/** Whether an attribute value is the literal `{false}`, which renders no attribute at all. */
 function isStatedFalse(value: AstNode | null | undefined): boolean {
   if (value?.type !== "JSXExpressionContainer") return false;
   const expression = (value as { expression?: AstNode }).expression;

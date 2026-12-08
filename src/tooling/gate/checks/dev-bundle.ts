@@ -15,17 +15,14 @@ import { maskSourceComments, findLineAtIndex } from "./source-scan";
 import type { BundleMetafile, DevBundleCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
-/** The worker config keys that change what wrangler bundles, which this check does not reproduce. */
 const UNMODELLED = ["alias", "build", "define", "rules"] as const;
 
-/** The compatibility flags under which wrangler resolves a bare Node built-in through a polyfill this check does not reproduce. */
 const UNMODELLED_FLAGS = ["nodejs_compat", "nodejs_compat_v2"] as const;
 
 function unmodelledFlags(flags: readonly string[] | undefined, key: string): string[] {
   return UNMODELLED_FLAGS.filter((flag) => flags?.includes(flag)).map((flag) => `\`${key}\` carries \`${flag}\``);
 }
 
-/** Every setting in the worker config that changes what wrangler bundles, phrased as the clause a refusal opens with. */
 function unmodelledSettings(config: WranglerConfig): string[] {
   return listDeployments(config).flatMap(({ prefix, effective, inherited }) => [
     ...UNMODELLED.filter((key) => effective[key] !== undefined && !inherited.has(key)).map((key) => `\`${prefix}${key}\` is set`),
@@ -41,7 +38,6 @@ function real(path: string): string {
   }
 }
 
-/** esbuild from the project, or from wrangler's own dependency when the project lists none. */
 async function loadEsbuild(root: string): Promise<EsbuildModule | null> {
   if (hasEsbuild()) return importEsbuild();
   try {
@@ -102,7 +98,6 @@ function readManifest(path: string): DeclaringManifest | null {
   }
 }
 
-/** The absolute directories a declaring dependency publishes its dev-only subpaths from. */
 function forbiddenDirs(root: string, packageName: string): { dirs: string[]; findings: Finding[] } {
   const path = manifestPath(root, packageName);
   const manifest = path === null ? null : readManifest(path);
@@ -143,7 +138,6 @@ function forbiddenDirs(root: string, packageName: string): { dirs: string[]; fin
   return { dirs, findings };
 }
 
-/** The deployed bundle's inputs that contributed bytes, as absolute real paths beside the spelling esbuild reported. */
 function bundledInputs(root: string, metafile: BundleMetafile): { reported: string; path: string }[] {
   const seen = new Map<string, string>();
   for (const output of Object.values(metafile.outputs)) {
@@ -156,7 +150,6 @@ function bundledInputs(root: string, metafile: BundleMetafile): { reported: stri
   return [...seen].map(([reported, path]) => ({ reported, path }));
 }
 
-/** A finding for every bundled input that is development code, naming the entry that reaches it. */
 function devInputs(inputs: readonly { reported: string; path: string }[], forbidden: readonly string[], main: string): Finding[] {
   return inputs.flatMap(({ reported, path }) => {
     const inDevOnly = forbidden.some((dir) => path === dir || path.startsWith(`${dir}/`));
@@ -230,7 +223,6 @@ function storeMentions(reported: string, path: string): Finding[] {
   );
 }
 
-/** A finding for every bundled fixtures or tooling module, naming its importer, and for every bundled line naming `.forge/secrets`. */
 function secretsBoundary(inputs: readonly { reported: string; path: string }[], metafile: BundleMetafile, main: string): Finding[] {
   return inputs.flatMap(({ reported, path }) => [
     ...(isSecretsBoundaryTarget(reported) ? boundaryImports(metafile, reported, main) : []),

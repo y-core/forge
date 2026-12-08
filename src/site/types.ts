@@ -56,8 +56,13 @@ const ZoneConfigSchema = v.object({
 export const SiteConfigSchema = v.object({
   origin: v.pipe(
     v.string(),
+    v.check((s) => !/\p{Cc}/u.test(s), "origin must not contain a control character"),
     v.url(),
     v.check((s) => !s.endsWith("/"), "origin must not end in a trailing slash"),
+    v.check(
+      (s) => URL.canParse(s) && new URL(s).origin === s,
+      "origin must be a bare origin: a scheme, a lowercase host and a non-default port, no path, query or fragment",
+    ),
   ),
   pages: v.array(v.string()),
   robots: RobotsConfigSchema,
@@ -75,7 +80,7 @@ export type SitemapOverride = v.InferOutput<typeof SitemapOverrideSchema>;
 export type RobotsConfig = v.InferOutput<typeof RobotsConfigSchema>;
 /** The sitemap block of a site config. @public */
 export type SitemapConfig = v.InferOutput<typeof SitemapConfigSchema>;
-/** The terminating action a WAF allow-list rule takes on traffic it does not recognise. @public */
+/** The terminating action a WAF allow-list rule takes on traffic it does not recognize. @public */
 export type ZoneAction = v.InferOutput<typeof ZoneActionSchema>;
 /** Why a route source or path cannot be expressed as a zone allow-list clause. @public */
 export type ZonePatternRefusal = "catch-all" | "host" | "search" | "malformed" | "encoding";

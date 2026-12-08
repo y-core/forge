@@ -111,7 +111,6 @@ export function convertOklchToHex(l: number, c: number, h: number): string {
   return `#${byte(applySrgbGamma(r))}${byte(applySrgbGamma(g))}${byte(applySrgbGamma(b))}`;
 }
 
-/** The sRGB channels of a `#rrggbb` literal, as 0–1. Throws on any other shape. */
 function channels(hex: string): [number, number, number] {
   const match = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
   if (match?.[1] === undefined) throw new Error(`not a #rrggbb color: ${hex}`);

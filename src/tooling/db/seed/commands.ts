@@ -6,7 +6,7 @@ import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "../types";
 import { runSeedApply, runSeedReset, runSeedStatus } from "./apply";
 
-const DIR_FLAG = { type: "string" as const, description: "Run just this directory, instead of every one `config/db.config.ts` names" };
+const DIR_FLAG = { type: "string" as const, description: "Run just this one of the directories `config/db.config.ts` names" };
 
 function where(run: DbRunContext): { target: string; database: string } {
   return { target: run.config.target.place, database: run.home.database };
@@ -23,7 +23,6 @@ const APPLY_FLAGS = {
   "no-bookmark": { type: "boolean" as const, description: "Skip the Time Travel bookmark a deployed seed captures as its undo" },
 };
 
-/** What `db seed apply` does, which the bare `db seed` runs too. */
 async function applySeeds(flags: ResolvedFlags<typeof APPLY_FLAGS>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
     const outcome = await runSeedApply(run, { dir: flags.dir, only: flags.only, rerun: Boolean(flags.rerun), bookmark: !flags["no-bookmark"] });
@@ -92,7 +91,10 @@ function createResetCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "reset",
     description: "Forget every seed record, so the next apply runs them all again. Asks first",
-    flags: { ...SHARED_DB_FLAGS, dir: { type: "string" as const, description: "Forget just this directory's seed records" } },
+    flags: {
+      ...SHARED_DB_FLAGS,
+      dir: { type: "string" as const, description: "Forget just the seed records of this one of the directories `config/db.config.ts` names" },
+    },
     run: async (_args, flags, ctx?: CliContext) => {
       return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
         await confirm({

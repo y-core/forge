@@ -1,6 +1,5 @@
 import { readOwnerDocument } from "./dom";
 
-/** Writes `open` to every invoker in `popup`'s tree that names it through `aria-controls`. */
 function syncInvokers(popup: HTMLElement, open: boolean): void {
   const id = popup.id;
   if (!id) return;

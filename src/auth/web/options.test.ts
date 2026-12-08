@@ -58,7 +58,7 @@ describe("authServices", () => {
     expect(second).toBe(first);
   });
 
-  it("memoises the promise, so two parallel callers share one build rather than racing two", async () => {
+  it("memoizes the promise, so two parallel callers share one build rather than racing two", async () => {
     let calls = 0;
     const options = fakeAuthWebOptions({
       resolveServices: async () => {
@@ -178,7 +178,6 @@ const FLOWS: readonly AuthTurnstileFlow[] = ["signin", "signup", "verify", "rese
 
 const KEYS = { siteKey: "site-key-public", secretKey: "secret-key-private" };
 
-/** A request whose bindings carry both Turnstile keys. */
 function boundContext(url: string, headers: Record<string, string> = {}): AppContext {
   return createTestContext(new Request(url, { headers }), {
     env: { TURNSTILE_SITE_KEY: "site-from-env", TURNSTILE_SECRET_KEY: "secret-from-env" },

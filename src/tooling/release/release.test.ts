@@ -14,13 +14,10 @@ import { ReleaseError } from "./types";
 import type { GateOutcome, GateRecord } from "./types";
 import type { VersionResult } from "./types";
 
-/** A written `[Unreleased]` — the ordinary case, where release has an entry to promote. */
 const WRITTEN = ["# Changelog", "", "## [Unreleased]", "", "- a thing", "", "---", "", "## [1.0.0] — 2026-01-01", "", "body"].join("\n");
 
-/** The same document with nothing written under `[Unreleased]`. */
 const EMPTY = ["# Changelog", "", "## [Unreleased]", "", "_Nothing yet._", "", "---", "", "## [1.0.0] — 2026-01-01", "", "body"].join("\n");
 
-/** A hyphen where the grammar requires an em dash. */
 const MALFORMED = ["# Changelog", "", "## [Unreleased]", "", "- a thing", "", "## [1.0.0] - 2026-01-01", "", "body"].join("\n");
 
 interface MockDeps {
@@ -82,7 +79,6 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
   };
 }
 
-/** Runs `cmd.run` with `console.log` captured so an assertion can read what was printed. */
 function runCapturingLogs(run: () => void): string[] {
   const logs: string[] = [];
   const origLog = console.log;
@@ -292,6 +288,21 @@ describe("createReleaseCommand() — the bump's evidence", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(() => void cmd.run?.([], FLAGS));
     expect(logs.some((l) => l === "  because:   a1b2c3d minor: add the origin-guard tier")).toBe(true);
+  });
+
+  it("prints the winning subject as text alone, dropping the escape sequences and control bytes its author wrote", () => {
+    const subject = "minor: add \u001B]0;owned\u0007a \u001B[2Kthing\r";
+    const deps = makeDeps({
+      resolveVersion: mock((): VersionResult => ({
+        version: "1.1.0",
+        reason: "auto-minor",
+        previous: "v1.0.0",
+        evidence: { commit: { sha: "a1b2c3d", subject }, commitCount: 1 },
+      })),
+    });
+    const cmd = createReleaseCommand({ cwd: "/project" }, deps);
+    const logs = runCapturingLogs(() => void cmd.run?.([], FLAGS));
+    expect(logs.filter((l) => l.startsWith("  because:"))).toEqual(["  because:   a1b2c3d minor: add a thing"]);
   });
 
   it("says no commit asked for the bump when the range carries no prefix", () => {
@@ -931,7 +942,6 @@ interface Repo {
   records: Map<string, GateRecord>;
 }
 
-/** A stand-in tree id: equal for equal contents, whatever commit carries them. */
 function treeOf(files: Record<string, string>): string {
   return createHash("sha1")
     .update(JSON.stringify(Object.entries(files).sort()))
@@ -942,7 +952,6 @@ function differingPaths(a: Record<string, string>, b: Record<string, string>): s
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((path) => a[path] !== b[path]);
 }
 
-/** An in-memory repository behind every `ReleaseDeps` member, whose writes and commits move its own state. */
 function fakeRepo(seed: Partial<Repo> = {}) {
   const head = seed.head ?? { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": WRITTEN, [SECTIONS_FILE]: "{}\n" };
   const repo: Repo = {
@@ -1073,7 +1082,6 @@ function releaseCalls(deps: MockDeps): Record<string, number> {
   };
 }
 
-/** A fake left where an interrupted release stops: the release written, nothing committed. */
 function writtenRepo(seed: Partial<Repo> = {}, flags = RESUME_FLAGS) {
   const fake = fakeRepo(seed);
   fake.deps.commit.mockImplementation((): boolean => {
@@ -1567,6 +1575,16 @@ describe("createReleaseCommand() — the gate record", () => {
     expect(fake.deps.writeGateRecord).not.toHaveBeenCalled();
   });
 
+  it("writes no record for a gate run under --allow-dirty over changes the release does not carry, so a clean rerun gates again", () => {
+    const fake = fakeRepo();
+    fake.repo.untracked = ["scratch.ts"];
+
+    const logs = fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
+
+    expect({ gate: fake.deps.runGate.mock.calls.length, write: fake.deps.writeGateRecord.mock.calls.length }).toEqual({ gate: 1, write: 0 });
+    expect(logs).toContain("  (the gate ran with scratch.ts changed, which the release does not carry, so it is not recorded)");
+  });
+
   it("writes no record under --allow-unverified", () => {
     const fake = fakeRepo();
 
@@ -1640,7 +1658,6 @@ describe("forge release end to end in a real repository", () => {
     return result.stdout;
   }
 
-  /** A repository one `feat:` commit past `v1.0.0`, whose gate appends a line to `gateLog` outside it. */
   function releaseRepo({ ignoresForge = true } = {}): { root: string; gateLog: string; scratch: string } {
     const scratch = mkdtempSync(join(tmpdir(), "forge-release-gate-"));
     const gateLog = join(scratch, "runs");
@@ -1733,7 +1750,6 @@ describe("forge release end to end in a real repository", () => {
   describe("forge release across linked worktrees", () => {
     const ALLOW_BRANCH = { "allow-branch": true };
 
-    /** A fixture whose root is detached and dirty, with a clean worktree `task` detached at the root's commit. */
     function linkedRepo(): { root: string; gateLog: string; scratch: string; task: string } {
       const fixture = releaseRepo();
       const { root, scratch } = fixture;
@@ -1800,7 +1816,6 @@ const LATER_DAY = new Date(2026, 2, 9);
 
 type Workflow = "commit-all" | "commit-code-only" | "unreleased-entry" | "v-body-entry" | "edit-after-host-commit";
 
-/** A release written on 2026-02-03 and never committed, then moved on by the user the way `workflow` names, with the clock on a later day. */
 function afterWorkflow(workflow: Workflow) {
   const fake = writtenRepo();
   const changelog = (): string => fake.repo.work["CHANGELOG.md"] ?? "";

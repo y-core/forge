@@ -6,7 +6,6 @@ const HEADING_TAG = /^h[1-6]$/;
 
 const TEXT_SIZE = /(?<![\w-])text-(?:xs|sm|base|lg|xl|[2-9]xl)(?![\w-])/;
 
-/** The `h1`–`h6` tag a class position sits on, or `undefined` when it sits on anything else. */
 function headingTag(position: AstNode): string | undefined {
   if (position.type !== "JSXAttribute") return undefined;
   const element = position.parent ?? undefined;

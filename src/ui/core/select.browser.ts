@@ -9,7 +9,6 @@ import { Select } from "./select";
 
 const icon = createIcon("/sprite.svg", { "icon-chevron-down": "0 0 16 16" });
 
-/** The text color of the element `selector` names, and the opacity every box up to the root multiplies onto it. */
 function paintOf(page: Page, selector: string): Promise<{ color: string; opacity: number }> {
   return page.evaluate((sel) => {
     const target = document.querySelector(sel) as Element;

@@ -59,7 +59,6 @@ function wire(exportStates: unknown[], over: Partial<D1BackupOptions> = {}, down
 const ACTIVE = { status: "active", at_bookmark: BOOKMARK };
 const COMPLETE = { status: "complete", at_bookmark: BOOKMARK, result: { filename: "d.sql", signed_url: SIGNED } };
 
-/** The deployed bucket over Cloudflare's REST object endpoint, backed by an in-memory store. */
 function restBucket() {
   const io = fakeDbIo();
   const store = fakeBackupBucket();
@@ -67,7 +66,6 @@ function restBucket() {
   return { io, store, bucket: restBackupBucket(io, REMOTE_AUTH, "app-backups") };
 }
 
-/** A bucket recording each key it is asked to write or delete, in order, and each value it is handed to write. */
 function spyBucket(inner: FakeBackupBucket = fakeBackupBucket()) {
   const writes: { key: string; value: unknown }[] = [];
   const touched: string[] = [];
@@ -88,7 +86,6 @@ function spyBucket(inner: FakeBackupBucket = fakeBackupBucket()) {
   return { bucket, writes, touched };
 }
 
-/** A download announcing `length`, whose body reports whether it was cancelled. */
 function announcedDownload(length: string | null) {
   const seen = { cancelled: false };
   const download = () =>

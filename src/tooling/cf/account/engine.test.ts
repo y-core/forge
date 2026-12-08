@@ -99,7 +99,7 @@ describe("syncBindings()", () => {
     expect(capturedPrefix).toBe("MY_WORKER");
   });
 
-  it("sanitises a project name that is not an identifier", async () => {
+  it("sanitizes a project name that is not an identifier", async () => {
     // Replacing only `-` left `MY.APP_KV` — not a legal name once it is lowercased
     // into DNS form for a bucket or a queue.
     let capturedPrefix = "";
@@ -211,7 +211,6 @@ describe("syncBindings() — reportsEmpty", () => {
 });
 
 describe("syncBindings() — the orphan inputs", () => {
-  /** A provisioned handler whose account holds `W_OLD`, which a config named `w` carries the prefix of and declares nowhere. */
   const orphaned = (type: ResourceType): ResourceHandler =>
     createProvisionedHandler<{ binding: string }>({
       type,

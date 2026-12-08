@@ -4,7 +4,7 @@ import { createContextVar } from "../context/accessor";
 import { createBindingSetSchema, validateBindings } from "../context/env-validation";
 import { refuseHookCtx } from "../context/refusal";
 import type { AppContext, BindingSpec, RefuseHook } from "../context/types";
-import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfVerifyStage } from "../form/csrf";
+import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfPolicyRequiredCtx, csrfVerifyStage } from "../form/csrf";
 import { isWebSocketUpgrade } from "../http/upgrade";
 import { createRequestLogger } from "../logging/request-logger";
 import { createOriginProtection } from "../security/cop";
@@ -20,14 +20,12 @@ import type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareCsrfPoli
 
 type GroupRateLimit<Bindings> = Exclude<NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>, readonly unknown[]>;
 
-/** A group's rate limits in the order they run, one entry or several. */
 function groupRateLimits<Bindings>(group: MiddlewareGuardGroup<Bindings>): readonly GroupRateLimit<Bindings>[] {
   const { rateLimit: limits } = group;
   if (limits === undefined) return [];
   return Array.isArray(limits) ? limits : [limits as GroupRateLimit<Bindings>];
 }
 
-/** Compiles `exclude` into one matcher and returns a wrapper that makes handlers pass a request it matches straight to `next()`. */
 function excluding(exclude: readonly string[] | undefined): (handlers: readonly Middleware[]) => Middleware[] {
   if (!exclude?.length) return (handlers) => [...handlers];
   const matcher = compileGuardMatcher(exclude);
@@ -48,12 +46,10 @@ function excluding(exclude: readonly string[] | undefined): (handlers: readonly 
     );
 }
 
-/** The middleware a `globals` entry carries, with its `exclude` applied. */
 function globalStage(entry: Middleware | MiddlewareGlobal): Middleware[] {
   return typeof entry === "function" ? [entry] : excluding(entry.exclude)([entry.middleware]);
 }
 
-/** `options` with the group's refusal hook behind the stage's own, answering whatever the stage's declines. */
 function withGroupHook<Options extends { onRefuse?: RefuseHook<Bindings> }, Bindings>(
   options: Options,
   onRefuse: RefuseHook<Bindings> | undefined,
@@ -64,16 +60,13 @@ function withGroupHook<Options extends { onRefuse?: RefuseHook<Bindings> }, Bind
   return { ...options, onRefuse: composeRefuseHooks(own, onRefuse) };
 }
 
-/** Whether a group carries a CSRF verify stage: it has an origin check, a rate limit or guards. */
 function groupVerifies<Bindings>(group: MiddlewareGuardGroup<Bindings>): boolean {
   return group.origin !== undefined || groupRateLimits(group).length > 0 || (group.guards?.length ?? 0) > 0;
 }
 
-/** The refusal hook of the last-registered verifying group whose pre stages ran on this request, answering its CSRF refusal. */
 // oxlint-disable-next-line typescript/no-explicit-any -- groups of every bindings shape publish here
 const csrfRefuseHookCtx = createContextVar<RefuseHook<any>>("csrfRefuseHook");
 
-/** Builds a group's shape, origin and rate-limit stages: every stage that runs ahead of CSRF verification. */
 function guardPreStages<Bindings extends object>(group: MiddlewareGuardGroup<Bindings>): Middleware[] {
   const { onRefuse } = group;
   const publishHook: Middleware[] =
@@ -93,7 +86,6 @@ function guardPreStages<Bindings extends object>(group: MiddlewareGuardGroup<Bin
   ];
 }
 
-/** Builds a group's armed CSRF verification and its own guards, present whenever the group verifies; a refusal is answered by the hook `csrfRefuseHookCtx` holds, else the group's own. */
 function guardPostStages<Bindings extends object>(group: MiddlewareGuardGroup<Bindings>): Middleware[] {
   if (!groupVerifies(group)) return [];
   const verify = csrfVerifyStage((context, refusal) =>
@@ -102,7 +94,6 @@ function guardPostStages<Bindings extends object>(group: MiddlewareGuardGroup<Bi
   return [verify, ...(group.guards ?? [])];
 }
 
-/** Compiles `unboundPaths` into the predicate the mint stage asks of each token's target. */
 function unboundTargets(unboundPaths: readonly string[] | undefined): (target: URL) => boolean {
   if (!unboundPaths?.length) return () => false;
   const matcher = compileGuardMatcher(unboundPaths);
@@ -112,7 +103,6 @@ function unboundTargets(unboundPaths: readonly string[] | undefined): (target: U
 // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
 const sessionSubject = (context: RequestContext<any, any>): string => sessionCtx.get(context).id;
 
-/** The paths the app's CSRF policy mints on, and its mint stage with `subject: "session"` resolved and the policy's `exclude` and `unboundPaths` applied. */
 function csrfPolicyMint<Bindings>({ paths = ["*"], exclude, unboundPaths, subject, ...options }: MiddlewareCsrfPolicy<Bindings>): {
   paths: readonly string[];
   stages: Middleware[];
@@ -121,7 +111,6 @@ function csrfPolicyMint<Bindings>({ paths = ["*"], exclude, unboundPaths, subjec
   return { paths, stages: excluding(exclude)([minted]) };
 }
 
-/** Throws, naming the slot, on a request the `session` slot's middleware left without a session. */
 const assertSessionSet: Middleware = (context, next) => {
   if (sessionCtx.getOptional(context) === undefined) {
     throw new Error(
@@ -134,7 +123,6 @@ const assertSessionSet: Middleware = (context, next) => {
 const SECONDS_PER_DAY = 86_400;
 const SECONDS_PER_HOUR = 3_600;
 
-/** `seconds` in the largest whole unit that divides it: `7 days`, `12 hours`, `90 seconds`. */
 function inWords(seconds: number): string {
   const [count, unit] =
     seconds % SECONDS_PER_DAY === 0
@@ -145,7 +133,6 @@ function inWords(seconds: number): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-/** Throws, naming both values, where a contribution needs the session cookie to last longer than the slot's `maxAge` allows, or the slot sets none; a cookie's `expires` is a fixed date and never stands in for `maxAge`. */
 function assertSessionOutlives<Bindings>(session: SessionMiddleware | undefined, contributions: readonly MiddlewareContribution<Bindings>[]): void {
   const needs = contributions.map((contribution) => contribution.sessionMaxAgeAtLeastMs).filter((ms) => ms !== undefined);
   if (needs.length === 0) return;
@@ -168,13 +155,11 @@ function assertSessionOutlives<Bindings>(session: SessionMiddleware | undefined,
   }
 }
 
-/** Whether a request to `url` reaches a stage registered on `paths`. */
 function covers(paths: readonly string[], url: URL): boolean {
   const matcher = compileGuardMatcher(paths);
   return matcher === null || matcher.match(url) !== null;
 }
 
-/** Each path a root guard group, a contribution or one of its guard groups lists as `csrfCovers`, once, with the source that first listed it. */
 function csrfCoverSources<Bindings>(
   rootGuards: readonly MiddlewareGuardGroup<Bindings>[],
   contributions: readonly MiddlewareContribution<Bindings>[],
@@ -194,7 +179,6 @@ function csrfCoverSources<Bindings>(
   return sources;
 }
 
-/** Throws, naming the route, the contribution or guard group listing it and the policy's `paths` or the `exclude` entry, where a listed route is one the CSRF policy mints no token on. */
 function assertCsrfCovers<Bindings>(
   policy: MiddlewareCsrfPolicy<Bindings> | undefined,
   rootGuards: readonly MiddlewareGuardGroup<Bindings>[],
@@ -223,7 +207,6 @@ function assertCsrfCovers<Bindings>(
   }
 }
 
-/** Builds a group's rate limit, naming the group when its options are refused. */
 function groupRateLimit<Bindings extends object>(paths: readonly string[], options: GroupRateLimit<Bindings>): Middleware {
   try {
     return createRateLimiter<Bindings>(options);
@@ -232,7 +215,6 @@ function groupRateLimit<Bindings extends object>(paths: readonly string[], optio
   }
 }
 
-/** Throws, naming the group's paths, where a group's rate limit would key by client IP under a chain that distrusts the CF headers. */
 function assertLimitsKeyable<Bindings>(groups: readonly MiddlewareGuardGroup<Bindings>[], cfHeadersTrusted: boolean): void {
   if (cfHeadersTrusted) return;
   const unkeyed = groups.find((group) => groupRateLimits(group).some((limit) => limit.key === undefined));
@@ -243,7 +225,6 @@ function assertLimitsKeyable<Bindings>(groups: readonly MiddlewareGuardGroup<Bin
   }
 }
 
-/** The binding names the chain's `bindings` schema declares, throwing where it is no object schema to read them from. */
 function declaredBindingNames(bindings: MiddlewareChainOptions["bindings"], specs: readonly BindingSpec[], paths: readonly string[]): Set<string> {
   const names = new Set(specs.map((spec) => spec.name));
   if (bindings === undefined) return names;
@@ -256,7 +237,6 @@ function declaredBindingNames(bindings: MiddlewareChainOptions["bindings"], spec
   return names;
 }
 
-/** Throws, naming the group's paths and what is missing, where a group's rate limit names a binding the chain does not declare in both `bindings` and `rateLimits`. */
 function assertLimitBindingsDeclared<Bindings>(
   groups: readonly MiddlewareGuardGroup<Bindings>[],
   bindings: MiddlewareChainOptions["bindings"],
@@ -287,7 +267,6 @@ export function buildGuardChain<Bindings extends object = Record<string, unknown
   return excluding(group.exclude)([...guardPreStages(group), ...guardPostStages(group)]);
 }
 
-/** The stage refusing a WebSocket upgrade whose origin is neither the request's own nor one `upgradeOrigin` adds, or `null` where `upgradeOrigin` is `false`. */
 function upgradeOriginStage<Bindings extends object>(upgradeOrigin: MiddlewareChainOptions<Bindings>["upgradeOrigin"]): Middleware | null {
   if (upgradeOrigin === false) return null;
   const extra = (c: AppContext<Bindings>): string[] =>
@@ -323,7 +302,8 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   const guards = [...(options.guards ?? []), ...contributions.flatMap((contribution) => contribution.guards ?? [])];
   const [session] = sessions;
   assertSessionOutlives(session, contributions);
-  const policy = options.csrf;
+  const policy = options.csrf === false ? undefined : options.csrf;
+  const policyRequired = options.csrf === undefined;
   assertCsrfMaxAge("applyMiddlewareChain", policy?.maxAgeMs);
   assertCsrfRing("applyMiddlewareChain", policy?.ring);
   if (policy?.subject === "session" && session === undefined) {
@@ -345,8 +325,9 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   });
 
   const { onRefuse, rateLimits } = options;
-  if (trustCfHeaders || onRefuse || rateLimits) {
+  if (trustCfHeaders || onRefuse || rateLimits || policyRequired) {
     app.use("*", (context, next) => {
+      if (policyRequired) csrfPolicyRequiredCtx.set(context, true);
       if (trustCfHeaders) cfHeadersTrustedCtx.set(context, true);
       if (onRefuse) refuseHookCtx.set(context, onRefuse);
       if (rateLimits) rateLimitsCtx.set(context, rateLimits);

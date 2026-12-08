@@ -55,7 +55,6 @@ import { createTierRef } from "./tiers";
 import type { CheckResult, CommandStep, Step, StepTiers } from "./types";
 import type { AppContrastOptions, CloudflareWorkerStepOptions, LibraryStepOptions } from "./types";
 
-/** The package whose `forge.devOnly` declaration the dev-boundary row reads — this one. */
 const PACKAGE = "@y-core/forge";
 const RELAX_ALIAS = "#app/relax";
 

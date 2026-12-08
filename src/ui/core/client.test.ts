@@ -25,7 +25,6 @@ class FakeEl {
   }
 }
 
-/** A `<dialog>` whose `showModal` is countable, and absent when the fixture asks for the `?.` branch. */
 class FakeDialog extends FakeElement {
   modalOpens = 0;
 
@@ -99,7 +98,6 @@ describe("toast scope — registration", () => {
   });
 });
 
-/** A toast resumed from its island state inside a region, on a window whose clock the test drives. */
 function timedToast(state: Record<string, unknown>) {
   const { doc, el } = fakeTree();
   const region = el("SECTION");
@@ -138,7 +136,6 @@ describe("toast scope — auto-close", () => {
   });
 });
 
-/** A page with an `<Announcer />`, so a scope's announcement has somewhere to land. */
 function announcedPage() {
   const { doc, el } = fakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
@@ -147,7 +144,6 @@ function announcedPage() {
   return { doc, el, win: doc.defaultView, polite, assertive };
 }
 
-/** The messages `region` holds now, one per node. */
 const heldBy = (region: FakeElement): string[] => region.children.map((node) => node.textContent);
 
 describe("toast-container scope", () => {

@@ -184,7 +184,7 @@ describe("mountInputFormat", () => {
 
   it("retires itself with one warning when the control's type refuses the formatted value", () => {
     const { input } = field({ "data-format": CARD }, "4111111111111111");
-    // What `type="number"` does to a value carrying separators: it sanitises the assignment to "".
+    // What `type="number"` does to a value carrying separators: it sanitizes the assignment to "".
     Object.defineProperty(input, "value", {
       get(this: { stored: string }) {
         return this.stored ?? "4111111111111111";

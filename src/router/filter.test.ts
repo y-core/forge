@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { createRouter } from "@remix-run/fetch-router";
 import type { Middleware } from "@remix-run/fetch-router";
+import { get, post, Route, route } from "@remix-run/fetch-router/routes";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
 import { createMethodFilter, listRoutePaths } from "./filter";
-import { get, post, Route, route } from "./mod";
 
 describe("listRoutePaths", () => {
   const routes = route({ home: get("/"), save: post("/api/save"), importDoc: post("/api/import"), any: new Route("ANY", "/api/any") });
@@ -110,6 +111,27 @@ describe("createMethodFilter", () => {
 
     await app.request("/api/thing", { method: "POST" });
     expect(ran).toBe(1);
+  });
+
+  it("on a forge app, a GET filter covers a HEAD request, because the app serves HEAD as GET", async () => {
+    const app = bothMethodsApp();
+    app.use("/api/thing", createMethodFilter("GET", deny));
+
+    expect((await app.request("/api/thing", { method: "HEAD" })).status).toBe(403);
+  });
+
+  it("on a forge app, a HEAD filter never runs, because the app serves HEAD as GET", async () => {
+    const app = bothMethodsApp();
+    app.use("/api/thing", createMethodFilter("HEAD", deny));
+
+    expect((await app.request("/api/thing", { method: "HEAD" })).status).toBe(200);
+  });
+
+  it("on a bare fetch-router, a HEAD request stays HEAD, so a GET filter does not cover it", async () => {
+    const router = createRouter({ middleware: [createMethodFilter("GET", deny)] });
+    router.get("/api/thing", () => new Response("get"));
+
+    expect((await router.fetch(new Request("https://forge.test/api/thing", { method: "HEAD" }))).status).toBe(200);
   });
 
   it("keeps a listRoutePaths(POST) loop off the GET half of an ANY route", async () => {

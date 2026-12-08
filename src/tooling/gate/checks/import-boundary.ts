@@ -44,7 +44,6 @@ function checkGuardedEntry(root: string, entry: string): Finding | null {
   });
 }
 
-/** What a source's specifier reaches: the guarded paths, the guarded subpaths a self-import names, and the `imports` map and tsconfig `paths` a bare specifier goes through. */
 interface CrossingScope {
   guarded: readonly string[];
   published: Map<string, string>;
@@ -52,7 +51,6 @@ interface CrossingScope {
   aliases: TsconfigPaths;
 }
 
-/** Every guarded module a source's specifier resolves to, empty when it stays outside every guarded tree. */
 function crossingTargets(root: string, scope: CrossingScope, file: string, specifier: string): string[] {
   const module = resolveSpecifier(file, specifier);
   if (module !== null) {

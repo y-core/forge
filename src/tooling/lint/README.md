@@ -78,17 +78,17 @@ Some rules apply to one part of the tree only. To scope a rule to that part, add
 
 Forge's own `.oxlintrc.json` is a worked example of this scoping.
 
-`sql-delete-authorised` is opt-in, and forge does not turn it on for itself. To make every row removal in an app name who authorized it, enable the
+`sql-delete-authorized` is opt-in, and forge does not turn it on for itself. To make every row removal in an app name who authorized it, enable the
 rule over the app's runtime source. Then annotate each `DELETE` on the line before its `sql` fragment:
 
 ```jsonc
-{ "overrides": [{ "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorised": "error" } }] }
+{ "overrides": [{ "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorized": "error" } }] }
 ```
 
 ```ts
 import { sql } from "@y-core/forge/storage/db";
 
-// row-removal-authorised-by: session expiry, which the privacy notice states
+// row-removal-authorized-by: session expiry, which the privacy notice states
 await db.execute(sql`DELETE FROM sessions WHERE expires_at < ${now}`);
 ```
 
@@ -126,7 +126,7 @@ feature that replaces the pattern, and what a human confirms before taking the r
 import { getModernCssRule } from "@y-core/forge/tooling/lint";
 
 const rule = getModernCssRule("forge-ui-platform-aspect-ratio");
-rule.tier; // "A" — textual detection; "B" and "C" need rendered behaviour
+rule.tier; // "A" — textual detection; "B" and "C" need rendered behavior
 rule.severity; // "fail" blocks the gate, "warn" survives a passing step
 rule.replacement; // "aspect-ratio"
 rule.verify; // what to confirm by hand before taking it

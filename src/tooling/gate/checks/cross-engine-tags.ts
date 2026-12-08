@@ -27,7 +27,9 @@ const ENGINE_READS: readonly (readonly [read: string, pattern: RegExp])[] = [
   ["media query", /\bmatchMedia\b/],
 ];
 
-const UNIT_CALL = /^test(?:\.describe(?:\.(?:serial|parallel))?)?\s*\(/;
+// A modifier keeps the block a block; the title lookahead tells a `test.skip(…)` block from a file-level skip.
+const UNIT_CALL = /^test(?:\.describe)?(?:\.(?:serial|parallel|only|skip|fixme|fail))*\s*\((?=\s*["'`])/;
+const HOOK_CALL = /^test\.(?:beforeEach|beforeAll|afterEach|afterAll)\s*\(/;
 const LOOP_HEAD = /^for\s*\(/;
 const TAG_ARGUMENT = /^\s*,\s*(\{ tag: "@cross-engine" \})\s*,/;
 const DECLARATION = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?|const|let)\s+([A-Za-z_$][\w$]*)/;
@@ -177,11 +179,17 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
   const readers = readersIn(code, imported);
   if (units === null || readers === null) return [createFailure("the spec cannot be lexed, so none of its blocks is judged", { file })];
 
+  // A top-level hook runs inside every block of the file, so what it reads, each block reads.
+  const starts = statementStarts(code, 0, code.length, 0) ?? [];
+  const hooked = starts
+    .map((start, k) => code.slice(start, starts[k + 1] ?? code.length))
+    .filter((text) => HOOK_CALL.test(text))
+    .flatMap((text) => [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader))].map((name) => `${name} (in a hook)`));
   const untagged = units
     .filter((unit) => unit.tag === null)
     .flatMap((unit) => {
       const text = code.slice(unit.start, unit.end);
-      const names = [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader))];
+      const names = [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader)), ...hooked];
       if (names.length === 0) return [];
       return [
         createFailure("an untagged top-level block reads what the engine computes", {

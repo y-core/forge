@@ -27,6 +27,14 @@ describe("parseArgs()", () => {
       expect(flags.bar).toBe(true);
       expect(flags.baz).toBe(false);
     });
+
+    it("reads no and off as false and yes and on as true, and refuses any other inline value rather than reading it as true", () => {
+      const yes = { yes: { type: "boolean" as const } };
+      const read = (value: string) => parseArgs([`--yes=${value}`], yes).flags.yes;
+      expect(["no", "off", "false", "0", "NO"].map(read)).toEqual([false, false, false, false, false]);
+      expect(["yes", "on", "true", "1"].map(read)).toEqual([true, true, true, true]);
+      expect(() => read("nope")).toThrow('Flag --yes takes true, 1, yes or on, or false, 0, no or off — not "nope".');
+    });
   });
 
   describe("string flags", () => {
@@ -100,7 +108,7 @@ describe("parseArgs()", () => {
   });
 
   describe("errors", () => {
-    it("throws unknown-flag for unrecognised --flag", () => {
+    it("throws unknown-flag for unrecognized --flag", () => {
       try {
         parseArgs(["--unknown"], {});
       } catch (e) {
@@ -108,7 +116,7 @@ describe("parseArgs()", () => {
       }
     });
 
-    it("throws unknown-flag for unrecognised -x short", () => {
+    it("throws unknown-flag for unrecognized -x short", () => {
       try {
         parseArgs(["-z"], {});
       } catch (e) {

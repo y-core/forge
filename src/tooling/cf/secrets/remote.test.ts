@@ -37,7 +37,6 @@ const STAGING: SecretsTarget = {
 };
 const TOP: SecretsTarget = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
 
-/** One request as the fake Cloudflare saw it: the JSON body parsed, a multipart body as its parts. */
 interface Sent {
   method: string;
   url: string;
@@ -64,7 +63,6 @@ async function readBody(body: RequestInit["body"]): Promise<unknown> {
   return typeof body === "string" ? JSON.parse(body) : body;
 }
 
-/** A Cloudflare stand-in recording each request, answering through `answer`. */
 function fakeCloudflare(answer: Answer = (method) => (method === "GET" ? success([]) : success())): {
   fetch: typeof globalThis.fetch;
   sent: Sent[];
@@ -81,7 +79,6 @@ function fakeCloudflare(answer: Answer = (method) => (method === "GET" ? success
 
 const clientFor = (fetch: typeof globalThis.fetch) => createCfClient({ apiToken: "tok" }, fetch);
 
-/** Answers each request in turn from `replies`, so a test pins the order Cloudflare is asked in. */
 function inTurn(...replies: Response[]): Answer {
   let next = 0;
   return () => replies[next++] ?? failure(0, 500, "no reply scripted");

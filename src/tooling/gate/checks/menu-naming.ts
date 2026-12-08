@@ -10,21 +10,18 @@ const SCANNED = (name: string): boolean => (name.endsWith(".ts") || name.endsWit
 
 // Stopping at `children` is what keeps a nested popup's id from being read as its parent's, and the
 // window bounds a file whose element never closes inside it.
-/** The props text of the component occurrence starting at `from`: up to `children` or the tag's end. */
 function propsOf(source: string, from: number): string {
   const window = source.slice(from, from + 400);
   const end = window.search(/\bchildren\b|>/);
   return end === -1 ? window : window.slice(0, end);
 }
 
-/** The literal value of `name` in a props region, in either the JSX or the call spelling, or `null`. */
 function literalProp(props: string, name: string): string | null {
   return new RegExp(`\\b${name}[=:]\\s*\\{?\\s*['"]([\\w-]+)['"]`).exec(props)?.[1] ?? null;
 }
 
 // The lookbehind keeps a closing JSX tag out: `</Menu.Trigger>` has no props, and reading its empty
 // region as an unreadable target would leave every file using JSX unjudged.
-/** Every element named `component` in `source`, as its own props region. */
 function occurrences(source: string, component: RegExp): string[] {
   return [...source.matchAll(component)].map((match) => propsOf(source, (match.index ?? 0) + match[0].length));
 }

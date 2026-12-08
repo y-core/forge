@@ -15,18 +15,24 @@ import type { LogViewerOptions } from "./types";
 
 const LevelParamSchema = v.picklist(LOG_LEVELS);
 
-/** Narrows the untrusted `?level=` query parameter to a known level, dropping an unrecognised value. @internal */
 function parseLevelParam(raw: string | null): LogLevel | undefined {
   if (raw === null) return undefined;
   const parsed = v.safeParse(LevelParamSchema, raw);
   return parsed.success ? parsed.output : undefined;
 }
 
-/** Evaluates `access`, then renders the log page or the HTMX fragment the request asks for. @public */
+/** Evaluates `access`, then renders the log page or the HTMX fragment the request asks for, never cacheable. @public */
 export async function loadLogViewer<Bindings = Record<string, unknown>>(
   c: AppContext<Bindings>,
   options: LogViewerOptions<Bindings>,
 ): Promise<Response> {
+  // Log rows must not come back off the back button, nor out of a shared cache, once the admin signs out.
+  const res = await answerLogViewer(c, options);
+  res.headers.set("cache-control", "no-store");
+  return res;
+}
+
+async function answerLogViewer<Bindings>(c: AppContext<Bindings>, options: LogViewerOptions<Bindings>): Promise<Response> {
   if (options.access !== "allow-unauthenticated" && !(await options.access(c))) {
     return new Response("Forbidden", { status: 403 });
   }
@@ -78,7 +84,6 @@ export async function loadLogViewer<Bindings = Record<string, unknown>>(
   });
 }
 
-/** Renders the `<tbody>` HTMX partial from loader data. @internal */
 async function renderLogFragment(data: LogViewerLoaderData): Promise<Response> {
   const body = await renderToString(
     <LogTableBody
@@ -94,13 +99,11 @@ async function renderLogFragment(data: LogViewerLoaderData): Promise<Response> {
   return createFragmentResponse(body);
 }
 
-/** Renders the next page of rows plus the load-more row carrying the new cursor out of band. @internal */
 async function renderLogAppendFragment(data: LogViewerLoaderData): Promise<Response> {
   const body = await renderToString(<LogAppendFragment data={data} />);
   return createFragmentResponse(body);
 }
 
-/** Renders the expanded detail `<tr>` HTMX partial for one stored record. @internal */
 async function renderLogDetailFragment(record: LogRecord | null, rowKey: string): Promise<Response> {
   const body = await renderToString(<LogDetailRow record={record} rowKey={rowKey} />);
   return createFragmentResponse(body);

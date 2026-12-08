@@ -69,7 +69,8 @@ This covers a single `put` only. R2's multipart upload accepts no checksum for a
 
 **A stored active type is neutralized on the way out too.** `serveObject` serves any object whose stored `Content-Type` is active as
 `Content-Disposition: attachment` under `Content-Security-Policy: sandbox`, unless you passed a `contentDisposition` of your own — so an app that
-deliberately stored `image/svg+xml` still cannot have it rendered as a document on its own origin by a direct navigation. The rest of that posture,
+deliberately stored `image/svg+xml` still cannot have it rendered as a document on its own origin by a direct navigation. A stored JavaScript
+type is sent as `application/octet-stream`, so no `<script src>` on the origin can run an upload. The rest of that posture,
 and the statuses and headers `serveObject` produces, are [`STORAGE_BINDINGS.md`][sb-3b] §3b's.
 
 The free `serveObject(backend, request, key, options?)` is the same machinery without the `Result` wrapper — a bare `Response`:

@@ -3,6 +3,7 @@ export {
   AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS,
   AUTH_ACCESS_TOKEN_USE_INTERVAL_MS,
   AUTH_EMAIL_CHANGE_COOLDOWN_MS,
+  AUTH_FACTOR_GUESS_CEILING,
   AUTH_FRESH_STEP_UP_MS,
   AUTH_IDENTIFYING_FACTORS,
   AUTH_PASSKEY_ASSERTION_ID_MAX,
@@ -21,10 +22,12 @@ export {
   AUTH_SECURITY_EVENT_TTL_MS,
   AUTH_OTP_COOLDOWN_MS,
   AUTH_OTP_DIGITS,
+  AUTH_OTP_GUESS_CEILING,
   AUTH_OTP_GUESS_WINDOW_MS,
   AUTH_OTP_MAX_ATTEMPTS,
   AUTH_OTP_MAX_PENDING,
   AUTH_OTP_TTL_MS,
+  AUTH_OTP_UNLOCK_TTL_MS,
   AUTH_SESSION_IDLE_MS,
   AUTH_SESSION_MAX_MS,
   AUTH_STAND_IN_TTL_MS,
@@ -32,6 +35,7 @@ export {
   AUTH_SUPPORTED_ALGORITHMS,
   AUTH_TOTP_LOCKOUT_MS,
   AUTH_UNVERIFIED_USER_TTL_MS,
+  AUTH_USER_TOMBSTONE_TTL_MS,
 } from "./config";
 export type { AdminUserService, AdminUserServiceOptions } from "./admin/types";
 export { isLastAdminRefusal } from "./admin/service";
@@ -78,9 +82,9 @@ export type { PasskeyFactorOptions, PasskeyFactorSubject, PasskeyPrfSalts } from
 export { createPasskeyFactor } from "./factors/passkey";
 export type { RecoveryCodeFactorOptions, RecoveryCodeFactorService } from "./factors/types";
 export { createRecoveryCodeFactor } from "./factors/recovery-code";
-export type { TotpAppEnrolment, TotpAppFactorOptions, TotpAppFactorService, TotpReplaceableFactorService } from "./factors/types";
+export type { TotpAppEnrollment, TotpAppFactorOptions, TotpAppFactorService, TotpReplaceableFactorService } from "./factors/types";
 export { createTotpAppFactor } from "./factors/totp-app";
-export type { AuthDecoyStores, AuthDeferral, AuthFlowChallenge, AuthIssueOutcome } from "./flows/types";
+export type { AuthDeferral, AuthFlowChallenge, AuthIssueOutcome } from "./flows/types";
 export type {
   AuthEmailChangeConfirm,
   AuthEmailChangeFlow,
@@ -91,6 +95,8 @@ export type {
   AuthEmailChangeStage,
 } from "./flows/types";
 export { createEmailChangeFlow } from "./flows/email-change";
+export type { AuthOtpUnlockFlow, AuthOtpUnlockOptions, AuthOtpUnlockReason } from "./flows/types";
+export { createOtpUnlockFlow } from "./flows/otp-unlock";
 export type { AuthSecurityNotices, AuthSecurityNoticesOptions } from "./flows/types";
 export { createSecurityNotices } from "./flows/security-notices";
 export type { AuthSignin, AuthSigninFlow, AuthSigninNotice, AuthSigninOptions, AuthSigninReason } from "./flows/types";
@@ -176,11 +182,16 @@ export type {
   AuthFactorInput,
   AuthFactorKind,
   AuthFactorRemoval,
+  AuthGuessBudget,
+  AuthGuessSpent,
   AuthIdentityLink,
   AuthIdentityLinkInput,
   AuthMessage,
   AuthNotifiedEventType,
   AuthNotifier,
+  AuthOtpGuessBudget,
+  AuthOtpGuessSpent,
+  AuthOtpIssue,
   AuthSecurityEvent,
   AuthSecurityEventStore,
   AuthSecurityEventType,

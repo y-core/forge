@@ -25,7 +25,6 @@ export function incomingBookmark(request: Request, carrier: NonNullable<D1Sessio
   return value !== null && BOOKMARK.test(value) ? value : null;
 }
 
-/** A session resumed from the client's bookmark, and whether every query sent through it failed — the sign D1 refused that bookmark. */
 function watched(session: D1DatabaseSession): { session: D1DatabaseSession; refused: () => boolean } {
   let answered = false;
   let failed = false;

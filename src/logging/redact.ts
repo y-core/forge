@@ -2,7 +2,7 @@ import { cloneLogValue } from "./log-clone";
 import { logKeySegments, normalizeLogKey } from "./log-key";
 import type { LogKeyMatcher, LogKeyVerdict, LogRedactionOptions, LogRedactionPolicy } from "./types";
 
-/** The stems that carry a `BOUNDARIES.md` §4a field class; an application's own field names are its `also`. */
+// The stems that carry a `BOUNDARIES.md` §4a field class.
 const BUILT_IN_STEMS: readonly string[] = [
   "email",
   "displayname",
@@ -70,7 +70,6 @@ function bySegment(raw: string, normalized: string): boolean {
 
 // Normalized before the empty test, not after: `"-"` and `"_"` normalize to nothing, and an empty
 // alternative matches every key — silently disabling the pass from `allow`.
-/** The stems that can match something, each classified for the segment or the substring pass. */
 function usableStems(stems: readonly string[]): Stem[] {
   return stems
     .map((raw) => ({ raw, normalized: normalizeLogKey(raw) }))
@@ -78,7 +77,6 @@ function usableStems(stems: readonly string[]): Stem[] {
     .map(({ raw, normalized }) => ({ normalized, bySegment: bySegment(raw, normalized) }));
 }
 
-/** Escaped, so a consumer's `a.b` must not match `axb`. */
 function alternation(stems: readonly string[]): RegExp | null {
   if (stems.length === 0) return null;
   return new RegExp(stems.map((stem) => stem.replace(ESCAPE, "\\$&")).join("|"));
@@ -109,7 +107,6 @@ export function defineLogRedaction(options?: LogRedactionOptions): LogRedactionP
 /** The policy applied when `redact` is omitted: `"mask"`, the built-in stems, nothing allowed back. @public */
 export const DEFAULT_LOG_REDACTION: LogRedactionPolicy = defineLogRedaction();
 
-/** `allow` is consulted first, so it wins over both the built-in set and a consumer's own `also`. */
 function verdict(key: string, policy: LogRedactionPolicy): LogKeyVerdict {
   const normalized = normalizeLogKey(key);
   const segments = logKeySegments(key);

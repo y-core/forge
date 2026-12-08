@@ -9,3 +9,6 @@ export const TABLIST_SELECTOR = "[role='tablist']";
 
 /** Marks a tab set whose controller has mounted, retiring the `:target` fallback. @public */
 export const TABS_MOUNTED_ATTR = "data-tabs-mounted";
+
+/** Attribute carrying whether a tab set selects a tab on focus (`automatic`) or on activation (`manual`). @internal */
+export const TABS_ACTIVATION_ATTR = "data-activation";

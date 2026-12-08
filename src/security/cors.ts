@@ -7,7 +7,6 @@ import type { CorsOptions } from "./types";
 /** The RFC 9110 token grammar a header name matches. @internal */
 export const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-/** Compiles origin patterns once into an exact-match set plus the wildcard patterns' regexes. */
 function compileOriginMatcher(patterns: readonly string[]): (origin: string) => boolean {
   const exact = new Set<string>();
   const regexes: RegExp[] = [];

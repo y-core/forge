@@ -1,14 +1,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { parseArgs } from "../cli/parse";
 import type { CliContext } from "../cli/types";
 import { worktreeHash, worktreeHead } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
 import { PLAIN } from "../term/color";
-import { browserRequired, COMPAT_SERVER, PRIMARY_SERVER } from "./builders";
+import { browserRequired, COMPAT_SERVER, createStraySecretFilesStep, PRIMARY_SERVER } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import { createGateCommand } from "./command";
 import { checkResult, createFailure } from "./finding";
@@ -85,7 +85,6 @@ function ladder(statics: readonly Step[], runtime: readonly Step[] = []): StepTi
   return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], scheduled: [createTierRef("runtime")] };
 }
 
-/** Runs the gate over `table`, capturing `console.log` and the exit code the runner asked for. */
 async function run(
   table: readonly Step[] | StepTiers,
   flags: Record<string, unknown> = {},
@@ -145,7 +144,7 @@ describe("createGateCommand() — resolving the tier", () => {
   const trivial: Step = { label: "alpha", run: () => checkResult([], "") };
   const flags = createGateCommand({ cwd: "/nowhere", tiers: { static: [trivial] } }).flags;
 
-  it("refuses an unrecognised --tier, the retired `deploy` included, naming the four it knows and running nothing", async () => {
+  it("refuses an unrecognized --tier, the retired `deploy` included, naming the four it knows and running nothing", async () => {
     const called: string[] = [];
     const recording: Step = { label: "alpha", run: () => (called.push("alpha"), checkResult([], "")) };
     const { logs, code } = await run([recording], { tier: "deploy" });
@@ -555,6 +554,15 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     withdrawReceipt(root);
     await run(steps, {}, { cwd: root, receipt: false });
     expect(readReceipt(root)).toBeUndefined();
+  });
+
+  it("runs a table other than the gate's under --reuse, never answering from the gate's receipt", async () => {
+    const { root, calls, steps } = await recorded();
+    const { logs, code } = await run(steps, { reuse: true }, { cwd: root, receipt: false });
+
+    expect(calls).toEqual(["alpha", "beta"]);
+    expect(code).toBeUndefined();
+    expect(logs[0]).toBe("○ this step table keeps no receipt — no receipt to reuse; running the gate");
   });
 
   it("answers --reuse on the same tree without calling a step, naming the hash", async () => {
@@ -1478,6 +1486,24 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
   });
 });
 
+describe("createGateCommand() — --reuse over the gitignored files a secrets row reads", () => {
+  it("runs the gate again once a stray `.dev.vars` appears, which leaves the tree hash unchanged", async () => {
+    const root = worktreeRoot({ ".gitignore": ".dev.vars\n.forge/\n", "wrangler.jsonc": '{ "name": "app" }\n' });
+    const table = (): readonly Step[] => [createStraySecretFilesStep({ root })];
+    const first = await run(table(), {}, { cwd: root });
+    const tree = worktreeHash(root);
+    writeFileSync(join(root, ".dev.vars"), "API_TOKEN=x\n");
+    const second = await run(table(), { reuse: true }, { cwd: root });
+
+    expect([first.code, worktreeHash(root) === tree, second.logs[0], second.code]).toEqual([
+      undefined,
+      true,
+      `○ no passing run of tree ${tree ?? ""} on record at runtime or above; running the gate`,
+      1,
+    ]);
+  });
+});
+
 describe("createGateCommand() — a spawned step's temp dir", () => {
   const saved = process.env.TMPDIR;
   let systemTmp = "";
@@ -1569,6 +1595,26 @@ describe("createGateCommand() — a spawned step's temp dir", () => {
     expect(code).toBe(1);
     expect(reported.startsWith(join(systemTmp, "forge-gate-logs"))).toBe(true);
     expect(readFileSync(reported, "utf-8")).toBe("the whole story\n");
+  });
+
+  it("keeps the log owner-only and refuses to follow a symlink planted at its path", async () => {
+    const root = fixtureRoot();
+    const broken: Step = { label: "test:broken", tail: 5, cmd: ["sh", "-c", "echo secret output; exit 3"] };
+    const first =
+      (await run([broken], {}, { cwd: root })).logs.find((line) => line.startsWith("    full log at "))?.slice("    full log at ".length) ?? "";
+    expect([
+      statSync(first).mode & 0o777,
+      statSync(dirname(first)).mode & 0o777,
+      statSync(join(systemTmp, "forge-gate-logs")).mode & 0o777,
+    ]).toEqual([0o600, 0o700, 0o700]);
+
+    const target = join(root, "planted.txt");
+    writeFileSync(target, "untouched\n");
+    rmSync(first);
+    symlinkSync(target, first);
+    const { logs } = await run([broken], {}, { cwd: root });
+
+    expect([readFileSync(target, "utf-8"), logs.some((line) => line.startsWith("    full log at "))]).toEqual(["untouched\n", false]);
   });
 
   it("overwrites one log per repository and step, however often the step fails", async () => {

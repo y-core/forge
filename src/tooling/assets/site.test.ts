@@ -40,7 +40,7 @@ describe("buildSite", () => {
     );
   });
 
-  it("writes a sitemap carrying the served pages and neither an excluded nor a parameterised path", () => {
+  it("writes a sitemap carrying the served pages and neither an excluded nor a parameterized path", () => {
     buildSite(config());
     expect(readFileSync(join(outDir, "public", "sitemap.xml"), "utf-8")).toBe(
       '<?xml version="1.0" encoding="UTF-8"?>\n' +

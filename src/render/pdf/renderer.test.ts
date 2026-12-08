@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { PageBreak } from "./components";
+import { PageBreak, Stack, Text } from "./components";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Field, Heading, Note, OptionGroup, SignatureRow, TickList } from "./form";
 import { Image } from "./graphics";
 import { createPdfImage } from "./image";
 import { jpegBytes } from "./image.fixture";
 import { DEFAULT_PDF_LANG, DEFAULT_PDF_MAX_PAGES } from "./limits";
+import { Link } from "./link";
 import { createPdfRenderer } from "./renderer";
 import type { PdfArtwork, PdfDocument, PdfElement, PdfEmbeddedFont } from "./types";
 
@@ -105,7 +106,7 @@ describe("a document using the whole component set renders as one file", () => {
 
   const POPULATED: PdfDocument = {
     title: "Declaration of interest",
-    subtitle: "Financial Intelligence Centre Act, section 21",
+    subtitle: "Financial Intelligence Center Act, section 21",
     intro:
       "Complete every section in black ink. Where a question does not apply, rule the answer line through rather than leaving it blank, and initial the correction.",
     letterhead: {
@@ -168,6 +169,41 @@ describe("a document using the whole component set renders as one file", () => {
     for (const run of ["Meridian Attorneys", "Du Toit", "Cape Town", "PART C - SIGNATURE", "Commissioner of Oaths"]) {
       expect(drawn).toContain(`(${run}) Tj`);
     }
+  });
+});
+
+// A link target taken from user data is the route that reaches the writer with an arbitrary address,
+// so an address WinAnsi cannot carry has to answer as a result, never as a thrown 500.
+describe("a link address outside WinAnsi", () => {
+  const linking = (uri: string): PdfDocument => ({
+    title: "Declaration",
+    content: [Stack({ children: [Link({ to: { uri }, children: [Text({ children: "Terms" })] })] })],
+  });
+
+  test("renders past ASCII as UTF-8 percent-escapes rather than throwing", async () => {
+    const rendered = await createPdfRenderer({ compress: false }).render(linking("https://example.com/中"));
+    expect(rendered.ok).toBe(true);
+    if (!rendered.ok) return;
+    expect(decoder.decode(rendered.data)).toContain("/URI (https://example.com/%E4%B8%AD)");
+  });
+
+  test("answers a control character as a link refusal rather than throwing", async () => {
+    const rendered = await createPdfRenderer({ compress: false }).render(linking("https://example.com/\u0007"));
+    expect(rendered.ok).toBe(false);
+    if (rendered.ok) return;
+    expect(rendered.error.kind).toBe("link");
+  });
+});
+
+describe("a document language WinAnsi cannot carry", () => {
+  test("answers as a tagged refusal rather than throwing", async () => {
+    const rendered = await createPdfRenderer({ tagged: true, lang: "中" }).render(documentOf(0));
+    expect(rendered.ok).toBe(false);
+    if (rendered.ok) return;
+    expect(rendered.error).toEqual({
+      kind: "tagged",
+      message: "lang carries U+4E2D, which a document language cannot hold — set a BCP 47 tag such as en-ZA",
+    });
   });
 });
 

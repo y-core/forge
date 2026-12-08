@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseDialect } from "./dialect.fixture";
-import { defineMarkdownSyntax, parseMarkdown, renderMarkdownHtml } from "./mod";
-import type { InlineAcceptContext, MarkdownExtensionBlock, MarkdownExtensionInline, InlineConstruct, MarkdownNode } from "./mod";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
-import { MAX_CONSTRUCT_LENGTH } from "./syntax";
+import { defineMarkdownSyntax, MAX_CONSTRUCT_LENGTH } from "./syntax";
 import { shapeOf } from "./tree.fixture";
+import type { InlineAcceptContext, MarkdownExtensionBlock, MarkdownExtensionInline, InlineConstruct, MarkdownNode } from "./types";
 import { walkTree } from "./walk";
 
 const AT = 0x40;

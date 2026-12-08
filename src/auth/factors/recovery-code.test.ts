@@ -3,11 +3,11 @@ import { describe, expect, it } from "bun:test";
 import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
-import { AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS } from "../config";
+import { AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import { AuthStoreError } from "../errors";
 import type { AuthFactor, AuthFactorInput, FactorStore, RecoveryCodeStore } from "../types";
-import { fakeFactorCaller } from "./factors.fixture";
-import { createRecoveryCodeFactor, normaliseRecoveryCode } from "./recovery-code";
+import { fakeFactorCaller, memoryChallengeStore } from "./factors.fixture";
+import { createRecoveryCodeFactor, normalizeRecoveryCode } from "./recovery-code";
 
 const USER_ID = generateUuidv7();
 const AT = 1_700_000_000_000;
@@ -22,13 +22,13 @@ interface CodeRow {
 interface World {
   factors: FactorStore;
   codes: RecoveryCodeStore;
+  challenges: ReturnType<typeof memoryChallengeStore>;
   rows: AuthFactor[];
   codeRows: CodeRow[];
   stagedHashes: Uint8Array[];
   origins: [string, Uint8Array | null][];
 }
 
-/** In-memory stores that decide as the SQL adapters do: attempts spent by `countAttempt`, cleared by `commit` and `consume`. */
 function world(): World {
   const rows: AuthFactor[] = [];
   const origins: [string, Uint8Array | null][] = [];
@@ -45,7 +45,7 @@ function world(): World {
     find: async (_userId, kind) => ok(find(kind)),
     listConfirmedKinds: async (_userId, kinds) =>
       ok(rows.filter((row) => kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)),
-    enrol: async (input: AuthFactorInput, at) => {
+    enroll: async (input: AuthFactorInput, at) => {
       const row: AuthFactor = {
         id: generateUuidv7(),
         userId: input.userId,
@@ -53,6 +53,8 @@ function world(): World {
         secret: input.secret ?? null,
         lastCounter: null,
         failedAttempts: 0,
+        failedTotal: 0,
+        lockedAt: null,
         lastVerifiedAt: null,
         confirmedAt: input.confirmedAt ?? null,
         createdAt: at,
@@ -62,13 +64,13 @@ function world(): World {
       return ok(row);
     },
     confirm: async () => ok(true),
-    countAttempt: async (_userId, kind, maxAttempts, at, lockoutMs) => {
+    countAttempt: async (_userId, kind, at, { maxAttempts, lockoutMs }) => {
       const row = find(kind);
-      if (!row) return ok(null);
-      if (row.failedAttempts >= maxAttempts && row.updatedAt > at - lockoutMs) return ok(null);
+      if (!row) return ok({ factor: null, lockStarted: false });
+      if (row.failedAttempts >= maxAttempts && row.updatedAt > at - lockoutMs) return ok({ factor: null, lockStarted: false });
       const failedAttempts = row.failedAttempts >= maxAttempts ? 1 : row.failedAttempts + 1;
       update(row.id, { failedAttempts, updatedAt: at });
-      return ok({ ...row, failedAttempts, updatedAt: at });
+      return ok({ factor: { ...row, failedAttempts, updatedAt: at }, lockStarted: false });
     },
     recordVerification: async () => ok(true),
     replaceSecret: async () => ok(true),
@@ -96,30 +98,30 @@ function world(): World {
       update(factorId, { confirmedAt: factor?.confirmedAt ?? at, failedAttempts: 0, updatedAt: at });
       return ok(true);
     },
-    consume: async (_userId, factorId, hash, at, origin) => {
+    consume: async (_userId, factorId, hash, at, _guessFloor, origin) => {
       origins.push(["consume", origin.keep]);
       const row = codeRows.find((held) => !held.staged && held.usedAt === null && held.hash === bytesToHex(hash));
-      if (!row) return ok(false);
+      if (!row) return ok({ consumed: false, guesses: null });
       row.usedAt = at;
       update(factorId, { failedAttempts: 0 });
-      return ok(true);
+      return ok({ consumed: true, guesses: null });
     },
     remaining: async () => ok(codeRows.filter((row) => !row.staged && row.usedAt === null).length),
   };
 
-  return { factors, codes, rows, codeRows, stagedHashes, origins };
+  return { factors, codes, challenges: memoryChallengeStore(), rows, codeRows, stagedHashes, origins };
 }
 
 async function issued(held: World, at = AT): Promise<string[]> {
-  const begun = await createRecoveryCodeFactor(held).beginEnrolment(USER_ID, at);
-  if (!begun.ok) throw new Error(`beginEnrolment refused: ${begun.error}`);
+  const begun = await createRecoveryCodeFactor(held).beginEnrollment(USER_ID, at, fakeFactorCaller());
+  if (!begun.ok) throw new Error(`beginEnrollment refused: ${begun.error}`);
   return (begun.data.options as { codes: string[] }).codes;
 }
 
 async function confirmedCodes(held: World): Promise<string[]> {
   const codes = await issued(held);
-  const confirmed = await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, codes[0] as string, AT, fakeFactorCaller());
-  if (!confirmed.ok) throw new Error(`completeEnrolment refused: ${confirmed.error}`);
+  const confirmed = await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, codes[0] as string, AT, fakeFactorCaller());
+  if (!confirmed.ok) throw new Error(`completeEnrollment refused: ${confirmed.error}`);
   return codes;
 }
 
@@ -129,12 +131,59 @@ describe("createRecoveryCodeFactor — the session a code change names", () => {
     const held = world();
     const codes = await issued(held);
     const factor = createRecoveryCodeFactor(held);
-    await factor.completeEnrolment(USER_ID, codes[0] as string, AT, fakeFactorCaller("browser-a", keep));
+    await factor.completeEnrollment(USER_ID, codes[0] as string, AT, fakeFactorCaller("browser-a", keep));
     await factor.verifyChallenge(USER_ID, codes[1] as string, AT + 1, fakeFactorCaller("browser-a", keep));
     expect(held.origins).toEqual([
       ["commit", keep],
       ["consume", keep],
     ]);
+  });
+});
+
+describe("createRecoveryCodeFactor — the guess budget it spends under", () => {
+  it("spends a step-up's guesses under its window alone, with no ceiling, from the acting session, and never a confirmation's", async () => {
+    const keep = new Uint8Array(32).fill(5);
+    const held = world();
+    const codes = await issued(held);
+    const spends: unknown[] = [];
+    const count = held.factors.countAttempt;
+    held.factors.countAttempt = (...args) => {
+      spends.push(args.slice(1));
+      return count(...args);
+    };
+    const factor = createRecoveryCodeFactor({ ...held, maxAttempts: 3, lockoutMs: 120_000 });
+    await factor.completeEnrollment(USER_ID, codes[0] as string, AT, fakeFactorCaller("browser-a", keep));
+    await factor.verifyChallenge(USER_ID, codes[1] as string, AT + 1, fakeFactorCaller("browser-a", null));
+    const budget = { maxAttempts: 3, lockoutMs: 120_000, ceiling: null };
+    expect(spends).toEqual([["recovery-code", AT + 1, budget, { keep: null }]]);
+  });
+});
+
+describe("createRecoveryCodeFactor — the authenticator-app guesses a spent code clears", () => {
+  async function spentWith(guesses: number | null) {
+    const held = world();
+    const codes = await confirmedCodes(held);
+    const floors: number[] = [];
+    const consume = held.codes.consume;
+    held.codes.consume = async (userId, factorId, hash, at, guessFloor, origin) => {
+      floors.push(guessFloor);
+      const consumed = await consume(userId, factorId, hash, at, guessFloor, origin);
+      return consumed.ok ? ok({ ...consumed.data, guesses }) : consumed;
+    };
+    const verified = await createRecoveryCodeFactor(held).verifyChallenge(USER_ID, codes[1] as string, AT + 1, fakeFactorCaller());
+    return { verified, floors };
+  }
+
+  it("spends a code under the authenticator app's default maxAttempts as the floor, and answers the count the store recorded as that factor's", async () => {
+    expect(await spentWith(6)).toEqual({
+      verified: { ok: true, data: { kind: "recovery-code", userId: USER_ID, verifiedAt: AT + 1, guessed: { factorKind: "totp-app", guesses: 6 } } },
+      floors: [AUTH_TOTP_MAX_ATTEMPTS],
+    });
+  });
+
+  it("answers no count, and no key for one, where the store recorded none", async () => {
+    const { verified } = await spentWith(null);
+    expect(verified.ok && "guessed" in verified.data).toBe(false);
   });
 });
 
@@ -175,18 +224,18 @@ describe("createRecoveryCodeFactor — confirming a set", () => {
     const held = world();
     const codes = await issued(held);
     held.codes.commit = async () => ok(false);
-    expect(await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, codes[0] as string, AT, fakeFactorCaller())).toEqual({
+    expect(await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, codes[0] as string, AT, fakeFactorCaller())).toEqual({
       ok: false,
-      error: "unrecognised",
+      error: "unrecognized",
     });
   });
 
   it("refuses a code that is not in the staged set", async () => {
     const held = world();
     await issued(held);
-    expect(await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller())).toEqual({
+    expect(await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller())).toEqual({
       ok: false,
-      error: "unrecognised",
+      error: "unrecognized",
     });
   });
 
@@ -204,10 +253,10 @@ describe("createRecoveryCodeFactor — confirming a set", () => {
     const held = world();
     const live = await confirmedCodes(held);
     const fresh = await issued(held, AT + 1);
-    await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, fresh[0] as string, AT + 2, fakeFactorCaller());
+    await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, fresh[0] as string, AT + 2, fakeFactorCaller());
     expect(await createRecoveryCodeFactor(held).verifyChallenge(USER_ID, live[1] as string, AT + 3, fakeFactorCaller())).toEqual({
       ok: false,
-      error: "unrecognised",
+      error: "unrecognized",
     });
   });
 });
@@ -218,7 +267,7 @@ describe("createRecoveryCodeFactor — stepping up with a code", () => {
     const codes = await confirmedCodes(held);
     const factor = createRecoveryCodeFactor(held);
     expect((await factor.verifyChallenge(USER_ID, codes[2] as string, AT + 1, fakeFactorCaller())).ok).toBe(true);
-    expect(await factor.verifyChallenge(USER_ID, codes[2] as string, AT + 2, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognised" });
+    expect(await factor.verifyChallenge(USER_ID, codes[2] as string, AT + 2, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("accepts a code typed in lower case with spaces for separators", async () => {
@@ -316,7 +365,7 @@ describe("createRecoveryCodeFactor — stepping up with a code", () => {
       if (broken === "consume") held.codes.consume = outage;
       else if (broken === "countAttempt") held.factors.countAttempt = outage;
       else {
-        held.factors.countAttempt = () => Promise.resolve(ok(null));
+        held.factors.countAttempt = () => Promise.resolve(ok({ factor: null, lockStarted: false }));
         held.factors.find = outage;
       }
       outcomes.push(
@@ -335,61 +384,88 @@ describe("createRecoveryCodeFactor — stepping up with a code", () => {
   });
 });
 
-describe("createRecoveryCodeFactor — enrolment edges", () => {
+describe("createRecoveryCodeFactor — enrollment edges", () => {
   it("keeps one factor row across regenerations and never answers `already-enrolled` on a confirmed one", async () => {
     const held = world();
     await confirmedCodes(held);
-    const regenerated = await createRecoveryCodeFactor(held).beginEnrolment(USER_ID, AT + 1);
+    const regenerated = await createRecoveryCodeFactor(held).beginEnrollment(USER_ID, AT + 1, fakeFactorCaller());
     expect({ ok: regenerated.ok, rows: held.rows.length, confirmedAt: held.rows[0]?.confirmedAt }).toEqual({ ok: true, rows: 1, confirmedAt: AT });
   });
 
   it("treats a row a concurrent request enrolled first as present, and still stages a set", async () => {
     const held = world();
-    held.factors.enrol = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enrol")));
-    const begun = await createRecoveryCodeFactor(held).beginEnrolment(USER_ID, AT);
+    held.factors.enroll = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enroll")));
+    const begun = await createRecoveryCodeFactor(held).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect({ ok: begun.ok, staged: held.codeRows.filter((row) => row.staged).length }).toEqual({ ok: true, staged: AUTH_RECOVERY_CODE_COUNT });
   });
 
-  it("reports a store outage on the read, the enrol or the stage as `unavailable`", async () => {
+  it("reports a store outage on the read, the enroll or the stage as `unavailable`", async () => {
     const outage = () => Promise.resolve(err(new AuthStoreError("unavailable", "recoveryCodes")));
     const outcomes = [];
-    for (const broken of ["find", "enrol", "stage"] as const) {
+    for (const broken of ["find", "enroll", "stage"] as const) {
       const held = world();
       if (broken === "stage") held.codes.stage = outage;
       else held.factors[broken] = outage;
-      outcomes.push(`${broken}: ${JSON.stringify(await createRecoveryCodeFactor(held).beginEnrolment(USER_ID, AT))}`);
+      outcomes.push(`${broken}: ${JSON.stringify(await createRecoveryCodeFactor(held).beginEnrollment(USER_ID, AT, fakeFactorCaller()))}`);
     }
     const unavailable = JSON.stringify({ ok: false, error: "unavailable" });
-    expect(outcomes).toEqual([`find: ${unavailable}`, `enrol: ${unavailable}`, `stage: ${unavailable}`]);
+    expect(outcomes).toEqual([`find: ${unavailable}`, `enroll: ${unavailable}`, `stage: ${unavailable}`]);
   });
 
   it("answers `not-enrolled` to a confirming code when nothing was ever issued", async () => {
-    expect(await createRecoveryCodeFactor(world()).completeEnrolment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller())).toEqual({
+    expect(await createRecoveryCodeFactor(world()).completeEnrollment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller())).toEqual({
       ok: false,
       error: "not-enrolled",
     });
   });
 
-  it("spends a guess on a malformed confirming code and leaves the staged set unconfirmed", async () => {
+  it("spends a guess of the issued set's own on a malformed confirming code, leaving the live budget and the staged set as they were", async () => {
     const held = world();
     await issued(held);
-    const outcome = await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, "not a code", AT, fakeFactorCaller());
-    expect({ outcome, failedAttempts: held.rows[0]?.failedAttempts, confirmedAt: held.rows[0]?.confirmedAt }).toEqual({
-      outcome: { ok: false, error: "unrecognised" },
-      failedAttempts: 1,
+    const outcome = await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, "not a code", AT, fakeFactorCaller());
+    expect({
+      outcome,
+      failedAttempts: held.rows[0]?.failedAttempts,
+      confirmedAt: held.rows[0]?.confirmedAt,
+      staged: held.codeRows.filter((row) => row.staged).length,
+      spent: [...held.challenges.held.values()].map((record) => record.challenge.split(".")[1]),
+    }).toEqual({
+      outcome: { ok: false, error: "unrecognized" },
+      failedAttempts: 0,
       confirmedAt: null,
+      staged: AUTH_RECOVERY_CODE_COUNT,
+      spent: ["1"],
     });
   });
 
-  it("holds the attempt ceiling against the confirming code too", async () => {
+  it("drops the issued set at its own limit, so even a code from it then finds nothing to confirm", async () => {
     const held = world();
     const codes = await issued(held);
     const factor = createRecoveryCodeFactor({ ...held, maxAttempts: 1 });
-    await factor.completeEnrolment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller());
     expect({
-      outcome: await factor.completeEnrolment(USER_ID, codes[0] as string, AT + 1, fakeFactorCaller()),
+      wrong: await factor.completeEnrollment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT, fakeFactorCaller()),
+      right: await factor.completeEnrollment(USER_ID, codes[0] as string, AT + 1, fakeFactorCaller()),
       confirmedAt: held.rows[0]?.confirmedAt,
-    }).toEqual({ outcome: { ok: false, error: "too-many-attempts" }, confirmedAt: null });
+      staged: held.codeRows.filter((row) => row.staged).length,
+    }).toEqual({ wrong: { ok: false, error: "too-many-attempts" }, right: { ok: false, error: "expired" }, confirmedAt: null, staged: 0 });
+  });
+
+  it("leaves the live codes usable after mistyped confirmations of a new set, however many, and drops the new set at its limit", async () => {
+    const held = world();
+    const live = await confirmedCodes(held);
+    const fresh = await issued(held, AT + 1);
+    const factor = createRecoveryCodeFactor({ ...held, maxAttempts: 3 });
+    const typos = [];
+    for (let typo = 0; typo < 3; typo++) {
+      typos.push((await factor.completeEnrollment(USER_ID, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", AT + 2 + typo, fakeFactorCaller())).ok);
+    }
+    expect({
+      typos,
+      liveBudget: held.rows[0]?.failedAttempts,
+      steppedUp: (await factor.verifyChallenge(USER_ID, live[1] as string, AT + 10, fakeFactorCaller())).ok,
+      newSet: await factor.completeEnrollment(USER_ID, fresh[0] as string, AT + 11, fakeFactorCaller()),
+      staged: held.codeRows.filter((row) => row.staged).length,
+    }).toEqual({ typos: [false, false, false], liveBudget: 0, steppedUp: true, newSet: { ok: false, error: "expired" }, staged: 0 });
   });
 
   it("reports a store outage on the staged lookup or the commit as `unavailable`, leaving the row unconfirmed", async () => {
@@ -399,7 +475,7 @@ describe("createRecoveryCodeFactor — enrolment edges", () => {
       const held = world();
       const codes = await issued(held);
       held.codes[broken] = outage;
-      const outcome = await createRecoveryCodeFactor(held).completeEnrolment(USER_ID, codes[0] as string, AT, fakeFactorCaller());
+      const outcome = await createRecoveryCodeFactor(held).completeEnrollment(USER_ID, codes[0] as string, AT, fakeFactorCaller());
       outcomes.push(`${broken}: ${JSON.stringify(outcome)} ${held.rows[0]?.confirmedAt}`);
     }
     const unavailable = JSON.stringify({ ok: false, error: "unavailable" });
@@ -407,7 +483,7 @@ describe("createRecoveryCodeFactor — enrolment edges", () => {
   });
 });
 
-describe("createRecoveryCodeFactor — the challenge and the enrolment list", () => {
+describe("createRecoveryCodeFactor — the challenge and the enrollment list", () => {
   it("issues a challenge only on a confirmed row, lasting the lockout window", async () => {
     const absent = world();
     const unconfirmed = world();
@@ -434,9 +510,9 @@ describe("createRecoveryCodeFactor — the challenge and the enrolment list", ()
 
   it("lists the one row this factor owns, and nothing when there is none", async () => {
     const held = world();
-    const before = await createRecoveryCodeFactor(held).listEnrolments(USER_ID);
+    const before = await createRecoveryCodeFactor(held).listEnrollments(USER_ID);
     await issued(held);
-    const after = await createRecoveryCodeFactor(held).listEnrolments(USER_ID);
+    const after = await createRecoveryCodeFactor(held).listEnrollments(USER_ID);
     expect({ before, after: after.ok && after.data.map((row) => row.kind) }).toEqual({ before: { ok: true, data: [] }, after: ["recovery-code"] });
   });
 });
@@ -445,10 +521,10 @@ describe("createRecoveryCodeFactor — its contract and the ranges it holds", ()
   const factory = (overrides: { maxAttempts?: number; lockoutMs?: number }) => () => createRecoveryCodeFactor({ ...world(), ...overrides });
 
   it("steps up only, answers no numeric code, and lasts TOTP's lockout window by default", () => {
-    const { kind, enrolment, capabilities, codeDigits, codePeriodSeconds, reissueAfterMs, challengeTtlMs, attemptWindowMs } = factory({})();
-    expect({ kind, enrolment, capabilities, codeDigits, codePeriodSeconds, reissueAfterMs, challengeTtlMs, attemptWindowMs }).toEqual({
+    const { kind, enrollment, capabilities, codeDigits, codePeriodSeconds, reissueAfterMs, challengeTtlMs, attemptWindowMs } = factory({})();
+    expect({ kind, enrollment, capabilities, codeDigits, codePeriodSeconds, reissueAfterMs, challengeTtlMs, attemptWindowMs }).toEqual({
       kind: "recovery-code",
-      enrolment: "explicit",
+      enrollment: "explicit",
       capabilities: { stepUp: true },
       codeDigits: null,
       codePeriodSeconds: null,
@@ -481,13 +557,13 @@ describe("createRecoveryCodeFactor — its contract and the ranges it holds", ()
   });
 });
 
-describe("normaliseRecoveryCode", () => {
+describe("normalizeRecoveryCode", () => {
   it("folds case, spaces and hyphens away", () => {
-    expect(normaliseRecoveryCode(" abcd-efgh ijkl-mnop-qrst-uvwx ")).toBe("ABCDEFGHIJKLMNOPQRSTUVWX");
+    expect(normalizeRecoveryCode(" abcd-efgh ijkl-mnop-qrst-uvwx ")).toBe("ABCDEFGHIJKLMNOPQRSTUVWX");
   });
 
   it("refuses a code of the wrong length or outside the base32 alphabet", () => {
-    expect([normaliseRecoveryCode("ABCD"), normaliseRecoveryCode("ABCD-EFGH-IJKL-MNOP-QRST-UVW1")]).toEqual([null, null]);
+    expect([normalizeRecoveryCode("ABCD"), normalizeRecoveryCode("ABCD-EFGH-IJKL-MNOP-QRST-UVW1")]).toEqual([null, null]);
   });
 
   it("holds the length at exactly 24 characters and the alphabet at RFC 4648 base32", () => {
@@ -502,6 +578,6 @@ describe("normaliseRecoveryCode", () => {
       { input: "abcd\tefgh\nijkl-mnop qrst--uvwx", expected: "ABCDEFGHIJKLMNOPQRSTUVWX" },
       { input: "2345-6723-4567-ABCD-EFGH-IJKL", expected: "234567234567ABCDEFGHIJKL" },
     ];
-    expect(cases.map(({ input }) => normaliseRecoveryCode(input))).toEqual(cases.map(({ expected }) => expected));
+    expect(cases.map(({ input }) => normalizeRecoveryCode(input))).toEqual(cases.map(({ expected }) => expected));
   });
 });

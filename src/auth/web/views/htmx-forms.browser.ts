@@ -13,7 +13,7 @@ import { AUTH_EMAIL_CHANGE_ID, EmailChangeView } from "./email-change";
 import { AUTH_PASSKEY_EDIT_ID, PasskeyEditView } from "./passkey-edit";
 import { AUTH_PASSKEY_LIST_ID, PasskeyListView } from "./passkey-list";
 import { AUTH_SIGNIN_ID, SigninView } from "./signin";
-import { AUTH_TOTP_ID, TotpEnrolView } from "./totp-enrol";
+import { AUTH_TOTP_ID, TotpEnrollView } from "./totp-enroll";
 
 declare global {
   interface Window {
@@ -73,7 +73,7 @@ const passkeyList = (chrome: Chrome, refused = false) =>
     rows: [{ credential: CREDENTIAL, csrfToken: TOKEN }],
     mandatory: refused,
     paths: PATHS.account,
-    enrolPath: PATHS.account.passkeyEnrol(),
+    enrollPath: PATHS.account.passkeyEnroll(),
     backupPrompt: false,
     error: refused ? PASSKEY_MANDATORY : undefined,
     icon: fakeAuthIcon,
@@ -84,9 +84,9 @@ const adminEdit = (chrome: Chrome, outcome: "last-admin-demote" | null = null) =
   AdminUserEditView({ user: TARGET, lastAdmin: false, self: false, outcome, paths: PATHS.admin, csrfToken: TOKEN, icon: fakeAuthIcon, ...chrome });
 
 const totp = (chrome: Chrome, refused = false) =>
-  TotpEnrolView({
+  TotpEnrollView({
     state: ENROLLED,
-    enrolPath: PATHS.account.totpEnrol(),
+    enrollPath: PATHS.account.totpEnroll(),
     removePath: PATHS.account.totpRemove(),
     csrfToken: TOKEN,
     mandatory: refused,
@@ -143,7 +143,6 @@ async function mountView(page: Page, view: unknown): Promise<void> {
   await page.evaluate(() => window.forgeHtmx.htmx.process(document.body));
 }
 
-/** Answers `method` on `path` with `respond`, handing back every request it answered. */
 async function answer(
   page: Page,
   form: Pick<AuthHtmxForm, "method" | "path">,
@@ -237,7 +236,6 @@ test.describe("auth htmx DELETE — a redirect answer", () => {
   });
 });
 
-/** Stands in for Cloudflare's `api.js`: a recording `window.turnstile` whose challenge answers only when the test says so. */
 const FAKE_TURNSTILE_SCRIPT = `
   window.authTurnstileCalls = { renders: 0, executes: 0, removes: 0, callback: null };
   window.turnstile = {
@@ -269,7 +267,6 @@ const signin = (fieldError?: string) =>
     icon: fakeAuthIcon,
   });
 
-/** What Cloudflare does when the deferred challenge passes: write the token input into the live widget under `rootId`, then call back. */
 const completeChallenge = (page: Page, token: string, rootId = AUTH_SIGNIN_ID) =>
   page.evaluate(
     ({ value, root }) => {
@@ -290,7 +287,6 @@ const challengeCounts = (page: Page) =>
   });
 
 test.describe("auth htmx form — sign-in under Turnstile", () => {
-  /** Mounts the guarded sign-in card under htmx and the scope runtime, answering every POST with `respond`; hands back each body sent. */
   async function mountGuarded(page: Page, respond: () => Promise<string>, status: number): Promise<string[]> {
     const posts: string[] = [];
     await page.route(

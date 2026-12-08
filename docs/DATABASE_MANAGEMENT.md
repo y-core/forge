@@ -74,6 +74,7 @@ Consequences a consumer acts on:
 
 Every verb takes `--target place[:database]`, defaulting to `local`. The optional `:database` names the `d1_databases` entry when the wrangler
 config declares more than one. A config declaring several databases and a run naming none is refused rather than resolved to the first entry.
+`--db <binding|database_name>` names the entry too. A run whose `--db` and `:database` name different entries is refused, and neither one wins.
 
 | Place | Which database | Where its state is | Written by |
 | --- | --- | --- | --- |
@@ -216,6 +217,7 @@ a `CREATE TRIGGER … BEGIN … END;` is one statement, so its `BEGIN` is not a 
 | `pragma-unsupported` | Any `PRAGMA` outside D1's supported set, which `D1_PRAGMAS` in `src/tooling/db/migrate/lint.ts` holds | D1 refuses it with `SQLITE_AUTH`, so the migration fails where it runs |
 | `table-too-wide` | A `CREATE TABLE` of more columns than `D1_LIMITS.columns`, table constraints not counted | <!-- rule:forge-db-table-column-limit --> D1 refuses a table that wide (`STORAGE_BINDINGS.md` §1h); compose also refuses a declared table that wide, which catches an `ADD COLUMN` |
 | `auth-key-blocks-delete` | A foreign key to an `auth_` table that is neither `ON DELETE CASCADE` nor `SET NULL` on columns that can hold `NULL`; `src/tooling/db/migrate/lint.ts` holds which constraints count as refusing `NULL` | <!-- rule:forge-db-auth-key-cascades --> D1 refuses the auth deletes `purgeAuthEphemera` and `remove` make; a key the lint misses — such as one whose `CHECK` refuses `NULL` another way, like `typeof(col) = 'text'` — shows as the purge's `blocked` |
+| `auth-key-without-auth-schema` | A foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`, in its schema files or its migrations | <!-- rule:forge-db-auth-key-central --> Its accounts live in the auth host's database, so it keeps a plain `user_id` and removes a deleted user's rows in `syncAuthDeletions` ([`AUTH_CENTRAL.md`][ac-7] §7); `auth-key-blocks-delete` stays quiet in this mode |
 | `generated-edited` | A file with no `forge:compose` stamp, or one whose stamp's `body` hash differs from the file below it | Compose writes every migration (§9b); edit `schema.sql` and compose again |
 
 `generated-edited` is what holds every migration to compose, and the whole composer rests on it: were DDL able to reach the database without
@@ -351,8 +353,9 @@ refused, naming both, so the pending files run over the schema they will meet.
 
 ## 7. The seed contract
 
-A seed is a `.sql` file in one of the directories the host config's `seeds` names (§8), or in the one `--dir` names instead. These rules make a seed
-run safely more than once:
+A seed is a `.sql` file in one of the directories the host config's `seeds` names (§8). `--dir` picks one of them by where it resolves, so
+`./seeds` and `seeds/` share the history `seeds` wrote, and it refuses a directory the host config does not declare. These rules make a seed run
+safely more than once:
 
 - **The directory and the name are the identity.** They key `_forge_seed_history` together, so two directories may ship one name, and renaming a
   seed — or its directory — makes it a new seed. `--only` takes `<dir>:<name>`, and refuses a bare name two directories both hold.
@@ -569,6 +572,7 @@ succeeded** leaves the new schema under the previous Worker, which §9b keeps sa
 the deploy unchanged. The recovery
 steps for each case are in the README's [Wiring it into scripts and CI][db-readme-ci].
 
+[ac-7]: ./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [bt-1c]: ./BUILD_TOOLING.md#1c-errors-carry-a-kind-not-an-exit-code
 [db]: ./DATABASE_BACKUPS.md
 [db-4]: ./DATABASE_BACKUPS.md#4-the-restore-ladder

@@ -16,7 +16,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** A fixture written under the temp root, returning the path a comparison is given. */
 function fixture(contents: string, name = "layout.txt"): string {
   const path = join(root, name);
   writeFileSync(path, contents, "utf-8");

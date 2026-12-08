@@ -107,6 +107,10 @@ forge db migrate --dry-run              # what would run
 What each lint rule refuses is [`DATABASE_MANAGEMENT.md`][dm-5] §5. After lint, the analysis refuses a drop or rename that the file's own lines
 do not approve, on every target ([§9b][dm-9b]).
 
+**An app that composes `@y-core/forge/auth/relying/schema.sql` keeps a plain `user_id`.** Its accounts live in the auth host's database, so
+lint refuses a foreign key to any `auth_` table in the app's own schema files and migrations as `auth-key-without-auth-schema`. The app removes a
+deleted user's rows through `syncAuthDeletions` instead.
+
 **Rehearsing runs the pending migrations against real rows first.** `--rehearse` loads the newest complete local R2 dump into a scratch database,
 applies there, and reports, then touches the target. `--dump <key>` rehearses against a dump you name instead. Rehearsal is worth its cost for a
 migration that rebuilds a table ([`DATABASE_MANAGEMENT.md`][dm-6f] §6f).
@@ -158,8 +162,9 @@ forge db seed status --check            # exit non-zero while a seed would run o
 forge db seed reset                     # forget the history; the rows the seeds wrote stay
 ```
 
-`--only` takes `<dir>:<name>`, or a bare name no two seeds directories share, and `--dir` runs one directory instead of every one
-`config/db.config.ts` names.
+`--only` takes `<dir>:<name>`, or a bare name no two seeds directories share, and `--dir` runs one of the directories `config/db.config.ts`
+names instead of every one. It is matched by where it resolves, so `./seeds` and `seeds/` are the `seeds` entry, and an undeclared directory is
+refused.
 
 **A seed run refuses before anything is written** when a check fails; each refusal names its repair. What the run refuses is
 [`DATABASE_MANAGEMENT.md`][dm-7] §7's, and where a row belongs — migration or seed — is [§7a][dm-7a]. A seed whose file changed since it ran is
@@ -376,8 +381,8 @@ forge db standby reset --no-seed   # stop after the migrations
 forge db standby reset --empty     # stop after emptying it, ready for a restore
 ```
 
-`--target` defaults to `standby` here and the verb refuses every other place. `--dir` seeds one directory. What the standby database is for, and
-why nothing it does can reach the local database's state, is [`DATABASE_MANAGEMENT.md`][dm-2a] §2a.
+`--target` defaults to `standby` here and the verb refuses every other place. `--dir` seeds one declared directory. What the standby database is
+for, and why nothing it does can reach the local database's state, is [`DATABASE_MANAGEMENT.md`][dm-2a] §2a.
 
 ---
 
@@ -530,7 +535,8 @@ the top level. Forge refuses so that a mistyped name never reaches the top-level
 
 **`--json` owns stdout.** Progress lines, confirmations and warnings go to stderr under it, so the document on stdout is parseable whole.
 
-**Scratch databases live under `.forge/scratch/`.** Compose and rehearsal build them; `--to` applies against the real home.
+**Scratch databases live under `.forge/scratch/`.** Compose, the seed check and rehearsal build them, and nothing run there reaches the app's own
+database.
 
 **Keep `schema.snapshot.json` out of the formatter.** Compose writes it with `JSON.stringify(…, null, 2)`, and a formatter that collapses short
 objects writes it differently, so the two rewrite each other on alternate runs. Add `"ignorePatterns": ["**/*.snapshot.json"]` to

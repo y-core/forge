@@ -4,7 +4,7 @@ import type { Result } from "../../result/types";
 import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_ASSERTION_ID_SHAPE } from "../config";
 import { AuthStoreError } from "../errors";
 import { verifyPasskeyAuthentication } from "../passkey/authenticate";
-import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, passkeyTtlSeconds } from "../passkey/options";
+import { createPasskeyRegistrationOptions, createPasskeyRequestOptions, passkeyAlgorithms, passkeyTtlSeconds } from "../passkey/options";
 import { verifyPasskeyRegistration } from "../passkey/register";
 import type { PasskeyAssertionCredential, PasskeyAuthenticationReason } from "../passkey/types";
 import type { PasskeyCeremonyOptions } from "../passkey/types";
@@ -13,7 +13,6 @@ import type { AuthFactor, AuthStoreResult } from "../types";
 import type { AuthFactorCaller, AuthFactorChallenge, AuthFactorReason, AuthFactorVerified, EnrollableFactorService } from "./types";
 import type { PasskeyFactorOptions } from "./types";
 
-/** Bytes of the WebAuthn user handle a discoverable login resolves the account from. */
 const WEBAUTHN_HANDLE_BYTES = 64;
 
 function jsonObject(presented: string): Record<string, unknown> | null {
@@ -50,9 +49,8 @@ function parseRegistrationCredential(presented: unknown): PasskeyRegistrationCre
 }
 
 // The name the visitor typed rides in the factor's own opaque payload rather than in a fourth
-// parameter on `completeEnrolment`, which every other factor would then carry for nothing.
-/** The enrolment envelope the finish endpoint forwards: the ceremony credential and the name for it. */
-function parseEnrolment(presented: string): { credential: PasskeyRegistrationCredential; label: string | null } | null {
+// parameter on `completeEnrollment`, which every other factor would then carry for nothing.
+function parseEnrollment(presented: string): { credential: PasskeyRegistrationCredential; label: string | null } | null {
   const envelope = jsonObject(presented);
   const credential = parseRegistrationCredential(envelope?.credential);
   if (credential === null) return null;
@@ -83,7 +81,7 @@ function prfSalt(hook: "registration" | "stepUp", salt: Uint8Array<ArrayBuffer>)
 
 function ceremonyReason(error: PasskeyAuthenticationReason | PasskeyRegistrationReason | AuthStoreError): AuthFactorReason {
   if (error instanceof AuthStoreError) return "unavailable";
-  return error === "challenge-not-found" ? "expired" : "unrecognised";
+  return error === "challenge-not-found" ? "expired" : "unrecognized";
 }
 
 // A passkey only ever steps up, and a step-up exists to demand a fresh human gesture — so
@@ -93,6 +91,7 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
   const userVerification = "required";
   const requireUserVerification = true;
   const ttlSeconds = passkeyTtlSeconds("createPasskeyFactor", options.ttlSeconds);
+  const algorithms = passkeyAlgorithms("createPasskeyFactor", options.algorithms);
 
   function ceremonyOptions(): PasskeyCeremonyOptions {
     return {
@@ -102,7 +101,7 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
       credentials: options.credentials,
       userVerification,
       ttlSeconds,
-      ...(options.algorithms ? { algorithms: options.algorithms } : {}),
+      algorithms,
     };
   }
 
@@ -113,21 +112,21 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
       challenges: options.challenges,
       credentials: options.credentials,
       requireUserVerification,
-      ...(options.algorithms ? { algorithms: options.algorithms } : {}),
+      algorithms,
     };
   }
 
   async function resolveUserHandle(userId: string, at: number): Promise<Result<Uint8Array<ArrayBuffer>, AuthFactorReason>> {
     const found = await options.users.findById(userId);
     if (!found.ok) return err("unavailable");
-    if (!found.data) return err("unrecognised");
+    if (!found.data) return err("unrecognized");
     if (found.data.webauthnId) return ok(found.data.webauthnId);
     // Minted lazily and set only if absent, so a request that lost the race reads back the handle
     // the winner minted rather than failing on a conflict it can do nothing about.
     const minted = await options.users.setWebAuthnIdIfAbsent(userId, randomBytes(WEBAUTHN_HANDLE_BYTES), at);
     if (!minted.ok) return err("unavailable");
     const handle = minted.data?.webauthnId;
-    return handle ? ok(handle) : err("unrecognised");
+    return handle ? ok(handle) : err("unrecognized");
   }
 
   async function stepUpSalts(userId: string, ids: readonly string[]): Promise<Record<string, { first: string }> | null> {
@@ -152,20 +151,26 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
     return ok({ kind: "passkey", expiresAt: at + ttlSeconds * 1000, options: challengeOptions });
   }
 
-  async function verifyChallenge(userId: string, presented: string, at: number): Promise<Result<AuthFactorVerified, AuthFactorReason>> {
+  async function verifyChallenge(
+    userId: string,
+    presented: string,
+    at: number,
+    caller: AuthFactorCaller,
+  ): Promise<Result<AuthFactorVerified, AuthFactorReason>> {
     const credential = parseAssertionCredential(presented);
-    if (!credential) return err("unrecognised");
+    if (!credential) return err("unrecognized");
     const verified = await verifyPasskeyAuthentication(
       { ...verifyOptions(), users: options.users },
-      { sessionId: options.sessionId, credential },
+      { sessionId: options.sessionId, credential, origin: { keep: caller.keep } },
       at,
     );
     if (!verified.ok) return err(ceremonyReason(verified.error));
-    if (verified.data.user.id !== userId) return err("unrecognised");
-    return ok({ kind: "passkey", userId, verifiedAt: at });
+    if (verified.data.user.id !== userId) return err("unrecognized");
+    const { guesses } = verified.data;
+    return ok({ kind: "passkey", userId, verifiedAt: at, ...(guesses === null ? {} : { guessed: { factorKind: "totp-app", guesses } }) });
   }
 
-  async function beginEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
+  async function beginEnrollment(userId: string, at: number): Promise<Result<AuthFactorChallenge, AuthFactorReason>> {
     const handle = await resolveUserHandle(userId, at);
     if (!handle.ok) return err(handle.error);
     const subject = await options.subject(userId);
@@ -179,22 +184,22 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
       sessionId: options.sessionId,
     });
     if (!built.ok) return err("unavailable");
-    const enrolmentOptions = prf ? { ...built.data, extensions: { prf } } : { ...built.data };
-    return ok({ kind: "passkey", expiresAt: at + ttlSeconds * 1000, options: enrolmentOptions });
+    const enrollmentOptions = prf ? { ...built.data, extensions: { prf } } : { ...built.data };
+    return ok({ kind: "passkey", expiresAt: at + ttlSeconds * 1000, options: enrollmentOptions });
   }
 
-  async function completeEnrolment(
+  async function completeEnrollment(
     userId: string,
     presented: string,
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactor, AuthFactorReason>> {
-    const enrolment = parseEnrolment(presented);
-    if (!enrolment) return err("unrecognised");
+    const enrollment = parseEnrollment(presented);
+    if (!enrollment) return err("unrecognized");
     const origin = { keep: caller.keep };
     const verified = await verifyPasskeyRegistration(
       verifyOptions(),
-      { sessionId: options.sessionId, userId, credential: enrolment.credential, label: enrolment.label, origin },
+      { sessionId: options.sessionId, userId, credential: enrollment.credential, label: enrollment.label, origin },
       at,
     );
     if (!verified.ok) return err(ceremonyReason(verified.error));
@@ -209,21 +214,21 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
       if (!confirmed.ok) return err("unavailable");
       return ok({ ...existing.data, confirmedAt: at, updatedAt: at });
     }
-    const enrolled = await options.factors.enrol({ userId, kind: "passkey", confirmedAt: at }, at);
-    // A concurrent enrolment raced the `find` above and reached the unique index first, which is the
+    const enrolled = await options.factors.enroll({ userId, kind: "passkey", confirmedAt: at }, at);
+    // A concurrent enrollment raced the `find` above and reached the unique index first, which is the
     // account's own second attempt rather than an outage.
     if (!enrolled.ok) return err(enrolled.error.code === "conflict" ? "already-enrolled" : "unavailable");
     return ok(enrolled.data);
   }
 
-  async function listEnrolments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>> {
+  async function listEnrollments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>> {
     const found = await options.factors.find(userId, "passkey");
     return found.ok ? ok(found.data ? [found.data] : []) : err(found.error);
   }
 
   return {
     kind: "passkey",
-    enrolment: "explicit",
+    enrollment: "explicit",
     capabilities: { stepUp: true },
     challengeTtlMs: ttlSeconds * 1000,
     // A ceremony, not a code: there is no field for a page to size.
@@ -232,8 +237,8 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
     reissueAfterMs: null,
     createChallenge,
     verifyChallenge,
-    beginEnrolment,
-    completeEnrolment,
-    listEnrolments,
+    beginEnrollment,
+    completeEnrollment,
+    listEnrollments,
   };
 }

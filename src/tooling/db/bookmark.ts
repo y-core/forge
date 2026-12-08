@@ -12,7 +12,6 @@ function undoFlags(config: DbConfig | undefined): string {
 
 const TIMESTAMP = /^(\d{1,10}|\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?)$/;
 
-/** Holds a Time Travel point to its grammar, since a bookmark is printed back into a shell command. */
 function checkPoint(point: { bookmark: string } | { timestamp: string }): void {
   if ("bookmark" in point) {
     if (!isD1Bookmark(point.bookmark)) {

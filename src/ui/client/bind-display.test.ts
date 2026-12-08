@@ -4,18 +4,23 @@ import { bindAttr, bindText } from "./bind-display";
 import { createSignal } from "./signal";
 import type { SignalRecord } from "./types";
 
-/** The slice of `Element` the binders touch, plus the tree walk `queryAcross` performs. */
 class FakeElement {
   readonly nodeType = 1;
   readonly attrs = new Map<string, string>();
   readonly children: FakeElement[] = [];
   textContent: string | null = null;
   shadowRoot: FakeElement | null = null;
-  /** Counts every write, so a test can prove a no-op write was skipped rather than merely equal. */
   writes = 0;
 
-  constructor(attrs: Record<string, string> = {}) {
+  readonly localName: string;
+
+  constructor(attrs: Record<string, string> = {}, localName = "div") {
+    this.localName = localName;
     for (const [name, value] of Object.entries(attrs)) this.attrs.set(name, value);
+  }
+
+  getAttributeNames(): string[] {
+    return [...this.attrs.keys()];
   }
 
   append(...kids: FakeElement[]): this {
@@ -48,7 +53,6 @@ class FakeElement {
   }
 }
 
-/** `textContent` is a plain field on the fake, so writes are counted through an accessor instead. */
 function watchText(el: FakeElement): { get: () => string | null; writes: () => number } {
   let value: string | null = null;
   let writes = 0;
@@ -265,7 +269,7 @@ describe("bindAttr", () => {
   });
 
   // The island seeds `data-island-state` from the query string, so a signal's value is attacker
-  // reachable: the client write has to neutralise a scheme exactly as the SSR write of it does.
+  // reachable: the client write has to neutralize a scheme exactly as the SSR write of it does.
   it("neutralizes a javascript: scheme a signal carries into href", () => {
     const el = new FakeElement({ "data-bind-attr": "href:next" });
     const state = signals({ next: "javascript:alert(1)" });
@@ -337,6 +341,71 @@ describe("bindAttr", () => {
     ]);
     expect([handler.attrs.has("onclick"), frame.attrs.has("srcdoc"), styled.attrs.has("style")]).toEqual([false, false, false]);
     expect(good.getAttribute("title")).toBe("alert(1)");
+  });
+
+  // The same rule the renderer applies: an animation into `href` writes its `to`, `from` and each of
+  // its `values` into a URL attribute, so each is a URL a signal could otherwise smuggle a scheme into.
+  for (const tag of ["animate", "set"]) {
+    it(`neutralizes a javascript: scheme in to, from and values on a <${tag}> animating href`, () => {
+      const els = ["to", "from", "values"].map(
+        (attribute) => new FakeElement({ attributeName: "href", "data-bind-attr": `${attribute}:url` }, tag),
+      );
+
+      bindAttr(root(...els), signals({ url: "javascript:alert(1)" }));
+
+      expect(els.map((el, index) => el.getAttribute(["to", "from", "values"][index] ?? ""))).toEqual(["#", "#", "#"]);
+    });
+  }
+
+  it("neutralizes each entry of values, and an animation naming no target, as the renderer does", () => {
+    const values = new FakeElement({ attributeName: "xlink:href", "data-bind-attr": "values:url" }, "animate");
+    const untargeted = new FakeElement({ "data-bind-attr": "to:script" }, "set");
+
+    bindAttr(root(values, untargeted), signals({ url: "/a;javascript:alert(1);https://example.org/b", script: "javascript:alert(1)" }));
+
+    expect(values.getAttribute("values")).toBe("/a;#;https://example.org/b");
+    expect(untargeted.getAttribute("to")).toBe("#");
+  });
+
+  it("leaves an animation of any other attribute, and to on an ordinary element, unsanitized", () => {
+    const fill = new FakeElement({ attributeName: "fill", "data-bind-attr": "to:value" }, "animate");
+    const plain = new FakeElement({ "data-bind-attr": "to:value" });
+
+    bindAttr(root(fill, plain), signals({ value: "javascript:red" }));
+
+    expect([fill.getAttribute("to"), plain.getAttribute("to")]).toEqual(["javascript:red", "javascript:red"]);
+  });
+
+  it("refuses attributeName on an animation, which would carry an unjudged value into href", () => {
+    const el = new FakeElement({ attributeName: "fill", to: "javascript:alert(1)", "data-bind-attr": "attributeName:target" }, "set");
+
+    const warnings: unknown[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args[0]);
+    try {
+      bindAttr(root(el), signals({ target: "href" }));
+    } finally {
+      console.warn = original;
+    }
+
+    expect(warnings).toEqual(['[data-bind-attr] "attributeName" may not be bound to a signal']);
+    expect(el.getAttribute("attributeName")).toBe("fill");
+  });
+
+  it("refuses hx-target, whose selector a seeded signal could aim at any element", () => {
+    const el = new FakeElement({ "data-bind-attr": "hx-target:selector", "hx-target": "#results" });
+
+    const warnings: unknown[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args[0]);
+    try {
+      bindAttr(root(el), signals({ selector: "body" }));
+    } finally {
+      console.warn = original;
+    }
+
+    expect(warnings).toEqual(['[data-bind-attr] "hx-target" may not be bound to a signal']);
+    expect(el.getAttribute("hx-target")).toBe("#results");
   });
 
   it("refuses hx-vals, whose value htmx evaluates as script", () => {

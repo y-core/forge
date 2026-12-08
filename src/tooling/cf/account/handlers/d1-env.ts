@@ -23,7 +23,6 @@ interface Resolved {
   rows: SyncResult[];
 }
 
-/** One entry's ids against the account: an id resolved by the entry's own `database_name` or `<name>-preview` is written back, anything else is reported. */
 function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly CfD1Database[], ctx: HandlerContext, checkId = true): Resolved {
   const { dryRun, prefix } = ctx;
   const byId = new Map(remote.map((db) => [db.uuid, db]));

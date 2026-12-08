@@ -201,7 +201,6 @@ function isEscapedAt(source: string, at: number, from: number): boolean {
   return backslashes % 2 === 1;
 }
 
-/** Splits a table row into its cells' trimmed spans, flat as start and end pairs; past `limit` cells it truncates, or with `strict` returns null. */
 function splitRow(source: string, start: number, end: number, limit: number, strict: boolean): number[] | null {
   let from = start;
   let to = end;
@@ -687,8 +686,9 @@ function scanContainers(
       align.push(cell);
     }
     const segments = container.segments;
-    const headerStart = segments[segments.length - 3] ?? 0;
     const headerEnd = segments[segments.length - 2] ?? 0;
+    let headerStart = segments[segments.length - 3] ?? 0;
+    while (headerStart < headerEnd && isSpaceOrTab(source.charCodeAt(headerStart))) headerStart++;
     const header = splitRow(source, headerStart, headerEnd, MAX_TABLE_COLUMNS, true);
     if (header === null || header.length !== delimiter.length) return "none";
     let piped = false;
@@ -938,9 +938,9 @@ interface PendingUnit {
 function collectUnits(document: Open): PendingUnit[] {
   const pending: PendingUnit[] = [];
   for (const child of document.children) {
-    for (const node of child.nodes) {
+    for (const [position, node] of child.nodes.entries()) {
       if (node.type !== "list") {
-        pending.push({ node, list: undefined, interrupting: child.interrupting });
+        pending.push({ node, list: undefined, interrupting: child.interrupting || (position > 0 && child.kind === "paragraph") });
         continue;
       }
       const list: MarkdownListInfo = { ordered: node.ordered, firstNumber: node.firstNumber, spread: node.spread };

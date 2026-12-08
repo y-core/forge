@@ -8,22 +8,18 @@ import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
 import type { NavCollapsible, NavGroup, NavItem, NavMegaMenu, NavMenu, NavRenderCtx, NavSection, NavSlot } from "./types";
 
-/** Section classes per collapse mode; `"always"` never turns the row horizontal. */
 const SECTION_CLASS: Record<NavCollapsible, string> = { mobile: "flex flex-col gap-1 md:flex-row md:items-center", always: "flex flex-col gap-1" };
 
-/** Bar-level styling; a bar link adds the focus ring and current-page cue `Menu.Trigger` already carries. */
 const BAR_ITEM = "inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground";
 const BAR_LINK = cn(
   `${BAR_ITEM} cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground`,
 );
 
-/** The megamenu panel: as wide as its columns, never wider than the viewport. */
 const MEGA_PANEL = "w-max max-w-[calc(100vw-2rem)] p-4";
 
-/** One literal per column count — Tailwind scans source, so a computed `grid-cols-${n}` never compiles. */
+// One literal per column count — Tailwind scans source, so a computed `grid-cols-${n}` never compiles.
 const MEGA_COLS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4"] as const;
 
-/** The collapsed twin of a menu or megamenu: an inline disclosure, shown where the popover is not. */
 const DISCLOSURE_CLASS: Record<NavCollapsible, string> = { mobile: "md:hidden", always: "" };
 
 const BAR_DISCLOSURE = cn(`${BAR_LINK} w-full list-none justify-between [&::-webkit-details-marker]:hidden`);
@@ -39,7 +35,6 @@ export function filterAttrs(item: { readonly filters?: readonly string[] | undef
   return base;
 }
 
-/** The chevron every menu trigger carries. */
 function chevron(ctx: NavRenderCtx, cls?: string): JSXNode {
   return (
     <span aria-hidden='true' class={cn("text-xs", cls)}>
@@ -56,7 +51,6 @@ function chevron(ctx: NavRenderCtx, cls?: string): JSXNode {
   );
 }
 
-/** Resolves a slot's content: a string key looks up `slots`, and a render function learns whether it sits in a menu. */
 function renderSlot(item: NavSlot, depth: number, ctx: NavRenderCtx): JSXNode {
   const content = typeof item.slot === "string" ? ctx.slots?.[item.slot] : item.slot;
   const node = typeof content === "function" ? content({ inMenu: depth > 0 }) : content;
@@ -70,7 +64,6 @@ function renderSlot(item: NavSlot, depth: number, ctx: NavRenderCtx): JSXNode {
   );
 }
 
-/** Whether the page the reader is on sits anywhere beneath this item. */
 function containsCurrent(item: NavItem): boolean {
   if ("slot" in item) return false;
   if ("groups" in item) return item.groups.some((group) => group.group.some(containsCurrent));
@@ -78,7 +71,6 @@ function containsCurrent(item: NavItem): boolean {
   return item.current === true;
 }
 
-/** A native `<details>` that opens a branch in the flow, server-open over the current page. */
 function renderDisclosure(item: NavMenu | NavMegaMenu, ctx: NavRenderCtx): JSXNode {
   const body = "groups" in item ? item.groups.map((group) => renderGroup(group, ctx)) : item.items.map((child) => renderInlineItem(child, ctx));
   return (
@@ -98,12 +90,10 @@ function renderDisclosure(item: NavMenu | NavMegaMenu, ctx: NavRenderCtx): JSXNo
   );
 }
 
-/** The collapsed copy of a bar-level branch, minting its ids under a `-d` base from its own counter beside the desktop copy. */
 function renderDisclosureTwin(item: NavMenu | NavMegaMenu, ctx: NavRenderCtx): JSXNode {
   return renderDisclosure(item, { ...ctx, idBase: `${ctx.idBase}-d`, seq: ctx.disclosureSeq });
 }
 
-/** Renders an item inside a disclosure: bar links, never menu rows, and no generated menu ids. */
 function renderInlineItem(item: NavItem, ctx: NavRenderCtx): JSXNode {
   if ("slot" in item) return renderSlot(item, 0, ctx);
   if ("groups" in item || "items" in item) return renderDisclosure(item, ctx);
@@ -119,7 +109,6 @@ function renderInlineItem(item: NavItem, ctx: NavRenderCtx): JSXNode {
   );
 }
 
-/** A `Popover` of link columns plus its collapsed disclosure twin at bar level, a submenu of groups when nested. */
 function renderMegaMenu(item: NavMegaMenu, depth: number, ctx: NavRenderCtx): JSXNode {
   const fattrs = filterAttrs(item, ctx.activeFilters);
 
@@ -162,7 +151,6 @@ function renderMegaMenu(item: NavMegaMenu, depth: number, ctx: NavRenderCtx): JS
   ];
 }
 
-/** The desktop `Menu` of a bar-level branch, hidden below `md` where its disclosure twin shows. */
 function renderBarMenu(id: string, children: JSXNode, item: NavMenu, ctx: NavRenderCtx): JSXNode {
   return (
     <Menu class='max-md:hidden' {...filterAttrs(item, ctx.activeFilters)}>
@@ -177,7 +165,6 @@ function renderBarMenu(id: string, children: JSXNode, item: NavMenu, ctx: NavRen
   );
 }
 
-/** Renders a single item, recursing into nested menus; `depth` decides bar vocabulary from menu vocabulary. */
 function renderItem(item: NavItem, depth: number, ctx: NavRenderCtx): JSXNode {
   const fattrs = filterAttrs(item, ctx.activeFilters);
 
@@ -222,7 +209,6 @@ function renderItem(item: NavItem, depth: number, ctx: NavRenderCtx): JSXNode {
   );
 }
 
-/** A labelled block of visible destinations, rendered as bar links rather than menu rows. */
 function renderGroup(item: NavGroup, ctx: NavRenderCtx): JSXNode {
   const headingId = `navbar-group-${ctx.idBase}-${ctx.seq.n++}`;
   const fattrs = filterAttrs(item, ctx.activeFilters);

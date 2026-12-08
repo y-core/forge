@@ -1,0 +1,12 @@
+// A central-mode app. `AUTH` is a service binding to the auth host's `AuthBackChannel` entrypoint, never a public route.
+{
+  "name": "auth-central-notes",
+  "main": "../app/worker.ts",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "auth-central-notes", "database_id": "auth-central-notes-local" }],
+  "services": [{ "binding": "AUTH", "service": "auth-central-issuer", "entrypoint": "AuthBackChannel" }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } }],
+  "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_CLIENT_SECRET"] },
+  // AUTH_CLIENT_ID is the id the auth host registered this app under; the spec sets it once it has registered the client.
+  "vars": { "APP_KEY_ACTIVE": "A", "AUTH_ISSUER": "https://auth.devbox.test:8443", "AUTH_CLIENT_ID": "00000000-0000-7000-8000-000000000000" },
+}

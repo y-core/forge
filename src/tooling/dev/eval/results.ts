@@ -27,7 +27,7 @@ function sortKeys(value: unknown): unknown {
   );
 }
 
-/** Serialises a round with every object's keys sorted, so equal results are equal bytes. */
+/** Serializes a round with every object's keys sorted, so equal results are equal bytes. */
 export function serializeRound(round: RoundFile): string {
   return JSON.stringify(sortKeys(round), null, 2) + "\n";
 }

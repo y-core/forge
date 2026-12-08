@@ -152,8 +152,9 @@ export function formatReused(gate: string, receipt: GateReceipt, style: Colorize
 }
 
 /** Formats the line a `--reuse` run prints before running the gate, saying why no receipt answered it. */
-export function formatReuseMiss(miss: { tree: string | undefined; tier: GateTier }, style: Colorize = PLAIN): string {
+export function formatReuseMiss(miss: { tree: string | undefined; tier: GateTier; recorded?: boolean }, style: Colorize = PLAIN): string {
   if (miss.tree === undefined) return `${style.yellow("○")} not a git work tree — no receipt to reuse; running the gate`;
+  if (miss.recorded === false) return `${style.yellow("○")} this step table keeps no receipt — no receipt to reuse; running the gate`;
   return `${style.yellow("○")} no passing run of tree ${miss.tree} on record at ${miss.tier} or above; running the gate`;
 }
 

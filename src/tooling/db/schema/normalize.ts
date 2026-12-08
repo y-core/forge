@@ -99,7 +99,6 @@ export function sqlIdentifierEquals(a: string, b: string): boolean {
   return sqlIdentifierKey(a) === sqlIdentifierKey(b);
 }
 
-/** The token offsets of every double-quoted token SQLite may read as a string literal: each one under `"verbatim"`, else those in a `DEFAULT` or `CHECK` that name no known column. */
 function literalQuotedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRule): Set<number> {
   const found = new Set<number>();
   const quoted = (token: SqlToken) => token.kind === "identifier" && token.text.startsWith('"');

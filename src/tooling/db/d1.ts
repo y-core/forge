@@ -8,7 +8,6 @@ function failedInProcess(what: string, home: Home, error: unknown): CliError {
   return new CliError("external", `${what} against ${home.label} (${home.database}) failed${detail ? `:\n${detail}` : ""}`);
 }
 
-/** Statements against a home, wherever it lives: in process for a local one, over the D1 REST API for a deployed one. */
 async function runD1(io: DbIo, home: Home, statements: readonly string[], what: string): Promise<Record<string, unknown>[][]> {
   if (statements.length === 0) return [];
   if (isRemotePlace(home.place)) return queryDeployed(io, home, statements, what);
@@ -83,19 +82,20 @@ export function describeForeignKeyWatch(message: string, statements: readonly st
   return `FOREIGN KEY constraint failed: ${String(child)} first held a row with no match in ${String(parent)} after \`${statement.trim().slice(0, 120)}\``;
 }
 
-/** Replays a local load whose commit was refused under the watch, answering the line that names the violation. */
-async function watchForeignKeys(io: DbIo, home: Home, sql: string): Promise<string | null> {
+async function watchForeignKeys(io: DbIo, home: Home, sql: string, written: string | undefined): Promise<string | null> {
   const statements = await io.splitD1(home, sql);
   try {
     await io.d1(home, [foreignKeyWatch(statements)]);
     return null;
   } catch (error) {
-    return describeForeignKeyWatch(error instanceof Error ? error.message : String(error), statements);
+    const shown = written === undefined ? statements : await io.splitD1(home, written);
+    if (shown.length !== statements.length) return null;
+    return describeForeignKeyWatch(error instanceof Error ? error.message : String(error), shown);
   }
 }
 
-/** Loads a `.sql` file; locally it applies in one transaction, all or nothing. @internal */
-export async function executeFile(io: DbIo, home: Home, file: string): Promise<void> {
+/** Loads a `.sql` file; locally it applies in one transaction, all or nothing. `written` is the text as its author wrote it, quoted in place of the file's own when that holds substituted values. @internal */
+export async function executeFile(io: DbIo, home: Home, file: string, written?: string): Promise<void> {
   if (!isRemotePlace(home.place)) {
     const sql = io.readText(file);
     try {
@@ -103,7 +103,7 @@ export async function executeFile(io: DbIo, home: Home, file: string): Promise<v
     } catch (error) {
       if (error instanceof CliError && error.kind === "invalid-args") throw error;
       const detail = error instanceof Error ? error.message : String(error);
-      const cause = COMMIT_REFUSAL.test(detail) ? await watchForeignKeys(io, home, sql) : null;
+      const cause = COMMIT_REFUSAL.test(detail) ? await watchForeignKeys(io, home, sql, written) : null;
       throw failedInProcess(`loading ${file}`, home, cause === null ? error : `${cause}\n${detail}`);
     }
     return;

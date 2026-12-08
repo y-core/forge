@@ -6,6 +6,7 @@ import { decodeWranglerSource, validateWranglerConfig } from "../../cf/config/pa
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { applyJsoncEdits } from "../../cli/jsonc-edit";
+import { shellQuote } from "../../cli/proc";
 import { d1Entries } from "../config";
 import type { DbRunContext } from "../types";
 import { openDumpBucket, resolveDumpSource } from "./dumps";
@@ -15,7 +16,6 @@ const D1_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const D1_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-/** Holds a target to D1's id and name grammar, since both land in the config and in a printed command. */
 function checkedTarget(target: PromotionTarget, from: string): PromotionTarget {
   if (!D1_ID.test(target.databaseId))
     throw new CliError("invalid-args", `${from} names database id ${JSON.stringify(target.databaseId)}, which is not a D1 id`);
@@ -24,7 +24,6 @@ function checkedTarget(target: PromotionTarget, from: string): PromotionTarget {
   return target;
 }
 
-/** The id of the database a dump key was taken from: `<prefix>/<database id>/<instant>-<bookmark>.sql`. */
 function dumpSource(key: string): string | null {
   return key.split("/").at(-2) ?? null;
 }
@@ -139,9 +138,10 @@ export function executePromotion(run: DbRunContext, plan: PromotionPlan): void {
   run.io.rename(staged, plan.configPath);
 }
 
-/** The lines a promotion prints: what the binding names now, the database kept as the fallback, and the deploy that makes it live. @internal */
-export function describePromotion(plan: PromotionPlan): string[] {
-  const flags = `--target remote --db ${plan.binding}${plan.env === null ? "" : ` -e ${plan.env}`}`;
+/** The lines a promotion prints: what the binding names now, the database kept as the fallback with the command that swaps back to it from any directory, and the deploy that makes it live. @internal */
+export function describePromotion(plan: PromotionPlan, root: string): string[] {
+  const place = `--root ${shellQuote(root)} --config ${shellQuote(plan.configPath)}`;
+  const flags = `${place} --target remote --db ${plan.binding}${plan.env === null ? "" : ` -e ${plan.env}`}`;
   return [
     `✓ ${plan.binding} names ${plan.to.name} (${plan.to.databaseId}) in ${plan.configPath}`,
     `  ${plan.from.name} (${plan.from.databaseId}) is kept as it was — swap back with: forge db promote ${flags} --database-id ${plan.from.databaseId} --database-name ${plan.from.name}`,

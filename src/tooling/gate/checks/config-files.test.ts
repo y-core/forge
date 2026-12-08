@@ -351,6 +351,17 @@ describe("checkConfigFiles() — the Playwright config's forge imports", () => {
     ]);
   });
 
+  it("fails a single-quoted, side-effect or dynamic import outside every listed subpath, and ignores one a comment holds", () => {
+    const body = [
+      "import { a } from '@y-core/forge/ui/core';",
+      'import "./src/ui/setup.ts";',
+      'const lazy = () => import("@y-core/forge/render/jsx");',
+      '// import { gone } from "@y-core/forge/app";',
+    ].join("\n");
+
+    expect(check(playwright(body), { nodeSubpaths: ["./tooling/playwright"] }).findings.map((finding) => finding.line)).toEqual([1, 2, 3]);
+  });
+
   it("passes a root with no Playwright config", () => {
     expect(check({ "config/x.config.ts": PASSING }, { nodeSubpaths: [] }).findings).toEqual([]);
   });
@@ -413,6 +424,22 @@ describe("checkConfigFiles() — baseline", () => {
     expect(baseline({ ".oxlintrc.json": JSON.stringify(oxlint), "tsconfig.json": JSON.stringify(tsconfig) })).toEqual([
       [".oxlintrc.json", "overrides the base's `eslint/no-shadow` — a local rule is an addition; a change to a base rule is made in the base"],
       ["tsconfig.json", "overrides the base's `strict` — a local compiler option is an addition; a change to a base one is made in the base"],
+    ]);
+  });
+
+  it("names a base rule a local `overrides` entry sets, since oxlint applies it after the base's", () => {
+    const rule = "eslint/no-shadow";
+    const oxlint = {
+      extends: [OXLINT_BASE],
+      ignorePatterns: [".forge/**", ".types/**"],
+      overrides: [{ files: ["**/*"], rules: { [rule]: "off", "forge/catalog-wrong-raw-input": "error" } }],
+    };
+
+    expect(baseline({ ".oxlintrc.json": JSON.stringify(oxlint) })).toEqual([
+      [
+        ".oxlintrc.json",
+        `an \`overrides\` entry sets the base's \`${rule}\` — a local override is an addition; a change to a base rule is made in the base`,
+      ],
     ]);
   });
 

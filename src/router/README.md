@@ -182,7 +182,9 @@ up under any concrete filter; `{ method: "ANY" }` is the one exception and selec
 **`app.use` matches on path alone** — dispatch never consults the method — so a filtered list selects paths, not method-and-path pairs.
 `createMethodFilter` closes the gap: it wraps a middleware so that it runs for the given method (or array of methods) and calls `next()` otherwise.
 Without it, the loop above would run on every method those paths serve, `/health` on GET included. `createMethodFilter` reads `context.method`, the
-same value dispatch matched on, so a method override is honored, and `createMethodFilter("GET", …)` also covers `HEAD`.
+same value dispatch matched on, so a method override is honored. On a forge app, `createMethodFilter("GET", …)` also covers `HEAD`, because
+`Forge.fetch` serves a `HEAD` request as a `GET`, and a `"HEAD"` filter never runs there; on a router built with `createRouter`, `HEAD` stays
+`HEAD`.
 
 ---
 
@@ -204,7 +206,9 @@ answers `500`. Its `details` carries the discriminant that tells the two apart, 
 `@y-core/forge/router` to catch it. The budgets, and why the import goes through `router`, are [`ROUTING_AND_MIDDLEWARE.md`][ram-1f] §1f's.
 
 **`createRouter` is exported, but you rarely call it.** `createApp` from [`src/app/README.md`][app-readme] builds and owns the router, including its
-`defaultHandler` and matcher. Call `createRouter` only outside the forge app lifecycle.
+`defaultHandler` and matcher. Call `createRouter` only outside the forge app lifecycle. **A router you build yourself runs no CSRF verify,**
+so `createCsrfMintStage` on it throws on every mutation unless you pass `verifiedInRoute: true` and call `verifyCsrfToken` in the route
+([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f).
 
 ---
 
@@ -223,3 +227,4 @@ answers `500`. Its `details` carries the discriminant that tells the two apart, 
 [ram-2e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#2e-a-page-or-action-names-its-route
 [ram-3c]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3c-route-middleware-array-ordering
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
+[ram-3f]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once

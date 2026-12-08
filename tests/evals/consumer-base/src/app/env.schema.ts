@@ -1,4 +1,4 @@
-/** GENERATED — do not edit; run `forge cf gen env`. */
+// GENERATED — do not edit; run `forge cf gen env`.
 
 import { v } from "@y-core/forge/validation";
 

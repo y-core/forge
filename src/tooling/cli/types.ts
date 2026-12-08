@@ -293,3 +293,9 @@ export interface RunOutcome {
 
 /** Runs a command to completion; the seam this namespace's spawning helpers take. */
 export type SpawnSync = (command: string, args: string[], options: SpawnOptions) => SpawnOutcome;
+
+/** What `worktreeTracked` found: the tracked paths, no work tree at all, or a work tree git could not list, which a caller treats as unknown. @internal */
+export type WorktreeListing =
+  | { readonly kind: "listed"; readonly paths: string[] }
+  | { readonly kind: "outside" }
+  | { readonly kind: "failed"; readonly reason: string };

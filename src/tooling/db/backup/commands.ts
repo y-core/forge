@@ -256,7 +256,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
         });
         executePromotion(run, plan);
         if (run.json) run.print(JSON.stringify({ binding: plan.binding, from: plan.from, to: plan.to }));
-        else for (const line of describePromotion(plan)) run.print(line);
+        else for (const line of describePromotion(plan, run.config.root)) run.print(line);
       });
     },
   });

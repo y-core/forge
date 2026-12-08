@@ -17,8 +17,8 @@ export default defineRules([
   },
   {
     id: "forge-sql-delete-authorised",
-    statement: "An application `DELETE` shall name who authorised it on the line before the `sql` fragment that runs it.",
-    detectors: [{ kind: "lint", key: "forge/sql-delete-authorised" }],
+    statement: "An application `DELETE` shall name who authorized it on the line before the `sql` fragment that runs it.",
+    detectors: [{ kind: "lint", key: "forge/sql-delete-authorized" }],
   },
   {
     id: "forge-sql-in-loop",
@@ -86,7 +86,7 @@ export default defineRules([
         exclude: ["src/validation/**", "**/*.mjs"],
         level: "warn",
         triage:
-          "A check's fixture carries the specifier as a string literal for the code under test to find — `src/tooling/gate/` or `warden/src/` only, inside a quoted fixture rather than at module scope; any other hit is a breach.",
+          "A check's or a lint rule's fixture carries the specifier as a string literal for the code under test to find — `src/tooling/` or `warden/src/` only, inside a quoted fixture rather than at module scope; any other hit is a breach.",
       },
     ],
   },
@@ -121,9 +121,11 @@ export default defineRules([
     id: "forge-runtime-web-apis-only",
     statement: "Runtime source shall reach neither `Bun` nor a `node:` module, outside the build-time trees and the node-only `testing` modules.",
     detectors: [
+      { kind: "lint", key: "import/no-nodejs-modules" },
+      { kind: "lint", key: "eslint/no-restricted-imports" },
       {
         kind: "rg",
-        pattern: String.raw`\bBun\.|from "node:`,
+        pattern: String.raw`\bBun\.|(?:from|import)\s*\(?\s*["'](?:node:|bun["']|(?:fs|fs/promises|path|os|crypto|child_process|url|util|stream|buffer|events|module|worker_threads|zlib|net|http|https|tls|dns|assert|readline|vm|perf_hooks|async_hooks|process)["'])`,
         paths: ["src/"],
         exclude: [
           "src/tooling/**",
@@ -137,8 +139,21 @@ export default defineRules([
           "**/*.fixture.ts",
           "src/testing/d1/*.ts",
           "**/*.mjs",
+          "**/*.d.ts",
         ],
         level: "fail",
+        examples: {
+          hits: [
+            ["src/storage/kv/store.ts", 'import { file } from "bun";'],
+            ["src/storage/kv/store.ts", 'import { readFileSync } from "fs";'],
+            ["src/storage/kv/store.ts", 'const fs = await import("node:fs");'],
+            ["src/storage/kv/store.ts", 'import "node:fs";'],
+          ],
+          passes: [
+            ["src/storage/kv/store.ts", 'import { Headers } from "@remix-run/headers";'],
+            ["src/tooling/cli/proc.ts", 'import { spawnSync } from "node:child_process";'],
+          ],
+        },
       },
     ],
   },
@@ -162,7 +177,7 @@ export default defineRules([
       { kind: "lint", key: "forge/exact-markup-assertion" },
       {
         kind: "rg",
-        pattern: String.raw`toContain\(|toMatch\(|\.includes\(`,
+        pattern: String.raw`toContain\(|toMatch\(|toInclude\(|toStartWith\(|toEndWith\(|\.stringContaining\(|\.stringMatching\(|\.includes\(|\.indexOf\(`,
         paths: ["src/", "warden/src/"],
         include: ["*.test.ts*"],
         level: "warn",
@@ -173,7 +188,22 @@ export default defineRules([
   {
     id: "forge-icon-prop-narrow",
     statement: "Code shall type an icon prop with the glyph names the component renders, not as `ForgeIcon<string>`.",
-    detectors: [{ kind: "rg", pattern: String.raw`\bicon\??:\s*ForgeIcon(<string>)?\s*[;,]`, paths: ["src/"], level: "fail" }],
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:icon|\w+Icon)\??:\s*ForgeIcon(?:<string>)?\s*(?:[;,|\}]|$)`,
+        paths: ["src/"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/ui/core/types.ts", "  icon?: ForgeIcon<string> | undefined;"],
+            ["src/ui/core/types.ts", "  loadingIcon?: ForgeIcon<string>;"],
+            ["src/logging/viewer/components.tsx", "export const X: FC<{ data: D; icon: ForgeIcon<string> }> = () => null;"],
+          ],
+          passes: [["src/ui/core/types.ts", '  icon?: ForgeIcon<"check" | "close"> | undefined;']],
+        },
+      },
+    ],
   },
   {
     id: "forge-remix-headers-facade",
@@ -186,12 +216,15 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`userVerification:\s*"(preferred|discouraged)"`,
+        pattern: String.raw`userVerification\s*[:=]\s*["'](preferred|discouraged)["']`,
         paths: ["src/auth/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/auth/passkey/options.ts", 'authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },']],
+          hits: [
+            ["src/auth/passkey/options.ts", 'authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },'],
+            ["src/auth/factors/passkey.ts", '  const userVerification = "discouraged";'],
+          ],
           passes: [
             ["src/auth/passkey/options.ts", 'authenticatorSelection: { residentKey: "preferred", userVerification: "required" },'],
             ["src/auth/passkey/options.test.ts", 'ceremony({ userVerification: "discouraged" })'],
@@ -363,6 +396,11 @@ export default defineRules([
     detectors: [{ kind: "db-lint", rule: "auth-key-blocks-delete" }],
   },
   {
+    id: "forge-db-auth-key-central",
+    statement: "An app that composes `auth/relying` shall declare no foreign key to an `auth_` table, in its schema or its migrations.",
+    detectors: [{ kind: "db-lint", rule: "auth-key-without-auth-schema" }],
+  },
+  {
     id: "forge-db-seed-insert-idempotent",
     statement: "A seed's `INSERT` shall carry `OR IGNORE`, `OR REPLACE` or `ON CONFLICT`.",
     detectors: [{ kind: "db-lint", rule: "seed-insert-not-idempotent" }],
@@ -382,12 +420,16 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`issue\.message|issues\[\d+\]\.message`,
+        pattern: String.raw`issue\??\.message|issues\[\d+\]\??\.message`,
         paths: ["src/", "warden/src/"],
         exclude: ["src/validation/**", "src/tooling/**", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/app/action.ts", "const text = issues[0].message;"]],
+          hits: [
+            ["src/app/action.ts", "const text = issues[0].message;"],
+            ["src/app/action.ts", 'const text = result.issues[0]?.message ?? "";'],
+            ["src/app/action.ts", "const text = issue?.message;"],
+          ],
           passes: [
             ["src/validation/format-issues.ts", "return issue.message;"],
             ["src/tooling/cf/config/parse.ts", "return issue.message;"],
@@ -409,11 +451,14 @@ export default defineRules([
         kind: "rg",
         pattern: String.raw`secretKey|TURNSTILE_SECRET`,
         paths: ["src/"],
-        include: ["src/**/client/**"],
+        include: ["src/**/client/**", "src/**/client.ts"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/ui/client/turnstile.ts", "const secretKey = root.dataset.secret;"]],
+          hits: [
+            ["src/ui/client/turnstile.ts", "const secretKey = root.dataset.secret;"],
+            ["src/ui/chrome/client.ts", "const secretKey = root.dataset.secret;"],
+          ],
           passes: [["src/form/turnstile.ts", 'body.set("secret", options.secretKey);']],
         },
       },
@@ -533,13 +578,20 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(styleSrc|fontSrc|style-src|font-src)\b.*https?://`,
+        pattern: String.raw`(styleSrc|fontSrc|style-src|font-src)\b.*(?:https?:|["'\s](?:\*\.)?[a-z0-9-]+\.[a-z0-9.-]*[a-z]["'\s;,])`,
         paths: ["src/security/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/security/headers.ts", '  fontSrc: ["\'self\'", "https://fonts.gstatic.com"],']],
-          passes: [["src/security/headers.ts", "  fontSrc: [\"'self'\"],"]],
+          hits: [
+            ["src/security/headers.ts", '  fontSrc: ["\'self\'", "https://fonts.gstatic.com"],'],
+            ["src/security/headers.ts", '  fontSrc: ["\'self\'", "fonts.gstatic.com"],'],
+            ["src/security/headers.ts", '  styleSrc: ["\'self\'", "https:"],'],
+          ],
+          passes: [
+            ["src/security/headers.ts", "  fontSrc: [\"'self'\"],"],
+            ["src/security/headers.ts", '  fontSrc: ["\'self\'", "data:"],'],
+          ],
         },
       },
     ],
@@ -550,7 +602,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?createCors\(`,
+        pattern: String.raw`\.use\(\s*(\[?\s*["'\x60]/?\*["'\x60]\s*\]?\s*,\s*)?createCors\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
@@ -558,6 +610,7 @@ export default defineRules([
           hits: [
             ["src/app/forge-app.ts", "app.use(createCors({ origins }));"],
             ["src/app/forge-app.ts", 'app.use("*", createCors(options));'],
+            ["src/app/forge-app.ts", 'app.use(["*"], createCors(options));'],
           ],
           passes: [["src/app/forge-app.ts", 'app.use("/api/*", createCors(options));']],
         },
@@ -605,7 +658,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`createKVStore\(\s*[\w.]+\s*\)|createKVStore\([^)]*\{(?![^}]*\bcodec\b)[^}]*\}\s*\)`,
+        pattern: String.raw`createKVStore(?:<[^>]*>)?\(\s*[\w.]+\s*\)|createKVStore(?:<[^>]*>)?\([^)]*\{(?![^}]*\bcodec\b)[^}]*\}\s*\)`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -614,6 +667,7 @@ export default defineRules([
           hits: [
             ["src/logging/kv-channel.ts", "const store = createKVStore(env.LOGS);"],
             ["src/logging/kv-channel.ts", 'const store = createKVStore(env.LOGS, { prefix: "logs" });'],
+            ["src/logging/kv-channel.ts", "const store = createKVStore<LogRecord>(env.LOGS);"],
           ],
           passes: [["src/logging/kv-channel.ts", 'const store = createKVStore(env.LOGS, { prefix: "logs", codec: createTextCodec() });']],
         },
@@ -626,7 +680,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|secretKey:\s*["'\x60]|[Ss]ecret\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|["'\x60]whsec_[A-Za-z0-9+/=]{16,}`,
+        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|secretKey:\s*["'\x60]|[Ss][Ee][Cc][Rr][Ee][Tt]\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|["'\x60]whsec_[A-Za-z0-9+/=]{16,}`,
         paths: ["src/"],
         exclude: ["src/testing/**", "*.fixture.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
@@ -635,6 +689,7 @@ export default defineRules([
             ["src/app/keys.ts", 'const ring = await importKeyRing(["3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370"]);'],
             ["src/app/keys.ts", 'const keys = { siteKey: "1x00000000000000000000AA", secretKey: "1x0000000000000000000000000000000AA" };'],
             ["src/app/keys.ts", 'const sessionSecret = "3e8f0241998536b82050a9b2cdb21c47";'],
+            ["src/app/keys.ts", 'const SESSION_SECRET = "3e8f0241998536b82050a9b2cdb21c47";'],
             ["src/app/keys.ts", 'const secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"];'],
           ],
           passes: [
@@ -754,7 +809,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.(test|browser|fixture)\\?\.tsx?`,
+        pattern: String.raw`\.\(?(test|browser|fixture)(\|(test|browser|fixture))*\)?\\?\.tsx?`,
         paths: ["src/tooling/gate/checks/", "warden/src/checks/"],
         exclude: ["src/tooling/gate/checks/source-scan.ts", "*.test.*", "*.md", "*.mjs"],
         level: "warn",
@@ -764,6 +819,7 @@ export default defineRules([
           hits: [
             ["src/tooling/gate/checks/modern-css.ts", 'const skip = (name: string) => name.endsWith(".test.ts");'],
             ["src/tooling/gate/checks/modern-css.ts", "const skip = (name: string) => /\\.test\\.tsx?$/.test(name);"],
+            ["src/tooling/gate/checks/modern-css.ts", "const skip = (name: string) => /\\.(test|browser)\\.tsx?$/.test(name);"],
           ],
           passes: [["src/tooling/gate/checks/source-scan.ts", 'const TEST_SUFFIXES = [".test.ts", ".test.tsx"];']],
         },
@@ -1119,8 +1175,9 @@ export default defineRules([
     statement: "A boolean state attribute shall be emitted present and empty, not with the value `true`.",
     detectors: [
       {
+        // Line-bound: an attribute named through a constant, `setAttribute(STATE_ATTRS.dismissing, "true")`, is left to review.
         kind: "rg",
-        pattern: String.raw`\bdata-[a-z-]+(=|["']?\s*:\s*)["']true["']`,
+        pattern: String.raw`\bdata-[a-z-]+(=|["']?\s*:\s*|["']\s*,\s*)["']true["']|\.dataset\.\w+\s*=\s*["']true["']`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs"],
         level: "fail",
@@ -1128,6 +1185,8 @@ export default defineRules([
           hits: [
             ["src/ui/core/tabs.tsx", '<button data-selected="true">'],
             ["src/ui/core/tabs.tsx", 'const attrs = { "data-busy": "true" };'],
+            ["src/ui/client/tabs.ts", 'el.setAttribute("data-busy", "true");'],
+            ["src/ui/client/tabs.ts", 'el.dataset.busy = "true";'],
           ],
           passes: [["src/ui/core/tabs.tsx", '<button aria-selected="true" data-selected="">']],
         },
@@ -1215,7 +1274,7 @@ export default defineRules([
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "warn",
         triage:
-          "A state recipe given its own argument is legitimate only where a reason at the site says why the base literal cannot carry it; `NumberField`'s input passes `state-invalid` with none, and is the known defect.",
+          "A state recipe given its own argument is legitimate only where a reason at the site says why the base literal cannot carry it; a slot-keyed recipe contends with nothing, so the reason is rare and every hit is a defect until one is written.",
         examples: {
           hits: [["src/ui/core/input.tsx", 'class={cn("field-chrome", "state-invalid", cls)}']],
           passes: [["src/ui/core/input.tsx", 'class={cn("state-invalid field-chrome", "cursor-pointer", cls)}']],
@@ -1516,12 +1575,16 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\[data-slot="`,
+        pattern: String.raw`\[data-slot=["'\w]`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/ui/assets/css/forge-ui.css", '[data-slot="button"] { gap: 0; }']],
+          hits: [
+            ["src/ui/assets/css/forge-ui.css", '[data-slot="button"] { gap: 0; }'],
+            ["src/ui/assets/css/forge-ui.css", "[data-slot=button] { gap: 0; }"],
+            ["src/ui/client/filter.ts", "const RESET_SELECTOR = \"[data-slot='filter-reset']\";"],
+          ],
           passes: [["src/ui/assets/css/forge-ui.css", '[data-slot~="button"] { gap: 0; }']],
         },
       },
@@ -1533,14 +1596,18 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bsiteKey:\s*["'\x60]`,
+        pattern: String.raw`\bsiteKey(?::\s*|=\{?\s*)["'\x60]`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs", "*.fixture.ts"],
         level: "fail",
         examples: {
-          hits: [["src/auth/web/views/signup.ts", 'Turnstile({ siteKey: "0x4AAAAAAA" });']],
-          passes: [
+          hits: [
+            ["src/auth/web/views/signup.ts", 'Turnstile({ siteKey: "0x4AAAAAAA" });'],
             ["src/auth/web/views/signup.tsx", '<Turnstile siteKey="x" />'],
+            ["src/auth/web/views/signin.tsx", '<Turnstile siteKey={"0x4AAAAAAA"} />'],
+          ],
+          passes: [
+            ["src/auth/web/views/signup.tsx", "<Turnstile siteKey={turnstile.siteKey} />"],
             ["src/auth/web/views/signup.ts", "Turnstile({ siteKey: c.env.TURNSTILE_SITE_KEY });"],
           ],
         },
@@ -1636,8 +1703,9 @@ export default defineRules([
     statement: 'An icon-only trigger shall take `shape="icon"`, not a `size-` or padding class.',
     detectors: [
       {
+        // Line-bound: a `class` written on a different line from `shape="icon"` in a multi-line tag is left to review.
         kind: "rg",
-        pattern: String.raw`(?=.*\bshape=["']icon)(?=.*\bclass=["'][^"']*(?<![\w-])(size|p[xytrbl]?)-)`,
+        pattern: String.raw`(?=.*\bshape=["']icon)(?=.*\bclass=["'][^"']*(?<![\w-])(size|p[xytrblse]?)-)`,
         paths: ["src/"],
         include: ["*.tsx"],
         exclude: ["*.test.*", "*.browser.ts", "*.browser.tsx", "*.md", "*.mjs"],
@@ -1647,6 +1715,7 @@ export default defineRules([
           hits: [
             ["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="size-8">'],
             ["src/ui/core/dialog.tsx", '<Dialog.Trigger class="px-2" shape="icon">'],
+            ["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="ps-2">'],
           ],
           passes: [["src/ui/core/dialog.tsx", '<Dialog.Trigger shape="icon" class="text-muted-foreground">']],
         },
@@ -1705,9 +1774,9 @@ export default defineRules([
         exclude: ["src/auth/passkey-contract.ts", "*.test.*", "*.browser.ts", "*.md"],
         level: "fail",
         examples: {
-          hits: [["src/auth/web/views/passkey-enrol.tsx", '<form data-scope="passkey" data-passkey-mode="registration">']],
+          hits: [["src/auth/web/views/passkey-enroll.tsx", '<form data-scope="passkey" data-passkey-mode="registration">']],
           passes: [
-            ["src/auth/web/views/passkey-enrol.tsx", '<form data-scope="passkey" {...{ [PASSKEY_MODE_ATTR]: mode }}>'],
+            ["src/auth/web/views/passkey-enroll.tsx", '<form data-scope="passkey" {...{ [PASSKEY_MODE_ATTR]: mode }}>'],
             ["src/auth/passkey-contract.ts", 'export const PASSKEY_MODE_ATTR = "data-passkey-mode";'],
           ],
         },
@@ -1887,15 +1956,17 @@ export default defineRules([
       {
         // The step sees namespaces, so a `client.ts` entry inside a namespace that may import `ui/server` needs the line pattern too.
         kind: "rg",
-        pattern: String.raw`from "(?:\.\./)+server/|from "@y-core/forge/ui/server"`,
+        pattern: String.raw`from "(?:\./|(?:\.\./)+)server/|from "@y-core/forge/ui/server"`,
         paths: ["src/ui/"],
-        include: ["client.ts", "src/ui/client/*", "src/ui/client/*/*"],
+        include: ["client.ts", "src/ui/client/**"],
         exclude: ["*.test.*", "*.browser.ts"],
         level: "fail",
         examples: {
           hits: [
             ["src/ui/chrome/client.ts", 'import { Resumable } from "../server/mod";'],
             ["src/ui/client/probe.ts", 'import { Resumable } from "../server/mod";'],
+            ["src/ui/client/a/b/deep.ts", 'import { Resumable } from "../../../server/mod";'],
+            ["src/ui/client.ts", 'import { Resumable } from "./server/mod";'],
           ],
           passes: [["src/ui/chrome/menu.tsx", 'import { Resumable } from "../server/mod";']],
         },
@@ -2233,13 +2304,20 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*["'\x60]/[^*"'\x60][^"'\x60]*["'\x60]\s*,\s*createSecurityHeaders\(`,
+        pattern: String.raw`\.use\(\s*\[?\s*["'\x60]/(?:[^*"'\x60][^"'\x60]*)?["'\x60]\s*\]?\s*,\s*createSecurityHeaders\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/app/forge-app.ts", 'app.use("/admin/*", createSecurityHeaders(options));']],
-          passes: [["src/app/forge-app.ts", 'app.use("*", createSecurityHeaders(options));']],
+          hits: [
+            ["src/app/forge-app.ts", 'app.use("/admin/*", createSecurityHeaders(options));'],
+            ["src/app/forge-app.ts", 'app.use(["/admin/*"], createSecurityHeaders(options));'],
+            ["src/app/forge-app.ts", 'app.use("/", createSecurityHeaders(options));'],
+          ],
+          passes: [
+            ["src/app/forge-app.ts", 'app.use("*", createSecurityHeaders(options));'],
+            ["src/app/forge-app.ts", 'app.use("/*", createSecurityHeaders(options));'],
+          ],
         },
       },
     ],
@@ -2250,7 +2328,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*(["'\x60]/?\*["'\x60]\s*,\s*)?createRateLimiter\(`,
+        pattern: String.raw`\.use\(\s*(\[?\s*["'\x60]/?\*["'\x60]\s*\]?\s*,\s*)?createRateLimiter\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
@@ -2258,6 +2336,7 @@ export default defineRules([
           hits: [
             ["src/app/forge-app.ts", "app.use(createRateLimiter(options));"],
             ["src/app/forge-app.ts", 'app.use("*", createRateLimiter(options));'],
+            ["src/app/forge-app.ts", 'app.use(["*"], createRateLimiter(options));'],
           ],
           passes: [["src/app/forge-app.ts", 'app.use("/login", createRateLimiter(options));']],
         },
@@ -2299,7 +2378,7 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.use\(\s*(?!["'\x60]\*["'\x60])[^,]+,\s*validate(?:D1|KV|R2)?Bindings?\(`,
+        pattern: String.raw`\.use\(\s*(?!["'\x60]\*["'\x60])[^,]+,\s*validate\w*Bindings?\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -2307,7 +2386,10 @@ export default defineRules([
         triage:
           "A hit is legitimate only for an optional binding that a single path prefix uses; any other prefix leaves the remaining paths serving with a broken binding.",
         examples: {
-          hits: [["src/app/forge-app.ts", 'app.use("/api/*", validateD1Binding("DB"));']],
+          hits: [
+            ["src/app/forge-app.ts", 'app.use("/api/*", validateD1Binding("DB"));'],
+            ["src/app/forge-app.ts", 'app.use("/api/*", validateQueueBinding("Q"));'],
+          ],
           passes: [["src/app/forge-app.ts", 'app.use("*", validateD1Binding("DB"));']],
         },
       },
@@ -2464,14 +2546,18 @@ export default defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\{\.\.\.\(\w+ !== undefined \? \{`,
+        pattern: String.raw`\{\.\.\.\([\w.]+ (?:!== undefined \? \{|=== undefined \? \{\} : \{)`,
         paths: ["src/ui/", "src/render/jsx/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "warn",
         triage:
           "A hit is legitimate where the spread adds attributes that exist only together, such as `Carousel`'s `role` and `aria-roledescription` beside its label; a spread guarding one attribute is the breach.",
         examples: {
-          hits: [["src/ui/core/button.tsx", '<button {...(label !== undefined ? { "aria-label": label } : {})} />']],
+          hits: [
+            ["src/ui/core/button.tsx", '<button {...(label !== undefined ? { "aria-label": label } : {})} />'],
+            ["src/ui/core/button.tsx", '<button {...(props.label !== undefined ? { "aria-label": props.label } : {})} />'],
+            ["src/ui/chrome/toolbar.tsx", "        {...(active === undefined ? {} : { pressed: active })}"],
+          ],
           passes: [["src/ui/core/button.tsx", "<button aria-label={label} {...(open ? { open: true } : {})} />"]],
         },
       },
@@ -2803,7 +2889,7 @@ export default defineRules([
       {
         // The HOTP primitive and the TOTP test helper are exempt: the authenticator apps set that algorithm, not forge.
         kind: "rg",
-        pattern: String.raw`["']SHA-1["']|\blength:\s*(128|192)\b`,
+        pattern: String.raw`["'][Ss][Hh][Aa]-1["']|\blength:\s*(128|192)\b`,
         paths: ["src/"],
         exclude: [
           "src/crypto/primitives/hotp.ts",
@@ -2826,6 +2912,7 @@ export default defineRules([
               "src/crypto/primitives/aead.ts",
               '  return crypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, false, ["encrypt", "decrypt"]);',
             ],
+            ["src/crypto/primitives/hmac.ts", '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "sha-1" }, false, ["sign"]);'],
           ],
           passes: [
             [
@@ -2845,7 +2932,8 @@ export default defineRules([
       {
         // Passkey verification is exempt: the authenticator owns that key, and the probe in ring.ts tests the runtime for it.
         kind: "rg",
-        pattern: String.raw`(name:\s*|\b(sign|verify|generateKey|deriveBits|deriveKey)\(\s*)["'](ECDSA|ECDH|Ed25519|X25519|Ed448|X448|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP)["']`,
+        pattern: String.raw`(name:\s*|\b(sign|verify|generateKey|deriveBits|deriveKey)\(\s*|\bimportKey\(\s*["']\w+["']\s*,\s*[^,]+,\s*)["'](ECDSA|ECDH|Ed25519|X25519|Ed448|X448|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP)["']`,
+        ignoreCase: true,
         paths: ["src/"],
         exclude: ["src/auth/passkey/**", "src/auth/keys/ring.ts", "src/testing/**", "*.test.*", "*.fixture.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "warn",
@@ -2857,6 +2945,11 @@ export default defineRules([
               '  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);',
             ],
             ["src/security/webhook.ts", '  return crypto.subtle.sign("Ed25519", key, body);'],
+            ["src/crypto/keyring/sign.ts", '  const key = await crypto.subtle.importKey("pkcs8", der, "Ed25519", false, ["sign"]);'],
+            [
+              "src/crypto/keyring/sign.ts",
+              '  const pair = await crypto.subtle.generateKey({ name: "ecdsa", namedCurve: "P-256" }, false, ["sign"]);',
+            ],
           ],
           passes: [
             ["src/auth/passkey/signature.ts", '  return crypto.subtle.importKey("raw", key.point, { name: "Ed25519" }, false, ["verify"]);'],

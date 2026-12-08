@@ -4,7 +4,6 @@ import { attributeNamed, containsTag, enclosingElement, openingTag, spreadName, 
 import { attribute, container, element, identifier, jsxElement, literal, memberElement, other, runRule, spread } from "./lint.fixture.ts";
 import type { AstNode, LintRule } from "./types.ts";
 
-/** Runs `read` over every node of `root`, which is how a rule reaches the helpers. */
 function readAt(root: AstNode, type: string, read: (node: AstNode) => string): string[] {
   const rule: LintRule = { create: (context) => ({ [type]: (node) => context.report({ message: read(node), loc: node.loc }) }) };
   return runRule(rule, root);

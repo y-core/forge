@@ -6,7 +6,6 @@ import { renderError, renderSuccess, renderValidationErrors } from "./fragment";
 
 const PREDEFINED_REFERENCES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
-/** Decodes character references the way an HTML parser does before `getAttribute` or `textContent` answers, in one pass. */
 function decoded(value: string): string {
   return value.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z]+));/g, (whole, dec?: string, hex?: string, name?: string) => {
     if (dec !== undefined) return String.fromCodePoint(Number.parseInt(dec, 10));
@@ -15,7 +14,6 @@ function decoded(value: string): string {
   });
 }
 
-/** What a browser reads back from a banner: the marker the announcer speaks, and the lead paragraph a sighted user sees. */
 function readBack(banner: string): { announced: string; shown: string } {
   return { announced: decoded(readAttribute(banner, "data-announce-failure")), shown: decoded(readInnerMarkup(findElement(banner, "p"))) };
 }

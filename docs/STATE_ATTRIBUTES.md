@@ -22,7 +22,7 @@ audience: consumer
 
 - §1 State attribute contract: one declaration that two tiers agree on
 - §1a Presence, not value: why `data-selected` and never `data-selected="true"`
-- §1b ARIA states are not styling hooks: why both are emitted
+- §1b ARIA states are not a widget's styling hooks: why both are emitted, and the state recipes that read both
 - §1c The caller is authoritative: class precedence and state precedence as one rule
 - §1d Busy is server-stamped; requests are not: the writers, and what stays htmx's
 - §2 Presentational attributes are declared too: the enum half of the vocabulary, and the frozen-hook technique it keeps
@@ -58,12 +58,18 @@ from its own enum, and it is never a serialized payload (§3).
 **A state the platform already exposes is not in the table** ([`UI_SSR_COMPONENTS.md`][usc-3e] §3e); republishing it as a `data-` flag would be a
 second copy of a fact forge does not own.
 
-### 1b. ARIA states are not styling hooks
+### 1b. ARIA states are not a widget's styling hooks
 
 **A component emits both** — `aria-pressed="true"` beside `data-pressed` — and that duplication is deliberate. `aria-*` keeps its `"true"` /
-`"false"` string form because WAI-ARIA requires it. The `data-` hook beside it exists so that **CSS never has to read ARIA**: a stylesheet matching
+`"false"` string form because WAI-ARIA requires it. The `data-` hook beside it is what a stylesheet keys a widget's state on: a selector matching
 `[aria-pressed="true"]` couples presentation to an accessibility contract, so when the correct ARIA for a widget changes, the styling breaks with
 it.
+
+**The state recipes read both halves, by design.** `state-invalid`, `state-busy` and `state-disabled` in `forge-ui.css` also match
+`aria-invalid`, `aria-busy` and `aria-disabled`, because a state can reach a control with only its ARIA half: a `field` descriptor gives the control
+`aria-invalid` through `mergeFieldControlProps` and no `data-invalid`, and a caller may pass any of them directly. Those attributes mean the same
+thing on every role, so the coupling above cannot arise from them. A state whose ARIA spelling depends on the widget — `selected`, `pressed` or
+`current` — is styled from its `data-` hook alone.
 
 **Writing the pair is the controller's own step, and deliberately not one function's**: `applyStateToElement` reconciles the `data-` half and the
 controller writes the ARIA half beside it, because which ARIA attribute a state maps to is the widget's question — `selected` is `aria-selected` on
@@ -88,9 +94,8 @@ every participating component.
 
 ### 1d. Busy is server-stamped; requests are not
 
-**A busy component emits `data-busy` beside `aria-busy="true"`**, for §1b's reason on a second mechanism: `state-busy`
-([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e) is what paints it, and a rule reading `[aria-busy="true"]` would key the paint off an accessibility
-contract instead.
+**A busy component emits `data-busy` beside `aria-busy="true"`**, as §1b pairs every state. `state-busy`
+([`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e) is what paints it, and it matches either half, so markup that carries only `aria-busy` paints busy too.
 
 **The writers describe the markup rather than a network.** `Button`'s `loading` marks a press whose work has started. It stamps both attributes
 whether or not a `loadingIcon` is passed to render a `Spinner` before the children. The field controls take a `busy` prop for a control that

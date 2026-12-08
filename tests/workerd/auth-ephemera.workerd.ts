@@ -13,7 +13,8 @@ const EVENT_TTL_MS = 2_592_000_000;
 const STALE = PURGE_AT - UNVERIFIED_TTL_MS;
 const LIVE = PURGE_AT + 1;
 const OPTIONS = { unverifiedUserTtlMs: UNVERIFIED_TTL_MS, securityEventTtlMs: EVENT_TTL_MS };
-const NOTHING = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0 };
+const NOTHING = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0, tombstones: 0 };
+const DAY_MS = 86_400_000;
 
 let db: TestD1;
 
@@ -49,7 +50,6 @@ function run(statement: string, ...params: unknown[]): Promise<unknown> {
     .run();
 }
 
-/** Records an event whose UUIDv7 id is minted at `at`, as a store's insert mints it at the instant it writes. */
 function insertEvent(userId: string, at: number): Promise<unknown> {
   return run(
     "INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, 'signed-in', ?)",
@@ -59,7 +59,6 @@ function insertEvent(userId: string, at: number): Promise<unknown> {
   );
 }
 
-/** `n` rows of `table`, written in one statement, with `columns` drawn from the counter `i`. */
 function seeded(table: string, n: number, columns: string, values: string): Promise<unknown> {
   return db.binding
     .prepare(
@@ -283,4 +282,36 @@ test("leaves 8,001 expired nonces incomplete after one run's eight steps, and th
   expect(await count("auth_nonces")).toBe(1);
   expect(await purge()).toEqual({ ok: true, data: { deleted: { ...NOTHING, nonces: 1 }, complete: true, blocked: [] } });
   expect(await count("auth_nonces")).toBe(0);
+});
+
+test.describe("the tombstone sweep", () => {
+  async function tombstonedAt(...ages: number[]): Promise<void> {
+    for (const age of ages) await run("INSERT INTO auth_user_tombstones (user_id, deleted_at) VALUES (randomblob(16), ?)", PURGE_AT - age);
+  }
+
+  async function seqs(): Promise<number[]> {
+    return (await db.rows<{ seq: number }>("SELECT seq FROM auth_user_tombstones ORDER BY seq")).map((row) => row.seq);
+  }
+
+  test("drops a 91-day-old tombstone and keeps an 89-day one", async () => {
+    await tombstonedAt(91 * DAY_MS, 89 * DAY_MS, 0);
+    expect({ purged: await purge(), left: await seqs() }).toEqual({
+      purged: { ok: true, data: { deleted: { ...NOTHING, tombstones: 1 }, complete: true, blocked: [] } },
+      left: [2, 3],
+    });
+  });
+
+  test("keeps the newest when every tombstone is past 90 days, so the next deletion's seq is above every seq issued", async () => {
+    await tombstonedAt(93 * DAY_MS, 92 * DAY_MS, 91 * DAY_MS);
+    const first = await purge();
+    const next = await purge();
+    const issued = Math.max(...(await seqs()));
+    await run("DELETE FROM auth_users WHERE id = ?", convertUuidToBytes(await signedUp(db, STALE, { verifiedAt: STALE })));
+    expect({ first, next, issued, after: await seqs() }).toEqual({
+      first: { ok: true, data: { deleted: { ...NOTHING, tombstones: 2 }, complete: true, blocked: [] } },
+      next: { ok: true, data: { deleted: NOTHING, complete: true, blocked: [] } },
+      issued: 3,
+      after: [3, 4],
+    });
+  });
 });

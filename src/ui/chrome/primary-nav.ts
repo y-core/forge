@@ -1,4 +1,3 @@
-import { LABEL_DEFAULTS } from "../contracts/labels";
 import type {
   NavContribution,
   NavDefinition,
@@ -57,18 +56,6 @@ function copyBarEntry(item: KeyedSectionItem): BarEntry {
   if (!("key" in item)) return { item: copyNavItem(item) };
   const { key, ...menu } = item;
   return { key, item: "items" in menu ? copyNavMenu(menu) : copyNavMegaMenu(menu) };
-}
-
-function refuseToggleLabel(items: readonly NavSectionItem[]): void {
-  for (const item of items) {
-    // The collapse toggle owns this accessible name; a second control sharing it is ambiguous to a screen reader.
-    if ("label" in item && item.label?.trim().toLowerCase() === LABEL_DEFAULTS.navbarToggle.toLowerCase()) {
-      throw new Error(`createPrimaryNav: a nav entry may not be labelled "${item.label}"; the bar's toggle owns that name.`);
-    }
-    if ("items" in item) refuseToggleLabel(item.items);
-    if ("group" in item) refuseToggleLabel(item.group);
-    if ("groups" in item) refuseToggleLabel(item.groups);
-  }
 }
 
 function refuseUnresolvedHref(link: Pick<NavLink, "label" | "href">, hrefs: ReadonlyMap<string, string>): void {
@@ -159,7 +146,6 @@ export function createPrimaryNav<K extends string, C, S>(contributions: readonly
 
   for (const contribution of contributions) {
     const entries = contribution.items.map(copyBarEntry);
-    refuseToggleLabel(entries.map((entry) => entry.item));
     for (const [key, href] of Object.entries<string | undefined>(contribution.hrefs)) {
       if (hrefs.has(key)) throw new Error(`createPrimaryNav: the key "${key}" is already contributed.`);
       if (href !== undefined) hrefs.set(key, href);

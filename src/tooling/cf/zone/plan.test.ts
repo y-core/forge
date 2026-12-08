@@ -11,7 +11,6 @@ const allow: OwnedZoneRule = {
   enabled: true,
 };
 
-/** Shaped like the rule AI Crawl Control appends when a crawler is blocked. */
 const crawlControl = {
   id: "9f1c0d",
   ref: "9f1c0d",

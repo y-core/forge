@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { env, exit } from "node:process";
@@ -88,14 +88,30 @@ function logName(label: string): string {
   return `${label.replace(/[^a-z0-9]+/gi, "-")}.log`;
 }
 
+const OWNER_ONLY_DIR = 0o700;
+const OWNER_ONLY_FILE = 0o600;
+
+// The shared temp directory is writable by every user, so a directory someone else made, or a symlink
+// planted at the path, could read the log or redirect the write. `chmod` succeeds only for the owner.
+function ownPrivateDir(path: string): boolean {
+  mkdirSync(path, { recursive: true, mode: OWNER_ONLY_DIR });
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat === undefined || !stat.isDirectory()) return false;
+  chmodSync(path, OWNER_ONLY_DIR);
+  return true;
+}
+
 // A filesystem refusal is swallowed: the gate's verdict must be reported even when the log cannot
 // be written.
 function writeFullLog(label: string, output: string, cwd: string): string | undefined {
   try {
-    const dir = join(tmpdir(), "forge-gate-logs", createHash("sha256").update(resolve(cwd)).digest("hex").slice(0, 12));
-    mkdirSync(dir, { recursive: true });
+    const base = join(tmpdir(), "forge-gate-logs");
+    const dir = join(base, createHash("sha256").update(resolve(cwd)).digest("hex").slice(0, 12));
+    if (!ownPrivateDir(base) || !ownPrivateDir(dir)) return undefined;
     const file = join(dir, logName(label));
-    writeFileSync(file, output, "utf-8");
+    if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true) return undefined;
+    writeFileSync(file, output, { encoding: "utf-8", mode: OWNER_ONLY_FILE });
+    chmodSync(file, OWNER_ONLY_FILE);
     return file;
   } catch {
     return undefined;
@@ -426,7 +442,8 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
       if (flags.reuse === true) {
         // A receipt of this tree and base settled its late rows over the same changes, so it is not asked to have run them.
         const required = steps.filter((step) => selection.reach[step.label] !== "untouched").map((step) => step.label);
-        const receipt = tree === undefined ? undefined : readReceipt(cwd);
+        // A receipt records only the gate's own table, so it is not evidence that another table passed.
+        const receipt = tree === undefined || !keepsReceipt ? undefined : readReceipt(cwd);
         if (
           receipt !== undefined &&
           tree !== undefined &&
@@ -437,7 +454,7 @@ export function createGateCommand(config: GateCommandConfig): Command<typeof GAT
           if (flags.json === true) console.log("[]");
           return;
         }
-        log(formatReuseMiss({ tree, tier }, style));
+        log(formatReuseMiss({ tree, tier, recorded: keepsReceipt }, style));
       }
 
       const reach = await settle();

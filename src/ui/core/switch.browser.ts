@@ -110,3 +110,25 @@ test.describe("Switch — the thumb follows the reader's direction", { tag: "@cr
     expect(await thumbTravel(page, "rtl")).toEqual({ restsAtStart: true, travelsTowardEnd: true });
   });
 });
+
+// The recipe sits on the label, so the words beside the track dim with it; painting the track alone
+// left a disabled switch whose label read as live.
+test.describe("Switch — a disabled switch dims as one control", { tag: "@cross-engine" }, () => {
+  test("dims the label once and leaves the track to inherit it", async ({ page }) => {
+    const html = await render(Switch({ disabled: true, children: "Snap to grid" }));
+    await mount(page, html);
+    await page.addStyleTag({ content: await compiledCss(renderedClasses(html)) });
+
+    const opacity = (selector: string) => page.evaluate((target) => getComputedStyle(document.querySelector(target) as Element).opacity, selector);
+    expect({ label: await opacity("[data-slot~='switch']"), track: await opacity(TRACK) }).toEqual({ label: "0.5", track: "1" });
+  });
+
+  test("dims the label for an input inert only by aria-disabled, which no :disabled matches", async ({ page }) => {
+    const html = await render(Switch({ "aria-disabled": "true", children: "Snap to grid" }));
+    await mount(page, html);
+    await page.addStyleTag({ content: await compiledCss(renderedClasses(html)) });
+
+    const opacity = (selector: string) => page.evaluate((target) => getComputedStyle(document.querySelector(target) as Element).opacity, selector);
+    expect({ label: await opacity("[data-slot~='switch']"), track: await opacity(TRACK) }).toEqual({ label: "0.5", track: "1" });
+  });
+});

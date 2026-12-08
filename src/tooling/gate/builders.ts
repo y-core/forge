@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { importClosure } from "../assets/closure";
 import { checkAssetManifest } from "./checks/asset-manifest";
@@ -83,6 +84,7 @@ import type { SecretsBoundaryCheckConfig, SecretsCheckConfig } from "./checks/ty
 import type { DeclaredGraph } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
+import { digestSecretFiles } from "./secret-file-stamp";
 import type { BrowserProbes, CheckStep, CommandStep, Step, StepRequirement } from "./types";
 import type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
 
@@ -364,8 +366,11 @@ const SOURCE_ENTRY = /\.[cm]?[jt]sx?$/;
 
 const FORGE_MANIFEST = "node_modules/@y-core/forge/package.json";
 
+// Looked up through every ancestor's `node_modules`, as module resolution does, so a workspace that hoists forge still stamps it.
 function installedForgeVersion(cwd: string): string | undefined {
-  const path = join(cwd, FORGE_MANIFEST);
+  let dir = resolve(cwd);
+  while (!existsSync(join(dir, FORGE_MANIFEST)) && dirname(dir) !== dir) dir = dirname(dir);
+  const path = join(dir, FORGE_MANIFEST);
   if (!existsSync(path)) return undefined;
   const { version } = JSON.parse(readFileSync(path, "utf-8")) as { version?: unknown };
   if (typeof version !== "string") throw new Error(`${FORGE_MANIFEST} names no version`);
@@ -518,9 +523,19 @@ export function createDevBoundaryStep(config: DevBoundaryCheckConfig, options: S
   });
 }
 
-/** Checks that no deploy reads an armed artifact or carries a development setting. It declares no `watches`, so it runs on every change. @public */
+/** Checks that no deploy reads an armed artifact or carries a development setting. It declares no `watches`, so it runs on every change; its `stamp` covers the gitignored `.env*` files, `WRANGLER_BUILD_CONDITIONS` and the build output it reads. @public */
 export function createDeployUnarmedStep(config: DeployUnarmedCheckConfig, options: StepOptions = {}): CheckStep {
-  return createCheckStep("validate-deploy-unarmed", () => checkDeployUnarmed(config), options);
+  return {
+    ...createCheckStep("validate-deploy-unarmed", () => checkDeployUnarmed(config), options),
+    stamp: (cwd) => {
+      const root = resolve(cwd, config.root);
+      // The armed marker and banner sit in gitignored build output that no tree hash sees, and which
+      // paths the check reads is the config's answer, so the verdict itself is what the stamp records.
+      const verdict = checkDeployUnarmed({ ...config, root }).findings;
+      const secrets = digestSecretFiles(root, config.env ?? process.env);
+      return createHash("sha256").update(JSON.stringify({ secrets, verdict })).digest("hex");
+    },
+  };
 }
 
 /** Bundles the deployed `main` and checks that no module in it is development code. @public */
@@ -533,9 +548,12 @@ export function createSecretsConfigStep(config: SecretsCheckConfig, options: Ste
   return createCheckStep("validate-secrets-config", () => checkSecretsConfig(config), options);
 }
 
-/** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`, and a `.forge/secrets` file git tracks or does not ignore. @public */
+/** Refuses a file beside the wrangler config that holds secret values outside `.forge/secrets`, and a `.forge/secrets` file git tracks or does not ignore. Its `stamp` covers the gitignored files it reads there. @public */
 export function createStraySecretFilesStep(config: SecretsCheckConfig, options: StepOptions = {}): CheckStep {
-  return createCheckStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options);
+  return {
+    ...createCheckStep("validate-stray-secret-files", () => checkStraySecretFiles(config), options),
+    stamp: (cwd) => digestSecretFiles(resolve(cwd, config.root, dirname(config.workerConfig ?? "wrangler.jsonc"))),
+  };
 }
 
 /** Refuses Worker-reachable source that imports or requires secret fixtures or tooling, directly, through `#imports` or tsconfig `paths`, or by package name, or names `.forge/secrets`. It declares no `watches`, so it runs on every change. @public */
@@ -598,10 +616,8 @@ export function createDeclaredImportsStep(config: DeclaredImportsCheckConfig, op
   });
 }
 
-/** The dependency every design-system step shares — `tailwindcss` is an optional peer. */
 const tailwindRequired = (): StepRequirement => ({ tool: "tailwindcss", probe: hasTailwind, hint: "run `bun add -d tailwindcss`" });
 
-/** The dependency every bundle-drift step shares — `esbuild` is an optional peer. */
 const esbuildRequired = (): StepRequirement => ({ tool: "esbuild", probe: hasEsbuild, hint: "run `bun add -d esbuild`" });
 
 /** Measures every audited foreground/background pair against its contrast criterion. @public */

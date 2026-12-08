@@ -11,7 +11,6 @@ const CITATION = new RegExp(`((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}\\s+
 // prose writes one and resolves to the document otherwise.
 const DEFERRED_DOC = new RegExp(`\\b((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}(?:\\s+§([0-9][A-Za-z0-9]*))?`, "g");
 
-/** The `[tree/]DOC.md` spelling a reference id names, or the link text where nothing defines it. */
 function spellingOf(text: string, id: string | undefined, definitions: ReadonlyMap<string, string>): string {
   const destination = id === undefined ? undefined : definitions.get(id.toLowerCase());
   if (destination === undefined) return text;
@@ -19,10 +18,8 @@ function spellingOf(text: string, id: string | undefined, definitions: ReadonlyM
   return segments.slice(-2).join("/");
 }
 
-/** The corpora a document of the installed library may cite into. */
 const LIBRARY_CORPORA: readonly Corpus[] = ["dependency", "canon"];
 
-/** The prefix a relative href leaves on a library document's citation of its own `docs/`. */
 const DOCS_PREFIX = "docs/";
 
 /** What a cited `[tree/]DOC.md` spelling named. @public */

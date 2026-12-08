@@ -68,7 +68,14 @@ export async function encodeAuthToken(
   return await sealAuthToken(ring, purpose, payload, ttlMs, options);
 }
 
-async function sealAuthToken(ring: KeyRing, purpose: AuthKeyPurpose, payload: string, ttlMs: number, options: AuthTokenOptions): Promise<string> {
+/** Seals a token under any auth purpose, forge's own included, which `encodeAuthToken` refuses a caller. @internal */
+export async function sealAuthToken(
+  ring: KeyRing,
+  purpose: AuthKeyPurpose,
+  payload: string,
+  ttlMs: number,
+  options: AuthTokenOptions,
+): Promise<string> {
   if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new Error("encodeAuthToken: ttlMs must be a positive number of milliseconds");
   const kid = ring.activeKeyId;
   assertAuthKeyId("encodeAuthToken", kid);
@@ -144,6 +151,16 @@ export async function decodeAuthToken(
   options: AuthTokenOptions = {},
 ): Promise<Result<AuthTokenClaims, AuthTokenReason>> {
   assertTokenPurpose("decodeAuthToken", purpose);
+  return openAuthToken(ring, purpose, token, options);
+}
+
+/** Opens a token under any auth purpose, forge's own included, which `decodeAuthToken` refuses a caller. @internal */
+export async function openAuthToken(
+  ring: KeyRing,
+  purpose: AuthKeyPurpose,
+  token: string,
+  options: AuthTokenOptions = {},
+): Promise<Result<AuthTokenClaims, AuthTokenReason>> {
   const bytes = frameOf(token);
   if (!bytes) return err("malformed");
   if (bytes[0] !== AUTH_TOKEN_VERSION) return err("unsupported-version");

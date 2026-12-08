@@ -7,7 +7,6 @@ import type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./types";
 /** How a mode is named in a finding, both modes now being declared in one `:root` block. */
 export const MODE_LABEL: Readonly<Record<Mode, string>> = { light: "light", dark: "dark" };
 
-/** Every top-level block matching `selector`, in source order — the cascade paints them all. */
 function blockBodies(css: string, selector: string): { body: string; offset: number }[] {
   const re = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&")}\\s*\\{`, "gm");
   const out: { body: string; offset: number }[] = [];

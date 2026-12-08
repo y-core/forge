@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { deriveDesignScale, renderDesignScale } from "./design-scale-parse";
 import type { DesignSystem } from "./types";
 
-/** A design system that answers only what `deriveDesignScale` asks; `--spacing` is there unless a case removes it. */
 function fakeDesignSystem(classes: Record<string, string>, theme: Record<string, string> = {}): DesignSystem {
   const declared = { "--spacing": "0.25rem", ...theme };
   return {

@@ -22,7 +22,6 @@ const DEFAULTS: Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars"
   tests: { env: "dev", ip: LOOPBACK, port: 8788, liveReload: false, interactive: false, persistTo: ".wrangler/test-state", clearState: true },
 };
 
-/** Whether `value` is an https origin: no userinfo, path other than `/`, query or fragment. */
 function isHttpsOrigin(value: string): boolean {
   if (/[?#]/.test(value) || !URL.canParse(value)) return false;
   const url = new URL(value);

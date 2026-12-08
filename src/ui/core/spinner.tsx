@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
+import { ANNOUNCED_SLOTS } from "../contracts/announcer-contract";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import type { Size } from "../contracts/types";
 import type { ForgeIcon } from "./types";
@@ -24,7 +25,7 @@ export const Spinner: FC<SpinnerProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  <span data-slot={slotToken("spinner", inherited)} class={cn("inline-flex items-center justify-center", cls)} {...rest}>
+  <span data-slot={slotToken(ANNOUNCED_SLOTS.spinner, inherited)} class={cn("inline-flex items-center justify-center", cls)} {...rest}>
     <Icon name='spinner' class={cn("motion-safe:animate-spin", SIZE_CLASSES[size])} />
     <span class='sr-only motion-reduce:not-sr-only'>{label}</span>
   </span>

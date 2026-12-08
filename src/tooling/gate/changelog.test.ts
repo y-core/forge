@@ -2,10 +2,10 @@ import { describe, expect, it } from "bun:test";
 
 import { formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "./changelog";
 
-/** The em dash the grammar requires, escaped so an en dash cannot pass unnoticed in a diff. */
+// Escaped so an en dash cannot pass unnoticed in a diff.
 const EM = "—";
 
-/** A canonical document, deliberately carrying no trailing newline like the real `CHANGELOG.md`. */
+// Deliberately carries no trailing newline, like the real `CHANGELOG.md`.
 const DOC = [
   "# Changelog",
   "",
@@ -394,7 +394,6 @@ describe("reopenRelease() — properties over every pairing of body shapes", () 
   const recut = (source: string): string =>
     unwrap(promoteUnreleased(unwrap(reopenRelease(source, "0.0.3")), { version: "0.0.3", date: "2026-02-03", compareUrlBase: "https://x" }));
 
-  /** The lines of the section headed `heading`, up to the next level-2 heading. */
   function sectionLines(source: string, heading: string): string[] {
     const lines = source.split("\n");
     const from = lines.findIndex((line) => line.startsWith(heading));

@@ -83,7 +83,6 @@ class ExitSignal extends Error {}
 
 const CREDENTIAL_NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as const;
 
-/** Runs `forge cf sync lifecycle` through the real parser with `env` as the only credentials, recording each request and what it printed. */
 async function runLifecycle(
   argv: readonly string[],
   env: Partial<Record<(typeof CREDENTIAL_NAMES)[number], string>>,

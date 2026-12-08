@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { base32Decode, base32Encode } from "./base32";
-import { utf8Decode, utf8Encode } from "./mod";
+import { utf8Decode, utf8Encode } from "./bytes";
 
-/** RFC 4648 §10, with the padding stripped — forge emits and accepts the unpadded form. */
+// RFC 4648 §10, with the padding stripped — forge emits and accepts the unpadded form.
 const RFC_4648_VECTORS: readonly { input: string; encoded: string; padded: string }[] = [
   { input: "", encoded: "", padded: "" },
   { input: "f", encoded: "MY", padded: "MY======" },
@@ -35,7 +35,7 @@ describe("base32Decode", () => {
     }
   });
 
-  it("accepts lowercase, which is how a user retypes an enrolment secret", () => {
+  it("accepts lowercase, which is how a user retypes an enrollment secret", () => {
     expect(utf8Decode(base32Decode("mzxw6ytboi"))).toBe("foobar");
   });
 

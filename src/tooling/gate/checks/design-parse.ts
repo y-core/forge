@@ -118,7 +118,6 @@ const CLASS_POSITION_GLOBAL = /\bclass(?:Name)?\s*[=:]\s*|\bcn\(|\bcva\(/g;
 
 const ANCHORED_QUOTED = /^(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/;
 
-/** Every literal one class position contributes, and the source ranges reading it consumed. */
 interface ClassGroup {
   literals: ClassLiteral[];
   /** Half-open ranges an enclosing span already read, with each `${…}` interior left out of them. */
@@ -127,7 +126,6 @@ interface ClassGroup {
   skipped: SkippedClassPosition[];
 }
 
-/** Reads every string and template literal in `[start, end)` as class text — the unit the formatter sorts. */
 function harvestSpan(scanned: string, start: number, end: number, lineOf: (index: number) => number): ClassGroup {
   const literals: ClassLiteral[] = [];
   const consumed: [number, number][] = [];
@@ -208,13 +206,11 @@ function harvestSpan(scanned: string, start: number, end: number, lineOf: (index
   return { literals, consumed, skipped };
 }
 
-/** Every class position in `source`, split into the ones read and the ones dropped unread. */
 interface ClassScan {
   groups: ClassGroup[];
   skipped: SkippedClassPosition[];
 }
 
-/** Every class position in `source` with the literals it contributes, `//`-commented ones excluded. */
 function scanClassGroups(source: string): ClassScan {
   const scanned = maskSourceComments(source);
   const lineOf = (index: number): number => findLineAtIndex(scanned, index);

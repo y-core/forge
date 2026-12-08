@@ -33,13 +33,11 @@ import * as appBarrel from "./mod";
 import { refuseAsFragment, refuseAsProblem } from "./refusal";
 import type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareGuardGroup } from "./types";
 
-/** Declares the optional `LIMITER` binding the rate limits here name, and its window. */
 const DECLARES_LIMITER = {
   bindings: v.object({ LIMITER: v.optional(v.unknown()), RATE_LIMITER: v.optional(v.unknown()) }),
   rateLimits: { LIMITER: { limit: 10, period: 60 }, RATE_LIMITER: { limit: 10, period: 60 } },
 };
 
-/** A chain `session` slot that puts a stub session on `sessionCtx`, then runs `inner`. */
 function sessionSlot(inner: Middleware = (_context, next) => next()): SessionMiddleware {
   return brandSessionMiddleware((context, next) => {
     sessionCtx.set(context, createSession("chain-test-session"));
@@ -47,7 +45,6 @@ function sessionSlot(inner: Middleware = (_context, next) => next()): SessionMid
   }, undefined);
 }
 
-/** Publishes trust in the CF headers, as a chain declaring it does. */
 const trustingCf: Middleware = (context, next) => {
   cfHeadersTrustedCtx.set(context, true);
   return next();
@@ -68,6 +65,7 @@ describe("applyMiddlewareChain — canonical order", () => {
 
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       logging: {
         channels: () => [],
         bindings: (c) => {
@@ -100,6 +98,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     const order: string[] = [];
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       session: sessionSlot(probe("session", order)),
       guards: [{ paths: ["/guarded"], guards: [probe("guard", order)] }],
@@ -117,6 +116,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let requestIdWasSet: boolean | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       requestId: false,
       securityHeaders: {},
       session: sessionSlot(async (context, next) => {
@@ -135,6 +135,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     const records: LogRecord[] = [];
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       logging: {
         channels: () => [{ write: (r) => void records.push(r) }],
         bindings: (c) => {
@@ -157,7 +158,7 @@ describe("applyMiddlewareChain — canonical order", () => {
 
   it("applies security headers to the response", async () => {
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {} });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {} });
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     const res = await app.request("/");
@@ -169,7 +170,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     const app = new Forge();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     let handlerReached = false;
-    applyMiddlewareChain(app, { securityHeaders: {}, bindings: v.object({ REQUIRED_SECRET: v.string() }) });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, bindings: v.object({ REQUIRED_SECRET: v.string() }) });
     mapHandler(app, "GET", "/", () => {
       handlerReached = true;
       return new Response("ok");
@@ -182,7 +183,11 @@ describe("applyMiddlewareChain — canonical order", () => {
 
   it("wires origin guards onto guarded paths (cross-origin POST → 403 Forbidden)", async () => {
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, guards: [{ paths: ["/api/save"], origin: { allowedOrigins: ["https://example.com"] } }] });
+    applyMiddlewareChain(app, {
+      csrf: false,
+      securityHeaders: {},
+      guards: [{ paths: ["/api/save"], origin: { allowedOrigins: ["https://example.com"] } }],
+    });
     mapHandler(app, "POST", "/api/save", () => new Response("saved"));
 
     const rejected = await app.request("/api/save", { method: "POST", headers: { origin: "https://evil.example.net" } });
@@ -197,6 +202,7 @@ describe("applyMiddlewareChain — canonical order", () => {
   it('admits a signal-less POST only on the paths of a guard group whose origin check sets missing: "allow"', async () => {
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       guards: [
         { paths: ["/mcp"], origin: { allowedOrigins: ["https://example.com"], missing: "allow" } },
@@ -220,6 +226,7 @@ describe("applyMiddlewareChain — canonical order", () => {
   it("wires rate limiting onto guarded paths (over limit → 429) when trustCfHeaders is set", async () => {
     const app = new Forge<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>();
     applyMiddlewareChain(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       trustCfHeaders: true,
@@ -240,6 +247,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let capturedKey: string | undefined;
     const app = new Forge<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>();
     applyMiddlewareChain(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       trustCfHeaders: true,
@@ -270,6 +278,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     const app = new Forge<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>();
     expect(() =>
       applyMiddlewareChain(app, {
+        csrf: false,
         ...DECLARES_LIMITER,
         securityHeaders: {},
         guards: [{ paths: ["/api/save"], rateLimit: { binding: "LIMITER", keySuffix: () => "route" } }],
@@ -284,6 +293,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let limitCalls = 0;
     const app = new Forge<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>();
     applyMiddlewareChain(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       trustCfHeaders: true,
@@ -311,7 +321,11 @@ describe("applyMiddlewareChain — canonical order", () => {
   it("fires a multi-path group on every path it names and on none it does not", async () => {
     const order: string[] = [];
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, guards: [{ paths: ["/api/*", "/admin/settings"], guards: [probe("guard", order)] }] });
+    applyMiddlewareChain(app, {
+      csrf: false,
+      securityHeaders: {},
+      guards: [{ paths: ["/api/*", "/admin/settings"], guards: [probe("guard", order)] }],
+    });
     mapHandler(app, "GET", "/api/users", () => new Response("ok"));
     mapHandler(app, "GET", "/admin/settings", () => new Response("ok"));
     mapHandler(app, "GET", "/public", () => new Response("ok"));
@@ -325,7 +339,7 @@ describe("applyMiddlewareChain — canonical order", () => {
   it("registers nothing for a group with no paths", async () => {
     const order: string[] = [];
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, guards: [{ paths: [], guards: [probe("guard", order)] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, guards: [{ paths: [], guards: [probe("guard", order)] }] });
     mapHandler(app, "GET", "/anything", () => new Response("ok"));
 
     const res = await app.request("/anything");
@@ -337,6 +351,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     const app = new Forge<{ LIMITER: { limit(o: { key: string }): Promise<{ success: boolean }> } }>();
     expect(() =>
       applyMiddlewareChain(app, {
+        csrf: false,
         ...DECLARES_LIMITER,
         securityHeaders: {},
         guards: [{ paths: ["/api/save"], rateLimit: { binding: "LIMITER" } }],
@@ -354,6 +369,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let capturedId: string | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       trustCfHeaders: true,
       session: sessionSlot(async (context, next) => {
@@ -372,6 +388,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let requestIdAtBefore: string | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       before: [
         async (context, next) => {
           order.push("before");
@@ -398,7 +415,7 @@ describe("applyMiddlewareChain — canonical order", () => {
   it("registers no `before` or `globals` middleware when neither is given", async () => {
     const order: string[] = [];
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, session: sessionSlot(probe("session", order)) });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, session: sessionSlot(probe("session", order)) });
     mapHandler(app, "GET", "/", () => {
       order.push("handler");
       return new Response("ok");
@@ -412,6 +429,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     let capturedId: string | undefined;
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       session: sessionSlot(async (context, next) => {
         capturedId = requestIdCtx.getOptional(context);
@@ -431,6 +449,7 @@ describe("applyMiddlewareChain — contributions", () => {
     const order: string[] = [];
     const app = new Forge();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       session: sessionSlot(probe("session", order)),
       globals: [probe("global", order)],
@@ -452,7 +471,7 @@ describe("applyMiddlewareChain — contributions", () => {
   it("registers a contributed session when the options supply none", async () => {
     const order: string[] = [];
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, contributions: [{ session: sessionSlot(probe("session", order)) }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, contributions: [{ session: sessionSlot(probe("session", order)) }] });
     mapHandler(app, "GET", "/", () => new Response("ok"));
 
     await app.request("/");
@@ -472,6 +491,7 @@ describe("applyMiddlewareChain — contributions", () => {
     const app = new Forge();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       contributions: [{ bindings: [{ name: "DB", methods: ["prepare"], label: "a D1 binding" }] }],
     });
@@ -503,6 +523,7 @@ describe("applyMiddlewareChain — contributions", () => {
         app.setOnError((err) => new Response(err.message, { status: 500 }));
         expect(() =>
           applyMiddlewareChain(app, {
+            csrf: false,
             before: [probe("before", order)],
             securityHeaders: {},
             ...(refusal.session ? { session: sessionSlot(probe("options-session", order)) } : {}),
@@ -564,6 +585,7 @@ describe("applyMiddlewareChain — contributions", () => {
         const app = new Forge();
         app.setOnError((err) => new Response(err.message, { status: 500 }));
         applyMiddlewareChain(app, {
+          csrf: false,
           securityHeaders: {},
           contributions: [{ bindings: [{ name: "DB", methods: ["prepare"], label: "a D1 binding", optional }] }],
         });
@@ -581,6 +603,7 @@ describe("applyMiddlewareChain — contributions", () => {
       const app = new Forge();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, {
+        csrf: false,
         securityHeaders: {},
         bindings: v.object({ KV: v.object({ get: v.function() }) }),
         contributions: [{ bindings: [{ name: "DB", methods: ["prepare"], label: "a D1 binding" }] }],
@@ -602,6 +625,7 @@ describe("applyMiddlewareChain — contributions", () => {
       const app = new Forge();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, {
+        csrf: false,
         securityHeaders: {},
         contributions: [
           { bindings: [{ name: "DB", methods: ["prepare"], label: "a D1 binding" }] },
@@ -622,6 +646,7 @@ describe("applyMiddlewareChain — contributions", () => {
       const app = new Forge();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, {
+        csrf: false,
         securityHeaders: {},
         session: sessionSlot(probe("session", order)),
         globals: [probe("global", order)],
@@ -644,7 +669,6 @@ describe("applyMiddlewareChain — contributions", () => {
 });
 
 describe("buildGuardChain", () => {
-  /** Runs `chain` on one request through a bare app, collecting what each element contributes. */
   async function runChain(chain: Middleware[], init?: RequestInit, env?: object): Promise<Response> {
     const app = new Forge();
     app.use("*", ...chain);
@@ -714,6 +738,7 @@ describe("applyMiddlewareChain — a guard group keyed per route by deriveRouteK
     const records: LogRecord[] = [];
     const app = new Forge<Env>();
     applyMiddlewareChain(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       trustCfHeaders: true,
@@ -830,6 +855,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
     const seen: Refusal[] = [];
     const app = new Forge<Env>();
     applyMiddlewareChain(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       trustCfHeaders: true,
@@ -874,6 +900,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       const app = new Forge<Env>();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       applyMiddlewareChain(app, {
+        csrf: false,
         ...declare,
         rateLimits: DECLARES_LIMITER.rateLimits,
         securityHeaders: {},
@@ -906,6 +933,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
     let message = "registered";
     try {
       applyMiddlewareChain(app, {
+        csrf: false,
         ...DECLARES_LIMITER,
         securityHeaders: {},
         trustCfHeaders: true,
@@ -978,6 +1006,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       const spent: string[] = [];
       const app = new Forge<Env>();
       applyMiddlewareChain(app, {
+        csrf: false,
         ...DECLARES_LIMITER,
         securityHeaders: {},
         trustCfHeaders: true,
@@ -1016,7 +1045,7 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       const spent: string[] = [];
       const app = new Forge<Env>();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
-      applyMiddlewareChain(app, { securityHeaders: {}, rateLimits });
+      applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, rateLimits });
       app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1" }));
       mapHandler(app, "GET", "/api/users", () => new Response("users"));
 
@@ -1024,8 +1053,9 @@ describe("applyMiddlewareChain — a rate limit naming its binding", () => {
       const body = await res.text();
       expect({ status: res.status, spent }).toEqual(expected);
       if (expected.status === 500) {
-        expect(body).toContain('"LIMITER"');
-        expect(body).toContain("`rateLimits`");
+        expect(body).toBe(
+          "createRateLimiter: the binding \"LIMITER\" is not in the chain's `rateLimits` — declare it in wrangler.jsonc's `ratelimits` and regenerate RATELIMITS, or correct the name.",
+        );
       } else {
         expect(body).toBe("users");
       }
@@ -1039,7 +1069,6 @@ const CROSS_ORIGIN = { origin: "https://evil.example.net", "CF-Connecting-IP": "
 
 type LimitedEnv = { LIMITER: RateLimit };
 
-/** One app's record of what ran, in order: limiter calls, ring resolutions, body reads, refusals, probes. */
 function csrfWorld(ring: KeyRing) {
   const events: string[] = [];
   return {
@@ -1702,7 +1731,13 @@ describe("applyMiddlewareChain — the root's csrf policy", () => {
       const app = new Forge();
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       expect(() =>
-        applyMiddlewareChain(app, { before: [probe("before", order)], securityHeaders: {}, globals: [probe("global", order)], contributions }),
+        applyMiddlewareChain(app, {
+          csrf: false,
+          before: [probe("before", order)],
+          securityHeaders: {},
+          globals: [probe("global", order)],
+          contributions,
+        }),
       ).toThrow(new Error(CARRIER_REFUSAL));
       mapHandler(app, "POST", "/", () => {
         order.push("handler");
@@ -1775,7 +1810,7 @@ describe('applyMiddlewareChain — the session slot and subject "session"', () =
       events.push("session");
       return next();
     }, undefined);
-    expect(() => applyMiddlewareChain(app, { securityHeaders: {}, session: unset, globals: [probe("global", events)] })).not.toThrow();
+    expect(() => applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, session: unset, globals: [probe("global", events)] })).not.toThrow();
     mapHandler(app, "GET", "/", recordingHandler("ok", events));
 
     const res = await app.request("/");
@@ -1870,7 +1905,6 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
     ring = await importKeyRing([CSRF_SECRET]);
   });
 
-  /** The session slot `createSessionMiddleware` returns over a signed cookie lasting `maxAge` seconds, or setting no maxAge when omitted. */
   const lasting = (maxAge?: number): SessionMiddleware =>
     createSessionMiddleware(
       createCookieSessionStorage(),
@@ -1891,7 +1925,7 @@ describe("applyMiddlewareChain — a contribution's sessionMaxAgeAtLeastMs", () 
     const app = new Forge();
     const use = spyOn(app, "use");
 
-    expect(() => applyMiddlewareChain(app, { securityHeaders: {}, contributions: [{ sessionMaxAgeAtLeastMs: 2 * HOUR_MS }] })).toThrow(
+    expect(() => applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, contributions: [{ sessionMaxAgeAtLeastMs: 2 * HOUR_MS }] })).toThrow(
       new Error(
         "applyMiddlewareChain: a contribution needs the session cookie to last at least 7200 seconds (2 hours), but no source supplies a session slot.",
       ),
@@ -1957,7 +1991,6 @@ describe("applyMiddlewareChain — a contribution's csrfCovers", () => {
 
   const mounted: MiddlewareContribution = { csrfCovers: ["/members/signin", "/members/signout"] };
 
-  /** Registers `mounted` behind an unrelated contribution under `csrf`, or under no csrf policy when omitted. */
   function register(app: Forge, csrf?: Omit<NonNullable<MiddlewareChainOptions["csrf"]>, "ring" | "subject">): void {
     applyMiddlewareChain(app, {
       securityHeaders: {},
@@ -2245,7 +2278,9 @@ describe("the csrf policy's paths and exclude", () => {
       const res = await hookedApp(world).request("/hooks/page", {}, world.env());
 
       expect({ status: res.status, events: world.events }).toEqual({ status: 500, events: [] });
-      expect(await res.text()).toContain("no CSRF minter on context");
+      expect(await res.text()).toBe(
+        "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
+      );
     });
 
     it("still publishes a minter outside the exclude, whose token verifies", async () => {
@@ -2561,7 +2596,6 @@ describe("the app README's chain examples, with CSRF in the csrf slot", () => {
 });
 
 describe("applyMiddlewareChain — exclude", () => {
-  /** Requests each path in turn, answering which of them `label` ran on. */
   async function ranOn(app: Forge, label: string, order: string[], paths: readonly string[]): Promise<string[]> {
     const hits: string[] = [];
     for (const path of paths) {
@@ -2581,7 +2615,7 @@ describe("applyMiddlewareChain — exclude", () => {
   it("runs a global with `exclude` on `/` but not on `/api/x`", async () => {
     const order: string[] = [];
     const app = routed(["/", "/api/x"]);
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
 
     expect(await ranOn(app, "global", order, ["/", "/api/x"])).toEqual(["/"]);
   });
@@ -2590,6 +2624,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const app = routed(["/", "/api/x"]);
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       contributions: [{ globals: [{ middleware: probe("contributed", order), exclude: ["/api/*"] }] }],
     });
@@ -2601,6 +2636,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const app = routed(["/", "/api/x"]);
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       globals: [probe("a", order), { middleware: probe("b", order), exclude: ["/api/*"] }, probe("c", order)],
     });
@@ -2615,7 +2651,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const paths = ["/", "/api", "/api/x", "/api/x/y", "/apix"];
     const app = routed(paths);
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
 
     expect(await ranOn(app, "global", order, paths)).toEqual(["/", "/apix"]);
   });
@@ -2625,7 +2661,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const paths = ["/", "/api", "/api/", "/api/x", "/apix"];
     const app = routed(paths);
     app.use("/api/*", probe("use", order));
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/api/*"] }] });
 
     const usedOn = await ranOn(app, "use", order, paths);
     const globalOn = await ranOn(app, "global", order, paths);
@@ -2639,7 +2675,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const paths = ["/health", "/health/deep", "/healthz"];
     const app = routed(paths);
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/health"] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["/health"] }] });
 
     expect(await ranOn(app, "global", order, paths)).toEqual(["/health/deep", "/healthz"]);
   });
@@ -2649,6 +2685,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const paths = ["/", "/api/x", "/health", "/static/app.css", "/account"];
     const app = routed(paths);
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       globals: [{ middleware: probe("global", order), exclude: ["/api/*", "/health", "/static/*"] }],
     });
@@ -2660,7 +2697,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const paths = ["/", "/api/x"];
     const app = routed(paths);
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["*"] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: ["*"] }] });
 
     expect(await ranOn(app, "global", order, paths)).toEqual([]);
   });
@@ -2669,7 +2706,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const paths = ["/", "/api/x"];
     const app = routed(paths);
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: [] }] });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: [{ middleware: probe("global", order), exclude: [] }] });
 
     expect(await ranOn(app, "global", order, paths)).toEqual(paths);
   });
@@ -2678,7 +2715,11 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const paths = ["/admin/users", "/admin/health"];
     const app = routed(paths);
-    applyMiddlewareChain(app, { securityHeaders: {}, guards: [{ paths: ["/admin/*"], exclude: [], guards: [probe("guard", order)] }] });
+    applyMiddlewareChain(app, {
+      csrf: false,
+      securityHeaders: {},
+      guards: [{ paths: ["/admin/*"], exclude: [], guards: [probe("guard", order)] }],
+    });
 
     expect(await ranOn(app, "guard", order, paths)).toEqual(paths);
   });
@@ -2687,6 +2728,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const app = routed(["/admin/users", "/admin/health"]);
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       guards: [{ paths: ["/admin/*"], exclude: ["/admin/health"], shape: [probe("shape", order)], guards: [probe("guard", order)] }],
     });
@@ -2701,6 +2743,7 @@ describe("applyMiddlewareChain — exclude", () => {
     const order: string[] = [];
     const app = routed(["/admin/health"]);
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       guards: [
         { paths: ["/admin/*"], exclude: ["/admin/health"], guards: [probe("admin", order)] },
@@ -2718,6 +2761,7 @@ describe("applyMiddlewareChain — exclude", () => {
     function limitedApp(calls: string[]): { app: Forge<CountedEnv>; env: CountedEnv } {
       const app = new Forge<CountedEnv>();
       applyMiddlewareChain(app, {
+        csrf: false,
         ...DECLARES_LIMITER,
         securityHeaders: {},
         trustCfHeaders: true,
@@ -2839,9 +2883,9 @@ describe("applyMiddlewareChain — exclude", () => {
         const order: string[] = [];
         const app = new Forge();
 
-        expect(() => applyMiddlewareChain(app, { session: sessionSlot(probe("session", order)), ...place(order), securityHeaders: {} })).toThrow(
-          /"\/api\*" is not a supported guard pattern/,
-        );
+        expect(() =>
+          applyMiddlewareChain(app, { csrf: false, session: sessionSlot(probe("session", order)), ...place(order), securityHeaders: {} }),
+        ).toThrow(/"\/api\*" is not a supported guard pattern/);
         mapHandler(app, "GET", "/", () => {
           order.push("handler");
           return new Response("ok");
@@ -2931,9 +2975,9 @@ describe("applyMiddlewareChain — a malformed paths pattern", () => {
       const app = new Forge();
       const use = spyOn(app, "use");
 
-      expect(() => applyMiddlewareChain(app, { session: sessionSlot(probe("session", order)), ...place(order), securityHeaders: {} })).toThrow(
-        /"\/bad\*" is not a supported guard pattern/,
-      );
+      expect(() =>
+        applyMiddlewareChain(app, { csrf: false, session: sessionSlot(probe("session", order)), ...place(order), securityHeaders: {} }),
+      ).toThrow(/"\/bad\*" is not a supported guard pattern/);
       expect(use).toHaveBeenCalledTimes(0);
     });
   }
@@ -3151,7 +3195,7 @@ describe("the chain's onRefuse and a guard group's own", () => {
     const { answered, hook } = hooks();
     const reached: string[] = [];
     const app = new Forge<LimitedEnv>();
-    applyMiddlewareChain<LimitedEnv>(app, { securityHeaders: {}, onRefuse: hook("chain") });
+    applyMiddlewareChain<LimitedEnv>(app, { csrf: false, securityHeaders: {}, onRefuse: hook("chain") });
     mapHandler(app, "POST", "/limited", {
       middleware: [createRateLimiter<LimitedEnv>({ binding: "LIMITER", key: () => "client-1" })],
       handler: recordingHandler("ok", reached),
@@ -3170,6 +3214,7 @@ describe("the chain's onRefuse and a guard group's own", () => {
   it("answers with forge's plain-text default where neither chain nor group declares a hook", async () => {
     const app = new Forge<LimitedEnv>();
     applyMiddlewareChain<LimitedEnv>(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       securityHeaders: {},
       guards: [{ paths: ["/staff/*"], rateLimit: { binding: "LIMITER", key: () => "client-1" } }],
@@ -3501,7 +3546,7 @@ describe("applyMiddlewareChain — the csrf policy's maxAgeMs", () => {
     for (const { maxAgeMs, message } of knobRefusals) {
       it(`throws on a maxAgeMs of ${maxAgeMs} in ${from}, registering nothing`, async () => {
         const app = new Forge();
-        expect(() => applyMiddlewareChain(app, { securityHeaders: {}, ...place(maxAgeMs) })).toThrow(new Error(message));
+        expect(() => applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, ...place(maxAgeMs) })).toThrow(new Error(message));
         mapHandler(app, "POST", "/save", () => new Response("saved"));
 
         const res = await app.request("/save", { method: "POST", headers: SAME_ORIGIN });
@@ -3558,27 +3603,6 @@ describe("applyMiddlewareChain — the csrf policy's ring wrapped in createKeyRi
   });
 });
 
-describe("applyMiddlewareChain — a csrf ring still written against the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => Promise<KeyRing>;
-  const unconverted: { name: string; ring: ContextResolver }[] = [
-    { name: "c.env", ring: (c) => importKeyRing([c.env.CSRF_SECRET]) },
-    { name: "c.get", ring: (c) => importKeyRing([c.get("CSRF_SECRET")]) },
-  ];
-
-  for (const { name, ring } of unconverted) {
-    it(`answers the first request that mints with the rewrite, for a ring reading ${name}`, async () => {
-      const app = new Forge<{ CSRF_SECRET: string }>();
-      app.setOnError((err) => new Response(err.message, { status: 500 }));
-      applyMiddlewareChain(app, { securityHeaders: {}, csrf: { ring, subject: false } });
-      mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
-      const res = await app.request("/page", {}, { CSRF_SECRET });
-      expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: HANDED_ENV });
-    });
-  }
-});
-
 describe("applyMiddlewareChain — a rate limit keyed by client IP under the chain's declared trust", () => {
   const CLIENT_IP = "203.0.113.7";
 
@@ -3618,6 +3642,7 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
     const reached: string[] = [];
     const app = new Forge<LimitedEnv>();
     applyMiddlewareChain<LimitedEnv>(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       ...(trusted ? { trustCfHeaders: true } : {}),
       securityHeaders: {},
@@ -3673,7 +3698,6 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
     });
   }
 
-  /** The chain with a keyless `createRateLimiter` in `before`, answering its own refusals. */
   function limitedInBefore(trusted: boolean) {
     const answered: Refusal[] = [];
     const keys: string[] = [];
@@ -3683,6 +3707,7 @@ describe("applyMiddlewareChain — a rate limit keyed by client IP under the cha
       onRefuse: (_c, refusal) => (answered.push(refusal), new Response("limit refused", { status: refusal.status })),
     });
     applyMiddlewareChain<LimitedEnv>(app, {
+      csrf: false,
       ...DECLARES_LIMITER,
       ...(trusted ? { trustCfHeaders: true } : {}),
       securityHeaders: {},
@@ -3764,6 +3789,7 @@ describe("applyMiddlewareChain — a 429's Retry-After from the chain's rateLimi
     const reached: string[] = [];
     const app = new Forge<LimitedEnv>();
     applyMiddlewareChain<LimitedEnv>(app, {
+      csrf: false,
       ...options,
       securityHeaders: {},
       logging: { channels: () => [] },
@@ -3989,5 +4015,78 @@ describe("a cors preflight behind each kind of covering group, with createCors a
       { status: 403, body: "policy refused: missing-token", allowOrigin: null },
       ["handler", "ring", "policy:missing-token"],
     ]);
+  });
+});
+
+describe("applyMiddlewareChain — an app with no csrf policy", () => {
+  let ring: KeyRing;
+  beforeAll(async () => {
+    ring = await importKeyRing(["9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf"]);
+  });
+
+  function formApp(options: Pick<MiddlewareChainOptions, "csrf">, refusals: Refusal[], ran: string[]): Forge {
+    const app = new Forge();
+    applyMiddlewareChain(app, {
+      securityHeaders: {},
+      ...options,
+      onRefuse: (_context, refusal) => {
+        refusals.push(refusal);
+        return undefined;
+      },
+    });
+    for (const path of ["/save", "/hooks/in"]) {
+      mapHandler(app, "POST", path, () => {
+        ran.push(path);
+        return new Response("saved");
+      });
+      mapHandler(app, "GET", path, () => new Response("page"));
+    }
+    return app;
+  }
+
+  it("refuses a POST with reason no-policy when the csrf option is omitted", async () => {
+    const refusals: Refusal[] = [];
+    const ran: string[] = [];
+    const res = await formApp({}, refusals, ran).request("/save", { method: "POST" });
+    expect({ status: res.status, refusals, ran }).toEqual({
+      status: 403,
+      refusals: [{ guard: "csrf", status: 403, reason: "no-policy" }],
+      ran: [],
+    });
+  });
+
+  it("serves a GET when the csrf option is omitted", async () => {
+    const res = await formApp({}, [], []).request("/save");
+    expect([res.status, await res.text()]).toEqual([200, "page"]);
+  });
+
+  it("lets a POST through when the app passes csrf: false", async () => {
+    const refusals: Refusal[] = [];
+    const ran: string[] = [];
+    const res = await formApp({ csrf: false }, refusals, ran).request("/save", { method: "POST" });
+    expect({ status: res.status, refusals, ran }).toEqual({ status: 200, refusals: [], ran: ["/save"] });
+  });
+
+  it("leaves a path the policy excludes unchecked, while holding a covered path to a token", async () => {
+    const refusals: Refusal[] = [];
+    const ran: string[] = [];
+    const app = formApp({ csrf: { ring: () => ring, subject: false, exclude: ["/hooks/*"] } }, refusals, ran);
+    const excluded = await app.request("/hooks/in", { method: "POST" });
+    const covered = await app.request("/save", { method: "POST" });
+    expect({ excluded: excluded.status, covered: covered.status, refusals, ran }).toEqual({
+      excluded: 200,
+      covered: 403,
+      refusals: [{ guard: "csrf", status: 403, reason: "missing-token" }],
+      ran: ["/hooks/in"],
+    });
+  });
+
+  it("verifies a token through a mint stage mounted by hand, rather than refusing for want of a policy", async () => {
+    const ran: string[] = [];
+    const app = formApp({}, [], ran);
+    app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
+    const token = await createCsrfToken(ring, "/save");
+    const res = await app.request("/save", { method: "POST", headers: { "x-csrf-token": token } });
+    expect({ status: res.status, ran }).toEqual({ status: 200, ran: ["/save"] });
   });
 });

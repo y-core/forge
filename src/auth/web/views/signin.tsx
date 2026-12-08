@@ -18,7 +18,6 @@ import type { AuthTurnstileWidget, SigninViewProps } from "./types";
 /** The id on the sign-in view's root, which its form swaps the re-rendered view into. @public */
 export const AUTH_SIGNIN_ID = "auth-signin";
 
-/** The emailed-code path: one address field, submitted to the server. @internal */
 const SigninEmailForm: FC<{
   submitPath: string;
   csrfToken: string;
@@ -52,8 +51,6 @@ const SigninEmailForm: FC<{
   </Form>
 );
 
-// Design Read: a returning visitor at the sign-in page; the one action is starting the sign-in with
-// the primary factor; failure is a refusal — `destructive` Alert above, the typed address kept.
 /** The sign-in page, whose affordance is the emailed code the primary factor asks for. @public */
 export const SigninView: FC<SigninViewProps> = ({
   submitPath,
@@ -64,6 +61,7 @@ export const SigninView: FC<SigninViewProps> = ({
   fieldError,
   error,
   turnstile,
+  unlocked,
   icon: AppIcon,
   class: cls,
   level,
@@ -78,6 +76,13 @@ export const SigninView: FC<SigninViewProps> = ({
         <Card.Description>We email you a single-use code — there is no password.</Card.Description>
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
+        {unlocked === true ? (
+          <Alert tone='success' data-ref='signin-unlocked'>
+            <AppIcon name='mail' class='size-4' />
+            <Alert.Title>Sign-in codes unlocked</Alert.Title>
+            <Alert.Description>Enter your email address to get a new code.</Alert.Description>
+          </Alert>
+        ) : null}
         {error === undefined ? null : (
           <Alert tone='destructive'>
             <AppIcon name='alert' class='size-4' />

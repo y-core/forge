@@ -28,7 +28,6 @@ import { syncBindings } from "./engine";
 import { buildHandlers } from "./handlers/registry";
 import type { SyncPass, SyncReport } from "./types";
 
-/** The flags of `cf sync`, which reports by default and changes nothing without `--commit`. */
 const SYNC_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to wrangler.jsonc", default: "wrangler.jsonc" },
   env: {
@@ -85,16 +84,15 @@ const SYNC_FLAGS = {
     type: "string" as const,
     multiple: true as const,
     description:
-      "Delete this KV namespace, D1 database, R2 bucket or queue that carries the project prefix and that no deployment declares, under --commit; repeatable, comma-separated lists accepted. A D1 database or R2 bucket also needs --prune-data, and a bucket that still holds objects is refused",
+      "Delete this KV namespace, D1 database, R2 bucket or queue that carries the project prefix and that no deployment declares, under --commit; repeatable, comma-separated lists accepted. Each also needs --prune-data, since its delete destroys what it holds, and a bucket that still holds objects is refused",
   },
   "prune-data": {
     type: "boolean" as const,
     description:
-      "With --prune-resource, permit deleting a D1 database or an empty R2 bucket, which destroys the data in it. Refused in a workspace (IS_SANDBOX=1)",
+      "With --prune-resource, permit deleting a KV namespace, D1 database, empty R2 bucket or queue, which destroys the data in it. Refused in a workspace (IS_SANDBOX=1)",
   },
 };
 
-/** The `--resources` categories that name more than one section. */
 const COMPOUND_ALIASES: Record<string, readonly string[]> = { commit: ["secrets", "provision"] };
 
 function aliasMap(): Map<string, ResourceType[]> {
@@ -144,7 +142,6 @@ function resolvePrefixStrategy(flags: Record<string, unknown>): PrefixStrategy {
   return { kind: "project-name" };
 }
 
-/** One section of the report, grouping rows by the actor that changes them. */
 interface SectionSpec {
   title: string;
   /** The word `--resources` accepts for this whole category. */
@@ -193,7 +190,6 @@ const SECTIONS: SectionSpec[] = [
   },
 ];
 
-/** The resource types one section covers, with the catch-all taking whatever no section claimed. */
 function typesFor(spec: SectionSpec): ResourceType[] {
   if (spec.types) return spec.types;
   const claimed = new Set(SECTIONS.flatMap((s) => s.types ?? []));
@@ -235,10 +231,8 @@ export function isRunFailing(results: readonly SyncResult[], committed = false):
   return results.some((r) => r.action === "error" || r.action === "refused" || (committed && r.action === "would-adopt"));
 }
 
-/** `yes` / `no` for a side that was checked, blank for one that was not. */
 const presenceCell = (known: boolean | undefined) => (known === undefined ? "" : known ? "yes" : "no");
 
-/** Builds the printable rows for one section, dropping columns that would say nothing. */
 function sectionRows(results: SyncResult[], spec: SectionSpec, strip: (detail: string) => string, style: Colorize) {
   const named = results.some((r) => r.remoteName !== undefined && r.remoteName !== r.binding);
   const presence = spec.presence !== false;
@@ -321,7 +315,6 @@ type LooseFlags = Record<string, string | string[] | boolean | undefined>;
 
 type Declaration = Awaited<ReturnType<typeof loadSecretDeclaration>>;
 
-/** Loads and checks the secrets declaration `--secrets` names beside the config, refusing the run on one `defineSecrets` refuses or that fails to import. */
 async function loadCheckedDeclaration(configPath: string, flags: LooseFlags): Promise<Declaration> {
   try {
     return await loadSecretDeclaration(dirname(resolve(configPath)), flags.secrets as string | undefined);
@@ -331,7 +324,6 @@ async function loadCheckedDeclaration(configPath: string, flags: LooseFlags): Pr
   }
 }
 
-/** The config with its secrets blocks fixed on `--commit`, and a note for each disagreement a run leaves standing or skips. */
 function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaration, commit: boolean): { config: WranglerConfig; notes: SyncNote[] } {
   if (definitions === undefined) {
     const message = `no secrets declaration at ${SECRETS_MODULE_DEFAULT}, so \`secrets.required\` was not checked`;
@@ -345,7 +337,6 @@ function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaratio
   return { config, notes };
 }
 
-/** The top level's `account_id`, refused when a deployment the run reconciles resolves another: the top level's bindings are reconciled on every run, `--env` included, and a run reaches one account. */
 function syncAccountId(config: WranglerConfig, env: string | undefined): string | undefined {
   const top = readDeployment(config, null);
   const accountId = top.ok ? top.data.effective.account_id : undefined;
@@ -361,7 +352,6 @@ function syncAccountId(config: WranglerConfig, env: string | undefined): string 
   );
 }
 
-/** Refuses `--env dev` before any request: `dev` is local by definition and never provisioned remotely (BUILD_TOOLING.md §4c). */
 function refuseLocalEnvironment(env: string | undefined): void {
   if (env !== LOCAL_ENVIRONMENT) return;
   throw new CliError(

@@ -9,7 +9,6 @@ const ARCHIVAL_SCHEMES: readonly string[] = ["http", "https"];
 // `/DeviceCMYK`, which `image.ts` reaches for any four-component JPEG.
 const EXPLAINED = /^\/(DeviceGray|DeviceRGB)$|^\[\s*\/Indexed/;
 
-/** Whether a level requires the full tagging PDF/UA asks for, which only the `a` level does. @internal */
 function needsTagging(level: PdfArchival): boolean {
   return level.endsWith("a");
 }

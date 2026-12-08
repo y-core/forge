@@ -11,9 +11,8 @@ import type { PackagingCheckConfig } from "./types";
 
 const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 
-const RELATIVE_SPECIFIER = /(?:from\s+|import\s*\(\s*)["'](\.[^"']*)["']/g;
+const RELATIVE_SPECIFIER = /(?:from\s+|import\s*\(\s*|\bimport\s+)["'](\.[^"']*)["']/g;
 
-/** One `files` entry as a matcher over a repo-relative posix path. */
 function toMatcher(pattern: string): (file: string) => boolean {
   const source = pattern
     .split("**/")
@@ -23,7 +22,6 @@ function toMatcher(pattern: string): (file: string) => boolean {
   return (file) => expression.test(file);
 }
 
-/** Whether `npm pack` would carry `file`: each `files` entry in order, a negation undoing an include. */
 function isPacked(file: string, patterns: readonly string[]): boolean {
   let packed = false;
   for (const pattern of patterns) {
@@ -57,7 +55,6 @@ export function listModuleImports(root: string, file: string, present: ReadonlyS
   return out;
 }
 
-/** The entry modules the `exports` and `imports` maps name, repo-relative. */
 function entryModules(config: PackagingCheckConfig, present: ReadonlySet<string>): string[] {
   const out: string[] = [];
   for (const value of Object.values(config.exports)) {
@@ -87,7 +84,6 @@ export function deriveFixtureName(file: string): string {
 
 const NEGATION_CLASS = /^!(?:\*\*\/)?\*\.[\w.]+$/;
 
-/** A finding for each `files` negation naming one file rather than a suffix class or a whole tree. */
 function singleFileNegations(files: readonly string[]): Finding[] {
   return files
     .filter((pattern) => pattern.startsWith("!") && !pattern.endsWith("/") && !NEGATION_CLASS.test(pattern))
@@ -102,7 +98,6 @@ function singleFileNegations(files: readonly string[]): Finding[] {
 }
 
 // A release gate or a consumer's install would otherwise depend on a sibling checkout the tarball cannot carry.
-/** A finding for each script reaching outside the checkout. */
 function outsideScripts(scripts: Readonly<Record<string, string>>): Finding[] {
   return Object.entries(scripts)
     .filter(([, command]) => command.includes("../"))
@@ -116,7 +111,6 @@ function outsideScripts(scripts: Readonly<Record<string, string>>): Finding[] {
 
 const BUN_PIN = /^bun@(\d+\.\d+\.\d+)$/;
 
-/** A finding when `engines.bun` is not the floor the `packageManager` pin names. */
 function bunFloor(packageManager: string | undefined, engines: Readonly<Record<string, string>> | undefined): Finding[] {
   if (packageManager === undefined) return [];
   const version = BUN_PIN.exec(packageManager)?.[1];
@@ -132,7 +126,6 @@ function bunFloor(packageManager: string | undefined, engines: Readonly<Record<s
   ];
 }
 
-/** A finding for each required file that is missing on disk or that the `files` array leaves out. */
 function missingRequired(config: PackagingCheckConfig): Finding[] {
   return (config.required ?? []).flatMap((file) => {
     if (!existsSync(resolve(config.root, file))) return [createFailure("a file the tarball must carry does not exist", { file })];
@@ -142,7 +135,6 @@ function missingRequired(config: PackagingCheckConfig): Finding[] {
   });
 }
 
-/** A finding for each published namespace with no README at or above its directory, or one the `files` array leaves out. */
 function missingNamespaceReadmes(config: PackagingCheckConfig): Finding[] {
   return (config.sources ?? ["src"]).flatMap((dir) =>
     resolveNamespaces(config.exports, [], dir).flatMap((ns) => {
@@ -166,14 +158,12 @@ function missingNamespaceReadmes(config: PackagingCheckConfig): Finding[] {
   );
 }
 
-/** Each README path that may describe `ns`, nearest first, stopping at its top-level directory below `dir`. */
 function namespaceReadmeCandidates(dir: string, ns: string): string[] {
   const candidates: string[] = [];
   for (let current = ns; current !== "."; current = dirname(current)) candidates.push(`${dir}/${current}/README.md`);
   return candidates;
 }
 
-/** A finding for each test source a published subpath reaches, naming the library modules that import it. */
 function reachedTestSources(reachable: ReadonlySet<string>, importers: ReadonlyMap<string, readonly string[]>): Finding[] {
   return [...reachable]
     .filter((file) => isTestSource(file))
@@ -205,7 +195,6 @@ function closureOf(entry: string, imports: ReadonlyMap<string, readonly string[]
   return reached;
 }
 
-/** A finding for each static value import of an optional peer that a subpath outside `peerSubpaths` loads. */
 function eagerPeerImports(config: PackagingCheckConfig, present: ReadonlySet<string>, imports: ReadonlyMap<string, readonly string[]>): Finding[] {
   const peers = new Set(config.optionalPeers ?? []);
   if (peers.size === 0) return [];

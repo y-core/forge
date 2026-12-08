@@ -13,7 +13,7 @@ import { createCsrfMintStage, issueCsrfToken, verifyCsrfToken } from "../../form
 import type { JSXNode } from "../../render/jsx/types";
 import { brandSessionMiddleware, sessionCtx } from "../../session/session";
 import { createTestContext } from "../../testing/context";
-import { readAttributes as attrsBesideClass, readClasses, diffClasses } from "../../testing/markup";
+import { diffClasses, readAttributes, readClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { mapHandler } from "../../testing/route";
 import { Navbar } from "../../ui/chrome/navbar";
@@ -22,7 +22,6 @@ import type { NavContribution, NavDefinition, NavGlyph, NavState } from "../../u
 import { createIcon } from "../../ui/core/icon";
 import type { ForgeIcon } from "../../ui/core/types";
 import { authCtx } from "./identity";
-import type * as authWeb from "./mod";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import type { AuthIdentity, AuthNavContext, AuthNavOptions } from "./types";
 import { attrOf, attrsOf, tagOf, textOf } from "./web.fixture";
@@ -45,7 +44,6 @@ interface NavSeed {
   readonly policy?: Middleware | null;
 }
 
-/** A request carrying what the middleware chain would have put there by the time a page renders. */
 async function navContext(seed: NavSeed = {}): Promise<AuthNavContext> {
   const context = createTestContext(new Request("http://localhost/"), { env: { CSRF_SECRET: HEX_SECRET } });
   sessionCtx.set(context, { id: seed.sessionId ?? "sess-1" } as Session);
@@ -55,7 +53,6 @@ async function navContext(seed: NavSeed = {}): Promise<AuthNavContext> {
   return context;
 }
 
-/** The sign-out control as a host placing it outside a `Navbar` renders it. */
 function signoutControl(state: NavState, inMenu: boolean): JSXNode {
   const slot = state.slots[AUTH_NAV_SIGNOUT_SLOT];
   return typeof slot === "function" ? slot({ inMenu }) : slot;
@@ -69,6 +66,8 @@ async function signoutToken(state: NavState): Promise<string> {
   return attrOf(await render(signoutControl(state, false)), 'name="_csrf"', "value");
 }
 
+const tagNameOf = (openingTag: string): string => /^<([a-z][a-z0-9-]*)/.exec(openingTag)?.[1] ?? "";
+
 describe("renderAuthNav filters", () => {
   it("gives an anonymous visitor the anonymous token alone", async () => {
     expect((await signoutNav()(await navContext())).activeFilters).toEqual([AUTH_NAV_FILTERS.anonymous]);
@@ -78,8 +77,7 @@ describe("renderAuthNav filters", () => {
     expect((await signoutNav()(await navContext({ identity: fakeIdentity() }))).activeFilters).toEqual([AUTH_NAV_FILTERS.signedIn]);
   });
 
-  // An administrator is a signed-in visitor too, so an item marked for members must not vanish for them.
-  it("gives an administrator both tokens", async () => {
+  it("gives an administrator both tokens, since an administrator is signed in too", async () => {
     expect((await signoutNav()(await navContext({ identity: fakeIdentity({ isAdmin: true }) }))).activeFilters).toEqual([
       AUTH_NAV_FILTERS.signedIn,
       AUTH_NAV_FILTERS.admin,
@@ -118,7 +116,7 @@ describe("renderAuthNav slots", () => {
   it("submits from a button rather than a link", async () => {
     const html = await render(signoutControl(await signoutNav()(await navContext({ identity: fakeIdentity() })), false));
 
-    expect(tagOf(html, 'type="submit"')).toStartWith("<button");
+    expect(tagNameOf(tagOf(html, 'type="submit"'))).toBe("button");
     expect(attrOf(html, 'type="submit"', "role")).toBe("");
     expect(tagOf(html, 'href="/auth/signout"')).toBe("");
   });
@@ -162,7 +160,7 @@ describe("renderAuthNav token", () => {
     expect(await verifyCsrfToken(ring, token, SIGNOUT_PATH, { subject: "sess-2" })).toEqual({ ok: false, error: "subject-mismatch" });
   });
 
-  it("scopes the token to the sign-out path, so it authorises no other POST", async () => {
+  it("scopes the token to the sign-out path, so it authorizes no other POST", async () => {
     const ring = await importKeyRing([HEX_SECRET]);
     const token = await signoutToken(await signoutNav()(await navContext({ identity: fakeIdentity() })));
 
@@ -178,7 +176,7 @@ describe("renderAuthNav on a request no CSRF policy covers", () => {
   it("links a signed-in member to the sign-out confirm page with a GET, carrying no form and no token", async () => {
     const html = await uncoveredControl();
 
-    expect(tagOf(html, 'data-ref="signout"')).toStartWith("<a");
+    expect(tagNameOf(tagOf(html, 'data-ref="signout"'))).toBe("a");
     expect(attrOf(html, 'data-ref="signout"', "href")).toBe(SIGNOUT_PATH);
     expect([tagOf(html, 'data-slot="form"'), tagOf(html, 'name="_csrf"')]).toEqual(["", ""]);
     expect(textOf(html, "a", 'data-ref="signout"')).toBe("Sign out");
@@ -200,7 +198,7 @@ describe("renderAuthNav on a request no CSRF policy covers", () => {
   it("renders the link alone, with no query, no form attribute and no submit type", async () => {
     const html = await uncoveredControl({}, true);
 
-    expect(attrsBesideClass(html, 'data-ref="signout"')).toEqual({
+    expect(readAttributes(html, 'data-ref="signout"')).toEqual({
       href: SIGNOUT_PATH,
       role: "menuitem",
       "data-ref": "signout",
@@ -260,7 +258,6 @@ describe("renderAuthNav on a request no CSRF policy covers", () => {
 });
 
 describe("renderAuthNav under the app's one CSRF policy", () => {
-  /** An app whose policy binds tokens to the desk user a header names, beside a session that names someone else. */
   function deskApp(): Forge {
     const app = new Forge();
     const nav = signoutNav();
@@ -321,7 +318,7 @@ describe("renderAuthNav under the app's one CSRF policy", () => {
     });
   });
 
-  it("refuses the contact token on the sign-out path, so the unbound token authorises no bound POST", async () => {
+  it("refuses the contact token on the sign-out path, so the unbound token authorizes no bound POST", async () => {
     const app = deskApp();
     const { contact } = await tokensFor(app, "clerk-7");
 
@@ -436,13 +433,5 @@ describe("renderAuthNav merged with an app's contribution", () => {
     expect(Object.keys(state.slots)).toEqual(["greeting"]);
     expect([attrsOf(html, 'href="/auth/signin"')["hidden"], attrsOf(html, 'href="/admin"')["hidden"]]).toEqual([undefined, ""]);
     expect(tagOf(html, 'data-slot="form"')).toBe("");
-  });
-});
-
-describe("renderAuthNav's state type", () => {
-  it("is ui/chrome's NavState, with no AuthNav left on the auth/web barrel", () => {
-    // @ts-expect-error -- AuthNav is removed; renderAuthNav returns ui/chrome's NavState
-    const removed: authWeb.AuthNav | null = null;
-    expect(removed).toBeNull();
   });
 });

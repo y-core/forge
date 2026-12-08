@@ -162,7 +162,6 @@ function sliceTrimmed(value: string, from: number, to: number, trimStart: boolea
   return value.slice(start, end);
 }
 
-/** Splits text into its lines, each stripped of the spaces and tabs beside a line ending, with every ending kept at an odd index. */
 function splitTrimmedLines(value: string): string[] {
   const parts: string[] = [];
   let from = 0;
@@ -245,7 +244,8 @@ export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
     enter: (node, { writer, document, unit }) => {
       if (node.type !== "code") return;
       writer.open("pre");
-      writer.open("code", node.lang === null ? [] : [["class", `language-${node.lang}`]]);
+      const language = languageWord(node.lang);
+      writer.open("code", language === "" ? [] : [["class", `language-${language}`]]);
       const value = readCodeBlockText(document.source, unit.start, node.segments);
       writer.text(value === "" ? "" : value + "\n");
       writer.close();
@@ -296,6 +296,14 @@ export const DEFAULT_MARKDOWN_HANDLERS: MarkdownNodeHandlers = freezeHandlers({
     children: () => null,
   },
 });
+
+const ASCII_WHITESPACE = /[\t\n\f\r ]/;
+
+function languageWord(lang: string | null): string {
+  if (lang === null) return "";
+  const space = lang.search(ASCII_WHITESPACE);
+  return space < 0 ? lang : lang.slice(0, space);
+}
 
 function titleAttribute(title: string | null): HtmlAttributes {
   return title === null ? [] : [["title", title]];
@@ -370,6 +378,8 @@ function renameClasses(writer: HtmlWriter, classNames: Readonly<Record<string, s
   };
 }
 
+const FOOTNOTE_CALL_MARKUP = 256;
+
 function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptions) {
   const headingOffset = options.headingOffset ?? 0;
   if (!Number.isInteger(headingOffset) || headingOffset < 0 || headingOffset > 5)
@@ -378,6 +388,7 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
   const writer = renameClasses(createHtmlWriter(options.schema), options.classNames);
   const referenceBudget = Math.max(64 * 1024, 2 * document.source.length);
   let referenceSpent = 0;
+  let footnoteSpent = 0;
   const openedReferences: boolean[] = [];
   const footnoteOptions = options.footnotes ?? {};
   const idPrefix = footnoteOptions.idPrefix ?? "user-content-";
@@ -413,8 +424,14 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
       layout: "inline",
     },
     footnoteReference: {
-      enter: (node, { writer: out }) => {
+      enter: (node, { writer: out, unit }) => {
         if (node.type !== "footnoteReference") return;
+        const id = footnoteId(node.label);
+        footnoteSpent += FOOTNOTE_CALL_MARKUP + 2 * (idPrefix.length + id.length);
+        if (footnoteSpent > referenceBudget) {
+          out.text(document.source.slice(unit.start + node.start, unit.start + node.end));
+          return;
+        }
         let number = footnoteNumbers.get(node.label);
         if (number === undefined) {
           footnoteOrder.push(node.label);
@@ -423,7 +440,6 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
         }
         const count = (footnoteCounts.get(node.label) ?? 0) + 1;
         footnoteCounts.set(node.label, count);
-        const id = footnoteId(node.label);
         out.open("sup");
         out.open("a", [
           ["href", `#${idPrefix}fn-${id}`],

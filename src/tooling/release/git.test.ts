@@ -124,6 +124,69 @@ describe("getCommitsSinceTag()", () => {
     mockSpawnSync.mockReturnValue(answered("abc1234 feat: add thing\ndef5678 fix: bug"));
     expect(getCommitsSinceTag("/cwd", "v0.1.0")).toEqual(["abc1234 feat: add thing", "def5678 fix: bug"]);
   });
+
+  it("answers the bare sha and subject in a repository whose color.ui is always, so the bump prefix is read", () => {
+    const root = worktreeFixture();
+    try {
+      git.gitExec(["config", "color.ui", "always"], root);
+      git.gitExec(["tag", "v1.0.0"], root);
+      git.gitExec(
+        [
+          "-c",
+          "user.name=gate",
+          "-c",
+          "user.email=gate@fixture.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          "minor: add a thing",
+        ],
+        root,
+      );
+
+      const entries = git.getCommitsSinceTag(root, "v1.0.0");
+
+      expect(entries.map((entry) => entry.replace(/^[0-9a-f]+ /, "<sha> "))).toEqual(["<sha> minor: add a thing"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("puts the subject straight after the sha in a repository whose log.decorate names the refs, so the bump prefix is read", () => {
+    const root = worktreeFixture();
+    const commitEmpty = (subject: string) =>
+      git.gitExec(
+        [
+          "-c",
+          "user.name=gate",
+          "-c",
+          "user.email=gate@fixture.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          subject,
+        ],
+        root,
+      );
+    try {
+      git.gitExec(["config", "log.decorate", "short"], root);
+      git.gitExec(["tag", "v1.0.0"], root);
+      commitEmpty("major: drop a thing");
+      git.gitExec(["tag", "v2.0.0-rc"], root);
+
+      const entries = git.getCommitsSinceTag(root, "v1.0.0");
+
+      expect(entries.map((entry) => entry.replace(/^[0-9a-f]+ /, "<sha> "))).toEqual(["<sha> major: drop a thing"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("tagIsAncestorOfHead()", () => {
@@ -565,7 +628,6 @@ describe("defaultBranch()", () => {
   });
 });
 
-/** A repository holding `src/a.txt`, with a linked worktree checked out detached in a sibling directory. */
 function linkedFixture(): { root: string; linked: string; scratch: string } {
   const root = worktreeFixture({ "src/a.txt": "a\n" });
   const scratch = mkdtempSync(join(tmpdir(), "forge-linked-"));

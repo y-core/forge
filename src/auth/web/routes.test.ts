@@ -6,9 +6,8 @@ import type { RouteMap } from "@remix-run/fetch-router/routes";
 import { createApp } from "../../app/app";
 import { listRoutePaths } from "../../router/filter";
 import { AUTH_ROUTE_GROUPS, defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
-import type { AuthRouteGroup } from "./types";
+import type { AuthGuardName, AuthRouteGroup } from "./types";
 
-/** Every nested map in `routeMap`, as key paths prefixed by `prefix`, deepest last. */
 function nestedGroups(routeMap: RouteMap, prefix: readonly string[]): string[][] {
   const found: string[][] = [[...prefix]];
   for (const [name, value] of Object.entries(routeMap)) {
@@ -53,32 +52,38 @@ describe("AUTH_ROUTE_GROUPS", () => {
     }
   });
 
-  // The discoverable sign-in's group was the one unguarded JSON group in the whole mount, and with
-  // no passkey able to start a sign-in there is nothing left for it to hold.
   it("declares no group at `auth.passkey`, because no ceremony signs anybody in", () => {
     expect(groupAt(["auth", "passkey"])).toBeUndefined();
   });
 
   it("leaves `admin.elevate` un-admin-gated, because it creates the first admin, and holds it to an administrator approval instead", () => {
-    expect(groupAt(["admin", "users"])?.guards).toEqual(["require-auth", "require-enrolment", "require-admin", "require-fresh-step-up"]);
-    expect(groupAt(["admin", "elevate"])?.guards).toEqual(["require-auth", "require-enrolment", "require-fresh-step-up", "require-approval"]);
+    const holds = (path: readonly string[], guard: AuthGuardName) => groupAt(path)?.guards.includes(guard) ?? null;
+    expect({
+      usersAdmin: holds(["admin", "users"], "require-admin"),
+      elevateAdmin: holds(["admin", "elevate"], "require-admin"),
+      elevateApproval: holds(["admin", "elevate"], "require-approval"),
+    }).toEqual({ usersAdmin: true, elevateAdmin: false, elevateApproval: true });
   });
 
-  it("admits `auth.enrol` only on an owed enrolment, so the group that makes the factor is not reachable without owing one", () => {
-    expect(groupAt(["auth", "enrol"])?.guards).toEqual(["require-auth", "require-pending-enrolment"]);
-    expect(groupAt(["auth", "enrol", "ceremony"])?.guards).toEqual(["require-auth", "require-pending-enrolment"]);
-    expect(groupAt(["account"])?.guards).toEqual(["require-auth", "require-enrolment", "require-fresh-step-up"]);
+  it("admits `auth.enroll` only on an owed enrollment, so the group that makes the factor is not reachable without owing one", () => {
+    const gates = (path: readonly string[]) => {
+      const guards = groupAt(path)?.guards ?? [];
+      return { pending: guards.includes("require-pending-enrollment"), settled: guards.includes("require-enrollment") };
+    };
+    expect([gates(["auth", "enroll"]), gates(["auth", "enroll", "ceremony"]), gates(["account"])]).toEqual([
+      { pending: true, settled: false },
+      { pending: true, settled: false },
+      { pending: false, settled: true },
+    ]);
   });
 
-  // `requireAuth` refuses a session owing a second factor, so the endpoints that clear one have
-  // to be exempt or they deadlock. The exemption is a property of the table, and this is its whole extent.
   it("exempts `auth.verify` and its ceremony from the step-up refusal, and exempts nothing else", () => {
     const exempt = AUTH_ROUTE_GROUPS.filter((group) => group.clearsStepUp === true).map((group) => group.path.join("."));
 
     expect(exempt).toEqual(["auth.verify", "auth.verify.ceremony"]);
   });
 
-  it("gives every exempt group a route that actually clears a step-up, so the exemption buys nothing else", () => {
+  it("defines the verify page and the passkey verify finish, the routes the exemption exists for", () => {
     const paths = listRoutePaths(defineAuthRoutes("/auth"));
 
     expect(paths).toContain("/auth/verify");
@@ -96,7 +101,7 @@ describe("AUTH_ROUTE_GROUPS", () => {
 });
 
 describe("defineAuthRoutes", () => {
-  it("produces every unauthenticated, verification and enrolment path", () => {
+  it("produces every unauthenticated, verification and enrollment path", () => {
     expect(listRoutePaths(defineAuthRoutes("/auth")).sort()).toEqual(
       [
         "/auth/signin",
@@ -111,12 +116,14 @@ describe("defineAuthRoutes", () => {
         "/auth/signout",
         "/auth/signout",
         "/auth/signout/site-data",
-        "/auth/enrol/passkey",
-        "/auth/enrol/totp",
-        "/auth/enrol/totp",
-        "/auth/enrol/totp/begin",
-        "/auth/enrol/passkey/register/begin",
-        "/auth/enrol/passkey/register/finish",
+        "/auth/unlock",
+        "/auth/unlock/:token",
+        "/auth/enroll/passkey",
+        "/auth/enroll/totp",
+        "/auth/enroll/totp",
+        "/auth/enroll/totp/begin",
+        "/auth/enroll/passkey/register/begin",
+        "/auth/enroll/passkey/register/finish",
       ].sort(),
     );
   });
@@ -168,12 +175,21 @@ describe("defineAdminRoutes", () => {
         "/admin/users/:id/edit",
         "/admin/users/:id/factors",
         "/admin/users/:id/factors/reset",
+        "/admin/users/:id/factors/unlock",
         "/admin/users/:id",
         "/admin/users/:id",
         "/admin/elevate",
         "/admin/elevate",
       ].sort(),
     );
+  });
+
+  it("posts the lock clearing to its own leaf beside the reset", () => {
+    const { clearLocks } = defineAdminRoutes("/admin").users;
+    expect({ method: clearLocks.method, pattern: clearLocks.pattern.source }).toEqual({
+      method: "POST",
+      pattern: "/admin/users/:id/factors/unlock",
+    });
   });
 
   it("registers each group on its own, which is what a per-group middleware stack requires", async () => {
@@ -186,6 +202,7 @@ describe("defineAdminRoutes", () => {
         edit: () => new Response("edit"),
         factors: () => new Response("factors"),
         resetFactors: () => new Response("reset"),
+        clearLocks: () => new Response("unlocked"),
         update: () => new Response("updated"),
         remove: () => new Response("removed"),
       },

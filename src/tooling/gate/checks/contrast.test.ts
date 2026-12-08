@@ -11,13 +11,9 @@ const CRITERIA = { "aa-text": { floor: 4.5, name: "WCAG 2.2 AA text" } };
 
 const PAIRS = [{ token: "body text", criterion: "aa-text", foreground: { token: "--ink" }, background: { token: "--surface" } }];
 
-/** What a fixture may add beyond the one token file: the rules past the floor each need one. */
 interface FixtureOptions {
-  /** Appended to `theme.css`, after the `:root` block. */
   extra?: string;
-  /** Written as `mapping.css` and read as the mapping layer, which is where its own rule looks. */
   mapping?: string;
-  /** Written into the stylesheet directory by name; a `theme-*.css` is picked up as a scheme. */
   files?: Readonly<Record<string, string>>;
   accepted?: readonly AcceptedRow[];
   tokenFiles?: readonly string[];
@@ -30,7 +26,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A stylesheet directory holding one token file, for the check to read. */
 function fixture(light: string, options: FixtureOptions = {}): ContrastCheckConfig {
   const css = [
     ":root {",

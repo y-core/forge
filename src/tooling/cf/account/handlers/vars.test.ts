@@ -18,7 +18,6 @@ function cfError(code: number, message: string, status: number): Response {
   return new Response(JSON.stringify({ success: false, errors: [{ code, message }], messages: [], result: null }), { status });
 }
 
-/** Worker settings stub. */
 function makeFetch(remoteBindings: unknown[], patchOk = true): typeof globalThis.fetch {
   return async (_url, init) => {
     const method = (init?.method ?? "GET").toUpperCase();

@@ -21,7 +21,7 @@ declare global {
 
 const EXPOSE = { expose: { forgePopoverAnchor: "./ui/client/popover-anchor" } };
 
-/** The coordinate rule, verbatim from `assets/css/forge-ui.css`, inlined because the harness serves no CSS. */
+// Verbatim from `assets/css/forge-ui.css`, inlined because the harness serves no CSS.
 const COORD_RULE = `
   [popover] { border: 0; padding: 0; }
   [popover][data-coords] {
@@ -34,7 +34,6 @@ const COORD_RULE = `
   }
 `;
 
-/** A 120×80 context menu — a known box, so a clamp is arithmetic rather than a guess. */
 async function markup(coords = true): Promise<string> {
   const menu = await render(
     Menu.Popup({
@@ -48,7 +47,6 @@ async function markup(coords = true): Promise<string> {
   return `<style>${COORD_RULE}</style><div id="pad" style="width:120px;height:80px"></div>${menu}`;
 }
 
-/** Force the exact box the arithmetic below assumes, whatever the component's own classes say. */
 async function sizeIt(page: Page): Promise<void> {
   await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>("#ctx");

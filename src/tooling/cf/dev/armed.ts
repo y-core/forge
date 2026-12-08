@@ -61,7 +61,6 @@ function hasArmedSegment(root: string, path: string): boolean {
   return relative(root, path).split(sep).includes(ARMED_ROOT);
 }
 
-/** Whether an armed marker sits in `dir` or any directory above it, up to `root` or the filesystem root. */
 function markedFrom(root: string, dir: string): boolean {
   for (let at = dir; ; at = dirname(at)) {
     if (existsSync(join(at, ARMED_MARKER))) return true;

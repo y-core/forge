@@ -3,7 +3,7 @@ import type { ViewportCollapseOptions } from "./types";
 
 /** Below Tailwind's `md` breakpoint (`48rem`), in `rem` so no width leaves both queries unmatched. @internal */
 export const MD_DOWN_QUERY =
-  "(max-width: 47.99rem)"; /* modern-css-allow: forge-ui-platform-container-query — the controllers on this query toggle a disclosure's `open` state and arm a focus trap and a scroll lock, which are DOM state and behaviour rather than style, and `@container` can only drive style; the decision is a page-chrome one taken against the viewport by design. */
+  "(max-width: 47.99rem)"; /* modern-css-allow: forge-ui-platform-container-query — the controllers on this query toggle a disclosure's `open` state and arm a focus trap and a scroll lock, which are DOM state and behavior rather than style, and `@container` can only drive style; the decision is a page-chrome one taken against the viewport by design. */
 
 /** Resolves the disclosure a viewport controller mounts on, throwing a message that names `owner` when nothing with an `open` property resolves. @internal */
 export function resolveDisclosure(

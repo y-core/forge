@@ -28,7 +28,7 @@ export interface AuthEphemeraPurgeOptions {
 
 /** What one `purgeAuthEphemera` call deleted, and whether it reached every lapsed row. @public */
 export interface AuthEphemeraPurgeReport {
-  /** Rows deleted from each table; the children an account's deletion cascades to are not counted. `signIns` counts sessions and `accessGrants` access tokens, each named so the default log redaction keeps the count. */
+  /** Rows deleted from each table; the children an account's deletion cascades to are not counted. `signIns` counts sessions, `accessGrants` access tokens and `tombstones` deleted accounts' tombstones, each named so the default log redaction keeps the count. */
   readonly deleted: {
     readonly challenges: number;
     readonly nonces: number;
@@ -36,6 +36,7 @@ export interface AuthEphemeraPurgeReport {
     readonly users: number;
     readonly securityEvents: number;
     readonly accessGrants: number;
+    readonly tombstones: number;
   };
   /** `false` when a table's step ceiling ran out or a constraint blocked it, so lapsed rows wait for the next run. */
   readonly complete: boolean;
@@ -52,6 +53,7 @@ export interface AuthSecurityEventWrite {
   readonly keep: Uint8Array<ArrayBuffer> | null;
   readonly adminKey: Uint8Array<ArrayBuffer> | null;
   readonly at: number;
+  readonly id?: Uint8Array<ArrayBuffer>;
 }
 
 /** How long a session store keeps a session resolving. @public */
@@ -75,6 +77,21 @@ export interface OtpStateRow {
   attempts: number;
   issued_at: number;
   expires_at: number;
+}
+
+/** The row an emailed-code guess reads back: the code it was spent against, if one, and the account's lock. @internal */
+export interface OtpGuessRow {
+  token: string | null;
+  attempts: number;
+  issued_at: number | null;
+  expires_at: number | null;
+  locked_at: number | null;
+  spent: number;
+}
+
+/** @internal */
+export interface OtpBudgetLockRow {
+  locked_at: number | null;
 }
 
 /** @internal */
@@ -129,6 +146,8 @@ export interface FactorRow {
   last_counter: number | null;
   last_verified_at: number | null;
   failed_attempts: number;
+  failed_total: number;
+  locked_at: number | null;
   confirmed_at: number | null;
   created_at: number;
   updated_at: number;
@@ -173,11 +192,49 @@ export interface AccessTokenRow {
   created_at: number;
 }
 
+/** @internal */
+export interface ClientRow {
+  id: unknown;
+  slug: string;
+  name: string;
+  redirect_uris: string;
+  post_logout_uris: string;
+  secret_hash: unknown;
+  previous_secret_hash: unknown;
+  disabled_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+/** @internal */
+export interface ClientGrantRow {
+  user_id: unknown;
+  client_id: unknown;
+  role: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** @internal */
+export interface ClientSessionResolvedRow extends AuthSessionRow {
+  client_session_id: unknown;
+  client_signed_in_at: number;
+  client_last_seen_at: number;
+  role: string;
+}
+
+/** @internal */
+export interface UserTombstoneRow {
+  seq: number;
+  user_id: unknown;
+  deleted_at: number;
+}
+
 /** What a scheduled `totp-app` secret purge acts on. @public */
 export interface TotpSecretPurgeOptions {
-  /** The ring itself, never a bare key id: the purge deletes the complement of the active key, so a wrong one deletes the live enrolments. */
+  /** The ring itself, never a bare key id: the purge deletes the complement of the active key, so a wrong one deletes the live enrollments. */
   readonly keys: KeyRing;
-  /** How long a row must have gone without an accepted code, measured from `last_verified_at` — or from enrolment, for a row that never had one. */
+  /** How long a row must have gone without an accepted code, measured from `last_verified_at` — or from enrollment, for a row that never had one. */
   readonly idleForMs: number;
   /** The kinds the deployment offers and those of them it makes mandatory. Anything but `totp-app` mandatory is refused — see the throw. */
   readonly factors: { readonly offered: readonly AuthSecondFactorKind[]; readonly mandatory: readonly AuthSecondFactorKind[] };

@@ -4,7 +4,6 @@ const JSX_BRAND = Symbol("forge.jsx");
 
 /** Fragment renders its children without a wrapper element. @public */
 export function Fragment(_: { children?: unknown }): JSXElement | null {
-  // Never called: renderToString detects Fragment by reference equality and renders its children.
   return null;
 }
 

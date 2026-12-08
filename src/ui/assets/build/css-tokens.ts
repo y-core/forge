@@ -1,33 +1,67 @@
 const MAX_RESOLVE_HOPS = 20;
 
+interface CssRule {
+  readonly prelude: string;
+  readonly body: string;
+}
+
+// One brace depth at a time: a rule's body is handed back raw, and the declarations at this depth
+// are returned with every nested rule, prelude and all, cut out.
+function readRules(cssText: string): { rules: CssRule[]; declarations: string } {
+  const rules: CssRule[] = [];
+  let declarations = "";
+  let depth = 0;
+  let segmentStart = 0;
+  let bodyStart = 0;
+  let prelude = "";
+  for (let i = 0; i < cssText.length; i++) {
+    const char = cssText[i];
+    if (char === "{") {
+      if (depth === 0) {
+        const segment = cssText.slice(segmentStart, i);
+        const boundary = segment.lastIndexOf(";") + 1;
+        declarations += segment.slice(0, boundary);
+        prelude = segment.slice(boundary).trim();
+        bodyStart = i + 1;
+      }
+      depth++;
+    } else if (char === "}" && depth > 0) {
+      depth--;
+      if (depth === 0) {
+        rules.push({ prelude, body: cssText.slice(bodyStart, i) });
+        declarations += ";";
+        segmentStart = i + 1;
+      }
+    }
+  }
+  return { rules, declarations: declarations + cssText.slice(segmentStart) };
+}
+
+function splitSelectorList(prelude: string): string[] {
+  const selectors: string[] = [];
+  let parens = 0;
+  let from = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    const char = prelude[i];
+    if (char === "(" || char === "[") parens++;
+    else if (char === ")" || char === "]") parens--;
+    else if (char === "," && parens === 0) {
+      selectors.push(prelude.slice(from, i));
+      from = i + 1;
+    }
+  }
+  selectors.push(prelude.slice(from));
+  return selectors.map((selector) => selector.trim().replace(/\s+/g, " "));
+}
+
+// A theme's tokens are the unconditional ones its selector sets on its own: a block under `@media`
+// applies only sometimes, and a compound or descendant selector styles something else.
 function extractSelectorBlocks(cssText: string, selector: string): string[] {
+  const [wanted = ""] = splitSelectorList(selector);
   const blocks: string[] = [];
-  const needle = `${selector}`;
-  let searchFrom = 0;
-  while (searchFrom < cssText.length) {
-    const idx = cssText.indexOf(needle, searchFrom);
-    if (idx === -1) break;
-    const braceStart = cssText.indexOf("{", idx);
-    if (braceStart === -1) break;
-    const between = cssText.slice(idx + needle.length, braceStart).trim();
-    const prevChar = idx > 0 ? (cssText[idx - 1] ?? "") : "";
-    const boundaryBefore = prevChar === "" || /[\s,}{]/.test(prevChar);
-    if (between.length > 0 && !between.startsWith(",") && !/^[.#:[]/.test(between)) {
-      searchFrom = braceStart + 1;
-      continue;
-    }
-    if (!boundaryBefore) {
-      searchFrom = braceStart + 1;
-      continue;
-    }
-    let depth = 1;
-    let i = braceStart + 1;
-    for (; i < cssText.length && depth > 0; i++) {
-      if (cssText[i] === "{") depth++;
-      else if (cssText[i] === "}") depth--;
-    }
-    blocks.push(cssText.slice(braceStart + 1, i - 1));
-    searchFrom = i;
+  for (const rule of readRules(cssText.replace(/\/\*[\s\S]*?\*\//g, "")).rules) {
+    if (/^@layer\b/i.test(rule.prelude)) blocks.push(...extractSelectorBlocks(rule.body, wanted));
+    else if (!rule.prelude.startsWith("@") && splitSelectorList(rule.prelude).includes(wanted)) blocks.push(readRules(rule.body).declarations);
   }
   return blocks;
 }

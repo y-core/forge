@@ -3,28 +3,24 @@ import { describe, expect, it } from "bun:test";
 import { createFormMultilineText, createFormText } from "./form-text";
 import { v } from "./validation";
 
-/** The parsed output of a text schema, or a thrown failure — so a value case never narrows the union itself. */
 function parsed(schema: v.GenericSchema<string, string>, input: unknown): string {
   const result = v.safeParse(schema, input);
   if (!result.success) throw new Error(`expected the schema to accept ${JSON.stringify(input)}`);
   return result.output;
 }
 
-/** The issues a text schema raised, or a thrown failure when it accepted the input. */
 function issuesFor(schema: v.GenericSchema<string, string>, input: unknown): v.BaseIssue<unknown>[] {
   const result = v.safeParse(schema, input);
   if (result.success) throw new Error(`expected the schema to refuse ${JSON.stringify(input)}`);
   return [...result.issues];
 }
 
-/** A prototype-less body bag, which is what `convertFormToObject` hands a schema. */
 function body(entries: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const bag: Record<string, unknown> = Object.create(null);
   for (const key of Object.keys(entries)) bag[key] = entries[key];
   return bag;
 }
 
-/** Every non-string a form reader can actually hand a schema, with the message valibot builds for it. */
 const NON_STRINGS: { name: string; input: unknown; message: string }[] = [
   { name: "a number", input: 42, message: "Invalid type: Expected string but received 42" },
   { name: "null", input: null, message: "Invalid type: Expected string but received null" },

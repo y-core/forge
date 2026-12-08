@@ -108,7 +108,7 @@ export interface PageBase<
   view: RouteView<Bindings, Params, ConfigData, LoaderData, ActionData>;
   headers?: Record<string, string>;
   cache?: "no-store" | CacheDirective;
-  /** Called when `view` throws; receives the error and context. */
+  /** Called when the `query` parse, `onQueryError`, the submission pipeline, `action`, `loader` or `view` throws, unless the client has gone; receives the error and context. */
   onError?: (error: Error, c: AppContext<Bindings, Params>) => Response | Promise<Response>;
   /** Replaces the default `400` refusal for a query string `query` refused. */
   onQueryError?: (issues: readonly v.BaseIssue<unknown>[], c: AppContext<Bindings, Params>) => Response | Promise<Response>;
@@ -282,7 +282,7 @@ export interface PageMeta {
     readonly url?: string;
   };
   readonly twitter?: { readonly card?: "summary" | "summary_large_image"; readonly title?: string; readonly description?: string };
-  /** Structured data, serialised into a nonce-bearing `application/ld+json` script. */
+  /** Structured data, serialized into a nonce-bearing `application/ld+json` script. */
   readonly jsonLd?: unknown;
   /** Appended verbatim, in order, after every tag above — never deduplicated against them. */
   readonly extra?: readonly MetaTag[];
@@ -364,8 +364,8 @@ export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   rateLimits?: Readonly<Record<string, { limit: number; period: number }>>;
   /** Registered on `"*"`; a request it leaves without a session on `sessionCtx` throws. */
   session?: SessionMiddleware;
-  /** The app's one CSRF policy, minted right after `session` and verified after the request's origin check and rate limit. */
-  csrf?: MiddlewareCsrfPolicy<NoInfer<Bindings>>;
+  /** The app's one CSRF policy, minted right after `session` and verified after the request's origin check and rate limit; omitted, every mutation is refused, and `false` opts out. */
+  csrf?: MiddlewareCsrfPolicy<NoInfer<Bindings>> | false;
   /** Registered on `"*"` after `session` and before the guard groups — where anything reading the session belongs. */
   globals?: (Middleware | MiddlewareGlobal)[];
   /** Per-path guard groups, registered after the global chain. */

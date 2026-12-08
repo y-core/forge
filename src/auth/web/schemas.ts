@@ -4,15 +4,14 @@ import { v } from "../../validation/validation";
 import { AUTH_OTP_DIGITS } from "../config";
 import type { AuthFactorKind } from "../types";
 
-/** Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read. */
+// Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read.
 const EMAIL_MAX = 254;
 
-/** `rfcEmail` admits a single-label domain, which nothing can deliver an OTP to. */
 const DELIVERABLE_DOMAIN = /@[^@]+\.[^@]+$/;
 
 const LABEL_MAX = 64;
 
-/** Digit range RFC 4226 §5.3 permits an authenticator app to emit. */
+// Digit range RFC 4226 §5.3 permits an authenticator app to emit.
 const TOTP_MIN = 6;
 // Eight, which is where `createTotpAppFactor`'s own ceiling is: admitting more would take a code
 // the factor will refuse and answer it as a wrong code rather than as a field that is too long.
@@ -20,13 +19,15 @@ const TOTP_MAX = 8;
 
 const SEARCH_MAX = 200;
 
-/** Bounds a presented recovery code, which the factor itself normalises and refuses by shape. */
 const RECOVERY_CODE_MAX = 64;
 
-/** Bounds a presented administrator code, so a hostile field cannot become an unbounded read. */
+// Bounded, so a hostile field cannot become an unbounded read.
 const APPROVAL_CODE_MAX = 512;
 
-/** A page cursor and a session handle are both UUIDs, so anything else is a crafted parameter. */
+const UNLOCK_TOKEN_MAX = 512;
+
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function emailField() {
@@ -59,7 +60,7 @@ export function createAuthEmailChangeSchema() {
 
 // `createFormText` trims, so a field holding only spaces arrives as `""`. The domain models an unnamed
 // credential as `null`, and folding them keeps clearing a name from writing a third state.
-/** The passkey naming form, used both at enrolment and when renaming a registered credential. @public */
+/** The passkey naming form, used both at enrollment and when renaming a registered credential. @public */
 export function createAuthPasskeyLabelSchema() {
   return v.strictObject({
     label: v.pipe(
@@ -70,8 +71,8 @@ export function createAuthPasskeyLabelSchema() {
   });
 }
 
-/** The authenticator-app enrolment form: the code proving the shown secret was stored. @public */
-export function createAuthTotpEnrolSchema() {
+/** The authenticator-app enrollment form: the code proving the shown secret was stored. @public */
+export function createAuthTotpEnrollSchema() {
   return v.strictObject({ code: v.pipe(createFormDigits(), v.minLength(TOTP_MIN), v.maxLength(TOTP_MAX)) });
 }
 
@@ -85,9 +86,14 @@ export function createAuthAdminElevateSchema() {
   return v.strictObject({ confirm: v.literal("yes") });
 }
 
-/** The administrator approval prompt: the code the deployment was configured with. @public */
+/** The administrator approval prompt: the code the deployment was configured with, refused unread when empty or over its bound. @public */
 export function createApprovalSchema() {
-  return v.strictObject({ code: v.pipe(createFormText(), v.maxLength(APPROVAL_CODE_MAX)) });
+  return v.strictObject({ code: v.pipe(createFormText(), v.nonEmpty(), v.maxLength(APPROVAL_CODE_MAX)) });
+}
+
+/** The unlock form: the link's own token, posted back so `confirm` can burn it. @public */
+export function createAuthUnlockSchema() {
+  return v.strictObject({ token: v.pipe(createFormText(), v.maxLength(UNLOCK_TOKEN_MAX), v.regex(BASE64URL)) });
 }
 
 /** The admin user-list query: a search term and a page cursor, both optional — the cursor a user id when listing, an email key when searching. @public */

@@ -1,5 +1,3 @@
-export { validateBindings, validateEnv } from "../context/env-validation";
-export { ConfigKey } from "../context/types";
 export { createApp } from "./app";
 export { applyAssets, serveAssets } from "./assets";
 export type { ContributionSlots } from "./types";

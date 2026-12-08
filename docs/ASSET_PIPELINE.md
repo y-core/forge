@@ -97,7 +97,10 @@ subcommand, so a developer can rerun one stage alone.
 
 Content hashing (`src/tooling/assets/hash.ts`) is **opt-in with `--minify`**: an unhashed build emits logical
 filenames and the manifest maps each key to itself. Hashes are taken from the _emitted_ file, not its sources, so an output that compiles to
-identical bytes keeps its URL. The `_headers` file that `buildAll` writes claims `immutable` only when hashing was on.
+identical bytes keeps its URL. The `_headers` file that `buildAll` writes claims `immutable` only for a file that was hashed: one rule per hashed
+CSS, sprite and JS output, and one per bundle's `chunks/` directory. **The `publicPrefix` rule sets no `Cache-Control` under hashing**, because a
+copied file, raster or font sits under it with a stable name, and a year-long `immutable` would pin a changed logo in every browser that fetched it.
+Such a file keeps the platform's revalidating default. The two rules never set one header twice, for the comma-join reason in §2a.
 
 **The `_headers` rule path is `paths.publicPrefix`, not a literal.** `emitHeaders` normalizes the prefix exactly as `createManifest` does: it strips
 one trailing slash, so `"/"` degrades to `/*`. The build-time cache rule and the runtime manifest URL are the same path, and a disagreement between

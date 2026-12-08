@@ -73,7 +73,6 @@ function syncStep(): ApplyStep {
   };
 }
 
-/** The site config the zone step reads when `--site` is not given. */
 const SITE_CONFIG_DEFAULT = "config/site.config.ts";
 
 function zoneStep(): ApplyStep {

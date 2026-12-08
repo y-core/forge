@@ -29,7 +29,6 @@ interface ToolbarOptions {
   activeMarker?: number;
 }
 
-/** A toolbar of buttons. */
 function toolbar(options: ToolbarOptions = {}): string {
   const { count = 3, labels, disabled = [], dir = "ltr", activeMarker } = options;
   const names = labels ?? Array.from({ length: count }, (_, i) => `item-${i}`);
@@ -49,12 +48,10 @@ async function install(page: Page, options: Record<string, unknown> = {}): Promi
   }, options);
 }
 
-/** Which element currently has focus, by id. */
 function focusedId(page: Page): Promise<string | null> {
   return page.evaluate(() => document.activeElement?.id ?? null);
 }
 
-/** The tabindex of every item, in document order. */
 function tabIndexes(page: Page): Promise<number[]> {
   return page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-item]")].map((el) => el.tabIndex));
 }
@@ -198,7 +195,6 @@ test.describe("RTL", () => {
 });
 
 test.describe("the direction read is narrowed to the keys that can consume it", { tag: "@cross-engine" }, () => {
-  /** Wraps `getComputedStyle` to record what it was asked about; must run after `mount`, which replaces the document. */
   async function instrumentStyleReads(page: Page): Promise<void> {
     await page.evaluate(() => {
       window.styleReads = [];
@@ -210,7 +206,6 @@ test.describe("the direction read is narrowed to the keys that can consume it", 
     });
   }
 
-  /** The elements `getComputedStyle` was asked about while handling exactly one key press. */
   async function readsWhilePressing(page: Page, key: string): Promise<string[]> {
     await page.evaluate(() => {
       window.styleReads = [];
@@ -247,7 +242,6 @@ test.describe("the direction read is narrowed to the keys that can consume it", 
 });
 
 test.describe("the item scan is narrowed to the keys that can consume it", () => {
-  /** Wraps `Element.prototype.querySelectorAll` to record what it was asked for; `Document`'s own method is a separate slot. */
   async function instrumentItemScans(page: Page): Promise<void> {
     await page.evaluate(() => {
       window.itemScans = [];
@@ -259,7 +253,6 @@ test.describe("the item scan is narrowed to the keys that can consume it", () =>
     });
   }
 
-  /** The selectors queried below any element while handling exactly one key press. */
   async function scansWhilePressing(page: Page, key: string): Promise<string[]> {
     await page.evaluate(() => {
       window.itemScans = [];
@@ -744,7 +737,7 @@ test.describe("exactly one tab stop survives a change of membership", { tag: "@c
     return page.evaluate(() => window.revealDeliveries);
   }
 
-  test("re-normalises the ring when an item is appended with focus outside", async ({ page }) => {
+  test("re-normalizes the ring when an item is appended with focus outside", async ({ page }) => {
     await mount(page, toolbar({ count: 2 }), EXPOSE);
     await install(page);
 
@@ -853,13 +846,11 @@ test.describe("exactly one tab stop survives a change of membership", { tag: "@c
 });
 
 test.describe("nested composites", () => {
-  /** An outer composite whose second item contains an inner composite. */
   const NESTED =
     '<div id="root"><button id="o0" data-item>o0</button>' +
     '<div id="inner"><button id="i0" data-inner>i0</button><button id="i1" data-inner>i1</button></div>' +
     '<button id="o1" data-item>o1</button></div>';
 
-  /** The outer claims all four arrows, so both controllers want ArrowDown. */
   async function installBoth(page: Page): Promise<void> {
     await install(page, { orientation: "both" });
     await page.evaluate(() => {

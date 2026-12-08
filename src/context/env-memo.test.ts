@@ -100,22 +100,7 @@ describe("memoizePerEnv()", () => {
   });
 });
 
-describe("memoizePerEnv() — a resolver still written against the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => unknown;
-  const unconverted: { name: string; compute: ContextResolver }[] = [
-    { name: "(c) => c.env.SECRET", compute: (c) => c.env.SECRET },
-    { name: "(c) => c.get(EnvKey)", compute: (c) => c.get(EnvKey) },
-    { name: "({ env }) => env", compute: ({ env }) => env },
-  ];
-
-  for (const { name, compute } of unconverted) {
-    it(`rejects ${name} on the first call, naming the rewrite`, async () => {
-      await expect(memoizePerEnv(compute)(contextUnder({ SECRET: "s" }))).rejects.toThrow(new Error(HANDED_ENV));
-    });
-  }
-
+describe("memoizePerEnv() — the env compute is handed", () => {
   it("lets a real binding named env or get through", async () => {
     const memo = memoizePerEnv((env: { readonly env: string; readonly get: string }) => `${env.env}/${env.get}`);
     expect(await memo(contextUnder({ env: "production", get: "a binding" }))).toBe("production/a binding");

@@ -27,14 +27,12 @@ function isRealDate(iso: string): boolean {
 
 // Link definitions sit below the last section rather than inside it, and the rule between sections
 // is punctuation — neither is prose a release wrote, so neither may move a section's digest.
-/** One section's prose, from the line after its heading to `end`, stripped of what is not prose. */
 function sectionBody(lines: readonly string[], from: number, end: number): string[] {
   const body = lines.slice(from, end).filter((line) => !LINK_REF.test(line) && line.trim() !== "---");
   while (body.length > 0 && (body.at(-1) ?? "").trim() === "") body.pop();
   return body;
 }
 
-/** Where the section opened at `line` ends: the next level-2 heading, or the end of the document. */
 function sectionEnd(lines: readonly string[], line: number): number {
   for (let i = line + 1; i < lines.length; i++) {
     if (SECTION_END.test(lines[i] ?? "")) return i;
@@ -178,7 +176,6 @@ function trimTrailing(lines: readonly string[]): string[] {
   return lines.slice(0, to);
 }
 
-/** `kept` with `added` appended after its last line, inside the blank lines around it. */
 function appendBlock(kept: readonly string[], added: readonly string[]): string[] {
   if (added.length === 0) return [...kept];
   const core = trimBlank(kept);
@@ -204,7 +201,6 @@ function splitSubsections(lines: readonly string[]): Subsections {
   return out;
 }
 
-/** `released` with every line of `unreleased` merged in by `###` subsection; with nothing to merge, `released` unchanged. */
 function mergeBodies(released: readonly string[], unreleased: readonly string[]): string[] {
   if (trimBlank(unreleased).length === 0) return [...released];
   const into = splitSubsections(released);
@@ -256,7 +252,6 @@ export function reopenRelease(source: string, version: string): ValidationResult
   return ok(reopened.join("\n"));
 }
 
-/** Where a section body's own lines stop and the separator and link definitions after it begin. */
 function sectionContentEnd(body: readonly string[]): number {
   let to = body.length;
   while (to > 0) {

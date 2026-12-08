@@ -261,7 +261,7 @@ describe("resolveIconTarget()", () => {
     expect(resolveIconTarget(base, { kind: "svg", file: "favicon.svg" })).toEqual({ dir: resolve("public"), path: "/favicon.svg" });
   });
 
-  it("normalises a prefix given without a leading slash or with a trailing one", () => {
+  it("normalizes a prefix given without a leading slash or with a trailing one", () => {
     expect(resolveIconTarget({ ...base, publicPrefix: "static/" }, { kind: "svg", file: "favicon.svg" })).toEqual({
       dir: resolve("public", "static"),
       path: "/static/favicon.svg",

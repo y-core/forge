@@ -280,7 +280,6 @@ export interface ToolbarProps<A extends string = string, G extends string = stri
   class?: string | undefined;
 }
 
-/** What every bar takes, whatever its collapse mode; the tree is built from `config`, so `children` is removed. */
 interface NavbarSharedProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
   config: NavDefinition;
   /** Resolves a route-map key to a URL — REQUIRED, since `href` is always a key. */
@@ -302,14 +301,12 @@ interface NavbarSharedProps extends Omit<JSX.IntrinsicElements["nav"], "children
   class?: string | undefined;
 }
 
-/** The in-the-flow bar: the toggle is a hamburger, so the sprite owes nothing new. */
 interface NavbarInlineProps extends NavbarSharedProps {
   collapsedAs?: "inline" | undefined;
   icon: ForgeIcon<NavGlyph>;
   drawerEdge?: undefined;
 }
 
-/** A top bar that opens off-canvas: still a hamburger, which is the affordance a bar's menu has. */
 interface NavbarBarDrawerProps extends NavbarSharedProps {
   collapsedAs: "drawer";
   collapsible?: "mobile" | undefined;
@@ -318,7 +315,6 @@ interface NavbarBarDrawerProps extends NavbarSharedProps {
   drawerEdge?: NavDrawerEdge | undefined;
 }
 
-/** A rail that opens off-canvas: its toggle draws the panel pair, so those two glyphs are owed too. */
 interface NavbarRailDrawerProps extends NavbarSharedProps {
   collapsedAs: "drawer";
   collapsible: "always";

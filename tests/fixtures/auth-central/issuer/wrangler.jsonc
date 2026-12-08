@@ -1,0 +1,11 @@
+// The auth host. The apps call its back channel through the `AuthBackChannel` entrypoint's RPC methods, by this `name`.
+{
+  "name": "auth-central-issuer",
+  "main": "worker.ts",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "auth-central-issuer", "database_id": "auth-central-issuer-local" }],
+  "kv_namespaces": [{ "binding": "KV", "id": "auth-central-issuer-local" }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } }],
+  "secrets": { "required": ["APP_KEY_A", "APP_KEY_B", "AUTH_KEY_A", "AUTH_KEY_B"] },
+  "vars": { "APP_KEY_ACTIVE": "A", "AUTH_KEY_ACTIVE": "A" },
+}

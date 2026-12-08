@@ -15,7 +15,7 @@ type FormProps = Omit<JSX.IntrinsicElements["form"], "children" | "method" | "hx
   csrfHeader?: string | undefined;
 };
 
-// Every entry is kept whatever its JSON type: htmx serialises a number or a boolean into the header
+// Every entry is kept whatever its JSON type: htmx serializes a number or a boolean into the header
 // just as it does a string.
 function parseHxHeaders(value: string): Record<string, unknown> | null {
   try {
@@ -42,7 +42,7 @@ function submitMethod(props: Record<string, unknown>, method: string): string {
   return String(verb ?? (hxAttribute(props, "hx-method") || method)).toUpperCase();
 }
 
-// htmx and the browser serialise a GET or DELETE form's fields into the query string, so a hidden token
+// htmx and the browser serialize a GET or DELETE form's fields into the query string, so a hidden token
 // there would reach every log that records URLs; the `hx-headers` copy is the one the CSRF policy reads.
 function sendsFieldsInUrl(props: Record<string, unknown>, method: string): boolean {
   return URL_FIELD_METHODS.has(submitMethod(props, method));

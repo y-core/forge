@@ -94,7 +94,7 @@ export interface ImportBoundaryCheckConfig {
   sources?: readonly string[];
   /** Sources exempt from the rule, as exact root-relative paths the walk reports — `src/router.tsx`, never a directory. */
   crossings?: readonly string[];
-  /** This package's own name, so a self-import by published subpath is recognised as one. */
+  /** This package's own name, so a self-import by published subpath is recognized as one. */
   packageName?: string;
   /** The `exports` map, verbatim from `package.json` — which subpaths are guarded is *derived* from it. */
   exports?: ExportsMap;
@@ -221,8 +221,8 @@ export interface CommentBudgetCheckConfig {
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
-  /** Files whose leading `//` run is an upstream licence notice, each mapped to the attribution it carries. */
-  licences?: ReadonlyMap<string, string>;
+  /** Files whose leading `//` run is an upstream license notice, each mapped to the attribution it carries. */
+  licenses?: ReadonlyMap<string, string>;
   /** Also fail every `.ts`, `.tsx` and `.css` file in the git work tree that `sources` leaves unscanned. */
   coverTracked?: boolean;
 }
@@ -675,6 +675,10 @@ export interface MarkdownDoc {
   lists: readonly ListItem[];
   headings: readonly Heading[];
   blocks: readonly BlockSpan[];
+  /** 1-indexed line of a fence opened and never closed, which runs to the end of the document. */
+  unclosedFence?: number;
+  /** Whether the source used CRLF line endings, which `lines` holds stripped. */
+  crlf?: boolean;
 }
 
 /** Which delimiters emphasis is written with. @public */
@@ -881,7 +885,7 @@ export interface NamespaceGraphCheckConfig {
   root: string;
   /** The `exports` map, verbatim from `package.json` — the namespace set is *derived* from it. */
   exports: ExportsMap;
-  /** This package's own name, so a self-import by published subpath is recognised as one. */
+  /** This package's own name, so a self-import by published subpath is recognized as one. */
   packageName?: string;
   /** The declared graph: primitives, leaf namespaces, and every edge with its kind. */
   graph: DeclaredGraph;
@@ -897,13 +901,13 @@ export interface NamespaceGraphCheckConfig {
 export interface SsrBoundaryCheckConfig {
   /** Repository root; every reported path is relative to it. */
   root: string;
-  /** The browser-only directories, relative to `root` — nothing outside them may import from within one. */
+  /** The browser-only directories, relative to `root` — nothing outside them may import from within one, directly or through any chain of imports. */
   clientDirs: readonly string[];
-  /** Directories walked for source files, relative to `root`. */
+  /** Directories walked for source files, relative to `root`; a `!`-prefixed entry leaves a tree out. */
   sources: readonly string[];
   /** Basenames permitted to cross the boundary; the registration entry points. */
   entryPoints: readonly string[];
-  /** This package's own name, so a self-import by published subpath is recognised as one. */
+  /** This package's own name, so a self-import by published subpath is recognized as one. */
   packageName?: string;
   /** The manifest's `exports` map, read for the subpaths that reach the browser runtime. */
   exports?: ExportsMap;

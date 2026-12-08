@@ -39,7 +39,7 @@ export function mountInputFormat(root: HTMLElement): () => void {
     if (el.value === next) return;
     el.value = next;
 
-    // A sanitising input type — `type="number"` above all — silently refuses a value carrying
+    // A sanitizing input type — `type="number"` above all — silently refuses a value carrying
     // separators, so the write is read back rather than fought on every blur.
     if (el.value !== next) {
       console.warn("[input-format] this control's type refuses a formatted value; formatting is disabled for it");

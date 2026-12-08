@@ -20,7 +20,6 @@ const FORGE_ROOT = resolve(import.meta.dir, "../../../..");
 
 const CSS_BUILD = (input: string) => `{ tool: "tailwindcss", input: "${input}", output: "css/${input.split("/").at(-1) ?? ""}" }`;
 
-/** An app root whose installed forge is `installed`, written as files, or this repository's own tree when omitted. */
 function app(files: Record<string, string>, cssInputs: readonly string[] = ["src/assets/main.css"], installed?: Record<string, string>): string {
   const packaged = Object.fromEntries(Object.entries(installed ?? {}).map(([path, contents]) => [`node_modules/@y-core/forge/${path}`, contents]));
   const root = gateFixtureRoot(
@@ -383,8 +382,17 @@ describe("checkConsumerCssSources — which imports count", () => {
     expect(missing(result.findings)).toEqual([["src/assets/main.css", 'add: @import "@y-core/forge/app/sources.css";']]);
   });
 
-  it("passes with no requirement when the assets config names no CSS entry", async () => {
+  it("fails against the assets config when it names no CSS entry and the app renders markup", async () => {
     const result = await runShipped({ "src/worker.ts": 'import { createApp } from "@y-core/forge/app";\n' }, []);
+
+    expect([result.ok, missing(result.findings)]).toEqual([
+      false,
+      [["config/assets.config.ts", 'add a `css` entry to the assets config whose input carries: @import "@y-core/forge/app/sources.css";']],
+    ]);
+  });
+
+  it("passes with no CSS entry when the app reaches no markup", async () => {
+    const result = await runShipped({ "src/worker.ts": 'import type { Fragment } from "@y-core/forge/app";\n' }, []);
 
     expect([result.ok, result.findings]).toEqual([true, []]);
   });

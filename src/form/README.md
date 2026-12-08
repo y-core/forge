@@ -212,7 +212,30 @@ app.use(
 ```
 
 Forge's router verifies the token after your last `app.use` registration and before any route middleware, so an origin check or rate limit
-registered with `app.use` runs before it. Without the chain no trust in Cloudflare headers is published, so such a rate limit needs a `key`.
+registered with `app.use` runs before it. That verify belongs to the app's router, so mount the stage with `app.use`: in a route's own
+`middleware` it throws on a mutation. Without the chain no trust in Cloudflare headers is published, so such a rate limit needs a `key`.
+
+---
+
+## Minting on a router you build yourself
+
+A router built with `createRouter` runs no CSRF verify, so `createCsrfMintStage` on it throws on every mutation unless you pass
+`verifiedInRoute: true` and check the token in the route. The stage still publishes the minter, so `issueCsrfToken` works on the router's `GET`
+routes:
+
+```ts
+import { CSRF_FIELD_DEFAULT, createCsrfMintStage, parseFormData, verifyCsrfToken } from "@y-core/forge/form";
+import { createRouter, post } from "@y-core/forge/router";
+
+const router = createRouter({ middleware: [createCsrfMintStage({ ring: () => ring, subject: false, verifiedInRoute: true })] });
+
+router.map(post("/orders"), async (c) => {
+  const token = (await parseFormData(c)).get(CSRF_FIELD_DEFAULT);
+  const verdict = await verifyCsrfToken(ring, typeof token === "string" ? token : "", c.url.pathname);
+  if (!verdict.ok) return new Response("Forbidden", { status: 403 });
+  return new Response("saved");
+});
+```
 
 ---
 
@@ -284,8 +307,9 @@ The hook receives a `Refusal` whose `guard` is `"csrf"`. Its statuses, which hoo
 ([`ROUTING_AND_MIDDLEWARE.md`][ram-3e] §3e).
 
 **`"unbound-subject"` means a `subject` resolver of your own returned nothing**, usually because of registration order — see
-[Binding a token to the session][binding-section]. Every other `403` reason is a `CsrfResult` code. An oversized body refuses `413` with
-`too-large`, and an unreadable one `400` with `unreadable-body`.
+[Binding a token to the session][binding-section]. **`"no-policy"` means the app's chain has no `csrf` policy**, so the router refuses every
+mutation; pass a policy, or `csrf: false` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f). Every other `403` reason is a `CsrfResult` code. An
+oversized body refuses `413` with `too-large`, and an unreadable one `400` with `unreadable-body`.
 
 ---
 
@@ -305,7 +329,9 @@ async function checkOrderToken(submitted: string): Promise<Response | undefined>
 }
 ```
 
-Pass the same `subject` to both, or verification fails with `subject-mismatch`. The reason in `result.error` is for your log, never the response
+Pass the same `subject` to both, or verification fails with `subject-mismatch`. The signature is checked before any claim, so a forged token
+reads `invalid-signature`, never `expired` or `path-mismatch`, and a respelt one (padded, whitespace in it) reads `invalid-format`. The reason
+in `result.error` is for your log, never the response
 ([`FORGE_ERRORS.md`][fe-1c] §1c).
 
 ---
@@ -438,6 +464,10 @@ and fails `subject-mismatch` under another session ([`INPUT_VALIDATION.md`][iv-3
 
 **The `ring` resolver runs once per distinct `env` object, not once per request.** The ring is cached against it, so a secret change is picked up
 when a fresh isolate starts rather than mid-life.
+
+**`createCsrfMintStage` throws on a mutation where no verify runs after it.** On a router built with `createRouter`, pass `verifiedInRoute: true`
+and call `verifyCsrfToken` in the route. In a route's own `middleware`, which runs after the app's verify, move the stage to `app.use` or use the
+chain's `csrf` policy.
 
 **Return no `CsrfResult.error` or `TurnstileResult.error` to a client.** Log it and branch on it; the policy and `defineAction` already answer
 without it ([`FORGE_ERRORS.md`][fe-1c] §1c, [`INPUT_VALIDATION.md`][iv-4b] §4b).

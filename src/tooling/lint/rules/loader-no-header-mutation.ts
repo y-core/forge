@@ -6,7 +6,6 @@ const FUNCTION = new Set(["FunctionExpression", "ArrowFunctionExpression"]);
 
 type Member = AstNode & { object?: AstNode; property?: AstNode & { name?: string } };
 
-/** The `headers` method a call mutates through — `set` for `res.headers.set(…)` — or `undefined` for any other call. */
 function headerMutation(call: AstNode): string | undefined {
   const callee = (call as CallNode).callee as Member;
   if (callee.type !== "MemberExpression" || !MUTATORS.has(callee.property?.name ?? "")) return undefined;
@@ -14,14 +13,12 @@ function headerMutation(call: AstNode): string | undefined {
   return owner?.type === "MemberExpression" && owner.property?.name === "headers" ? callee.property?.name : undefined;
 }
 
-/** Whether `call` is `definePage(…)`, bare or reached through a namespace. */
 function isDefinePage(call: AstNode | null | undefined): boolean {
   if (call?.type !== "CallExpression") return false;
   const callee = (call as CallNode).callee as Member & { name?: string };
   return callee.type === "Identifier" ? callee.name === "definePage" : callee.property?.name === "definePage";
 }
 
-/** Whether `node` sits inside the function a `definePage` definition gives as its `loader`. */
 function insideLoader(node: AstNode): boolean {
   for (let child = node, current = node.parent; current != null; child = current, current = current.parent) {
     if (current.type !== "Property" || !FUNCTION.has(child.type)) continue;

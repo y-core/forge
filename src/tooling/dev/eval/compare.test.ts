@@ -70,6 +70,16 @@ describe("compareRounds()", () => {
     expect(comparison.lines.filter((line) => line === `  left out of after: ${reason}`)).toHaveLength(2);
   });
 
+  it("reads recall as unmeasured, never 100%, when no valid calibration review fired a trap, and regresses on losing it", () => {
+    const reason = "review session s-9 produced no assistant turn";
+    const unmeasured = taskResult({ calibration: [calibrationRecord({ a: "unreviewed", b: "clean" }, reason)] });
+    const comparison = compare(unmeasured);
+
+    expect(comparison.lines).toContain("  calibration recall: 100% → unmeasured — REGRESSED");
+    expect(comparison.regressed).toBe(true);
+    expect(compareRounds(roundFile("before", { t: unmeasured }), roundFile("after", { t: unmeasured })).regressed).toBe(false);
+  });
+
   it("prints each figure's delta for the task", () => {
     const lines = compare(taskResult({ runs: [runRecord({ author: metrics(2000) })] })).lines;
     expect(lines).toContain("  median prompt tokens: 1000 → 2000 — REGRESSED");

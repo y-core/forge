@@ -37,7 +37,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
   const shouldHash = opts?.minify ?? false;
   if (config.js.serviceWorker !== null && assetUrlBase(publicPrefix) === "") {
     throw new Error(
-      '[forge-assets] js.serviceWorker needs a publicPrefix other than "/", or the asset rule in _headers would mark /sw.js immutable',
+      '[forge-assets] js.serviceWorker needs a publicPrefix other than "/", or the asset rule in _headers would give /sw.js the asset CSP, under which it can fetch nothing',
     );
   }
   assertIconPrefixOutsideAssets(publicPrefix, config.icons);
@@ -125,7 +125,17 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
     rmSync(serviceWorkerRecordPath(outputPath), { force: true });
   }
 
-  emitHeaders(config.root, publicDir, publicPrefix, shouldHash, config.icons, config.securityHeaders);
+  const hashedOutputs = shouldHash ? listHashedOutputs(manifest, config.js.bundles) : null;
+  emitHeaders(config.root, publicDir, publicPrefix, hashedOutputs, config.icons, config.securityHeaders);
+}
+
+// Only CSS, sprites and JS are content-hashed: a manifest value that differs from its key was renamed
+// by its hash, and esbuild names every chunk by its hash. A copied file, raster or font keeps its name.
+function listHashedOutputs(manifest: Record<string, string>, bundles: ResolvedConfig["js"]["bundles"]): string[] {
+  const renamed = Object.entries(manifest)
+    .filter(([logical, emitted]) => logical !== emitted)
+    .map(([, emitted]) => emitted);
+  return [...renamed, ...new Set(bundles.map((bundle) => `${bundle.outdir}/chunks/*`))];
 }
 
 // Emitted identically from `buildAll` and from `gen types`: a face is derivable from the config and
@@ -344,37 +354,45 @@ const YEAR = 31536000;
 const DAY = 86400;
 const WEEK = 604800;
 
-/** Icon filenames are stable across builds, so they are revalidated rather than pinned. @internal */
 const ICON_CACHE: CacheControlInit = { public: true, maxAge: DAY, staleWhileRevalidate: WEEK };
 
-/** The manifest is how an installed app learns its name, colors and icon set changed. @internal */
 const MANIFEST_CACHE: CacheControlInit = { public: true, maxAge: 0, mustRevalidate: true };
 
-/** A hashed name is a new URL, so the old one can be pinned for as long as a cache will hold it. @internal */
 const HASHED_CACHE: CacheControlInit = { public: true, maxAge: YEAR, immutable: true };
 
-function headerBlock(path: string, cache: CacheControlInit, security: readonly (readonly [string, string])[]): string {
-  const lines = [`Cache-Control: ${new CacheControl(cache).toString()}`, ...security.map(([name, value]) => `${name}: ${value}`)];
+function headerBlock(path: string, lines: readonly string[]): string {
   return `${path}\n${lines.map((line) => `  ${line}\n`).join("")}`;
+}
+
+function cacheLine(cache: CacheControlInit): string {
+  return `Cache-Control: ${new CacheControl(cache).toString()}`;
 }
 
 function emitHeaders(
   root: string,
   publicDir: string,
   publicPrefix: string,
-  hashed: boolean,
+  hashedOutputs: readonly string[] | null,
   icons: IconsConfig | null,
   securityHeaders: SecurityHeadersOptions,
 ): void {
   const headersPath = join(deployRoot(root, publicDir), HEADERS_FILE);
-  const security = listAssetSecurityHeaders(securityHeaders);
-  const blocks = [headerBlock(`${assetUrlBase(publicPrefix)}/*`, hashed ? HASHED_CACHE : { noCache: true }, security)];
+  const security = listAssetSecurityHeaders(securityHeaders).map(([name, value]) => `${name}: ${value}`);
+  const base = assetUrlBase(publicPrefix);
+  // `_headers` comma-joins a header two matching rules set, so under hashing the prefix rule sets no `Cache-Control`:
+  // an unhashed file keeps the platform's revalidating default, and only a hashed output's own rule claims `immutable`.
+  const blocks =
+    hashedOutputs === null
+      ? [headerBlock(`${base}/*`, [cacheLine({ noCache: true }), ...security])]
+      : [
+          ...(security.length > 0 ? [headerBlock(`${base}/*`, security)] : []),
+          ...hashedOutputs.map((path) => headerBlock(`${base}/${path}`, [cacheLine(HASHED_CACHE)])),
+        ];
 
-  // `_headers` applies every matching rule and comma-joins a header set twice, so a prefix glob here
-  // would merge the manifest's own `Cache-Control` into an unusable pair of values.
   if (icons) {
     for (const output of icons.outputs) {
-      blocks.push(headerBlock(resolveIconTarget(icons, output).path, output.kind === "manifest" ? MANIFEST_CACHE : ICON_CACHE, security));
+      const cache = output.kind === "manifest" ? MANIFEST_CACHE : ICON_CACHE;
+      blocks.push(headerBlock(resolveIconTarget(icons, output).path, [cacheLine(cache), ...security]));
     }
   }
 

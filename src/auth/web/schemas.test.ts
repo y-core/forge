@@ -11,11 +11,11 @@ import {
   createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
-  createAuthTotpEnrolSchema,
+  createAuthTotpEnrollSchema,
+  createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
 
-/** The field each issue names, in issue order — `describeValidationIssue` reports the name and nothing else. */
 function fieldsRejected(schema: v.GenericSchema, input: unknown): string[] {
   const parsed = v.safeParse(schema, input);
   return parsed.success ? [] : parsed.issues.map(describeValidationIssue);
@@ -122,32 +122,28 @@ describe("createAuthPasskeyLabelSchema", () => {
     expect(fieldsRejected(createAuthPasskeyLabelSchema(), { label: 7 })).toEqual(["label"]);
   });
 
-  // The store models an unnamed credential as `null`, so a blank field clears the name rather than
-  // writing an empty string as a third state.
   it("folds a blank label to the absence the store already models", () => {
     expect(output(createAuthPasskeyLabelSchema(), { label: "   " })).toEqual({ label: null });
     expect(output(createAuthPasskeyLabelSchema(), { label: "" })).toEqual({ label: null });
   });
 });
 
-describe("createAuthTotpEnrolSchema", () => {
+describe("createAuthTotpEnrollSchema", () => {
   it("accepts a six-digit code", () => {
-    expect(output(createAuthTotpEnrolSchema(), { code: "654321" })).toEqual({ code: "654321" });
+    expect(output(createAuthTotpEnrollSchema(), { code: "654321" })).toEqual({ code: "654321" });
   });
 
-  // Eight, where `createTotpAppFactor`'s own ceiling is: admitting ten took a code the factor will
-  // refuse and answered it as a wrong code rather than as a field that is too long.
   it("accepts the eight-digit ceiling the factor itself allows, and refuses more", () => {
-    expect(output(createAuthTotpEnrolSchema(), { code: "01234567" })).toEqual({ code: "01234567" });
-    expect(fieldsRejected(createAuthTotpEnrolSchema(), { code: "0123456789" })).toEqual(["code"]);
+    expect(output(createAuthTotpEnrollSchema(), { code: "01234567" })).toEqual({ code: "01234567" });
+    expect(fieldsRejected(createAuthTotpEnrollSchema(), { code: "0123456789" })).toEqual(["code"]);
   });
 
   it("rejects a five-digit code", () => {
-    expect(fieldsRejected(createAuthTotpEnrolSchema(), { code: "12345" })).toEqual(["code"]);
+    expect(fieldsRejected(createAuthTotpEnrollSchema(), { code: "12345" })).toEqual(["code"]);
   });
 
   it("rejects an eleven-digit code", () => {
-    expect(fieldsRejected(createAuthTotpEnrolSchema(), { code: "01234567890" })).toEqual(["code"]);
+    expect(fieldsRejected(createAuthTotpEnrollSchema(), { code: "01234567890" })).toEqual(["code"]);
   });
 });
 
@@ -192,6 +188,13 @@ describe("createApprovalSchema", () => {
     expect(fieldsRejected(createApprovalSchema(), {})).toEqual(["code"]);
   });
 
+  it("rejects an empty code, and one of only spaces, rather than passing it on to be compared", () => {
+    expect([fieldsRejected(createApprovalSchema(), { code: "" }), fieldsRejected(createApprovalSchema(), { code: "   " })]).toEqual([
+      ["code"],
+      ["code"],
+    ]);
+  });
+
   it("rejects a code longer than the field's bound, rather than reading it", () => {
     expect(fieldsRejected(createApprovalSchema(), { code: "x".repeat(513) })).toEqual(["code"]);
   });
@@ -211,6 +214,20 @@ describe("createAuthSessionRevokeSchema", () => {
   });
 });
 
+describe("createAuthUnlockSchema", () => {
+  it("accepts a base64url token", () => {
+    expect(output(createAuthUnlockSchema(), { token: "AQID-_x9" })).toEqual({ token: "AQID-_x9" });
+  });
+
+  it("rejects a token outside the base64url alphabet, past its bound, absent, or beside another field", () => {
+    for (const token of ["not a token", "abc=", "a+b/c", "a".repeat(513), ""]) {
+      expect(fieldsRejected(createAuthUnlockSchema(), { token })).toEqual(["token"]);
+    }
+    expect(fieldsRejected(createAuthUnlockSchema(), {})).toEqual(["token"]);
+    expect(fieldsRejected(createAuthUnlockSchema(), { token: "AQID", extra: "1" })).toEqual(["extra"]);
+  });
+});
+
 describe("createAuthAdminSearchSchema", () => {
   it("accepts an empty query", () => {
     expect(output(createAuthAdminSearchSchema(), {})).toEqual({ q: undefined, after: undefined });
@@ -225,8 +242,6 @@ describe("createAuthAdminSearchSchema", () => {
     expect(fieldsRejected(createAuthAdminSearchSchema(), { q: "a".repeat(201) })).toEqual(["q"]);
   });
 
-  // Without a term the cursor is a user id and reaches the store as one, so a crafted value is refused at
-  // the edge rather than relied on to be answered as "no such page" further in.
   it("rejects a listing cursor that is not a canonical user id", () => {
     for (const after of ["u9", "01a08574257c71bd8eb7f399ec130d3b", "01a08574-257c-71bd-8eb7-f399ec130d3b'"]) {
       expect(fieldsRejected(createAuthAdminSearchSchema(), { after })).toEqual(["after"]);

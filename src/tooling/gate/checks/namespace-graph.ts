@@ -108,7 +108,7 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
       case "catalog-table":
         findings.push(
           createFailure(
-            "a namespace catalogue is back — this table names a namespace's source or subpath, and what a namespace does lives in its own README, its exports in its `mod.ts` and its edges in the declared graph; delete the table rather than keep it in step",
+            "a namespace catalog is back — this table names a namespace's source or subpath, and what a namespace does lives in its own README, its exports in its `mod.ts` and its edges in the declared graph; delete the table rather than keep it in step",
             at,
           ),
         );

@@ -39,6 +39,11 @@ audience: consumer
 `<prefix>/<database id>/<ISO instant>-<bookmark>.sql`. Forge never parses the dump into rows and never writes one itself. The name leads with the
 instant, so a listing sorts by age without reading anything. It carries the Time Travel bookmark the export was taken at.
 
+**The database id is the one the dump was taken from, and a standby's is its own.** A deployed database is keyed by its D1 id, and the local one by
+its binding's `database_id`, else its name. The standby's generated config carries the app's binding and id, so its dumps are keyed
+`standby:<standby name>`, which no D1 id or name can hold. The sidecar's `databaseId` records the same id, so a dump of one is never taken for the
+other's (§5).
+
 **The sidecar is written after the dump, and its presence is what makes the dump complete.** R2 fixes an object's custom metadata when the object
 is written, and the checksums are only known once the dump has passed through. So the facts go in `<same name>.json`, beside the dump. A dump with
 no sidecar is a run that never finished: `listD1Backups` marks it incomplete, and `findLatestD1Backup`, a restore, `reset` and `--rehearse` each
@@ -113,8 +118,9 @@ no trigger for one. Old dumps age out with `--keep`, or with an R2 lifecycle rul
 
 ### 3b. A failed run is run again
 
-**Neither verb resumes or retries a run.** A run either finishes or fails, and the failure says to run the verb again. What a failed run leaves is
-safe to leave:
+**Neither verb resumes or retries a run.** A run either finishes or fails, and the failure says to run the verb again. A deployed export or import
+that D1 still reports running after `D1_TRANSFER_DEADLINE_MS` (an hour, in `src/tooling/db/backup/rest-transfer.ts`) fails the run, because D1
+documents no upper bound and would otherwise be polled for ever. What a failed run leaves is safe to leave:
 
 - **A failed backup** leaves nothing, or a dump with no sidecar. Listing marks that dump incomplete, and nothing that reads dumps relies on it.
 - **A failed restore** leaves a database that is not the live one (§4a), so the next run goes into a new or empty database.

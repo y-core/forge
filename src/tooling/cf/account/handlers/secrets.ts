@@ -15,7 +15,6 @@ const DRAFT = "a deny-all stub, workers.dev and previews off";
 const IN_WORKSPACE =
   "a deployed Worker's secrets are written on the host or in its deploy pipeline, never in a workspace (IS_SANDBOX=1); nothing was sent: run `forge cf sync --commit` there";
 
-/** What one target's reconcile reports: its rows, a note on a Worker that is or would be drafted, and the stale names its plan found, `null` when its names could not be read. */
 interface TargetOutcome {
   results: SyncResult[];
   notes: string[];
@@ -85,7 +84,6 @@ function isPending(row: SecretsPlanRow, plan: SecretsPlan): boolean {
   return (row.kind === "stale" && plan.remove.includes(row.name)) || (row.kind === "root" && row.missing.length > 0);
 }
 
-/** The plan's rows, each pending one marked failed with `failure` when its write did not land. */
 function planResults(plan: SecretsPlan, committed: boolean, failure?: string): SyncResult[] {
   return plan.rows.map((row): SyncResult => {
     const base = { resourceType: "secrets" as const, remoteName: plan.target.scriptName };

@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
+import { CAROUSEL_STRIP_SLOT } from "../contracts/carousel-contract";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import type { Size } from "../contracts/types";
 import { Pagination } from "./pagination";
@@ -51,7 +52,7 @@ const CarouselRoot: FC<CarouselRootProps> = ({ label, stripLabel, class: cls, ch
     class={cn("relative", cls)}
     {...rest}>
     {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow. */}
-    <div data-slot='carousel-strip' role='group' aria-label={stripLabel ?? label ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
+    <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? label ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
       {children}
     </div>
   </div>
@@ -73,7 +74,7 @@ function currentIndex(current: number, count: number): number {
   return Math.min(Math.max(Math.trunc(current), 0), count - 1);
 }
 
-/** Word order is a caller's to change, so the default is a function and not a template the table holds. */
+// Word order is a caller's to change, so the default is a function and not a template.
 const defaultSlideLabel = (position: number): string => `${LABEL_DEFAULTS.carouselSlide} ${position}`;
 
 // A dot is a real fragment link, so the browser scrolls the document as well as the strip: a page

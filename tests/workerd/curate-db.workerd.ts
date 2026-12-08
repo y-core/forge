@@ -33,7 +33,6 @@ const MANIFEST: FeatureManifest = {
   },
 };
 
-/** Runs a regeneration's `forge …` as forge's own CLI from this checkout. */
 const runner: CurateRunner = ([command, ...rest], cwd, env) => {
   const argv = command === "forge" ? ["run", BIN, ...rest] : [command, ...rest];
   const result = spawnSync("bun", argv, { cwd, env, encoding: "utf-8" });

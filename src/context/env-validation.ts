@@ -23,7 +23,6 @@ export function validateBindings(schema: v.BaseSchema<unknown, unknown, v.BaseIs
   };
 }
 
-/** The one entry both forms build, so a required and an optional binding cannot diverge. */
 function bindingEntry(spec: BindingSpec): v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>> {
   // `createVouchedCheck`, not `v.check`: the message names the binding and its kind and never the value, so
   // the failure reads `LOGS_KV must be …` instead of the bare issue type `check`.

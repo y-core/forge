@@ -261,7 +261,7 @@ function sanitizeChildren(children: readonly SvgNode[]): (SanitizedSvg | string)
   return out;
 }
 
-/** Sanitises an svg fence's source to the SVG subset, or answers `unparseable` for anything `tokenizeSvg` refuses. */
+/** Sanitizes an svg fence's source to the SVG subset, or answers `unparseable` for anything `tokenizeSvg` refuses. */
 export function sanitizeSvg(source: string): Result<SanitizedSvg, "unparseable"> {
   const root = tokenizeSvg(source);
   if (root === null) return err("unparseable");
@@ -269,7 +269,7 @@ export function sanitizeSvg(source: string): Result<SanitizedSvg, "unparseable">
   return ok(svg as SanitizedSvg);
 }
 
-/** Writes a sanitised svg through the page's writer, an svg `<a>` through its own rule. */
+/** Writes a sanitized svg through the page's writer, an svg `<a>` through its own rule. */
 export function writeSvg(svg: SanitizedSvg, writer: HtmlWriter): void {
   const stack: { node: SanitizedSvg | string; leaving: boolean }[] = [{ node: svg, leaving: false }];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {

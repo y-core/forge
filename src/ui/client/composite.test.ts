@@ -95,7 +95,6 @@ describe("canTakeFocus", () => {
 // A key the innermost ring could not place still belongs to it, so the typeahead consumes every
 // printable key — except on a descendant that spends printable keys itself.
 describe("mountRovingFocus — what the typeahead refuses to swallow", () => {
-  /** A typeahead ring holding two ordinary rows, plus `extra` wherever the case wants it. */
   function ring(extra: (el: (tag: string, attrs?: Record<string, string>) => FakeElement, root: FakeElement) => FakeElement) {
     const { doc, el } = fakeTree();
     const root = el("DIV", { role: "menu" });

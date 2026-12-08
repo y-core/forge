@@ -342,7 +342,7 @@ describe("renderClassGroups", () => {
   const rendered = renderClassGroups(table, module);
 
   it("opens with a banner naming the table's own file and the configured fixer", () => {
-    expect(rendered.startsWith("/** groups.ts — GENERATED — do not edit; run `forge-app gen groups`. */")).toBe(true);
+    expect(rendered.startsWith("// groups.ts — GENERATED — do not edit; run `forge-app gen groups`.")).toBe(true);
   });
 
   it("exports the two symbols `cn` imports", () => {

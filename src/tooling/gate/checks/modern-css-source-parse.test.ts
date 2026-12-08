@@ -21,7 +21,7 @@ const exit = (source: string): string[] =>
     .filter((finding) => finding.ruleId === "forge-ui-platform-exit-geometry")
     .map((finding) => `${finding.line} ${finding.detail.split(" ")[0]}`);
 
-describe("findModernCssSourceViolations() — Tier B behaviour", () => {
+describe("findModernCssSourceViolations() — Tier B behavior", () => {
   it("flags a dialog role on an element that is not a `<dialog>`", () => {
     expect(findModernCssSourceViolations("<div role='dialog' aria-modal='true'>", TSX)).toEqual([
       {

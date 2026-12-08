@@ -44,7 +44,6 @@ const noTable = () => {
   throw new Error("no such table: _forge_migrations");
 };
 
-/** The history read answers as the database would: nothing until a migration's body and record have loaded, that migration afterwards. */
 function wire(io: FakeDbIo): void {
   const applied = () => staged(io).some((file) => file.startsWith("migrate/"));
   io.d1Rules.push({
@@ -53,7 +52,6 @@ function wire(io: FakeDbIo): void {
   });
 }
 
-/** What each file load was aimed at, in order, so the wipe-migrate-seed sequence is readable. */
 function staged(io: FakeDbIo): string[] {
   return io.d1Calls.flatMap((call) =>
     call.source === null || call.home.startsWith("scratch:") ? [] : [call.source.replace("/app/.forge/scratch/", "")],
@@ -150,6 +148,7 @@ describe("runStandbyReset()", () => {
   it("names the directory --dir gave when that one holds no seed", async () => {
     const { run, io } = context();
     wire(io);
+    run.host = { seeds: ["config/db/seeds", "nowhere"] };
     await expect(runStandbyReset(run, { ...OPTIONS, dir: "nowhere" })).rejects.toThrow("standby reset found no seeds in nowhere");
   });
 

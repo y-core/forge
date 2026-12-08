@@ -49,7 +49,6 @@ export function convertToElement(target: EventTarget | null | undefined): HTMLEl
   return (target as Node | null)?.nodeType === 1 ? (target as HTMLElement) : null;
 }
 
-/** The shadow host of `node`, or `null` when `node` is not a shadow root. */
 function shadowHost(node: Node | null | undefined): Node | null {
   // The nodeType test keeps `HTMLAnchorElement.host` — the URL's host *string* — out of a climb: in
   // a detached subtree `getRootNode()` returns the topmost element, which can be an anchor.

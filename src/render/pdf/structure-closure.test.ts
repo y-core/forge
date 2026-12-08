@@ -14,19 +14,12 @@ import type { PdfDocument } from "./types";
 const decoder = new TextDecoder("latin1");
 
 interface Extracted {
-  /** Every object's body, by the number a reference names it with. */
   objects: Map<number, string>;
-  /** Each page object's number, in document order. */
   pages: number[];
-  /** The `/StructParents` key each page declares, by page object number. */
   parents: Map<number, number>;
-  /** The marked-content ids a page's content stream opens, in the order it opens them. */
   mcids: Map<number, number[]>;
-  /** The `StructElem` numbers a `/StructParents` key resolves to, in `/Nums` order. */
   nums: Map<number, number[]>;
-  /** Every leaf element reachable from the `/StructTreeRoot`, however deeply it is nested. */
   leaves: number[];
-  /** What the `/StructTreeRoot` lists directly, which UA-1 requires to be one `/Document`. */
   rootKids: number[];
 }
 
@@ -82,7 +75,6 @@ async function extract(bytes: Uint8Array<ArrayBuffer>): Promise<Extracted> {
   return { objects, pages, parents, mcids, nums, leaves, rootKids };
 }
 
-/** The marked-content id an element's `/K` carries, whichever of its two shapes the element is in. */
 function markOf(element: string): number | undefined {
   // A link's kids are `[n << /Type /OBJR … >>]` and everything else's are a bare `n`, so a pattern
   // written for one shape silently skips the other — and the link leg is the one that drifts.
@@ -90,7 +82,6 @@ function markOf(element: string): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
-/** Every way a marked run and the element that owns it fail to point at each other. */
 function closureFailures(found: Extracted): string[] {
   const failures: string[] = [];
   const reached = new Set<number>();
@@ -203,7 +194,6 @@ describe("the closure check rejects a tree whose order has been transposed", () 
   });
 });
 
-/** The types of the tree's leaves, depth first — which is the order a reader announces them in. */
 function readingOrder(found: Extracted): { type: string; mcid: number }[] {
   return found.leaves.map((id) => {
     const element = found.objects.get(id) ?? "";

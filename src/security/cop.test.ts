@@ -98,7 +98,7 @@ describe("checkCrossOriginProtection", () => {
     expect(checkCrossOriginProtection(req)).toEqual({ ok: false, error: "cross-site" });
   });
 
-  it("blocks POST with an unrecognised Sec-Fetch-Site value (allowlist, not denylist)", () => {
+  it("blocks POST with an unrecognized Sec-Fetch-Site value (allowlist, not denylist)", () => {
     const req = new Request("https://example.com/test", { method: "POST", headers: { "Sec-Fetch-Site": "totally-bogus" } });
     expect(checkCrossOriginProtection(req)).toEqual({ ok: false, error: "cross-site" });
   });

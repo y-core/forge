@@ -79,7 +79,6 @@ afterEach(() => {
   }
 });
 
-/** A fresh app directory holding only a wrangler config, so each case starts with no `.forge/secrets`. */
 function freshApp(): { app: string; config: string; secrets: string; generated: string; provided: string } {
   const app = mkdtempSync(join(tmpdir(), "forge-local-secrets-app-"));
   apps.push(app);
@@ -334,7 +333,6 @@ describe("writeGenerated", () => {
     expect([readdirSync(secrets), modeOf(generated)]).toEqual([["generated.json"], 0o600]);
   });
 
-  /** The pid of a shell that printed it and exited, so no process holds it. */
   const exitedPid = (): number => Number(String(execFileSync("sh", ["-c", "echo $$"])).trim());
 
   it("sweeps a temp file a crashed write to the same file left, once its process is gone", () => {
@@ -767,7 +765,6 @@ const folderLink = (path: string): string =>
 const fileLink = (path: string): string =>
   `${path} is a symbolic link; forge keeps its local files as real files, so replace the link with the file itself`;
 
-/** A call's `CliError` as its kind and message; whatever else it threw or returned, as itself. */
 function refusal(call: () => unknown): unknown {
   try {
     return call();
@@ -776,7 +773,6 @@ function refusal(call: () => unknown): unknown {
   }
 }
 
-/** Each path under `folder` with its mode, and each file's bytes, so a test can pin that a call changed nothing there. */
 function contents(folder: string): [string, number, string | null][] {
   return readdirSync(folder, { recursive: true })
     .map(String)
@@ -787,7 +783,6 @@ function contents(folder: string): [string, number, string | null][] {
     });
 }
 
-/** A fresh folder outside every app, the target a link points at. */
 function elsewhereDir(): string {
   const elsewhere = mkdtempSync(join(tmpdir(), "forge-local-secrets-elsewhere-"));
   apps.push(elsewhere);
@@ -897,9 +892,7 @@ const PLANTED_PROVIDED = JSON.stringify({ TURNSTILE_SECRET_KEY: TURNSTILE });
 
 interface LinkLayout {
   name: string;
-  /** Links one path of `app` to `target`, readying the real folders above it, and answers the link's path. */
   link: (app: string, target: string) => string;
-  /** Plants the values the link exposes under `elsewhere`, and answers the path the link points at. */
   plantTarget: (elsewhere: string) => string;
   message: (link: string) => string;
 }

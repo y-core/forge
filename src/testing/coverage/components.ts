@@ -8,7 +8,7 @@ import * as core from "../../ui/core/mod";
 import * as server from "../../ui/server/mod";
 import type { CoverageBarrel, CoverageComponent } from "./types";
 
-/** Every capitalised function each given barrel publishes, barrel-qualified and sorted by key. @internal */
+/** Every capitalized function each given barrel publishes, barrel-qualified and sorted by key. @internal */
 export function barrelComponents(
   barrels: Readonly<Partial<Record<CoverageBarrel, Readonly<Record<string, unknown>>>>>,
 ): readonly CoverageComponent[] {

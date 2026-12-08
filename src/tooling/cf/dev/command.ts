@@ -108,7 +108,6 @@ function refuseNotReady(io: DevIO, configPath: string, definitions: SecretDefini
   return io.quit(1);
 }
 
-/** Every value from `.forge/secrets`, both files brought in step first; refuses with the status report while any step remains. */
 function localValues(io: DevIO, configPath: string, definitions: SecretDefinitions, config: WranglerConfig): Record<string, string> {
   const synced = syncGenerated(configPath, definitions);
   if (!synced.ok) refuseNotReady(io, configPath, definitions, config);
@@ -140,7 +139,6 @@ async function secretValues(
   }
 }
 
-/** Every name wrangler would bind from a same-named shell variable: each served var and required secret, plus every declared binding and selector. */
 function withheldNames(served: WranglerDeployment, declared: readonly string[]): ReadonlySet<string> {
   return new Set([...Object.keys(served.vars ?? {}), ...(served.secrets?.required ?? []), ...declared]);
 }

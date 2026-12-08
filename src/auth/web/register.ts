@@ -5,8 +5,8 @@ import {
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
-  createPasskeyAccountEnrolActions,
-  createPasskeyEnrolActions,
+  createPasskeyAccountEnrollActions,
+  createPasskeyEnrollActions,
   createPasskeyManageActions,
   createPasskeyStepUpActions,
   createRecoveryCodeActions,
@@ -14,37 +14,38 @@ import {
   createSigninActions,
   createSignoutActions,
   createSignupActions,
-  createTotpEnrolActions,
+  createTotpEnrollActions,
   createTotpManageActions,
+  createUnlockActions,
   createVerifyActions,
 } from "./actions";
 import {
   loadAccountFactors,
   loadAccountSessions,
-  loadAccountPasskeyEnrol,
+  loadAccountPasskeyEnroll,
   loadAdminElevate,
   loadAdminUser,
   loadAdminUserEdit,
   loadAdminUserFactors,
   loadAdminUsers,
   loadEmailChange,
-  loadEnrolTotp,
+  loadEnrollTotp,
   loadPasskey,
   loadPasskeyEdit,
-  loadPasskeyEnrol,
+  loadPasskeyEnroll,
   loadPasskeyList,
   loadRecoveryCodes,
   loadSignin,
   loadSignoutConfirm,
   loadSignup,
-  loadTotpEnrol,
+  loadTotpEnroll,
   loadTotpReplace,
+  loadUnlock,
   loadVerify,
 } from "./loaders";
 import type { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import type { AuthWebOptions } from "./types";
 
-/** One page loader as the router's handler, narrowed to the app context the loader reads. */
 function authPage<Bindings>(
   load: (c: AppContext<Bindings>, options: AuthWebOptions<Bindings>) => Promise<Response>,
   options: AuthWebOptions<Bindings>,
@@ -54,7 +55,7 @@ function authPage<Bindings>(
 
 // One `app.map` per group of `AUTH_ROUTE_GROUPS`, because a controller must supply every leaf at
 // its own level: the group cut and the controller cut are the same cut.
-/** Mounts the sign-in, sign-up, verification and passkey-enrolment routes on `app`. @public */
+/** Mounts the sign-in, sign-up, verification and passkey-enrollment routes on `app`. @public */
 export function registerAuth<Bindings extends object>(
   app: Forge<Bindings>,
   routes: ReturnType<typeof defineAuthRoutes<string>>,
@@ -65,17 +66,19 @@ export function registerAuth<Bindings extends object>(
       signin: authPage(loadSignin, options),
       signup: authPage(loadSignup, options),
       signoutConfirm: authPage(loadSignoutConfirm, options),
+      unlock: authPage(loadUnlock, options),
       ...createSigninActions(options),
       ...createSignupActions(options),
       ...createSignoutActions(options),
+      ...createUnlockActions(options),
     },
   });
   app.map(routes.verify, { actions: { show: authPage(loadVerify, options), ...createVerifyActions(options) } });
   app.map(routes.verify.ceremony, { actions: { ...createPasskeyStepUpActions(options) } });
-  app.map(routes.enrol, {
-    actions: { passkey: authPage(loadPasskeyEnrol, options), totp: authPage(loadEnrolTotp, options), ...createTotpEnrolActions(options) },
+  app.map(routes.enroll, {
+    actions: { passkey: authPage(loadPasskeyEnroll, options), totp: authPage(loadEnrollTotp, options), ...createTotpEnrollActions(options) },
   });
-  app.map(routes.enrol.ceremony, { actions: { ...createPasskeyEnrolActions(options) } });
+  app.map(routes.enroll.ceremony, { actions: { ...createPasskeyEnrollActions(options) } });
 }
 
 /** Mounts the signed-in self-service routes — passkeys, authenticator app, recovery codes, email change and the session list — on `app`. @public */
@@ -87,10 +90,10 @@ export function registerAccount<Bindings extends object>(
   app.map(routes, {
     actions: {
       passkeys: authPage(loadPasskeyList, options),
-      passkeyEnrol: authPage(loadAccountPasskeyEnrol, options),
+      passkeyEnroll: authPage(loadAccountPasskeyEnroll, options),
       passkey: authPage(loadPasskey, options),
       passkeyEdit: authPage(loadPasskeyEdit, options),
-      totp: authPage(loadTotpEnrol, options),
+      totp: authPage(loadTotpEnroll, options),
       totpReplace: authPage(loadTotpReplace, options),
       emailChange: authPage(loadEmailChange, options),
       factors: authPage(loadAccountFactors, options),
@@ -103,7 +106,7 @@ export function registerAccount<Bindings extends object>(
       ...createSessionActions(options),
     },
   });
-  app.map(routes.passkeyCeremony, { actions: { ...createPasskeyAccountEnrolActions(options) } });
+  app.map(routes.passkeyCeremony, { actions: { ...createPasskeyAccountEnrollActions(options) } });
 }
 
 /** Mounts the administrative user routes and the deliberately not admin-gated elevation routes on `app`. @public */

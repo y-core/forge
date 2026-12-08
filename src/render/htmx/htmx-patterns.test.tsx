@@ -126,6 +126,26 @@ describe("createPaginatedTableLinkAttrs", () => {
     });
   });
 
+  const paged = (get: string): string | undefined => createPaginatedTableLinkAttrs({ get, target: "#t", page: 2 })["hx-get"];
+
+  it("keeps a query-only get relative to the current path rather than repointing it at the root", () => {
+    expect(paged("?q=1")).toBe("?q=1&page=2");
+  });
+
+  it("keeps a dot-relative get as written, so it resolves against the page that carries the link", () => {
+    expect(paged("../items")).toBe("../items?page=2");
+    expect(paged("items?sort=asc")).toBe("items?sort=asc&page=2");
+  });
+
+  it("keeps the fragment of a relative and an absolute get, after the query it edits", () => {
+    expect(paged("/items?sort=asc#results")).toBe("/items?sort=asc&page=2#results");
+    expect(paged("https://api.example.com/items#results")).toBe("https://api.example.com/items?page=2#results");
+  });
+
+  it("keeps a scheme-relative get on its own host", () => {
+    expect(paged("//api.example.com/items")).toBe("//api.example.com/items?page=2");
+  });
+
   it("returns a relative get URL relative — the placeholder parse origin never leaks out", () => {
     const attrs = createPaginatedTableLinkAttrs({ get: "/items", target: "#t", page: 2 });
     expect(attrs["hx-get"]).toBe("/items?page=2");
@@ -196,6 +216,10 @@ describe("createFormSubmitAttrs", () => {
     expect(attrs["hx-swap"]).toBe("outerHTML");
     expect(attrs["hx-disable"]).toBe("this");
     expect(attrs).not.toHaveProperty("hx-disabled-elt");
+  });
+
+  it("drops a second submit while the first is inflight, since hx-disable on a <form> disables no control", () => {
+    expect(createFormSubmitAttrs({ post: "/submit", target: "#form" })["hx-sync"]).toBe("this:drop");
   });
 
   it("overrides disable and includes encoding/pushUrl", () => {

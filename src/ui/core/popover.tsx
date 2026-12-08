@@ -25,7 +25,7 @@ interface PopoverTriggerProps extends Omit<JSX.IntrinsicElements["button"], "chi
 
 type PopoverContentBase = Omit<JSX.IntrinsicElements["div"], "children" | "role">;
 
-/** A panel is `role="dialog"`, which is `nameFrom: author`, so a name is required rather than optional. */
+// A panel is `role="dialog"`, which is `nameFrom: author`, so a name is required rather than optional.
 type PopoverContentProps = PopoverContentBase & {
   /** Element id — the `commandfor` target named by the matching `Popover.Trigger`. */
   id: string;

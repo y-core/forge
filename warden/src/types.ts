@@ -75,7 +75,7 @@ export interface Chunk {
   /** 1-indexed line its heading sits on, and the last line of its block — the span a changed line is resolved through. */
   line: number;
   endLine: number;
-  /** Whether the chunk competes in search; false for a heading that only organises its children. */
+  /** Whether the chunk competes in search; false for a heading that only organizes its children. */
   searchable: boolean;
 }
 

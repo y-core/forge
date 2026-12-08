@@ -3,11 +3,16 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { base64urlEncode } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
-import type { D1Database } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
-import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_PASSKEY_TTL_MIN_SECONDS, AUTH_PASSKEY_TTL_SECONDS } from "../config";
+import {
+  AUTH_PASSKEY_ASSERTION_ID_MAX,
+  AUTH_PASSKEY_TTL_MAX_SECONDS,
+  AUTH_PASSKEY_TTL_MIN_SECONDS,
+  AUTH_PASSKEY_TTL_SECONDS,
+  AUTH_TOTP_MAX_ATTEMPTS,
+} from "../config";
 import { AuthStoreError } from "../errors";
 import { PASSKEY_FLAG, createPasskeyKeyPair, fakePasskeyAssertion, fakePasskeyRegistration } from "../passkey/passkey.fixture";
 import type { PasskeyKeyPair } from "../passkey/types";
@@ -85,7 +90,7 @@ function fakeCredentials(seed: readonly AuthCredential[] = []) {
       rows.push(row);
       return Promise.resolve(ok(row));
     },
-    recordUse: () => Promise.resolve(ok(true)),
+    recordUse: () => Promise.resolve(ok({ used: true, guesses: null })),
     relabel: () => Promise.resolve(ok(true)),
     removeForUser: () => Promise.resolve(ok("changed" as const)),
   };
@@ -101,7 +106,7 @@ function fakeFactors() {
       Promise.resolve(
         ok(rows.filter((row) => row.userId === userId && kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)),
       ),
-    enrol: (input, at) => {
+    enroll: (input, at) => {
       const row: AuthFactor = {
         id: generateUuidv7(),
         userId: input.userId,
@@ -109,6 +114,8 @@ function fakeFactors() {
         secret: input.secret ?? null,
         lastCounter: null,
         failedAttempts: 0,
+        failedTotal: 0,
+        lockedAt: null,
         lastVerifiedAt: null,
         confirmedAt: input.confirmedAt ?? null,
         createdAt: at,
@@ -124,7 +131,8 @@ function fakeFactors() {
       rows[index] = { ...row, confirmedAt: at, updatedAt: at };
       return Promise.resolve(ok(true));
     },
-    countAttempt: (userId, kind) => Promise.resolve(ok(rows.find((row) => row.userId === userId && row.kind === kind) ?? null)),
+    countAttempt: (userId, kind) =>
+      Promise.resolve(ok({ factor: rows.find((row) => row.userId === userId && row.kind === kind) ?? null, lockStarted: false })),
     recordVerification: () => Promise.resolve(ok(true)),
     replaceSecret: () => Promise.resolve(ok(true)),
     countSecretsNotUnder: () => Promise.resolve(ok(0)),
@@ -206,17 +214,15 @@ function issuedChallenge(scene: World, ceremony: "register" | "authenticate"): s
   return held.challenge;
 }
 
-/** Enrols one credential through the real registration ceremony and returns its base64url id. */
-async function enrol(scene: World, nickname?: string): Promise<string> {
+async function enroll(scene: World, nickname?: string): Promise<string> {
   const completed = await offer(scene, nickname);
   if (!completed.ok) throw new Error(`completion refused: ${completed.error}`);
   return base64urlEncode(CREDENTIAL_ID);
 }
 
-/** Runs the registration ceremony to its finish and returns whatever the factor answered. */
 async function offer(scene: World, nickname?: string) {
-  const begun = await build(scene).beginEnrolment(USER_ID, AT);
-  if (!begun.ok) throw new Error(`enrolment refused: ${begun.error}`);
+  const begun = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
+  if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
   const credential = await fakePasskeyRegistration({
     key: ES256,
     rpId: RP_ID,
@@ -224,26 +230,24 @@ async function offer(scene: World, nickname?: string) {
     challenge: issuedChallenge(scene, "register"),
     credentialId: CREDENTIAL_ID,
   });
-  return build(scene).completeEnrolment(USER_ID, JSON.stringify({ credential, nickname }), AT, fakeFactorCaller());
+  return build(scene).completeEnrollment(USER_ID, JSON.stringify({ credential, nickname }), AT, fakeFactorCaller());
 }
 
 describe("createPasskeyFactor — the contract it implements", () => {
-  it("identifies and steps up, and enrols through a ceremony of its own", () => {
+  it("identifies and steps up, and enrolls through a ceremony of its own", () => {
     const service = build(world());
     expect(service.kind).toBe("passkey");
-    expect(service.enrolment).toBe("explicit");
+    expect(service.enrollment).toBe("explicit");
     expect(service.capabilities).toEqual({ stepUp: true });
   });
 });
 
 describe("createPasskeyFactor — the user-verification posture", () => {
-  // A passkey only ever steps up, and a step-up exists to demand a fresh human gesture — so there is
-  // no role left that could ask for less.
   it("asks for `required` in both ceremonies, with no configuration that weakens it", async () => {
     const scene = world();
-    const enrolment = await build(scene).beginEnrolment(USER_ID, AT);
+    const enrollment = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     const request = await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
-    const registration = enrolment.ok ? (enrolment.data.options as { authenticatorSelection: { userVerification: string } }) : undefined;
+    const registration = enrollment.ok ? (enrollment.data.options as { authenticatorSelection: { userVerification: string } }) : undefined;
     const assertion = request.ok ? (request.data.options as { userVerification: string }) : undefined;
     expect(`${registration?.authenticatorSelection.userVerification} ${assertion?.userVerification}`).toBe("required required");
   });
@@ -252,9 +256,9 @@ describe("createPasskeyFactor — the user-verification posture", () => {
   // not follow it down — so what is asserted is that the key is named, not what it is set to.
   it("names `userVerification` in the ceremony it builds rather than inheriting whatever the default is", async () => {
     const scene = world();
-    const enrolment = await build(scene).beginEnrolment(USER_ID, AT);
+    const enrollment = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     const request = await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
-    const registration = enrolment.ok ? (enrolment.data.options as { authenticatorSelection: Record<string, unknown> }) : undefined;
+    const registration = enrollment.ok ? (enrollment.data.options as { authenticatorSelection: Record<string, unknown> }) : undefined;
     const assertion = request.ok ? (request.data.options as Record<string, unknown>) : undefined;
     expect(Object.hasOwn(registration?.authenticatorSelection ?? {}, "userVerification")).toBe(true);
     expect(Object.hasOwn(assertion ?? {}, "userVerification")).toBe(true);
@@ -271,7 +275,7 @@ describe("createPasskeyFactor — the credential id an assertion may present", (
   it("refuses an empty id, one past the cap, and one outside base64url, before any store is asked", async () => {
     for (const id of ["", "n".repeat(AUTH_PASSKEY_ASSERTION_ID_MAX + 1), "not base64url!"]) {
       expect(`${id.slice(0, 12)}: ${JSON.stringify(await verifying(id))}`).toBe(
-        `${id.slice(0, 12)}: ${JSON.stringify({ ok: false, error: "unrecognised" })}`,
+        `${id.slice(0, 12)}: ${JSON.stringify({ ok: false, error: "unrecognized" })}`,
       );
     }
   });
@@ -282,35 +286,35 @@ describe("createPasskeyFactor — the credential id an assertion may present", (
   });
 });
 
-describe("createPasskeyFactor — enrolment", () => {
-  it("mints a 64-byte user handle on the first enrolment and reuses it on the next", async () => {
+describe("createPasskeyFactor — enrollment", () => {
+  it("mints a 64-byte user handle on the first enrollment and reuses it on the next", async () => {
     const scene = world();
-    await build(scene).beginEnrolment(USER_ID, AT);
+    await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect(scene.users.minted).toHaveLength(1);
     expect(scene.users.minted[0]?.byteLength).toBe(64);
     const handle = scene.users.rows[0]?.webauthnId;
 
-    await build(scene).beginEnrolment(USER_ID, AT);
+    await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect(scene.users.minted).toHaveLength(1);
     expect(scene.users.rows[0]?.webauthnId).toBe(handle as Uint8Array<ArrayBuffer>);
   });
 
   it("offers the handle the account already carries, base64url, as the ceremony's user id", async () => {
     const scene = world([userRow({ webauthnId: HANDLE })]);
-    const begun = await build(scene).beginEnrolment(USER_ID, AT);
+    const begun = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect(begun.ok && (begun.data.options as { user: { id: string } }).user.id).toBe(base64urlEncode(HANDLE));
     expect(scene.users.minted).toHaveLength(0);
   });
 
-  it("refuses an enrolment for a user the store does not hold", async () => {
-    expect(await build(world([])).beginEnrolment(USER_ID, AT)).toEqual({ ok: false, error: "unrecognised" });
+  it("refuses an enrollment for a user the store does not hold", async () => {
+    expect(await build(world([])).beginEnrollment(USER_ID, AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("hands the credential store the acting session's hash, which the event the registration records names", async () => {
     const keep = new Uint8Array(32).fill(5);
     const scene = world();
-    const begun = await build(scene).beginEnrolment(USER_ID, AT);
-    if (!begun.ok) throw new Error(`enrolment refused: ${begun.error}`);
+    const begun = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
+    if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
     const credential = await fakePasskeyRegistration({
       key: ES256,
       rpId: RP_ID,
@@ -318,21 +322,21 @@ describe("createPasskeyFactor — enrolment", () => {
       challenge: issuedChallenge(scene, "register"),
       credentialId: CREDENTIAL_ID,
     });
-    await build(scene).completeEnrolment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller("browser-a", keep));
+    await build(scene).completeEnrollment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller("browser-a", keep));
     expect(scene.credentials.origins).toEqual([keep]);
   });
 
   it("writes the credential and a confirmed factor row, because the ceremony is the confirmation", async () => {
     const scene = world();
-    await enrol(scene);
+    await enroll(scene);
     expect(scene.credentials.rows.map((row) => row.credentialId)).toEqual([base64urlEncode(CREDENTIAL_ID)]);
     expect(scene.factors.rows.map((row) => `${row.kind}:${row.confirmedAt}`)).toEqual([`passkey:${AT}`]);
   });
 
   it("keeps exactly one factor row when a second credential is enrolled", async () => {
     const scene = world();
-    await enrol(scene);
-    const begun = await build(scene).beginEnrolment(USER_ID, AT);
+    await enroll(scene);
+    const begun = await build(scene).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect(begun.ok).toBe(true);
     const second = await fakePasskeyRegistration({
       key: ES256,
@@ -341,45 +345,43 @@ describe("createPasskeyFactor — enrolment", () => {
       challenge: issuedChallenge(scene, "register"),
       credentialId: new Uint8Array([1, 1, 1, 1]) as Uint8Array<ArrayBuffer>,
     });
-    expect((await build(scene).completeEnrolment(USER_ID, JSON.stringify({ credential: second }), AT + 1, fakeFactorCaller())).ok).toBe(true);
+    expect((await build(scene).completeEnrollment(USER_ID, JSON.stringify({ credential: second }), AT + 1, fakeFactorCaller())).ok).toBe(true);
     expect(scene.factors.rows).toHaveLength(1);
     expect(scene.credentials.rows).toHaveLength(2);
   });
 
-  it("reports a spent challenge as `expired` and unparseable JSON as `unrecognised`", async () => {
+  it("reports a spent challenge as `expired` and unparseable JSON as `unrecognized`", async () => {
     const scene = world();
     const credential = await fakePasskeyRegistration({ key: ES256, rpId: RP_ID, origin: ORIGIN, challenge: "c", credentialId: CREDENTIAL_ID });
-    expect(await build(scene).completeEnrolment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller())).toEqual({
+    expect(await build(scene).completeEnrollment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller())).toEqual({
       ok: false,
       error: "expired",
     });
-    expect(await build(scene).completeEnrolment(USER_ID, "not json", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognised" });
+    expect(await build(scene).completeEnrollment(USER_ID, "not json", AT, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
     expect(
-      await build(scene).completeEnrolment(USER_ID, JSON.stringify({ credential: { id: "x", response: {} } }), AT, fakeFactorCaller()),
-    ).toEqual({ ok: false, error: "unrecognised" });
+      await build(scene).completeEnrollment(USER_ID, JSON.stringify({ credential: { id: "x", response: {} } }), AT, fakeFactorCaller()),
+    ).toEqual({ ok: false, error: "unrecognized" });
   });
 });
 
-// The name the visitor typed at enrolment, which the enrol-finish endpoint forwards in this
-// factor's own payload rather than through a parameter every factor would have to carry.
 describe("createPasskeyFactor — the nickname a ceremony carries", () => {
   it("stores the credential under the name the ceremony carried", async () => {
     const scene = world();
-    await enrol(scene, "Work laptop");
+    await enroll(scene, "Work laptop");
     expect(scene.credentials.rows.map((row) => row.label)).toEqual(["Work laptop"]);
   });
 
   it("stores no name at all when the ceremony carried none, and none for a blank one", async () => {
     for (const nickname of [undefined, "   "]) {
       const scene = world();
-      await enrol(scene, nickname);
+      await enroll(scene, nickname);
       expect(scene.credentials.rows.map((row) => row.label)).toEqual([null]);
     }
   });
 
   it("refuses a name past the 64-character bound the store is held to", async () => {
     const scene = world();
-    expect(await offer(scene, "x".repeat(65))).toEqual({ ok: false, error: "unrecognised" });
+    expect(await offer(scene, "x".repeat(65))).toEqual({ ok: false, error: "unrecognized" });
     expect(scene.credentials.rows).toHaveLength(0);
   });
 });
@@ -387,7 +389,7 @@ describe("createPasskeyFactor — the nickname a ceremony carries", () => {
 describe("createPasskeyFactor — verification", () => {
   it("accepts an assertion the enrolled credential signed, and names the user it establishes", async () => {
     const scene = world();
-    const credentialId = await enrol(scene);
+    const credentialId = await enroll(scene);
     const challenge = await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
     expect(challenge.ok && challenge.data.kind).toBe("passkey");
 
@@ -405,9 +407,41 @@ describe("createPasskeyFactor — verification", () => {
     });
   });
 
+  it("hands the use the authenticator app's default maxAttempts and the acting session, and answers the wrong codes it cleared as that factor's", async () => {
+    const keep = new Uint8Array(32).fill(5);
+    const answers = [];
+    for (const guesses of [6, null]) {
+      const scene = world();
+      const credentialId = await enroll(scene);
+      const uses: unknown[] = [];
+      scene.credentials.store.recordUse = (...args) => {
+        uses.push(args.slice(4));
+        return Promise.resolve(ok({ used: true, guesses }));
+      };
+      await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
+      const assertion = await fakePasskeyAssertion({
+        key: ES256,
+        rpId: RP_ID,
+        origin: ORIGIN,
+        challenge: issuedChallenge(scene, "authenticate"),
+        credentialId,
+        signCount: 1,
+      });
+      const verified = await build(scene).verifyChallenge(USER_ID, JSON.stringify(assertion), AT, fakeFactorCaller("browser-a", keep));
+      answers.push({ verified, uses });
+    }
+    expect(answers).toEqual([
+      {
+        verified: { ok: true, data: { kind: "passkey", userId: USER_ID, verifiedAt: AT, guessed: { factorKind: "totp-app", guesses: 6 } } },
+        uses: [[AUTH_TOTP_MAX_ATTEMPTS, { keep }]],
+      },
+      { verified: { ok: true, data: { kind: "passkey", userId: USER_ID, verifiedAt: AT } }, uses: [[AUTH_TOTP_MAX_ATTEMPTS, { keep }]] },
+    ]);
+  });
+
   it("refuses an assertion whose credential belongs to another user", async () => {
     const scene = world();
-    const credentialId = await enrol(scene);
+    const credentialId = await enroll(scene);
     await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
     const assertion = await fakePasskeyAssertion({
       key: ES256,
@@ -419,13 +453,13 @@ describe("createPasskeyFactor — verification", () => {
     });
     expect(await build(scene).verifyChallenge(generateUuidv7(), JSON.stringify(assertion), AT, fakeFactorCaller())).toEqual({
       ok: false,
-      error: "unrecognised",
+      error: "unrecognized",
     });
   });
 
   it("refuses an assertion with no user-verified flag, because a step-up demands the gesture", async () => {
     const scene = world();
-    const credentialId = await enrol(scene);
+    const credentialId = await enroll(scene);
     await build(scene).createChallenge(USER_ID, AT, fakeFactorCaller());
     const assertion = await fakePasskeyAssertion({
       key: ES256,
@@ -438,13 +472,13 @@ describe("createPasskeyFactor — verification", () => {
     });
     expect(await build(scene).verifyChallenge(USER_ID, JSON.stringify(assertion), AT, fakeFactorCaller())).toEqual({
       ok: false,
-      error: "unrecognised",
+      error: "unrecognized",
     });
   });
 
   it("reports a spent challenge as `expired`", async () => {
     const scene = world();
-    const credentialId = await enrol(scene);
+    const credentialId = await enroll(scene);
     const assertion = await fakePasskeyAssertion({ key: ES256, rpId: RP_ID, origin: ORIGIN, challenge: "c", credentialId, signCount: 1 });
     expect(await build(scene).verifyChallenge(USER_ID, JSON.stringify(assertion), AT, fakeFactorCaller())).toEqual({ ok: false, error: "expired" });
   });
@@ -453,21 +487,21 @@ describe("createPasskeyFactor — verification", () => {
 describe("createPasskeyFactor — listing and store failures", () => {
   it("lists the one factor row this kind owns", async () => {
     const scene = world();
-    expect(await build(scene).listEnrolments(USER_ID)).toEqual({ ok: true, data: [] });
-    await enrol(scene);
-    const listed = await build(scene).listEnrolments(USER_ID);
+    expect(await build(scene).listEnrollments(USER_ID)).toEqual({ ok: true, data: [] });
+    await enroll(scene);
+    const listed = await build(scene).listEnrollments(USER_ID);
     expect(listed.ok && listed.data.map((row) => row.kind)).toEqual(["passkey"]);
   });
 
-  it("reports a lost enrolment race as `already-enrolled`, since the account does hold the factor", async () => {
+  it("reports a lost enrollment race as `already-enrolled`, since the account does hold the factor", async () => {
     const scene = world();
-    scene.factors.store.enrol = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enrol")));
+    scene.factors.store.enroll = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enroll")));
     expect(await offer(scene)).toEqual({ ok: false, error: "already-enrolled" });
   });
 
   it("still reports a store outage on that same write as `unavailable`", async () => {
     const scene = world();
-    scene.factors.store.enrol = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enrol")));
+    scene.factors.store.enroll = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll")));
     expect(await offer(scene)).toEqual({ ok: false, error: "unavailable" });
   });
 
@@ -485,7 +519,7 @@ describe("createPasskeyFactor — listing and store failures", () => {
       challenges: scene.challenges.store,
       subject: () => ({ name: "person@example.com", displayName: "A Person" }),
     });
-    expect(await service.beginEnrolment(USER_ID, AT)).toEqual({ ok: false, error: "unavailable" });
+    expect(await service.beginEnrollment(USER_ID, AT, fakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });
 });
 
@@ -555,6 +589,27 @@ describe("createPasskeyFactor — the ceremony lifetime it holds at construction
   });
 });
 
+describe("createPasskeyFactor — the algorithms it holds at construction", () => {
+  it("throws on an empty `algorithms`, naming the option, before any ceremony is built", () => {
+    const scene = world();
+    const wire = () =>
+      createPasskeyFactor({
+        rpId: RP_ID,
+        rpName: "Forge Demo",
+        origin: ORIGIN,
+        sessionId: SESSION_ID,
+        users: scene.users.store,
+        factors: scene.factors.store,
+        credentials: scene.credentials.store,
+        challenges: scene.challenges.store,
+        subject: () => ({ name: "person@example.com", displayName: "A Person" }),
+        algorithms: [],
+      });
+    expect(wire).toThrow("createPasskeyFactor: `algorithms` is empty — name at least one COSE algorithm, or omit it for AUTH_SUPPORTED_ALGORITHMS");
+    expect(scene.challenges.entries.size).toBe(0);
+  });
+});
+
 describe("createPasskeyFactor — PRF salts", () => {
   const SALT = new Uint8Array([0xfb, 0xff]) as Uint8Array<ArrayBuffer>;
   const SALT_B64URL = "-_8";
@@ -579,9 +634,9 @@ describe("createPasskeyFactor — PRF salts", () => {
     };
   }
 
-  async function enrolmentOptions(scene: World, prf?: PasskeyPrfSalts): Promise<Record<string, unknown>> {
-    const begun = await build(scene, prf).beginEnrolment(USER_ID, AT);
-    if (!begun.ok) throw new Error(`enrolment refused: ${begun.error}`);
+  async function enrollmentOptions(scene: World, prf?: PasskeyPrfSalts): Promise<Record<string, unknown>> {
+    const begun = await build(scene, prf).beginEnrollment(USER_ID, AT, fakeFactorCaller());
+    if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
     return begun.data.options as Record<string, unknown>;
   }
 
@@ -595,7 +650,7 @@ describe("createPasskeyFactor — PRF salts", () => {
 
   it("asks for no extension in either ceremony when no `prf` is configured", async () => {
     const scene = world([userRow()], [credentialRow("cred-a")]);
-    expect(Object.hasOwn(await enrolmentOptions(scene), "extensions")).toBe(false);
+    expect(Object.hasOwn(await enrollmentOptions(scene), "extensions")).toBe(false);
     expect(Object.hasOwn(await challengeOptions(scene), "extensions")).toBe(false);
   });
 
@@ -606,7 +661,7 @@ describe("createPasskeyFactor — PRF salts", () => {
         asked.push(userId);
         return returning === "sync" ? SALT : Promise.resolve(SALT);
       };
-      const options = await enrolmentOptions(world(), { registration });
+      const options = await enrollmentOptions(world(), { registration });
       expect({ returning, asked, extensions: options.extensions }).toEqual({
         returning,
         asked: [USER_ID],
@@ -615,8 +670,8 @@ describe("createPasskeyFactor — PRF salts", () => {
     }
   });
 
-  it("asks for no extension at enrolment when `registration` returns null", async () => {
-    const options = await enrolmentOptions(world(), { registration: () => null });
+  it("asks for no extension at enrollment when `registration` returns null", async () => {
+    const options = await enrollmentOptions(world(), { registration: () => null });
     expect(Object.hasOwn(options, "extensions")).toBe(false);
   });
 
@@ -677,9 +732,9 @@ describe("createPasskeyFactor — PRF salts", () => {
     ];
     for (const { salt, returned } of cases) {
       const scene = world();
-      await expect(build(scene, { registration: () => salt as Uint8Array<ArrayBuffer> }).beginEnrolment(USER_ID, AT)).rejects.toThrow(
-        `createPasskeyFactor: prf.registration returned ${returned} — a PRF salt is a non-empty Uint8Array.`,
-      );
+      await expect(
+        build(scene, { registration: () => salt as Uint8Array<ArrayBuffer> }).beginEnrollment(USER_ID, AT, fakeFactorCaller()),
+      ).rejects.toThrow(`createPasskeyFactor: prf.registration returned ${returned} — a PRF salt is a non-empty Uint8Array.`);
       expect(scene.challenges.entries.size).toBe(0);
     }
   });
@@ -697,10 +752,10 @@ describe("createPasskeyFactor — PRF salts", () => {
     }
   });
 
-  it("still enrols and verifies a step-up end to end with both salts configured", async () => {
+  it("still enrolls and verifies a step-up end to end with both salts configured", async () => {
     const scene = world();
     const prf: PasskeyPrfSalts = { registration: () => SALT, stepUp: (_userId, ids) => new Map(ids.map((id) => [id, OTHER_SALT])) };
-    const begun = await build(scene, prf).beginEnrolment(USER_ID, AT);
+    const begun = await build(scene, prf).beginEnrollment(USER_ID, AT, fakeFactorCaller());
     expect(begun.ok).toBe(true);
     const registration = await fakePasskeyRegistration({
       key: ES256,
@@ -709,7 +764,7 @@ describe("createPasskeyFactor — PRF salts", () => {
       challenge: issuedChallenge(scene, "register"),
       credentialId: CREDENTIAL_ID,
     });
-    expect((await build(scene, prf).completeEnrolment(USER_ID, JSON.stringify({ credential: registration }), AT, fakeFactorCaller())).ok).toBe(
+    expect((await build(scene, prf).completeEnrollment(USER_ID, JSON.stringify({ credential: registration }), AT, fakeFactorCaller())).ok).toBe(
       true,
     );
 
@@ -733,8 +788,8 @@ describe("createPasskeyFactor — PRF salts", () => {
   });
 });
 
-describe("createPasskeyFactor — the event one enrolment records", () => {
-  it("records one `factor-added` for an enrolment that also confirms a leftover unconfirmed factor row", async () => {
+describe("createPasskeyFactor — the event one enrollment records", () => {
+  it("records one `factor-added` for an enrollment that also confirms a leftover unconfirmed factor row", async () => {
     // Real credential and factor stores over a fake D1 that answers `changes()` from the write before it, as SQLite does.
     const leftover = {
       id: convertUuidToBytes(generateUuidv7()),
@@ -761,7 +816,7 @@ describe("createPasskeyFactor — the event one enrolment records", () => {
         return 1;
       },
     });
-    const client = createD1Client(db as unknown as D1Database, { logger: nullLogger });
+    const client = createD1Client(db, { logger: nullLogger });
     const scene = world();
     const factor = createPasskeyFactor({
       rpId: RP_ID,
@@ -774,8 +829,8 @@ describe("createPasskeyFactor — the event one enrolment records", () => {
       challenges: scene.challenges.store,
       subject: () => ({ name: "person@example.com", displayName: "A Person" }),
     });
-    const begun = await factor.beginEnrolment(USER_ID, AT);
-    if (!begun.ok) throw new Error(`enrolment refused: ${begun.error}`);
+    const begun = await factor.beginEnrollment(USER_ID, AT, fakeFactorCaller());
+    if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
     const credential = await fakePasskeyRegistration({
       key: ES256,
       rpId: RP_ID,
@@ -783,7 +838,7 @@ describe("createPasskeyFactor — the event one enrolment records", () => {
       challenge: issuedChallenge(scene, "register"),
       credentialId: CREDENTIAL_ID,
     });
-    const completed = await factor.completeEnrolment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller());
+    const completed = await factor.completeEnrollment(USER_ID, JSON.stringify({ credential }), AT, fakeFactorCaller());
     expect({ completed: completed.ok && completed.data.confirmedAt, recorded }).toEqual({ completed: AT, recorded: ["factor-added"] });
   });
 });

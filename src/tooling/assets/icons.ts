@@ -5,7 +5,7 @@ import { joinWithinBase } from "./paths";
 import { rasterizer } from "./peers";
 import type { IconOutput, IconsConfig } from "./types";
 
-function normalisePrefix(prefix: string | undefined): string {
+function normalizePrefix(prefix: string | undefined): string {
   if (prefix === undefined || prefix === "" || prefix === "/") return "";
   const leading = prefix.startsWith("/") ? prefix : `/${prefix}`;
   return leading.endsWith("/") ? leading.slice(0, -1) : leading;
@@ -13,7 +13,7 @@ function normalisePrefix(prefix: string | undefined): string {
 
 /** Where an icon output is written and the URL path it is served from, given the config's prefix. @public */
 export function resolveIconTarget(config: IconsConfig, output: IconOutput): { dir: string; path: string } {
-  const prefix = output.root ? "" : normalisePrefix(config.publicPrefix);
+  const prefix = output.root ? "" : normalizePrefix(config.publicPrefix);
   return { dir: joinWithinBase(config.outDir, prefix.slice(1)), path: `${prefix}/${output.file}` };
 }
 

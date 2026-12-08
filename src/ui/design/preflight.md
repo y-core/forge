@@ -22,7 +22,7 @@ Where a command is given, run the command. Scope it to the files you changed.
 - §1a Design read, measure and contrast: the three-part read, capped copy, and every pair's measured ratio
 - §1b Status, focus, hit target and motion: color-only status, the replacement ring, the 28px Floor, and gated motion
 - §1c Empty states, names and heading order: one empty state per collection, a name per control, no skipped level
-- §1d Tokens, inline style, scale and viewport units: the greps for literals, `style=`, arbitrary values and `h-screen`
+- §1d Tokens, inline style, scale and viewport units: the greps for literals, `style=`, arbitrary lengths a step states, and `h-screen`
 - §1e Cards, foreground pairing, color budget and radius: nesting, partners, two text colors, one radius family
 - §1f Icons, invented data, affordances and class restatement: sprite glyphs, sourced values, replaced suppressions, the difference only
 - §2 Block 2 — defaults: rebuttable items; where you depart, name the brief line beside the count
@@ -75,7 +75,9 @@ No brief overrides an item in this block, and a failure here outranks every item
 
 11. **Grep** `rg 'bg-\[#|text-\[#|border-\[#|rgb\(|hsl\(|oklch\('`. Expect 0 hits. `forge-ui-color-token-only`
 12. **Grep** `rg 'style='`. Expect 0 hits. `forge-ui-no-inline-style`
-13. **Grep** `rg -o '\b[a-z]+-\[[0-9]' | wc -l` for arbitrary sizing and spacing values. Expect 0. `forge-ui-spacing-scale-only`
+13. **Grep** `rg -o '\b([pm][xytblrse]?|gap|space|inset|top|right|bottom|left|size|basis|[wh]|translate)(-[xy])?-\[-?[0-9.]+(px|rem)\]'` for
+    arbitrary lengths on spacing utilities and, for each hit, divide the length by the `0.25rem` (4px) unit. Expect 0 hits whose quotient is a
+    step of the scale — `p-[8px]` is `p-2`; a length no step states is not this item's. `forge-ui-spacing-scale-only`
 14. **Grep** `rg 'h-screen|w-screen'`. Expect 0 hits; `min-h-dvh` is the replacement. `forge-ui-no-h-screen`
 
 ### 1e. Cards, foreground pairing, color budget and radius
@@ -108,8 +110,8 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 ### 2a. Hierarchy and component choice
 
 23. **Count** primary buttons per surface — `primary` is `Button`'s default `tone`, so count both the buttons carrying `tone='primary'` and those
-    carrying no `tone` at all: `rg -o "<Button[^>]*" | rg -v "tone='(neutral|secondary|destructive|info|success|warning)'" | wc -l`. Expect
-    exactly 1. `forge-ui-hierarchy-one-primary`
+    carrying no `tone` at all: `rg -o "<Button[^>]*" | rg -v "tone=\{?[\"'](neutral|secondary|destructive|info|success|warning)[\"']" | wc -l`.
+    Expect exactly 1. `forge-ui-hierarchy-one-primary`
 24. **Count** `primary` buttons inside each `<form>`. Expect exactly 1, and expect it to be the submit. `forge-ui-form-one-primary`
 25. **Count** `Alert`s and `Toast`s whose `tone` is not `neutral`, and name the specific failure, risk or completed action each claims. Expect a
     named claim per tone. `forge-ui-hierarchy-severity-default-first`
@@ -120,8 +122,8 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 
 ### 2b. Layout, spacing and density
 
-30. **List** the distinct spacing steps used: `rg -o 'gap-[0-9.]+|p[xytblr]?-[0-9.]+' | sort -u`. Expect at most four, none within 25% of another.
-    `forge-ui-layout-step-distance`
+30. **List** the distinct spacing steps used: `rg -o '\b(gap(-[xy])?|p[xytblrse]?)-[0-9.]+' | sort -u`. Expect at most four, none within 25% of
+    another. `forge-ui-layout-step-distance`
 31. **Divide** the gap between groups by the gap within a group. Expect a ratio of at least 2. `forge-ui-layout-group-gap-ratio`
 32. **Count** content columns with no `max-w-*` ceiling and `mx-auto`. Expect 0. `forge-ui-layout-measure-container`
 33. **Grep** `rg 'border-b'` on list rows. Expect 0; a `Separator` between rows is the form. `forge-ui-layout-separator-over-border`
@@ -137,7 +139,8 @@ Only a written brief rebuts an item in this block. Where you depart, name the br
 
 38. **List** the type steps on the surface: `rg -o 'text-(xs|sm|base|lg|xl|[0-9]xl)' | sort -u`. Expect three or four, and expect 0 adjacent-step
     pairs. `forge-ui-type-scale-jump`
-39. **Count** distinct font weights: `rg -o 'font-(normal|medium|semibold|bold)' | sort -u | wc -l`. Expect at most 2. `forge-ui-type-two-weights`
+39. **List** the font weights you set on text: `rg -o 'font-(normal|medium|semibold|bold)' | sort -u`. Expect none but `font-normal` and
+    `font-semibold`; the `font-medium` that forge's primitives set on the control layer is not yours to count. `forge-ui-type-two-weights`
 40. **Count** paragraphs set at `text-xs`. Expect 0. `forge-ui-type-min-body-size`
 41. **List** every step above `text-3xl` with whatever precedes it: `rg -o '[a-z:]*text-[4-9]xl'`. Expect each hit to carry a breakpoint variant,
     and 0 bare — less any surface whose minimum width you can name. `forge-ui-type-scale-viewport-ratio`

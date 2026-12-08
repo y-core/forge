@@ -24,7 +24,6 @@ const XML_REF = /&(?:amp|lt|gt|quot|apos|#([0-9]+)|#x([0-9a-fA-F]+));/g;
 // oxlint-disable-next-line eslint/no-control-regex -- deliberately matching the C0 controls XML forbids
 const XML_FORBIDDEN_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/;
 
-/** Whether a code point is one XML 1.0 allows a document to hold. */
 function isXmlCharCode(code: number): boolean {
   return (
     code === 0x9 ||
@@ -36,13 +35,11 @@ function isXmlCharCode(code: number): boolean {
   );
 }
 
-/** The namespace prefix of a qualified name, or null when it has none. */
 function prefixOf(name: string): string | null {
   const colon = name.indexOf(":");
   return colon === -1 ? null : name.slice(0, colon);
 }
 
-/** Whether markup parses as the content of one namespace-aware XML element: balanced tags, unique double-quoted attributes, declared prefixes, and references to allowed characters only. */
 function isWellFormedXmlContent(markup: string): boolean {
   if (XML_FORBIDDEN_CHAR.test(markup) || markup.replace(XML_REF, "").includes("&")) return false;
   for (const [, decimal, hex] of markup.matchAll(XML_REF)) {
@@ -890,6 +887,14 @@ describe("convertSvgToSymbol()", () => {
     const svg = `<svg><rect id="a" style="fill: url('#a')"/><animate attributeName="opacity" begin="a.click; 2s"/></svg>`;
     expect(convertSvgToSymbol(svg, "smil", "icon-")?.symbol).toBe(
       `  <symbol id="icon-smil" viewBox="0 0 24 24"><rect id="icon-smil__a" style="fill: url('#icon-smil__a')"/><animate attributeName="opacity" begin="icon-smil__a.click; 2s"/></symbol>`,
+    );
+  });
+
+  // CSS function names are ASCII case-insensitive, and the URL parser strips the space before `#`.
+  it("rewrites an upper-case URL() and an href whose fragment follows a space", () => {
+    const svg = `<svg><linearGradient id="g"/><rect fill="URL(#g)"/><use href=" #g"/><use xlink:href="&#x20;#g"/></svg>`;
+    expect(convertSvgToSymbol(svg, "case", "icon-")?.symbol).toBe(
+      `  <symbol id="icon-case" viewBox="0 0 24 24"><linearGradient id="icon-case__g"/><rect fill="url(#icon-case__g)"/><use href="#icon-case__g"/><use xlink:href="#icon-case__g"/></symbol>`,
     );
   });
 

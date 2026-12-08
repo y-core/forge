@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { NUMBER_FIELD_SCOPE } from "../contracts/number-field-contract";
+import { NUMBER_FIELD_INPUT_SLOT, NUMBER_FIELD_SCOPE, NUMBER_FIELD_STEPPER_SLOTS } from "../contracts/number-field-contract";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
@@ -46,9 +46,9 @@ const NumberFieldInput: FC<NumberFieldInputProps> = ({
 }) => (
   <input
     type='number'
-    data-slot={slotToken("number-field-input", inherited)}
+    data-slot={slotToken(NUMBER_FIELD_INPUT_SLOT, inherited)}
     {...createPresentationAttrs({ size })}
-    class={cn("state-busy state-disabled field-chrome w-20 text-end tabular-nums focus-ring", "state-invalid", FIELD_SIZE[size], cls)}
+    class={cn("state-busy state-disabled field-chrome w-20 state-invalid text-end tabular-nums focus-ring", FIELD_SIZE[size], cls)}
     {...rest}
     {...fieldStateProps(invalid, busy)}
   />
@@ -64,7 +64,7 @@ const NumberFieldDecrement: FC<NumberFieldButtonProps> = ({
 }) => (
   <button
     type='button'
-    data-slot={slotToken("number-field-decrement", inherited)}
+    data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.decrement, inherited)}
     aria-label={label}
     tabindex={-1}
     class={cn(buttonBox({ size, shape: "icon" }), STEPPER_PAINT, cls)}
@@ -83,7 +83,7 @@ const NumberFieldIncrement: FC<NumberFieldButtonProps> = ({
 }) => (
   <button
     type='button'
-    data-slot={slotToken("number-field-increment", inherited)}
+    data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.increment, inherited)}
     aria-label={label}
     tabindex={-1}
     class={cn(buttonBox({ size, shape: "icon" }), STEPPER_PAINT, cls)}

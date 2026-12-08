@@ -18,7 +18,7 @@ describe("sql tagged template — injection prevention", () => {
     expect(f.params).toEqual(["Alice", 30]);
   });
 
-  it("flattens nested SqlFragment — composed WHERE clauses stay parameterised", () => {
+  it("flattens nested SqlFragment — composed WHERE clauses stay parameterized", () => {
     const condition = sql`status = ${"active"}`;
     const outer = sql`SELECT * FROM t WHERE ${condition} AND age > ${18}`;
     expect(outer.text).toBe(`SELECT * FROM t WHERE status = ${SQL_PLACEHOLDER} AND age > ${SQL_PLACEHOLDER}`);

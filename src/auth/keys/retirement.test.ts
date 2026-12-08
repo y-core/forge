@@ -8,7 +8,6 @@ import { checkAuthKeysRetirable } from "./retirement";
 
 const ACTIVE = "AAAAAAAA";
 
-/** The ring the predicate takes, so no caller can name a key the deployment is not sealing under. */
 const RING: KeyRing = { activeKeyId: ACTIVE, keys: {} };
 
 function factorsHolding(held: AuthStoreResult<number>, asked: { kind?: AuthFactorKind; kid?: string } = {}): FactorStore {

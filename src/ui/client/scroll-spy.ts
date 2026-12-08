@@ -3,14 +3,12 @@ import { mountFragmentObserver } from "./fragment-observer";
 import type { FragmentEntry } from "./types";
 import type { ScrollSpyOptions } from "./types";
 
-/** The marker: `"location"` and never `"page"`, since the reader moved within a page that never navigated. */
 const CURRENT_ATTR = "aria-current";
 const CURRENT_VALUE = "location";
 
-/** Biases toward the section at the top of the viewport: the bottom inset shrinks the band to the top slice. */
 const BAND_BOTTOM_INSET = "-70%";
 
-/** An edge-adjacent box counts as intersecting, so the band opens one pixel below the offset line. */
+// An edge-adjacent box counts as intersecting, so the band opens one pixel below the offset line.
 const EDGE_PX = 1;
 
 const mountedSpies = new WeakMap<Element, () => void>();

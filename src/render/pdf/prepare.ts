@@ -5,7 +5,7 @@ import { ATTACHMENT_RELATIONSHIPS, DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAU
 import { resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { PDF_INK_NAMES } from "./palette";
-import { uncovered } from "./text";
+import { uncovered, winAnsiByte } from "./text";
 import type {
   Ink,
   PdfAttachment,
@@ -22,6 +22,7 @@ import type {
   PdfResult,
 } from "./types";
 import { resolveTypesetting } from "./typesetting";
+import { substitutedRun } from "./writer/content-stream";
 
 function channelFor(palette: PdfPalette | undefined): PdfChannel {
   if (palette === undefined) return {};
@@ -49,15 +50,34 @@ function unresolved(options: PdfRendererOptions): PdfRenderError | undefined {
   return { kind: "font", message: `defaultFont names a face \`fonts\` does not carry — ${named}` };
 }
 
+// A URI may not hold a control character (RFC 3986 §2), and a lone surrogate has no UTF-8 form for
+// the writer to percent-encode — either can only be a corrupted address.
+// oxlint-disable-next-line eslint/no-control-regex -- matching C0 controls and DEL is the point: they are what a URI action cannot carry
+const UNENCODABLE_URI = /[\u0000-\u001f\u007f]|\p{Cs}/u;
+
+function unlaidPage(target: number, pages: readonly PdfPage[], over: boolean): PdfRenderError | undefined {
+  if (Number.isInteger(target) && target >= 0 && (over || target < pages.length)) return undefined;
+  const last = pages.length - 1;
+  return { kind: "link", message: `a page link target is a 0-based page index from 0 to ${last} — \`${target}\` names no page` };
+}
+
 // A PDF annotation opens what a reader hands the operating system, and no same-origin fetch turns a
 // refusal here into a silent wrong request — so the scheme is judged rather than passed through.
-function unreachable(pages: readonly PdfPage[]): PdfRenderError | undefined {
+function unreachable(pages: readonly PdfPage[], over: boolean): PdfRenderError | undefined {
   for (const page of pages) {
     for (const link of page.links ?? []) {
-      if (!("uri" in link.target)) continue;
-      const scheme = /^([A-Za-z][\w+.-]*):/.exec(link.target.uri)?.[1]?.toLowerCase();
+      if (!("uri" in link.target)) {
+        const unlaid = unlaidPage(link.target.page, pages, over);
+        if (unlaid !== undefined) return unlaid;
+        continue;
+      }
+      const { uri } = link.target;
+      if (UNENCODABLE_URI.test(uri)) {
+        return { kind: "link", message: `a link target must hold no control character or lone surrogate — \`${JSON.stringify(uri)}\` does` };
+      }
+      const scheme = /^([A-Za-z][\w+.-]*):/.exec(uri)?.[1]?.toLowerCase();
       if (scheme !== undefined && LINK_SCHEMES.includes(scheme)) continue;
-      return { kind: "link", message: `a link target must be one of ${LINK_SCHEMES.join(", ")} — \`${link.target.uri}\` is not` };
+      return { kind: "link", message: `a link target must be one of ${LINK_SCHEMES.join(", ")} — \`${uri}\` is not` };
     }
   }
   return undefined;
@@ -86,11 +106,12 @@ export function attachmentFaults(attachments: readonly PdfAttachment[]): readonl
 }
 
 function unsettable(pages: readonly PdfPage[], fonts: PdfDocumentFonts | undefined): PdfRenderError | undefined {
-  for (const page of pages) {
+  for (const [index, page] of pages.entries()) {
     for (const node of page.nodes) {
       if (node.kind !== "text" || node.embedded === undefined) continue;
       const face = fonts?.find((font) => font.name === node.embedded);
-      const missing = [...node.run].map((character) => character.codePointAt(0) ?? 0).find((code) => face?.glyphs.has(code) !== true);
+      const written = node.placeholder === undefined ? node.run : node.run + substitutedRun(node, { index, count: pages.length });
+      const missing = [...written].map((character) => character.codePointAt(0) ?? 0).find((code) => face?.glyphs.has(code) !== true);
       if (missing !== undefined) return refuse(missing, node.embedded);
     }
   }
@@ -107,6 +128,16 @@ function unsettable(pages: readonly PdfPage[], fonts: PdfDocumentFonts | undefin
     if (code !== undefined) return refuse(code);
   }
   return undefined;
+}
+
+// `/Lang` is a literal string, and a BCP 47 tag is ASCII, so a code point WinAnsi cannot carry names
+// no language a reader could select.
+function unspoken(lang: string | undefined): PdfRenderError | undefined {
+  const code =
+    lang === undefined ? undefined : [...lang].map((character) => character.codePointAt(0) ?? 0).find((point) => winAnsiByte(point) === undefined);
+  if (code === undefined) return undefined;
+  const point = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+  return { kind: "tagged", message: `lang carries ${point}, which a document language cannot hold — set a BCP 47 tag such as en-ZA` };
 }
 
 function unmarkable(letterhead: PdfLetterhead | undefined): PdfRenderError | undefined {
@@ -134,6 +165,8 @@ export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions):
   if (refused !== undefined) return err(refused);
   const fault = attachmentFaults(options.attachments ?? [])[0];
   if (fault !== undefined) return err({ kind: "attachment", message: fault });
+  const unlabelled = unspoken(options.lang);
+  if (unlabelled !== undefined) return err(unlabelled);
   const unmarked = unmarkable(doc.letterhead);
   if (unmarked !== undefined) return err(unmarked);
   const paper = resolvePdfPage(options.page);
@@ -146,7 +179,7 @@ export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions):
     resolveTypesetting(options.fonts, options.defaultFont),
     maxPages,
   );
-  const unreached = unreachable(pages);
+  const unreached = unreachable(pages, over);
   if (unreached !== undefined) return err(unreached);
   const unset = unsettable(pages, options.fonts);
   if (unset !== undefined) return err(unset);

@@ -65,7 +65,7 @@ const dir = mkdtempSync(join(tmpdir(), "forge-lint-superset-"));
 for (const [name, text] of Object.entries(PLANTS)) writeFileSync(join(dir, name), text);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Each report as `code file:line`; oxlint resolves its type-aware linter from the working directory, so it runs from the root. */
+// oxlint resolves its type-aware linter from the working directory, so this runs from the root.
 function reports(...flags: string[]): string[] {
   const run = spawnSync([OXLINT, "-c", join(ROOT, ".oxlintrc.json"), "--format", "json", ...flags, dir], { cwd: ROOT });
   const { diagnostics } = JSON.parse(run.stdout.toString()) as { diagnostics: Diagnostic[] };

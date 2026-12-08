@@ -33,7 +33,6 @@ const RULE = [
   "Anything else is a second home for a fact that already has one, and it decays where it sits.",
 ].join(" ");
 
-/** Long enough to clear the floor, and about something else entirely, so filler never scores against filler. */
 const FILLER = [
   "A migration runs once and is never edited afterwards, because its hash is the ledger's record of what the database already did.",
   "Roll a mistake forward under a new number instead, and keep the restore path honest.",
@@ -58,10 +57,10 @@ describe("checkDuplicates()", () => {
     ]);
   });
 
-  it("leaves a specialisation that restates in its own words alone", () => {
+  it("leaves a specialization that restates in its own words alone", () => {
     const result = checkDuplicates(
       config(
-        repo("warden-dup-specialisation-", [
+        repo("warden-dup-specialization-", [
           ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
           [
             "docs/CODE_RULES.md",
@@ -140,7 +139,7 @@ describe("checkDuplicates()", () => {
     expect(result.findings).toEqual([]);
   });
 
-  it("excludes an organising stub, whose prose belongs to its children", () => {
+  it("excludes an organizing stub, whose prose belongs to its children", () => {
     const parent = `---\ntitle: Rules\ndescription: "One."\n---\n\n## 0. Quick Reference\n\n- §1 One: budget\n- §1a Child: budget\n\n## 1. One\n\n### 1a. Child\n\n${RULE}\n`;
     const result = checkDuplicates(config(repo("warden-dup-stub-", [["warden/canon/shared/CODE_RULES.md", parent]])));
 

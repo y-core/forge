@@ -2,6 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import journeySecrets from "../../tests/fixtures/auth-web/src/app/secrets";
+import { answerSiteverify } from "../../tests/fixtures/turnstile-stand-in";
 import { Forge } from "../app/forge-app";
 import { renderMetaTags } from "../app/meta";
 import { applyMiddlewareChain } from "../app/middleware-chain";
@@ -20,10 +21,10 @@ import type { NavState } from "../ui/chrome/types";
 import { Announcer } from "../ui/core/announcer";
 import { v } from "../validation/validation";
 import { importAuthKeyRing } from "./keys/ring";
-import type { AuthNotifier } from "./types";
+import type { AuthMessage, AuthNotifier, AuthSecurityNotice } from "./types";
 import { createAuthGuards, resolveAuth } from "./web/guards";
 import { AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./web/nav";
-import { listAuthEnrolmentPaths, createAuthPaths } from "./web/paths";
+import { listAuthEnrollmentPaths, createAuthPaths } from "./web/paths";
 import { registerAccount, registerAdmin, registerAuth } from "./web/register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./web/routes";
 import { createAuthRequestServices } from "./web/services";
@@ -53,28 +54,29 @@ export const JOURNEY_RESET = "/__reset";
 /** The prefix every notification line starts with, followed by its JSON. @internal */
 export const JOURNEY_NOTICE = "auth.notify ";
 
-/** The prefix of the token the spec's stand-in Turnstile issues, followed by `{action}@{hostname}` it was solved for. @internal */
-export const JOURNEY_TURNSTILE_TOKEN = "stand-in:";
+/** Writes the guesses an account has already spent, so a spec reaches a lock in a few wrong codes. @internal */
+export const JOURNEY_SEED = "/__seed";
 
-/** The site half of ordinary Turnstile keys, ordinary since the spec runs unarmed, where a Cloudflare testing secret throws; the stand-in siteverify answers under any key. */
-const JOURNEY_SITE_KEY = "journey-site-key";
-/** The secret half of those ordinary keys, which the stand-in siteverify never checks. */
-const JOURNEY_SECRET_KEY = "journey-secret-key";
-
-const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-
-const STAND_IN_TOKEN = new RegExp(`^${JOURNEY_TURNSTILE_TOKEN}([A-Za-z0-9_-]{1,32})@(.+)$`);
-
-/** `realFetch`, except that siteverify answers a stand-in token solved for the action and hostname it names, so no test reaches Cloudflare. */
-function answeringSiteverify(realFetch: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url !== SITEVERIFY_URL) return realFetch(input, init);
-    const { response } = JSON.parse(String(init?.body)) as { response?: unknown };
-    const solved = STAND_IN_TOKEN.exec(typeof response === "string" ? response : "");
-    return Response.json(solved === null ? { success: false } : { success: true, action: solved[1], hostname: solved[2] });
-  };
+/** One line the journey's notifier printed, as the spec reads it back. @internal */
+export interface JourneyNotice {
+  readonly kind: AuthMessage["kind"];
+  readonly to: string;
+  readonly code?: string;
+  readonly url?: string;
+  readonly notice?: AuthSecurityNotice;
 }
+
+/** What `POST JOURNEY_SEED` writes for the account at `email`: the guesses already spent, and the email-code cooldown lapsed. @internal */
+export interface JourneySeed {
+  readonly email: string;
+  readonly totpFailedTotal?: number;
+  readonly otpFailedTotal?: number;
+  readonly otpCooldownLapsed?: true;
+}
+
+// Ordinary keys, since the spec runs unarmed, where a Cloudflare testing secret throws.
+const JOURNEY_SITE_KEY = "journey-site-key";
+const JOURNEY_SECRET_KEY = "journey-secret-key";
 
 const authMap = defineAuthRoutes("/auth");
 const accountMap = defineAccountRoutes("/account");
@@ -90,9 +92,14 @@ const appRing: KeyRingResolver<JourneyEnv> = (env) => importKeyRing(journeyKeys.
 // wrangler prints a logged object across several lines, so the notice is one line of JSON instead.
 const notifier: AuthNotifier = {
   send(message) {
-    console.log(
-      `${JOURNEY_NOTICE}${JSON.stringify({ kind: message.kind, to: message.to, code: message.kind === "otp" ? message.code : undefined })}`,
-    );
+    const line: JourneyNotice = {
+      kind: message.kind,
+      to: message.to,
+      ...(message.kind === "otp" ? { code: message.code } : {}),
+      ...(message.kind === "otp-unlock" ? { url: message.url } : {}),
+      ...(message.kind === "security-event" ? { notice: message.notice } : {}),
+    };
+    console.log(`${JOURNEY_NOTICE}${JSON.stringify(line)}`);
     return Promise.resolve(ok());
   },
 };
@@ -103,17 +110,11 @@ const resolveServices = createAuthRequestServices<JourneyEnv>({
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
   confirmUrl: (c, token) => `${c.url.origin}/?token=${token}`,
+  unlockUrl: (c, token) => `${c.url.origin}/auth/unlock/${token}`,
   // The starter's shape: the authenticator app mandatory, a passkey optional.
   secondFactors: {
     "totp-app": { issuer: "Forge journey", requirement: "mandatory" },
-    passkey: {
-      rpId: (c) => c.url.hostname,
-      rpName: "Forge journey",
-      // http, not `c.url`'s scheme: the dev server stamps https onto the URL the Worker sees, while
-      // the client data a passkey signs carries the http origin the page was loaded from.
-      origin: (c) => `http://${c.url.host}`,
-      requirement: "optional",
-    },
+    passkey: { rpId: (c) => c.url.hostname, rpName: "Forge journey", origin: (c) => c.url.origin, requirement: "optional" },
   },
 });
 
@@ -139,25 +140,55 @@ const shell: PageShell<JourneyEnv> = async (c, content, slot) => (
   </html>
 );
 
-/** Each table the DDL creates, in the order it creates them. */
 function tablesOf(ddl: string): string[] {
   return [...ddl.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((match) => match[1] ?? "");
 }
 
-async function resetSchema(db: D1DatabaseLike, ddl: string): Promise<Response> {
-  for (const table of tablesOf(ddl).reverse()) await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
-  const statements = ddl
+function statementsOf(ddl: string): string[] {
+  const statements: string[] = [];
+  const parts = ddl
     .replace(/--[^\n]*/g, "")
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
-  for (const statement of statements) await db.prepare(statement).run();
+  for (const part of parts) {
+    const last = statements.at(-1);
+    if (last !== undefined && /^CREATE TRIGGER\b/i.test(last) && !/\bEND$/i.test(last)) statements[statements.length - 1] = `${last};\n${part}`;
+    else statements.push(part);
+  }
+  return statements;
+}
+
+async function resetSchema(db: D1DatabaseLike, ddl: string): Promise<Response> {
+  for (const table of tablesOf(ddl).reverse()) await db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
+  for (const statement of statementsOf(ddl)) await db.prepare(statement).run();
   return new Response(null, { status: 204 });
+}
+
+const OWNER = "(SELECT id FROM auth_users WHERE email_key = ?)";
+
+async function seedGuesses(db: D1DatabaseLike, seed: JourneySeed): Promise<Response> {
+  const writes = [
+    seed.totpFailedTotal === undefined
+      ? undefined
+      : db
+          .prepare(`UPDATE auth_factors SET failed_total = ? WHERE kind = 'totp-app' AND user_id = ${OWNER}`)
+          .bind(seed.totpFailedTotal, seed.email),
+    seed.otpFailedTotal === undefined
+      ? undefined
+      : db.prepare(`UPDATE auth_otp_budget SET failed_total = ? WHERE user_id = ${OWNER}`).bind(seed.otpFailedTotal, seed.email),
+    seed.otpCooldownLapsed === undefined
+      ? undefined
+      : db.prepare(`UPDATE auth_otp_budget SET last_issued_at = 0 WHERE user_id = ${OWNER}`).bind(seed.email),
+  ];
+  const changed: number[] = [];
+  for (const write of writes) if (write !== undefined) changed.push((await write.run()).meta.changes ?? 0);
+  return changed.every((count) => count === 1) ? new Response(null, { status: 204 }) : Response.json({ changed }, { status: 409 });
 }
 
 /** The whole auth mount over real D1 and KV, in the order `web/mount.test.ts` holds it to. @internal */
 export function journeyWorker(ddl: string): { fetch(request: Request, env: JourneyEnv, ctx: ExecutionContext): Promise<Response> } {
-  globalThis.fetch = answeringSiteverify(globalThis.fetch);
+  globalThis.fetch = answerSiteverify(globalThis.fetch);
   const options: AuthWebOptions<JourneyEnv> = {
     resolveServices,
     paths,
@@ -176,9 +207,10 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
       createAuthGuards<JourneyEnv>({
         routes: { auth: authMap, account: accountMap, admin: adminMap },
         auth: { services: resolveServices, signinPath: paths.auth.signin() },
-        enrolment: {
+        web: options,
+        enrollment: {
           factors: async (c) => (await resolveServices(c)).factors,
-          enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+          enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
         },
@@ -193,7 +225,9 @@ export function journeyWorker(ddl: string): { fetch(request: Request, env: Journ
 
   return {
     async fetch(request, env, ctx) {
-      if (new URL(request.url).pathname === JOURNEY_RESET && request.method === "POST") return resetSchema(env.DB, ddl);
+      const { pathname } = new URL(request.url);
+      if (pathname === JOURNEY_RESET && request.method === "POST") return resetSchema(env.DB, ddl);
+      if (pathname === JOURNEY_SEED && request.method === "POST") return seedGuesses(env.DB, (await request.json()) as JourneySeed);
       return app.fetch(request, env, ctx);
     },
   };

@@ -60,7 +60,6 @@ function appRoot(): string {
   return root;
 }
 
-/** A fake io over the real config file, so the edit lands on disk where the assertion reads it. */
 function diskIo(report: unknown, renames: [string, string][] = []): FakeDbIo {
   const io = fakeDbIo();
   io.readText = (path) => readFileSync(path, "utf-8");
@@ -103,7 +102,7 @@ describe("forge db promote", () => {
     expect(renames).toEqual([[`${join(root, "wrangler.jsonc")}.${process.pid}.promote`, join(root, "wrangler.jsonc")]]);
     expect(buffer.out).toEqual([
       `✓ DB names app-db-restore-1 (${REPORT.databaseId}) in ${join(root, "wrangler.jsonc")}`,
-      `  app-db (${OLD_ID}) is kept as it was — swap back with: forge db promote --target remote --db DB --database-id ${OLD_ID} --database-name app-db`,
+      `  app-db (${OLD_ID}) is kept as it was — swap back with: forge db promote --root '${root}' --config '${join(root, "wrangler.jsonc")}' --target remote --db DB --database-id ${OLD_ID} --database-name app-db`,
       "  the deployed app still reads the old database until you deploy",
     ]);
   });

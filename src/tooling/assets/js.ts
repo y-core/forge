@@ -31,10 +31,12 @@ export function jsBuildOptions(shape: JsBuildShape): EsbuildBuildOptions {
   };
 }
 
-/** Whether a file in the output directory is one of this group's own, hashed (`main-A1B2.js`) or not. */
+// esbuild names a hashed entry `[name]-[hash]`, its hash eight base32 characters, so `app-admin` is a sibling and not `app` hashed.
+const ESBUILD_HASH = /^[A-Z0-9]{8}$/;
+
 function ownsOutput(name: string, stems: ReadonlySet<string>): boolean {
   const stem = basename(name, extname(name));
-  return stems.has(stem) || [...stems].some((own) => stem.startsWith(`${own}-`));
+  return stems.has(stem) || [...stems].some((own) => stem.startsWith(`${own}-`) && ESBUILD_HASH.test(stem.slice(own.length + 1)));
 }
 
 /** Every output reachable from `roots` through static imports, and through dynamic ones too when `lazy`, roots and CSS bundles included. @internal */

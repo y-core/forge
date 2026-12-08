@@ -41,7 +41,6 @@ function rangeEdit(state: EditorState, range: SelectionRange, edit: EditorEdit):
   return { changes, range: EditorSelection.range(edit.selection.from, edit.selection.to) };
 }
 
-/** Applies `editAt` at every selection range, leaving a range it answers null for to `fallback`; declines where no range is edited. */
 function runEdits(
   state: EditorState,
   dispatch: (tr: Transaction) => void,

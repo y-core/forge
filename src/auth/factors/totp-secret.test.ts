@@ -64,14 +64,10 @@ describe("openTotpSecret", () => {
     expect(opened.ok && opened.data.stale).toBe(false);
   });
 
-  // `no-key` and `unopenable` are different people's problems, and the caller un-enrols on one and
-  // not the other — so a key merely off the ring must never be reported as a frame that will not open.
-  it("tells a key the ring does not hold from a frame that did not stand up", async () => {
+  it("refuses a key the ring does not hold and a frame that did not stand up alike, as unopenable", async () => {
     const sealed = await sealTotpSecret(ringA, USER_ID, SECRET);
     const tampered = sealed.slice();
     tampered[tampered.byteLength - 1] = (tampered[tampered.byteLength - 1] ?? 0) ^ 0xff;
-    // The owner is associated data, so moving a row between users in the database is not enough to
-    // move a working factor with it — and that is the frame failing, not the key being absent.
     const cases = {
       "key off the ring": openTotpSecret(ringB, USER_ID, sealed),
       "sealed for another user": openTotpSecret(ringA, generateUuidv7(), sealed),
@@ -87,7 +83,7 @@ describe("openTotpSecret", () => {
       ),
     );
     expect(refused).toEqual({
-      "key off the ring": "no-key",
+      "key off the ring": "unopenable",
       "sealed for another user": "unopenable",
       "a flipped byte": "unopenable",
       "too short to hold a frame": "unopenable",

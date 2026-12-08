@@ -15,7 +15,6 @@ function clamp(value: number): ColorLevel {
   return Math.max(0, Math.min(3, value)) as ColorLevel;
 }
 
-/** `FORCE_COLOR`'s meaning, or `undefined` when it is absent or says nothing legible. */
 function forced(raw: string | undefined): ColorLevel | undefined {
   if (raw === undefined) return undefined;
   if (raw === "" || raw === "true") return 1;

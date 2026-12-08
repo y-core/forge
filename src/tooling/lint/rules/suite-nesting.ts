@@ -5,7 +5,6 @@ const MAX_DEPTH = 2;
 
 type Named = AstNode & { name?: string; object?: AstNode; property?: AstNode & { name?: string } };
 
-/** The names a callee spells from its root, call results unwrapped — `["describe", "each"]` for `describe.each(rows)`. */
 function calleePath(callee: AstNode | undefined): string[] {
   const path: string[] = [];
   let current = callee as Named | undefined;
@@ -22,7 +21,6 @@ function calleePath(callee: AstNode | undefined): string[] {
   return path;
 }
 
-/** Whether `node` opens a suite: `describe(…)`, a `describe.each(…)(…)` or `.skip` form, or Playwright's `test.describe(…)`. */
 function opensSuite(node: AstNode): boolean {
   if (node.type !== "CallExpression") return false;
   // The inner call of `describe.each(rows)(…)` is the outer call's callee, and the outer call is the suite.

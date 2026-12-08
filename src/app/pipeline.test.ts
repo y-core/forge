@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
+import { post } from "@remix-run/fetch-router/routes";
 
 import { createContextVar } from "../context/accessor";
 import { importKeyRing } from "../crypto/keyring/ring";
@@ -11,7 +12,6 @@ import { createLogger } from "../logging/logger";
 import { defineLogRedaction } from "../logging/redact";
 import { requestLog } from "../logging/request-logger";
 import type { LogRecord } from "../logging/types";
-import { post } from "../router/mod";
 import type { RateLimit } from "../security/types";
 import { countQuery, createQueryTally } from "../storage/db/budget";
 import { createTestContext } from "../testing/context";
@@ -322,7 +322,6 @@ describe("createSubmissionPipeline — an async-rejecting hook", () => {
   });
 });
 
-/** The Turnstile records a run logged, each reduced to its level, message and data. */
 function botGuardRecords(capture: CapturedLogs): unknown[] {
   return capture.records
     .filter((record) => record.message === "Submission refused by a bot guard")
@@ -463,7 +462,6 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
   const KEYS_ENV = { TURNSTILE_SITE_KEY: "site-key-public", TURNSTILE_SECRET_KEY: "secret-key-private" };
   const CLIENT_IP = { "CF-Connecting-IP": "203.0.113.7" };
 
-  /** Answers siteverify with `answer`; hands back every body it was sent. */
   function siteverify(answer: Record<string, unknown>): unknown[] {
     const sent: unknown[] = [];
     fakeSiteverify(async (init) => {
@@ -473,10 +471,9 @@ describe("createSubmissionPipeline — Turnstile defaults", () => {
     return sent;
   }
 
-  /** A guarded route on a chain that trusts Cloudflare headers only when `trustCfHeaders` is set; refusals and throws are recorded. */
   function guardedApp(turnstile: ActionTurnstileOptions, seen: { errors?: Error[]; rejections?: BotRejection[] } = {}, trustCfHeaders = false) {
     const app = new Forge();
-    if (trustCfHeaders) applyMiddlewareChain(app, { securityHeaders: {}, trustCfHeaders: true });
+    if (trustCfHeaders) applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, trustCfHeaders: true });
     mapHandler(
       app,
       "POST",

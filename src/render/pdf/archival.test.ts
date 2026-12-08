@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { findElement } from "../../testing/markup";
 import { Text } from "./components";
 import { parsePdfText } from "./conform/parse.fixture";
 import { Path } from "./graphics";
@@ -133,9 +134,11 @@ describe("a render that cannot produce the level is refused before a byte is wri
 describe("the packet and the dictionary say the same thing", () => {
   test("declares the part and the conformance in XMP, from the info the dictionary reads", async () => {
     const text = await textOf({ ...ARCHIVAL, archival: "a-2u" });
-    expect(text).toContain("<pdfaid:part>2</pdfaid:part>");
-    expect(text).toContain("<pdfaid:conformance>U</pdfaid:conformance>");
-    expect(text).toContain("<xmp:CreateDate>2026-09-21T00:00:00Z</xmp:CreateDate>");
+    expect([findElement(text, "pdfaid:part"), findElement(text, "pdfaid:conformance"), findElement(text, "xmp:CreateDate")]).toEqual([
+      "<pdfaid:part>2</pdfaid:part>",
+      "<pdfaid:conformance>U</pdfaid:conformance>",
+      "<xmp:CreateDate>2026-09-21T00:00:00Z</xmp:CreateDate>",
+    ]);
     expect(await parsePdfText(new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>)).toContain("/CreationDate (D:20260921000000Z)");
   });
 });
@@ -150,9 +153,11 @@ describe("a part 3 level renders as its part 2 twin does, save the part it decla
   test("declares part 3 and the conformance letter each level asked for", async () => {
     for (const [level, letter] of LEVELS) {
       const text = await textOf({ ...ARCHIVAL, archival: level, tagged: true });
-      expect(text).toContain("<pdfaid:part>3</pdfaid:part>");
       expect(text).not.toContain("<pdfaid:part>2</pdfaid:part>");
-      expect(text).toContain(`<pdfaid:conformance>${letter}</pdfaid:conformance>`);
+      expect([findElement(text, "pdfaid:part"), findElement(text, "pdfaid:conformance")]).toEqual([
+        "<pdfaid:part>3</pdfaid:part>",
+        `<pdfaid:conformance>${letter}</pdfaid:conformance>`,
+      ]);
     }
   });
 

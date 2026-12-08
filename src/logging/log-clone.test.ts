@@ -138,8 +138,25 @@ describe("cloneLogValue — the per-key verdict", () => {
     expect(cloneLogValue({ users: [{ a: "live" }] }, verdicts({ a: "mask" }))).toStrictEqual({ users: [{ a: LOG_REDACTED }] });
   });
 
-  it("does not consult the verdict for a Map key, which is a value rather than a property name", () => {
-    expect(cloneLogValue({ m: new Map([["a", "live"]]) }, verdicts({ a: "mask" }))).toStrictEqual({ m: { type: "Map", entries: [["a", "live"]] } });
+  it("applies the verdict to a Map's string keys, masking or removing the entry", () => {
+    const m = new Map([
+      ["a", "live"],
+      ["b", "gone"],
+      ["c", "kept"],
+    ]);
+    expect(cloneLogValue({ m }, verdicts({ a: "mask", b: "remove" }))).toStrictEqual({
+      m: {
+        type: "Map",
+        entries: [
+          ["a", LOG_REDACTED],
+          ["c", "kept"],
+        ],
+      },
+    });
+  });
+
+  it("walks a Map's non-string key as a value, without consulting the verdict", () => {
+    expect(cloneLogValue({ m: new Map([[1, "live"]]) }, verdicts({ "1": "mask" }))).toStrictEqual({ m: { type: "Map", entries: [[1, "live"]] } });
   });
 
   it("applies the verdict to a toJSON result's keys", () => {

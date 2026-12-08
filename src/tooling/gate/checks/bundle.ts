@@ -97,7 +97,6 @@ function nodeTarget(target: ExportsMap[string]): string | undefined {
   return typeof target === "string" ? target : (target.node ?? target.import);
 }
 
-/** The `types` source and node bundle of an export shaped as Node needs it, or `undefined` for any other shape. */
 function bundlePair(target: ExportsMap[string] | undefined): { entry: string; bundle: string } | undefined {
   if (target === undefined || typeof target === "string") return undefined;
   const { types } = target;
@@ -106,7 +105,6 @@ function bundlePair(target: ExportsMap[string] | undefined): { entry: string; bu
   return { entry: types.replace(/^\.\//, ""), bundle: bundle.replace(/^\.\//, "") };
 }
 
-/** Every file the entry reaches through relative imports, itself included. */
 function importClosure(root: string, entry: string, present: ReadonlySet<string>): string[] {
   const seen = new Set([entry]);
   const queue = [entry];
@@ -145,7 +143,6 @@ export function listNodeBundles(root: string, manifest: NodeManifest): NodeBundl
 // Bun matches `node` as well as `bun`, and every resolver takes the first key that matches.
 const SOURCE_BEFORE_NODE = ["workerd", "bun"] as const;
 
-/** The finding for a `node` bundle whose export lets a Worker or Bun reach it, or none. */
 function sourceConditionFinding(subpath: string, target: Exclude<ExportsMap[string], string>): Finding[] {
   const keys = Object.keys(target);
   const at = (condition: string) => keys.indexOf(condition);
@@ -165,7 +162,6 @@ function sourceConditionFinding(subpath: string, target: Exclude<ExportsMap[stri
   ];
 }
 
-/** The finding for one `forge.node` subpath, or none when its export already points Node at a bundle. */
 function nodeExportFinding(subpath: string, target: ExportsMap[string] | undefined, fixer: string): Finding[] {
   if (target === undefined)
     return [

@@ -63,7 +63,6 @@ export function scanString(src: string, i: number): number {
   return i;
 }
 
-/** True when a comma at `i` is a trailing comma — the next real token closes a container. */
 function isTrailingComma(src: string, i: number): boolean {
   const next = src[skipTrivia(src, i + 1)];
   return next === "}" || next === "]";

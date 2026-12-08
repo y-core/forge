@@ -42,7 +42,6 @@ export function readInstalledVersion(dir: string): string | null {
   }
 }
 
-/** Downloads one prebuilt package into `target`, verifying it against the registry's own sha1. */
 async function fetchBinding(pkg: string, version: string, target: string): Promise<void> {
   // Only the slash is escaped: the registry serves `@scope%2fname`, and rejects an encoded `@`.
   const meta = await fetch(`https://registry.npmjs.org/${pkg.replace("/", "%2F")}/${version}`);

@@ -7,7 +7,6 @@ import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
 
 const roots: string[] = [];
 
-/** A project whose manifest declares `scripts`. */
 function project(scripts: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "forge-release-gate-"));
   roots.push(root);

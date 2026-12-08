@@ -1,12 +1,9 @@
-/** What `validate-rules` holds forge's register against. */
-
 import { MIGRATION_LINT_RULES } from "../src/tooling/db/migrate/lint";
 import { MODERN_CSS_CITED_RULES, MODERN_CSS_RULES } from "../src/tooling/lint/modern-css-rules";
 import { lintPlugin } from "../src/tooling/lint/plugin";
 import type { RulesStepConfig } from "../warden/src/steps";
 import { ROOT } from "./paths";
 
-/** Each `rg` rule that binds no file under `warden/src/`, with why; `validate-rules` holds every other rule to reaching one. */
 const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-runtime-web-apis-only": "Warden is build-time tooling run by Bun, like `src/tooling/`, so `Bun` and `node:` modules are its runtime.",
   "library-architecture-web-apis-only":

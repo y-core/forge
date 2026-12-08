@@ -8,16 +8,14 @@ const X_HEX = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
 const Y_HEX = "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40";
 const ED_X_HEX = "65666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081828384";
 
-/** `{1: 2, 3: -7, -1: 1, -2: x, -3: y}` — the ES256 COSE_Key an authenticator returns. */
 const ES256_KEY_HEX = `a5010203262001215820${X_HEX}225820${Y_HEX}`;
-/** `{1: 1, 3: -8, -1: 6, -2: x}` — the Ed25519 COSE_Key, decodable whether or not it is offered. */
 const ED25519_KEY_HEX = `a4010103272006215820${ED_X_HEX}`;
 
 function coseMap(entries: readonly (readonly [CborValue, CborValue])[]): Map<CborValue, CborValue> {
   return new Map(entries);
 }
 
-/** A 2048-bit modulus with no leading zero, which is the shape an authenticator's RS256 key has. */
+// No leading zero, which is the shape an authenticator's RS256 key has.
 const MODULUS_HEX = "c3".repeat(256);
 
 function rsaMap(): Map<CborValue, CborValue> {
@@ -97,8 +95,6 @@ describe("decodeCoseKey — EdDSA and RS256", () => {
     expect((decodeCoseKey(padded) as { modulus: Uint8Array }).modulus.byteLength).toBe(256);
   });
 
-  // WebCrypto imports an eight-byte modulus and an exponent of one without complaint, so a key that
-  // could never carry a trustworthy signature is refused here or nowhere.
   it("refuses a modulus below 2048 bits and one past the ceiling", () => {
     for (const [bytes, length] of [[8, 8] as const, [1025, 1025] as const]) {
       const key = rsaMap();
@@ -162,7 +158,6 @@ describe("decodeCosePublicKey", () => {
   });
 });
 
-/** The three ML-DSA parameter sets as RFC 9964 registers them: COSE id, WebCrypto name, raw public key length. */
 const ML_DSA_SETS = [
   { algorithm: -48, name: "ML-DSA-44", bytes: 1312 },
   { algorithm: -49, name: "ML-DSA-65", bytes: 1952 },

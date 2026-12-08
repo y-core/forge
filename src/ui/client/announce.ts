@@ -6,6 +6,7 @@ import {
   ANNOUNCE_LINGER_MS,
   ANNOUNCE_SETTLE_MS,
   ANNOUNCE_TOAST_CHANNEL,
+  ANNOUNCED_SLOTS,
   ANNOUNCER_REGION_SLOTS,
 } from "../contracts/announcer-contract";
 import type { AnnouncePoliteness } from "../contracts/types";
@@ -23,8 +24,8 @@ interface DocumentAnnouncer {
   warned: boolean;
 }
 
-const FIELD_ERROR_SELECTOR = "[data-slot~='field-error']";
-const SPINNER_SELECTOR = "[data-slot~='spinner']";
+const FIELD_ERROR_SELECTOR = `[data-slot~='${ANNOUNCED_SLOTS.fieldError}']`;
+const SPINNER_SELECTOR = `[data-slot~='${ANNOUNCED_SLOTS.spinner}']`;
 const FAILURE_SELECTOR = `[${ANNOUNCE_FAILURE_ATTR}]`;
 
 const announcers = new WeakMap<Document, DocumentAnnouncer>();

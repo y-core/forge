@@ -412,7 +412,6 @@ describe("the shipped fleet settings", () => {
     expect(Object.keys(settings.permissions)).toEqual(["deny"]);
   });
 
-  /** Whether a `Bash(...)` rule matches one subcommand: `*` spans any text, and a trailing ` *` also matches the bare command. */
   const ruleMatches = (rule: string, subcommand: string) => {
     const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
     if (pattern === undefined) return false;
@@ -434,7 +433,6 @@ describe("the shipped fleet settings", () => {
 
   const OPERATOR = /^(?:&&|\|\||\$\(|[;|)\n])$/;
 
-  /** Splits a command line on `; && || |` and `$( )`, leaving quoted text whole. */
   const subcommands = (command: string) => {
     const segments = [""];
     for (const piece of command.match(/'[^']*'|"[^"]*"|&&|\|\||\$\(|[;|)\n]|[^'"&|;)\n$]+|./g) ?? []) {
@@ -450,8 +448,7 @@ describe("the shipped fleet settings", () => {
   const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/;
   const LITERAL = /^[\w./:@%+,-]*$/;
 
-  /** Reduces one subcommand to the argv Claude Code matches: assignments and wrappers dropped, argv[0] resolved to a basename. */
-  const normalise = (subcommand: string, literals: Map<string, string>) => {
+  const normalize = (subcommand: string, literals: Map<string, string>) => {
     const words = subcommand.match(/'[^']*'|"[^"]*"|\S+/g) ?? [];
     const program = (word = "") => {
       const name = /^\$\{?(\w+)\}?$/.exec(word)?.[1];
@@ -470,11 +467,10 @@ describe("the shipped fleet settings", () => {
     return [program(words[start]), ...words.slice(start + 1)].join(" ").trim();
   };
 
-  /** Whether Claude Code 2.1.332 denies a command: some subcommand, normalised, matches some `Bash(...)` rule. */
   const denies = (command: string) => {
     const literals = new Map<string, string>();
     return subcommands(command)
-      .map((subcommand) => normalise(subcommand, literals))
+      .map((subcommand) => normalize(subcommand, literals))
       .some((subcommand) => subcommand !== "" && settings.permissions.deny.some((rule: string) => ruleMatches(rule, subcommand)));
   };
 

@@ -516,6 +516,9 @@ describe("createAnonymousSession — the maxAge it carries", () => {
 });
 
 describe("createAnonymousSession single mount", () => {
+  const ALREADY_SET =
+    "createSessionMiddleware: a session is already set on this request — a second createSessionMiddleware or createAnonymousSession whose path also matches would replace it, so mount one per request.";
+
   async function mountedApp(order: "anonymous-first" | "explicit-first") {
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
@@ -536,14 +539,14 @@ describe("createAnonymousSession single mount", () => {
     const { kv } = fakeSessionKV();
     const res = await (await mountedApp("anonymous-first")).request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain("a session is already set on this request");
+    expect(await res.text()).toBe(ALREADY_SET);
   });
 
   it("throws when it follows an explicit session middleware, writing no KV record", async () => {
     const { kv, data } = fakeSessionKV();
     const res = await (await mountedApp("explicit-first")).request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain("a session is already set on this request");
+    expect(await res.text()).toBe(ALREADY_SET);
     expect(data.size).toBe(0);
   });
 
@@ -559,7 +562,9 @@ describe("createAnonymousSession single mount", () => {
     });
     const res = await app.request("/save", { method: "POST" }, { SESSION_SECRET: SECRET, SESSIONS: kv });
     expect(res.status).toBe(500);
-    expect(await res.text()).toContain("holds a different session");
+    expect(await res.text()).toBe(
+      "createSessionMiddleware: sessionCtx holds a different session from the one this middleware set, so neither is saved — change the session sessionCtx.get(c) returns rather than setting another.",
+    );
     expect(res.headers.getSetCookie()).toEqual([]);
     expect(data.size).toBe(0);
   });
@@ -604,38 +609,7 @@ describe("createAnonymousSession — a ring over the app's Bindings", () => {
   });
 });
 
-describe("createAnonymousSession — a resolver still written against the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => any;
-
-  async function firstRequestError(options: AnonymousSessionOptions<Env>): Promise<string> {
-    const app = new Forge<Env>();
-    app.setOnError((err) => new Response(err.message, { status: 500 }));
-    app.use("*", createAnonymousSession<Env>(options));
-    mapHandler(app, "GET", "/", () => new Response("reached"));
-    const res = await app.request("/", {}, { SESSION_SECRET: SECRET, SESSIONS: fakeSessionKV().kv });
-    return `${res.status} ${await res.text()}`;
-  }
-
-  const unconverted: { name: string; options: AnonymousSessionOptions<Env> }[] = [
-    {
-      name: "a ring reading c.env",
-      options: { ring: ((c) => importKeyRing([c.env.SESSION_SECRET])) as ContextResolver as KeyRingResolver<Env>, storage: "cookie" },
-    },
-    {
-      name: "a ring reading c.get",
-      options: { ring: ((c) => importKeyRing([c.get("SESSION_SECRET")])) as ContextResolver as KeyRingResolver<Env>, storage: "cookie" },
-    },
-    { name: "a kv reading c.env", options: { ring: envRing, kv: ((c) => c.env.SESSIONS) as ContextResolver as (env: Env) => SessionKVBinding } },
-  ];
-
-  for (const { name, options } of unconverted) {
-    it(`answers the first request with the rewrite for ${name}`, async () => {
-      expect(await firstRequestError(options)).toBe(`500 ${HANDED_ENV}`);
-    });
-  }
-
+describe("createAnonymousSession — the env a resolver is handed", () => {
   it("resolves a correct ring and kv once per env object across requests, and once more for another", async () => {
     let rings = 0;
     let kvs = 0;

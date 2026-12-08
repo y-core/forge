@@ -16,8 +16,6 @@ export const AUTH_SESSION_LIST_ID = "auth-session-list";
 
 const UNKNOWN_DEVICE = "Unknown device";
 
-// Design Read: a signed-in visitor checking where the account is open; the one action is ending a
-// session they do not recognise, or all of them but this one; failure is a session already gone — a 404.
 /** Every live session on the account, the current one marked, each other one with its own sign-out. @public */
 export const SessionListView: FC<SessionListViewProps> = ({
   rows,
@@ -39,7 +37,7 @@ export const SessionListView: FC<SessionListViewProps> = ({
         <Card.Title>
           <Heading class='text-xl'>Your sessions</Heading>
         </Card.Title>
-        <Card.Description>Each browser signed in to this account. Sign out any you do not recognise.</Card.Description>
+        <Card.Description>Each browser signed in to this account. Sign out any you do not recognize.</Card.Description>
         {others ? (
           <Card.Action>
             <Form action={revokeOthersPath} csrfToken={revokeOthersToken} csrfHeader={csrfHeader} data-ref='sessions-revoke-others'>

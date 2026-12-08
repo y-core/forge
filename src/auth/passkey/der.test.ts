@@ -11,13 +11,13 @@ function derSignature(rHex: string, sHex: string): Uint8Array<ArrayBuffer> {
   return hexToBytes(`30${(body.length / 2).toString(16).padStart(2, "0")}${body}`);
 }
 
-/** 32 bytes with the high bit set, so a DER encoder prefixes a 0x00 sign byte. */
+// The high bit is set, so a DER encoder prefixes a 0x00 sign byte.
 const HIGH_R = `e1${"a1".repeat(31)}`;
 const HIGH_S = `f2${"c3".repeat(31)}`;
-/** 32 bytes with the high bit clear, so DER encodes them as they are. */
+// The high bit is clear, so DER encodes these as they are.
 const LOW_R = `41${"b2".repeat(31)}`;
 const LOW_S = `22${"d4".repeat(31)}`;
-/** Short integers: a coordinate whose leading bytes happened to be zero, which DER drops. */
+// A coordinate whose leading bytes happened to be zero, which DER drops.
 const SHORT_R = `3a${"5b".repeat(30)}`;
 const SHORT_S = `17${"6c".repeat(29)}`;
 

@@ -8,7 +8,6 @@ export function nextLoc(): SourceLocation {
   return { start: { line: cursor, column: 0 }, end: { line: cursor, column: 1 } };
 }
 
-/** The children a synthetic node carries; the real AST names them per node type. */
 interface WithChildren {
   children?: AstNode[];
 }

@@ -1,19 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseMarkdown } from "./document";
 import { renderGfmCorpus } from "./gfm-corpus.fixture";
-import { normalizeUrl } from "./html";
-import {
-  createHtmlWriter,
-  createUrlPolicy,
-  DEFAULT_MARKDOWN_HANDLERS,
-  isSafeUrl,
-  listTasks,
-  MARKDOWN_ELEMENTS,
-  parseMarkdown,
-  renderMarkdownHtml,
-} from "./mod";
-import type { HtmlSchema, HtmlUrlCandidate, MarkdownNodeHandler, MarkdownTask, MarkdownTaskOptions } from "./mod";
+import { createHtmlWriter, DEFAULT_MARKDOWN_HANDLERS, normalizeUrl, renderMarkdownHtml } from "./html";
+import { MARKDOWN_ELEMENTS } from "./html-schema";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
+import { listTasks } from "./task-list";
+import type { HtmlSchema, HtmlUrlCandidate, MarkdownNodeHandler, MarkdownTask, MarkdownTaskOptions } from "./types";
+import { createUrlPolicy, isSafeUrl } from "./url-policy";
 
 const SCHEMA: HtmlSchema = {
   elements: {
@@ -213,7 +207,10 @@ describe("renderMarkdownHtml heading offset", () => {
   });
 
   test("labels the footnote section with an h2 at the default offset", () => {
-    expect(renderMarkdownHtml(parseMarkdown("a[^1]\n\n[^1]: x\n"), { schema })).toContain('<h2 class="sr-only" id="footnote-label">Footnotes</h2>');
+    expect(renderMarkdownHtml(parseMarkdown("a[^1]\n\n[^1]: x\n"), { schema })).toBe(
+      '<p>a<sup><a href="#user-content-fn-1" id="user-content-fnref-1" data-footnote-ref aria-describedby="footnote-label">1</a></sup></p>\n' +
+        '<section data-footnotes class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2>\n<ol>\n<li id="user-content-fn-1">\n<p>x <a href="#user-content-fnref-1" data-footnote-backref="" aria-label="Back to reference 1" class="data-footnote-backref">\u21a9</a></p>\n</li>\n</ol>\n</section>',
+    );
   });
 });
 
@@ -403,6 +400,22 @@ describe("DEFAULT_MARKDOWN_HANDLERS", () => {
     const expected = '<pre><code class="language-ts">const a = 1;\n</code></pre>';
     expect(renderMarkdownHtml(document, { schema })).toBe(expected);
     expect(renderMarkdownHtml(document, { schema, handlers: { code: svgCode } })).toBe(expected);
+  });
+
+  for (const [reference, name] of [
+    ["&#10;", "LF"],
+    ["&#12;", "FF"],
+    ["&#13;", "CR"],
+  ] as const)
+    test(`writes a fence's language only up to an ${name} decoded from its info string, so no class is injected`, () => {
+      const schema: HtmlSchema = { elements: { pre: {}, code: { attributes: ["class"] } }, url: ({ value }) => value };
+      const document = parseMarkdown(`\`\`\`x${reference}fixed${reference}inset-0\ncode\n\`\`\`\n`);
+      expect(renderMarkdownHtml(document, { schema })).toBe('<pre><code class="language-x">code\n</code></pre>');
+    });
+
+  test("writes no class for a fence whose info string starts with a decoded line ending", () => {
+    const schema: HtmlSchema = { elements: { pre: {}, code: { attributes: ["class"] } }, url: ({ value }) => value };
+    expect(renderMarkdownHtml(parseMarkdown("```&#10;hidden\ncode\n```\n"), { schema })).toBe("<pre><code>code\n</code></pre>");
   });
 });
 

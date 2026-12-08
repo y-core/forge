@@ -7,6 +7,7 @@ export { convertFormToObject } from "./to-object";
 export { verifyTurnstile } from "./turnstile";
 export type {
   CsrfFailure,
+  CsrfMintStageOptions,
   CsrfPolicyOptions,
   CsrfRefusal,
   CsrfResult,

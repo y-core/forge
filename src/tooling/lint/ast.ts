@@ -21,13 +21,11 @@ const NOT_A_CLASS_LIST = new Set(["DARK_CLASS"]);
 
 const STRING_VALUED = new Set(["Literal", "TemplateLiteral", "BinaryExpression"]);
 
-/** The name a property key states, whether written bare or quoted. */
 function keyName(key: PropertyNode["key"]): string {
   if (key === undefined) return "";
   return key.name ?? (typeof key.value === "string" ? key.value : "");
 }
 
-/** Whether `node` is a position whose string literals are class text. */
 function isClassPosition(node: AstNode): boolean {
   if (node.type === "JSXAttribute") return CLASS_ATTRIBUTES.has((node as JsxAttributeNode).name?.name ?? "");
   // A forge component takes its class as a prop, so `{ class: "…" }` is a class position as much as
@@ -41,7 +39,6 @@ function isClassPosition(node: AstNode): boolean {
 
 // The *outermost* one, so `className={cn(…)}` is one position rather than two: a rule whose
 // predicate is absence within an expression must not see the same list split in half.
-/** The outermost class position enclosing `node`, or `undefined` when it sits in none. */
 function enclosingClassPosition(node: AstNode): AstNode | undefined {
   let found: AstNode | undefined;
   for (let current = node.parent ?? undefined; current !== undefined; current = current.parent ?? undefined) {
@@ -62,7 +59,6 @@ export function childrenOf(node: AstNode): AstNode[] {
   return out;
 }
 
-/** Every string a class-valued expression states, one per literal and per template chunk. */
 function statedText(
   node: AstNode,
   bindingOf: (identifier: AstNode) => AstNode | undefined,
@@ -92,7 +88,6 @@ function statedText(
   return out;
 }
 
-/** Whether a declaration sits at module scope, where a class list is written once and passed by name. */
 function isModuleScope(declarator: AstNode): boolean {
   const declaration = declarator.parent ?? undefined;
   if (declaration?.type !== "VariableDeclaration") return false;
@@ -100,7 +95,6 @@ function isModuleScope(declarator: AstNode): boolean {
   return holder?.type === "Program" || (holder?.type === "ExportNamedDeclaration" && holder.parent?.type === "Program");
 }
 
-/** Whether `node` is a module-scope `*_CLASS` or `*_CLASSES` declarator whose initializer is string-valued. */
 function isClassConstant(node: AstNode): boolean {
   if (node.type !== "VariableDeclarator") return false;
   const declarator = node as VariableDeclaratorNode;
@@ -113,7 +107,6 @@ function isClassConstant(node: AstNode): boolean {
   return isModuleScope(node);
 }
 
-/** Visits every literal in a class position, handing the enclosing position along with it. */
 function literalVisitor(onPart: (position: AstNode, part: ClassText) => void): Visitor {
   const moduleConstants = new Map<string, AstNode>();
   const judgedWhereWritten = new Set<string>();

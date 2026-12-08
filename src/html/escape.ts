@@ -7,7 +7,6 @@ export function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, (ch) => ESCAPE_MAP[ch] ?? ch);
 }
 
-/** URL schemes permitted in attribute values. Everything else collapses to `"#"`. */
 const SAFE_URL_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 // Browsers ignore C0/C1 controls and spaces when resolving a scheme, so `java\tscript:` executes

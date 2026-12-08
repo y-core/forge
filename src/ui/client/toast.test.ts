@@ -6,7 +6,6 @@ import { FakeEvent, fakeTree } from "./dom.fixture";
 import type { FakeDocument, FakeElement } from "./dom.fixture";
 import { dismissToast, mountToastAnnouncements, scheduleToastDismissal } from "./toast";
 
-/** A container holding `count` toasts, each with a dismiss button, plus the focus helpers. */
 function container(count: number) {
   const { doc, el } = fakeTree();
   const region = el("SECTION", { "data-slot": "toast-container" });
@@ -75,7 +74,6 @@ describe("dismissToast", () => {
   });
 });
 
-/** A page with an `<Announcer />` and an empty toast container, and a builder for a titled toast. */
 function announcedStack() {
   const { doc, el } = fakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
@@ -96,7 +94,6 @@ function announcedStack() {
   return { win: doc.defaultView, polite, region, toast, el, within: doc as unknown as Node };
 }
 
-/** The messages the polite region holds now, one per node. */
 const heldBy = (region: FakeElement): string[] => region.children.map((node) => node.textContent);
 
 describe("mountToastAnnouncements", () => {
@@ -231,7 +228,6 @@ describe("dismissToast — beside a fading toast", () => {
 });
 
 describe("scheduleToastDismissal", () => {
-  /** One timed toast, with a sibling outside it for focus to move to. */
   function timed(ms = 1000) {
     const { doc, region, toasts } = container(1);
     const toast = toasts[0] as FakeElement;
@@ -241,7 +237,6 @@ describe("scheduleToastDismissal", () => {
     return { doc, win: doc.defaultView, region, toast, outside, dispose, present: () => region.children.includes(toast) };
   }
 
-  /** Focus landing on the toast's dismiss button, keyboard-visible or not. */
   function focusClose(toast: FakeElement, visible: boolean): void {
     const close = toast.querySelector("[data-slot~='toast-close']") as FakeElement;
     const real = close.matches.bind(close);

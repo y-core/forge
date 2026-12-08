@@ -30,10 +30,8 @@ function place(el: HTMLElement, win: Window, x: number, y: number, margin: numbe
 
 const stampedMarkers = new WeakSet<HTMLElement>();
 
-/** The pending deferred show per element, so a second call cancels the first. */
 const pendingArms = new WeakMap<HTMLElement, () => void>();
 
-/** The latest call per element, so a superseded call's disposer leaves the newer placement's close-time clear armed. */
 const latestCalls = new WeakMap<HTMLElement, object>();
 
 function clearClosedPlacement(el: HTMLElement): void {

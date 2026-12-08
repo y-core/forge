@@ -4,7 +4,6 @@ import { formatPath, parseJsoncTree, skipTrivia } from "./jsonc";
 import type { JsonPath, JsoncMember, JsoncNode, JsonValue } from "./types";
 import type { JsoncEdit, JsoncEditError } from "./types";
 
-/** A byte-range replacement. Every change to the file is expressed as one of these. */
 interface Splice {
   start: number;
   end: number;
@@ -15,12 +14,10 @@ function editError(message: string, path?: JsonPath): Result<never, JsoncEditErr
   return err({ message, path });
 }
 
-/** Offset of the start of the line containing `i`. */
 function lineStart(src: string, i: number): number {
   return src.lastIndexOf("\n", Math.max(0, i - 1)) + 1;
 }
 
-/** The leading whitespace of the line containing `i`, or "" if the line has other content first. */
 function indentAt(src: string, i: number): string {
   const start = lineStart(src, i);
   const lead = src.slice(start, i);
@@ -41,7 +38,6 @@ function skipTrailingLineComment(src: string, i: number): number {
   return i;
 }
 
-/** The comma after a member, if the source already has one. */
 function existingCommaAt(src: string, afterValue: number): number | undefined {
   const j = skipTrivia(src, afterValue);
   return src[j] === "," ? j : undefined;

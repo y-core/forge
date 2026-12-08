@@ -4,28 +4,24 @@ import { createFormDigits } from "./form-digits";
 import { createFormText } from "./form-text";
 import { v } from "./validation";
 
-/** The parsed output of a digit schema, or a thrown failure — so a value case never narrows the union itself. */
 function parsed(schema: v.GenericSchema<string, string>, input: unknown): string {
   const result = v.safeParse(schema, input);
   if (!result.success) throw new Error(`expected the schema to accept ${JSON.stringify(input)}`);
   return result.output;
 }
 
-/** The issues a digit schema raised, or a thrown failure when it accepted the input. */
 function issuesFor(schema: v.GenericSchema<string, string>, input: unknown): v.BaseIssue<unknown>[] {
   const result = v.safeParse(schema, input);
   if (result.success) throw new Error(`expected the schema to refuse ${JSON.stringify(input)}`);
   return [...result.issues];
 }
 
-/** A prototype-less body bag, which is what `convertFormToObject` hands a schema. */
 function body(entries: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const bag: Record<string, unknown> = Object.create(null);
   for (const key of Object.keys(entries)) bag[key] = entries[key];
   return bag;
 }
 
-/** Every non-string a form reader can actually hand a schema, with the message valibot builds for it. */
 const NON_STRINGS: { name: string; input: unknown; message: string }[] = [
   { name: "a number", input: 42, message: "Invalid type: Expected string but received 42" },
   { name: "null", input: null, message: "Invalid type: Expected string but received null" },
@@ -36,7 +32,6 @@ const NON_STRINGS: { name: string; input: unknown; message: string }[] = [
   { name: "a File", input: new File(["x"], "cv.txt"), message: "Invalid type: Expected string but received Blob" },
 ];
 
-/** Every value case, reused by the idempotence loop. */
 const CASES: { name: string; input: string; expected: string }[] = [
   { name: "passes a bare run of digits through unchanged", input: "4111111111111111", expected: "4111111111111111" },
   { name: "removes the spaces grouping a card number", input: "4111 1111 1111 1111", expected: "4111111111111111" },
@@ -64,7 +59,7 @@ describe("createFormDigits", () => {
     { name: "bare", input: "5551234567" },
     { name: "hyphenated", input: "555-123-4567" },
     { name: "dotted", input: "555.123.4567" },
-    { name: "parenthesised", input: "(555) 123-4567" },
+    { name: "parenthesized", input: "(555) 123-4567" },
     { name: "spaced", input: "555 123 4567" },
     { name: "spaced with a dialling code stripped of its plus", input: "555 1234 567" },
     { name: "padded at both edges", input: "  555 123 4567  " },

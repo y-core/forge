@@ -261,7 +261,7 @@ The verb follows what the call does:
 | Returns a string for output | `format` | `formatOklchCss` |
 | Reads part of its input: a request, a node, a frame | `read` | `readHxSource`, `readOwnerDocument` |
 | Scans its input for a match | `find` | `findClosestAcross` |
-| Lists entries | `list` | `listRoutePaths`, `listAuthEnrolmentPaths` |
+| Lists entries | `list` | `listRoutePaths`, `listAuthEnrollmentPaths` |
 | Converts one form to another, source first | `convert` | `convertBytesToUuid`, `convertHexToOklch` |
 | Turns text into structure | `parse` | `parseSvgPathCommands` |
 | Computes a number, or measures a width | `compute`, `measure` | `computeContrastRatio` |
@@ -325,14 +325,20 @@ belongs here too — §5a routes each out of `security`, which stops at the requ
 and a middleware that guards one are the web layer's, published under its own subpath. That split, which `logging` and `logging/viewer`
 already carry, keeps `auth` testable with no authenticated world to build first ([`BOUNDARIES.md`][b-2c] §2c).
 
-**`@y-core/forge/auth/web` is that web layer**: anything in the capability that builds a `Response`, reads or writes a `Session`, parses a form
-body or emits markup belongs there and nowhere else.
+**The web layer is `@y-core/forge/auth/web`, with the central-mode subpaths `auth/issuer` and `auth/relying` beside it.** Anything in the
+capability that builds a `Response`, reads or writes a `Session`, parses a form body or emits markup belongs in the web layer and nowhere else.
+`auth/web` holds what every deployment mounts. `auth/issuer` holds what only the auth host mounts, and `auth/relying` what only an app in central
+mode mounts ([`AUTH_CENTRAL.md`][ac-1] §1). A piece both modes need goes in `auth/web`, and a rule that needs no request goes in `auth`.
 
 <!-- rule:forge-auth-no-web-import --> **The edge is one-way.** A domain rule that wants to redirect, or a store that wants to 404, is reaching
 across the split: the rule returns a reason, and the web layer alone decides what `Response` that reason becomes. The mechanism is
 `validateNoValueCycles` in `src/tooling/gate/checks/namespace-graph.ts`, which fails any namespaces that name each other at value — so the first
 domain module to import the web layer fails the graph. That is also why `authReturnPath`, the helper that reduces a `?next=` value with
 `sanitizeRedirectPath`, sits in `auth/web`: in `auth` it would create an `auth → http` edge.
+
+**The same edge runs on through the web layer.** `auth/issuer` and `auth/relying` each import `auth/web` and `auth`. `auth/web` imports neither of
+them, and they do not import each other, because one runs on the auth host and the other in an app. `config/namespaces.ts` declares exactly those
+edges, so `validate-namespace-graph` fails the first import that adds another.
 
 <!-- rule:forge-auth-passkey-attrs-from-contract --> **The browser half lives with the namespace whose server half stamps its contract.** The
 passkey controller is `src/auth/client/passkey.ts`, published through `./auth/client`, and reads the `PASSKEY_*` contract from `auth` — pure data
@@ -536,6 +542,7 @@ statement and detectors, reconciled with the prose ([`SOURCE_OF_TRUTH.md`][sot-5
 `canon/libs/` is where it would be portable to — but it has been measured against exactly one corpus, forge's. It is promoted to the canon when a
 second repository needs it.
 
+[ac-1]: ./AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
 [ag-5c]: ../warden/canon/shared/AGENT_GUIDE.md#5c-no-document-register-but-agents-are-reconciled
 [ap-2c]: ./ASSET_PIPELINE.md#2c-the-namespace-orchestrates-builders-and-is-not-one
 [b-1]: ../warden/canon/libs/BOUNDARIES.md#1-ssr-versus-browser--the-hard-runtime-boundary

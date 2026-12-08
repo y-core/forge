@@ -226,11 +226,11 @@ describe("findFadedText — an `@apply` in a stylesheet", () => {
   it("passes the state-disabled utility as forge-ui.css ships it", () => {
     const css = [
       "@utility state-disabled {",
-      '  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [data-slot~="select"][aria-disabled="true"])),',
+      '  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [aria-disabled="true"])),',
       "  fieldset:disabled & {",
       "    @apply opacity-50;",
       "  }",
-      '  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [data-slot~="select"][aria-disabled="true"])):not([data-slot~="tooltip-trigger"]),',
+      '  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [aria-disabled="true"])):not([data-slot~="tooltip-trigger"]),',
       '  fieldset:disabled &:not([data-slot~="tooltip-trigger"]) {',
       "    @apply pointer-events-none;",
       "  }",

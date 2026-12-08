@@ -341,6 +341,71 @@ test("keeps the reader's line at the top from html to raw and back", { tag: "@cr
   await expect.poll(() => settledAnchor(page)).toBe(before);
 });
 
+test("never moves focus when the mode or the rendering switches", async ({ page }) => {
+  await mountViewport(page, LONG, "edit", "styled");
+  const focused = await page.evaluate(() => {
+    const outside = document.createElement("input");
+    outside.id = "outside";
+    document.body.append(outside);
+    outside.focus();
+    const seen: (string | undefined)[] = [];
+    for (const [mode, rendering] of [
+      ["view", "styled"],
+      ["view", "raw"],
+      ["edit", "raw"],
+      ["edit", "html"],
+      ["view", "html"],
+      ["edit", "styled"],
+    ] as const) {
+      window.viewport.setMode(mode);
+      window.viewport.setRendering(rendering);
+      seen.push(document.activeElement?.id);
+    }
+    return seen;
+  });
+
+  expect(focused).toEqual(Array(6).fill("outside"));
+});
+
+const lineAtTop = (line: number) => `{ line: ${line}, top: document.getElementById("scroller").getBoundingClientRect().top }` as const;
+
+test("lands only the latest of two scrollTo calls", { tag: "@cross-engine" }, async ({ page }) => {
+  await mountViewport(page, LONG, "view", "raw");
+
+  await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); window.viewport.scrollTo(${lineAtTop(101)});`);
+
+  await expect.poll(() => settledAnchor(page)).toBe(101);
+});
+
+test("lands no scrollTo once the host is hidden", { tag: "@cross-engine" }, async ({ page }) => {
+  await mountViewport(page, LONG, "view", "raw");
+  await page.evaluate(() => {
+    const room = document.createElement("div");
+    room.style.height = "20000px";
+    document.getElementById("scroller")?.append(room);
+  });
+
+  await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); document.getElementById("host").hidden = true;`);
+  await settledAnchor(page);
+
+  expect(await page.evaluate(() => (document.getElementById("scroller") as HTMLElement).scrollTop)).toBe(0);
+});
+
+for (const [name, takeOver] of [
+  ["a wheel", `document.getElementById("scroller").dispatchEvent(new Event("wheel"))`],
+  ["a touch", `document.getElementById("scroller").dispatchEvent(new Event("touchstart"))`],
+  ["a press", `document.getElementById("scroller").dispatchEvent(new Event("pointerdown"))`],
+  ["a scrolling key", `document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))`],
+] as const)
+  test(`gives a placement way to ${name}, ending it where the reader took over`, async ({ page }) => {
+    await mountViewport(page, LONG, "view", "raw");
+
+    await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); ${takeOver};`);
+    await settledAnchor(page);
+
+    expect(await page.evaluate(() => (document.getElementById("scroller") as HTMLElement).scrollTop)).toBe(0);
+  });
+
 test("leaves the host and its shadow root empty once destroyed", async ({ page }) => {
   await mountViewport(page, "a", "edit", "styled");
   await page.evaluate(() => window.viewport.setRendering("html"));

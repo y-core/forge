@@ -14,7 +14,6 @@ import { cn } from "../core/utils/cn";
 import { createCommandAttrs } from "../server/command-attrs";
 import type { ToolbarAction, ToolbarGroup, ToolbarItem, ToolbarPlacement, ToolbarProps } from "./types";
 
-/** Threaded through the item renderers. */
 interface RenderCtx<G extends string> {
   placement: ToolbarPlacement;
   icon: ForgeIcon<G>;
@@ -33,18 +32,15 @@ function isVerticalPlacement(placement: ToolbarPlacement): boolean {
   return placement === "left" || placement === "right";
 }
 
-/** The rail's own box: a column on the side placements, a row on the end ones. */
 function railClass(placement: ToolbarPlacement): string {
   return `group ${isVerticalPlacement(placement) ? "flex flex-col items-center" : "flex flex-row items-center"}`;
 }
 
-/** `core/Toolbar.Separator` with the rail's own margins; the rule's axis is across the rail. */
 function separator(placement: ToolbarPlacement): JSXNode {
   const vertical = isVerticalPlacement(placement);
   return <CoreToolbar.Separator orientation={vertical ? "horizontal" : "vertical"} class={cn("shrink-0", vertical ? "my-1" : "mx-1")} />;
 }
 
-/** Activation attributes for an action item: native Invoker command or delegated scope event. */
 function actionAttrs<A extends string, G extends string>(item: ToolbarAction<A, G>, commandTarget: string | undefined): Record<string, string> {
   if (item.dispatch !== "command") return createScopeAttrs<A>({ onClick: item.action });
   // An invoker with no target is not an invoker. `commandfor=""` referenced no element either, but
@@ -151,6 +147,7 @@ export const Toolbar = <A extends string = string, G extends string = string>({
 
   const orientation = isVerticalPlacement(placement) ? "vertical" : "horizontal";
 
+  // Not `CoreToolbar` itself: its root's `gap-1` would space a rail whose separators set their own margin.
   return (
     <div
       id={id}

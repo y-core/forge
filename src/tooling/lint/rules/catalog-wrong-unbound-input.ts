@@ -5,7 +5,6 @@ import { BOUND_CONTROL_NAMES, barrelOf, importedName } from "./control-barrel.ts
 
 const CONTROLS_SOURCE = /\/ui\/controls\/[^/]+$/;
 
-/** Whether an attribute spreads a call to one of `fieldAttrNames` — `{...createFieldAttr("email")}`. */
 function spreadsFieldAttr(attribute: AstNode, fieldAttrNames: ReadonlySet<string>): boolean {
   if (attribute.type !== "JSXSpreadAttribute") return false;
   const argument = (attribute as { argument?: AstNode & { callee?: AstNode } }).argument;

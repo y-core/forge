@@ -10,7 +10,7 @@ function tokenize(expression: string): string[] {
     const match = EXPRESSION_TOKEN.exec(expression);
     if (match?.[1] === undefined) {
       if (expression.slice(at).trim() === "") break;
-      throw new Error(`matchesAllowExpression: unrecognised syntax at character ${at} of ${expression}`);
+      throw new Error(`matchesAllowExpression: unrecognized syntax at character ${at} of ${expression}`);
     }
     tokens.push(match[1]);
   }
@@ -94,7 +94,7 @@ export function matchesAllowExpression(expression: string, path: string): boolea
     }
     if (operator === "wildcard") return wildcardMatches(unquote(take()), value, false);
     if (operator === "contains") return value.includes(unquote(take()));
-    throw new Error(`matchesAllowExpression: unrecognised operator ${operator}`);
+    throw new Error(`matchesAllowExpression: unrecognized operator ${operator}`);
   };
   const negation = (): boolean => {
     if (tokens[at] !== "not") return primary();
@@ -118,6 +118,6 @@ export function matchesAllowExpression(expression: string, path: string): boolea
     return value;
   };
   const value = disjunction();
-  if (at !== tokens.length) throw new Error(`matchesAllowExpression: unrecognised syntax from ${tokens[at]}`);
+  if (at !== tokens.length) throw new Error(`matchesAllowExpression: unrecognized syntax from ${tokens[at]}`);
   return value;
 }

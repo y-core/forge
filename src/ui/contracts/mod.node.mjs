@@ -35,7 +35,18 @@ var URL_BOUND_ATTRS = /* @__PURE__ */ new Set([
 ]);
 var SAFE_BOUND_SCHEMES = /* @__PURE__ */ new Set(["http:", "https:", "mailto:", "tel:"]);
 var BOUND_URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
-var HX_SCRIPT_ATTRS = /* @__PURE__ */ new Set(["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config"]);
+var HX_SCRIPT_ATTRS = /* @__PURE__ */ new Set(["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config", "hx-boost"]);
+var HX_SELECTOR_ATTRS = /* @__PURE__ */ new Set([
+  "hx-target",
+  "hx-swap",
+  "hx-select",
+  "hx-select-oob",
+  "hx-swap-oob",
+  "hx-include",
+  "hx-indicator",
+  "hx-disable",
+  "hx-sync"
+]);
 function hxBaseName(attribute) {
   const lower = attribute.toLowerCase();
   const unprefixed = lower.startsWith("data-") ? lower.slice("data-".length) : lower;
@@ -46,7 +57,8 @@ function isHandlerAttr(attribute) {
 }
 function isBindAttrRefused(attribute) {
   const lower = attribute.toLowerCase();
-  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(hxBaseName(attribute)) || lower === "srcdoc" || lower === "style";
+  const base = hxBaseName(attribute);
+  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(base) || HX_SELECTOR_ATTRS.has(base) || lower === "srcdoc" || lower === "style";
 }
 function sanitizeBindAttrValue(attribute, value) {
   if (!URL_BOUND_ATTRS.has(attribute.toLowerCase())) return value;
@@ -257,6 +269,10 @@ var NAVBAR_DRAWER_ATTR = "data-navbar-drawer";
 
 // src/ui/contracts/number-field-contract.ts
 var NUMBER_FIELD_SCOPE = "number-field";
+var NUMBER_FIELD_STEPPER_SLOTS = {
+  increment: "number-field-increment",
+  decrement: "number-field-decrement"
+};
 
 // src/ui/contracts/otp-input-contract.ts
 var OTP_INPUT_SCOPE = "otp-input";
@@ -287,6 +303,7 @@ function createScopeAttrs(p) {
 
 // src/ui/contracts/slider-contract.ts
 var SLIDER_SCOPE = "slider";
+var SLIDER_OUTPUT_SLOT = "slider-output";
 
 // src/ui/contracts/theme-toggle-contract.ts
 var THEME_SCOPE = "theme";
@@ -295,6 +312,11 @@ var THEME_SCOPE = "theme";
 var TOAST_SCOPE = "toast";
 var TOAST_DURATION_KEY = "duration";
 var TOAST_CONTAINER_SCOPE = "toast-container";
+var TOAST_SLOTS = {
+  container: "toast-container",
+  body: "toast-body",
+  close: "toast-close"
+};
 
 // src/ui/contracts/vocabulary.ts
 var TONES = ["neutral", "primary", "secondary", "destructive", "info", "success", "warning"];
@@ -392,12 +414,14 @@ export {
   NAVBAR_FILTERS_EVENT,
   NAVBAR_SCOPE,
   NUMBER_FIELD_SCOPE,
+  NUMBER_FIELD_STEPPER_SLOTS,
   OTP_INPUT_SCOPE,
   OTP_LENGTH_ATTR,
   POPOVER_COORDS_ATTR,
   POPOVER_SCOPE,
   PRESENTATION_ATTRS,
   SCOPE_EVENTS,
+  SLIDER_OUTPUT_SLOT,
   SLIDER_SCOPE,
   STATE_ATTRS,
   STEP_STATE_LABELS,
@@ -409,6 +433,7 @@ export {
   TOAST_CONTAINER_SCOPE,
   TOAST_DURATION_KEY,
   TOAST_SCOPE,
+  TOAST_SLOTS,
   TOGGLE_GROUP_ITEM_SELECTOR,
   TOGGLE_GROUP_SCOPE,
   TONES,

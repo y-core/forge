@@ -51,14 +51,12 @@ const CONTROLS: readonly ExposureControl[] = [
   },
 ];
 
-/** The value as a reader sees it, capped so one long `routes` array cannot own the line. */
 function describe(block: WranglerDeployment, key: DeploymentKey): string {
   if (block[key] === undefined) return "absent";
   const json = JSON.stringify(block[key]);
   return `\`${json.length > 48 ? `${json.slice(0, 47)}…` : json}\``;
 }
 
-/** Every finding one deployment owes for the keys it states itself, and whether each control was settled. */
 function judgeBlock(deployment: ResolvedDeployment, posture: ExposurePosture, file: string): { findings: Finding[]; held: number } {
   const { prefix, stated, effective, inherited } = deployment;
   const findings: Finding[] = [];

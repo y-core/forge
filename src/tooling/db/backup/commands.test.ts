@@ -71,7 +71,6 @@ const ROWS: Readonly<Record<string, Record<string, unknown>[]>> = {
   _forge_migrations: [{ name: "0001_init", sha256: "ab" }],
 };
 
-/** A temp root holding a real `wrangler.jsonc`, which `resolveDbConfig` reads from the real filesystem. */
 function appRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-backup-"));
   roots.push(root);
@@ -97,7 +96,6 @@ const REMOTE_HOME: Home = {
   synthesized: false,
 };
 
-/** A fake answering the reads these verbs make in process and over REST, and serving `schema.sql` when D1's export is asked for it. */
 function fakeWrangler(rows: Readonly<Record<string, Record<string, unknown>[]>> = ROWS): FakeDbIo {
   const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
   io.restRules.push(
@@ -339,7 +337,6 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).byteLength;
 
 const reportKeys = (bucket: FakeBackupBucket) => [...bucket.objects.keys()].filter((key) => key.includes("/restores/"));
 
-/** A local binding over `dump` that answers miniflare's export pragma with the dump's statements, as miniflare does. */
 function localBinding(dump = DUMP): BackupDatabase {
   const database = fakeDatabase(dump);
   return {
@@ -351,7 +348,6 @@ function localBinding(dump = DUMP): BackupDatabase {
   };
 }
 
-/** A deployed database whose REST queries a SQLite copy of `DUMP` answers, and whose export completes at `BOOKMARK` with `DUMP`. */
 function deployedSource(startReply?: Response): { io: FakeDbIo; bucket: FakeBackupBucket } {
   const io = fakeDbIo({}, { homes: [REMOTE_HOME] });
   const source = fakeDatabase(DUMP);
@@ -502,7 +498,6 @@ describe("forge db backup", () => {
   });
 });
 
-/** The sidecar `forge db backup` would have written for `DUMP` at `DUMP_KEY`. */
 async function seededSidecar(rows: Record<string, number> = { _forge_migrations: 1, notes: 2 }) {
   return {
     key: DUMP_KEY,
@@ -524,7 +519,6 @@ async function dumpBucket(rows?: Record<string, number>): Promise<FakeBackupBuck
   return bucket;
 }
 
-/** A deployed account whose D1 REST API `rest` serves, and whose R2 holds `DUMP` at `DUMP_KEY`. */
 async function deployedTarget(
   rest = fakeD1Rest({ sources: { [REMOTE_ID]: null } }),
 ): Promise<{ io: FakeDbIo; bucket: FakeBackupBucket; rest: ReturnType<typeof fakeD1Rest> }> {
@@ -619,7 +613,7 @@ describe("forge db restore --from", () => {
       "--yes",
     ];
 
-    it("reads the dumps through the app's config, opens the database through the standby's generated one, and keeps the report beside the dumps", async () => {
+    it("reads the dumps through the app's config, opens the database through the standby's generated one, and keeps the report beside the standby's own dumps", async () => {
       const root = appRoot();
       const { io, bucket } = await standbyTarget();
       const buffer = await runCli(io, restoreIntoStandby(root));
@@ -634,7 +628,7 @@ describe("forge db restore --from", () => {
         `bucket BACKUPS ${join(root, "wrangler.jsonc")}`,
         `database DB ${join(root, ".forge", "standby", "app-db-standby", "wrangler.jsonc")}`,
       ]);
-      expect(reportKeys(bucket)).toEqual([`d1-backups/${REMOTE_ID}/restores/DB.json`]);
+      expect(reportKeys(bucket)).toEqual(["d1-backups/standby:app-db-standby/restores/DB.json"]);
     });
 
     it("restores into a standby that `standby reset --empty --yes` just emptied, and the sidecar check passes", async () => {
@@ -648,7 +642,7 @@ describe("forge db restore --from", () => {
 
       expect([reset.err, reset.code, io.exists(state), restore.err, restore.code]).toEqual([[], null, false, [], null]);
       expect(restore.out).toEqual([`✓ restored ${DUMP_KEY} into DB (DB)`, "  it holds what the dump's sidecar recorded"]);
-      expect(JSON.parse((await (await bucket.get(`d1-backups/${REMOTE_ID}/restores/DB.json`))?.text()) ?? "null")).toEqual({
+      expect(JSON.parse((await (await bucket.get("d1-backups/standby:app-db-standby/restores/DB.json"))?.text()) ?? "null")).toEqual({
         databaseId: "DB",
         name: "DB",
         key: DUMP_KEY,
@@ -730,7 +724,6 @@ describe("forge db restore --from", () => {
     ]);
   });
 
-  /** A temp root whose config names the database `name`, beside the BACKUPS bucket. */
   function namedRoot(name: string): string {
     const root = mkdtempSync(join(tmpdir(), "forge-db-backup-"));
     roots.push(root);

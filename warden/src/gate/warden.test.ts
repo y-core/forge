@@ -220,7 +220,7 @@ describe("checkWarden() — the filename rule", () => {
     );
   });
 
-  // The specialising side renames, never the canon: a finding against the canon document would ask
+  // The specializing side renames, never the canon: a finding against the canon document would ask
   // every other repository's citation to move.
   it("never fails the canon document for a collision with a repository's own", () => {
     const files = colliding("warden-gate-collide-side-").findings.map((finding) => finding.file);

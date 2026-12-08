@@ -25,7 +25,6 @@ afterAll(() => {
   for (const dir of fixtureDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A stylesheet directory holding one file, for the check to read. */
 function fixture(css: string): string {
   const dir = mkdtempSync(resolve(tmpdir(), "forge-css-tokens-"));
   fixtureDirs.push(dir);

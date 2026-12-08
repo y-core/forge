@@ -32,7 +32,6 @@ function cleanup(node: Consumer): void {
   node.deps.clear();
 }
 
-/** Subscribes the reading consumer to `source`, recording the version it observed. */
 function track(source: Source): void {
   const node = activeNode;
   if (node === null || node.disposed) return;
@@ -40,7 +39,6 @@ function track(source: Source): void {
   node.deps.set(source, source.version);
 }
 
-/** Enqueues the effects behind `subs`, walking *through* derived nodes — only an effect holds a queue slot. */
 function notify(subs: Set<Consumer>): void {
   for (const sub of subs) {
     if ("run" in sub) pending.add(sub as EffectNode);
@@ -48,7 +46,6 @@ function notify(subs: Set<Consumer>): void {
   }
 }
 
-/** Whether any source this consumer read has moved since it read it, re-deriving the derived ones to find out. */
 function stale(node: Consumer): boolean {
   for (const [source, seen] of node.deps) {
     source.refresh?.();
@@ -89,7 +86,6 @@ function flush(): void {
   }
 }
 
-/** Refuses a write from inside a reactive computation. */
 function refuseReactiveWrite(): never {
   throw new Error(
     "signal: a signal was written while an effect or computed was running — effects paint, commands belong in the handler that caused them",

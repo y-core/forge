@@ -13,7 +13,6 @@ export function formatComposeHeader(stamp: Omit<ComposeStamp, "body">, body: str
   return `${GENERATED_NOTICE}\n${COMPOSE_STAMP}${JSON.stringify(full)}\n`;
 }
 
-/** The line a stamp sits on — the file's first or its second — or -1 when it carries none. */
 function stampLine(lines: readonly string[], stamp: string): number {
   return [0, 1].find((index) => (lines[index] ?? "").startsWith(stamp)) ?? -1;
 }

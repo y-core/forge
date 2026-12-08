@@ -20,7 +20,7 @@ const words = (run: string): PdfElement => Text({ children: run });
 // list of tick boxes, a link, a figure with alternate text, and a break to make a container span.
 const CONFORMANT: PdfDocument = {
   title: "Declaration of interest",
-  subtitle: "Financial Intelligence Centre Act, section 21",
+  subtitle: "Financial Intelligence Center Act, section 21",
   header: Text({ children: "Declaration of interest" }),
   content: [
     Heading({ children: "Part A - the declarant" }),

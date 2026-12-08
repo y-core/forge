@@ -1,7 +1,7 @@
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { LEDGER_ID, ledgerIdMessage } from "./ledger-ids";
-import { findComments, findStylesheetComments } from "./source-scan";
+import { blankSourceLiterals, findComments, findStylesheetComments } from "./source-scan";
 import type { CommentSpan } from "./types";
 
 const PERMITTED_TAGS = new Set(["public", "internal", "jsxImportSource", "jsxRuntime"]);
@@ -12,20 +12,20 @@ const TAG = /(?<![\w/])@([A-Za-z]+)/g;
 
 const UNACTIONABLE = /\b(TODO|FIXME|XXX)\b/;
 
-/** A tooling suppression or a compiler pragma — input that happens to use comment syntax. */
-const TOOLING = /^(?:oxlint-|eslint-|biome-ignore|prettier-ignore|@ts-|@jsx[A-Za-z]+\b|global\b|globals\b)/;
+const TOOLING = /^(?:oxlint-|eslint-|biome-ignore|prettier-ignore|@ts-|@jsx[A-Za-z]+\b)/;
 
-/** The `/* <marker>: <rule> — <reason> *​/` form `createSuppressionReader` reads. */
-const SUPPRESSION = /^\/\*\s*[a-z][a-z0-9-]*:\s*\S+\s+—\s+\S/;
+// The linters read `global` only from a block comment, and only as a list of names.
+const GLOBAL_NAME = String.raw`[A-Za-z_$][\w$]*(?:\s*:\s*[a-z]+)?`;
+const GLOBALS = new RegExp(String.raw`^globals?\s+${GLOBAL_NAME}(?:\s*,\s*${GLOBAL_NAME})*\s*,?$`);
 
-/** A TypeScript triple-slash directive — compiler input in comment syntax. */
+// A suppression reader matches one line, so a block running past it is prose nothing reads.
+const SUPPRESSION = /^\/\*\s*[a-z][a-z0-9-]*:\s*\S+\s+—\s+[^\n]*\*\/$/;
+
 const TRIPLE_SLASH = /^\/\/\/\s*<(?:reference|amd-module|amd-dependency)\b/;
 
-/** A definite count of what exists. */
 const TALLY =
   /\bthe\s+(?:both|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[A-Za-z][A-Za-z-]*\s+){0,3}?([A-Za-z][A-Za-z-]{2,}s)\b/i;
 
-/** Words ending in `s` that are never a plural noun. */
 const NOT_A_PLURAL = new Set([
   "always",
   "perhaps",
@@ -44,16 +44,12 @@ const NOT_A_PLURAL = new Set([
   "whereas",
 ]);
 
-/** A spec citation or a unit, which makes the number the fact rather than a tally. */
 const LOAD_BEARING_NUMBER = /\b(?:RFC|NIST|L3|WebAuthn|bytes|bits|ms|rem|digits|characters|columns)\b|§|\b\d+-bit\b/;
 
-/** The items themselves, following the count. */
 const ENUMERATION = /^\s*(?:[—:(]|-\s)/;
 
-/** A rule of dashes, equals signs, box-drawing or asterisks, with or without a title inside it. */
 const BANNER = /^(?:\/\/|\/\*+)\s*(?:[-=*#~_+]{3,}|[─-╿]{2,})/;
 
-/** A statement, not a sentence: a binding, a module edge, a declaration, or a lone closer. */
 const COMMENTED_OUT = [
   /^\/\/\s*(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*[=:]/,
   /^\/\/\s*(?:import|export)\s+(?:type\s+)?[{*A-Za-z_$"']/,
@@ -72,7 +68,6 @@ function body(span: CommentSpan): string {
     .trim();
 }
 
-/** The `-- <marker>: <value>` form a check parses out of a whole line. */
 const ANNOTATION = /^--[ \t]*[a-z][a-z0-9-]*:[ \t]*\S+$/;
 
 function isAnnotationBlock(span: CommentSpan): boolean {
@@ -89,7 +84,9 @@ function isAnnotationBlock(span: CommentSpan): boolean {
 
 /** Whether a comment is machine-readable directive rather than prose — outside the budget entirely. @public */
 export function isToolingDirective(span: CommentSpan): boolean {
-  return TOOLING.test(body(span)) || SUPPRESSION.test(span.text) || TRIPLE_SLASH.test(span.text) || isAnnotationBlock(span);
+  const text = body(span);
+  const declaresGlobals = span.kind === "block" && GLOBALS.test(text);
+  return TOOLING.test(text) || declaresGlobals || SUPPRESSION.test(span.text) || TRIPLE_SLASH.test(span.text) || isAnnotationBlock(span);
 }
 
 // `{@link X}` is the inline form: a cross-reference an editor resolves, costing the reader no line
@@ -118,7 +115,7 @@ function judgeBlock(file: string, span: CommentSpan, stylesheet: boolean): Findi
             rule: "code-rules-comment-budget",
             file,
             line: span.line,
-            detail: ["cut it to one sentence on one line, or delete it — a claim about behaviour belongs in a test"],
+            detail: ["cut it to one sentence on one line, or delete it — a claim about behavior belongs in a test"],
           })
         : createFailure(`inline why spans ${lines} lines — the comment budget caps one at two`, {
             rule: "code-rules-comment-budget",
@@ -151,7 +148,6 @@ function judgeLine(file: string, span: CommentSpan): Finding[] {
   return [];
 }
 
-/** Words that carry no fact of their own. */
 const STOP_WORDS = new Set([
   "all",
   "an",
@@ -185,10 +181,8 @@ const STOP_WORDS = new Set([
   "with",
 ]);
 
-/** The property signature a block comment glosses — on the comment's own line, or the one below it. */
 const GLOSSED_FIELD = /^[^\S\n]*\n?[^\S\n]*(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*:/;
 
-/** A second clause or a second sentence, which is where a default, a unit, a constraint or a caveat lives. */
 const SECOND_CLAUSE = /[;:,—]|\.\s+\S/;
 
 function contentWords(text: string): string[] {
@@ -228,6 +222,124 @@ function judgeGloss(file: string, source: string, span: CommentSpan): Finding[] 
   ];
 }
 
+const DECLARATION =
+  /^(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var|class|interface|type|enum|namespace)\s+([A-Za-z_$][\w$]*)/;
+
+const LOCAL_DECLARATION = /^(?:async\s+)?(?:(?:function\s*\*?|class|interface|type|enum)\s+[A-Za-z_$]|(?:const|let|var)\s+[A-Za-z_$[{])/;
+
+// What a `declare global` or `declare module` block holds is the surface of the scope it augments.
+const AMBIENT_SCOPE = /^(?:export\s+)?declare\s+(?:global\b|module\s)/;
+
+const EXPORT_LIST = /\bexport\s+(?:type\s+)?\{([^}]*)\}(?!\s*from\b)/g;
+
+const EXPORT_DEFAULT_NAME = /^export\s+default\s+([A-Za-z_$][\w$]*)\s*;/gm;
+
+function locallyExportedNames(code: string): Set<string> {
+  const listed = [...code.matchAll(EXPORT_LIST)].flatMap((match) =>
+    (match[1] ?? "").split(",").map((item) => /^(?:type\s+)?([A-Za-z_$][\w$]*)/.exec(item.trim())?.[1] ?? ""),
+  );
+  const defaulted = [...code.matchAll(EXPORT_DEFAULT_NAME)].map((match) => match[1] ?? "");
+  return new Set([...listed, ...defaulted].filter((name) => name !== ""));
+}
+
+interface Statement {
+  start: number;
+  text: string;
+  name: string | undefined;
+  exported: boolean;
+  ambient: boolean;
+}
+
+interface Layout {
+  statements: Statement[];
+  depths: number[];
+}
+
+// A statement starts in column 0 at bracket depth 0, which the formatter guarantees.
+function layOut(code: string, offsets: readonly number[]): Layout {
+  const starts: number[] = [];
+  const depths: number[] = [];
+  let depth = 0;
+  let next = 0;
+  for (let i = 0; i < code.length; i++) {
+    for (; offsets[next] === i; next++) depths.push(depth);
+    const char = code[i] ?? "";
+    if (depth === 0 && (i === 0 || code[i - 1] === "\n") && /[^\s})\]>]/.test(char)) starts.push(i);
+    if (char === "{" || char === "(" || char === "[") depth++;
+    else if (char === "}" || char === ")" || char === "]") depth--;
+  }
+  const exportedNames = locallyExportedNames(code);
+  const statements = starts.map((start, index): Statement => {
+    const text = code.slice(start, starts[index + 1] ?? code.length);
+    const name = DECLARATION.exec(text)?.[1];
+    const ambient = AMBIENT_SCOPE.test(text);
+    const exported = ambient || /^export\b/.test(text) || (name !== undefined && exportedNames.has(name));
+    return { start, text, name, exported, ambient };
+  });
+  return { statements, depths };
+}
+
+const mentions = (text: string, name: string): boolean => new RegExp(`(?<![\\w$])${name.replaceAll("$", "\\$")}(?![\\w$])`).test(text);
+
+function reachedFromExports(statements: readonly Statement[]): Set<string> {
+  const reached = new Set<string>();
+  let frontier = statements.filter((statement) => statement.exported).map((statement) => statement.text);
+  while (frontier.length > 0) {
+    const text = frontier.join("\n");
+    const found = statements.filter(
+      (statement) => !statement.exported && statement.name !== undefined && !reached.has(statement.name) && mentions(text, statement.name),
+    );
+    for (const statement of found) reached.add(statement.name ?? "");
+    frontier = found.map((statement) => statement.text);
+  }
+  return reached;
+}
+
+function placementFailure(file: string, span: CommentSpan, what: string): Finding {
+  return createFailure(`TSDoc on ${what} — the comment budget permits TSDoc only on an exported symbol`, {
+    rule: "code-rules-comment-budget",
+    file,
+    line: span.line,
+    detail: ["delete it: a claim about behavior belongs in a test, and a why the budget permits is a one-line `//`"],
+  });
+}
+
+// §5a form 1 names an exported symbol, and §5f judges a member as a symbol of what holds it: a member
+// is documented where an export reaches its holder, which is where a consumer's editor shows it.
+function judgePlacements(file: string, source: string, spans: readonly CommentSpan[]): Finding[] {
+  const docs = spans.filter((span) => span.kind === "block" && span.text.startsWith("/**") && span.text !== "/**/");
+  if (docs.length === 0 || file.endsWith(".d.ts")) return [];
+  const code = blankSourceLiterals(source);
+  const { statements, depths } = layOut(
+    code,
+    docs.map((span) => span.start),
+  );
+  let reached: Set<string> | undefined;
+
+  return docs.flatMap((span, index): Finding[] => {
+    const depth = depths[index] ?? 0;
+    const between = depth === 0 && (span.start === 0 || source[span.start - 1] === "\n");
+    const holder = between
+      ? statements.find((statement) => statement.start >= span.end)
+      : statements.findLast((statement) => statement.start <= span.start);
+    if (holder?.ambient === true) return [];
+    if (depth > 0 && LOCAL_DECLARATION.test(code.slice(span.end).trimStart())) return [placementFailure(file, span, "a local declaration")];
+    if (holder?.exported === true) return [];
+    if (between) {
+      return [
+        placementFailure(
+          file,
+          span,
+          holder?.name === undefined ? "a statement that declares nothing" : `\`${holder.name}\`, which is not exported`,
+        ),
+      ];
+    }
+    if (holder?.name === undefined) return [placementFailure(file, span, "a symbol inside a statement that exports nothing")];
+    reached ??= reachedFromExports(statements);
+    return reached.has(holder.name) ? [] : [placementFailure(file, span, `a member of \`${holder.name}\`, which no export reaches`)];
+  });
+}
+
 function judgeLedgerId(file: string, span: CommentSpan): Finding[] {
   const match = LEDGER_ID.exec(span.text);
   if (match === null) return [];
@@ -258,7 +370,6 @@ function judgeTally(file: string, span: CommentSpan): Finding[] {
   ];
 }
 
-/** A `//` comment sitting alone on its line, which is what a run is made of. */
 function ownsItsLine(source: string, span: CommentSpan): boolean {
   const start = source.lastIndexOf("\n", span.start) + 1;
   return source.slice(start, span.start).trim() === "";
@@ -307,5 +418,6 @@ export function validateCommentBudget(file: string, source: string, licensed = f
   ]);
   // A tooling directive is exempt from the budget, not from this: its reason is a comment like any other.
   const ledgerIds = comments.flatMap((span) => judgeLedgerId(file, span));
-  return [...perComment, ...ledgerIds, ...judgeRuns(file, source, spans, licensed)].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  const placements = stylesheet ? [] : judgePlacements(file, source, spans);
+  return [...perComment, ...placements, ...ledgerIds, ...judgeRuns(file, source, spans, licensed)].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
 }

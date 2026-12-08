@@ -11,13 +11,11 @@ declare global {
 
 const EXPOSE = { expose: { forgeLazy: "./ui/client/lazy" } };
 
-/** The iframe sits at the top of the page so its content is inside the viewport the observer uses. */
 const FIXTURE = `
 <style>body { margin: 0 }</style>
 <iframe id="frame" style="width: 320px; height: 240px; border: 0" srcdoc="<div data-ref='widget' style='height: 60px'>widget</div>"></iframe>
 `;
 
-/** The framed document, once the `srcdoc` content has actually parsed. */
 async function mountFixture(page: Page): Promise<void> {
   await mount(page, FIXTURE, EXPOSE);
   await page.evaluate(async () => {
@@ -40,7 +38,7 @@ test.describe("lazy across realms", () => {
       Reflect.deleteProperty(window, "IntersectionObserver");
 
       let loaded = false;
-      let initialisedInFrame: boolean | null = null;
+      let initializedInFrame: boolean | null = null;
       window.forgeLazy.registerLazyImport({
         ref: "widget",
         within: frameDoc,
@@ -49,15 +47,15 @@ test.describe("lazy across realms", () => {
           return Promise.resolve({ ok: true });
         },
         init: (_mod, el) => {
-          initialisedInFrame = el.ownerDocument === frameDoc;
+          initializedInFrame = el.ownerDocument === frameDoc;
         },
       });
 
       await new Promise((resolve) => setTimeout(resolve, 300));
-      return { loaded, initialisedInFrame };
+      return { loaded, initializedInFrame };
     });
 
-    expect(result).toEqual({ loaded: true, initialisedInFrame: true });
+    expect(result).toEqual({ loaded: true, initializedInFrame: true });
   });
 
   test("returns a no-op disposer when the element's realm has no IntersectionObserver", async ({ page }) => {

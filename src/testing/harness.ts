@@ -21,11 +21,26 @@ export interface ServeWorkerOptions {
   compatibilityFlags?: readonly string[];
   /** `localhost` for a WebAuthn journey, which refuses an IP address as an RP ID; `127.0.0.1` where unset. */
   siteHost?: "127.0.0.1" | "localhost";
+  /** `http` where unset; `https` serves on miniflare's own `localhost` certificate, which node's `fetch` refuses and a browser takes only with `ignoreHTTPSErrors`. */
+  protocol?: "http" | "https";
   /** Bound over the committed fixtures, key by key; between them they shall supply every name in `secrets.required`. */
   secrets?: Record<string, string>;
   /** The secrets declaration whose `secrets.fixtures.ts` the Worker is served with, resolved from the config's directory; `src/app/secrets.ts` where unset. */
   secretsModule?: string;
   /** Merged over the config's own `vars`, and under `SITE_ORIGIN`, which is always the served origin. */
+  vars?: Record<string, string>;
+  /** Workers served beside this one in the same harness, so a service binding naming one by its config `name` reaches it. */
+  with?: readonly CompanionWorkerOptions[];
+}
+
+/** A Worker served beside the primary, from its own config as it stands, reached through `harness.getWorker(name)`. @public */
+export interface CompanionWorkerOptions {
+  config: string;
+  /** Bound over the companion's committed fixtures, key by key; between them they shall supply every name in its `secrets.required`. */
+  secrets?: Record<string, string>;
+  /** The secrets declaration whose `secrets.fixtures.ts` the companion is served with, resolved from its config's directory; `src/app/secrets.ts` where unset. */
+  secretsModule?: string;
+  /** Merged over the companion config's own `vars`. */
   vars?: Record<string, string>;
 }
 
@@ -33,13 +48,17 @@ export interface ServeWorkerOptions {
 export interface ServedWorker {
   harness: TestHarness;
   origin: string;
+  /** Binds each named Worker's vars over its current ones and reloads every Worker on the storage it holds, so a binding read before it is stale. */
+  setVars(vars: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void>;
 }
 
 type RawConfig = Record<string, unknown> & { dev?: Record<string, unknown>; define?: Record<string, string> };
 
-/** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, and over plain http. @internal */
-export function deriveHarnessConfig(raw: RawConfig, options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags"> = {}): RawConfig {
-  // A test reaches the origin with a plain `fetch`, which refuses the self-signed certificate wrangler serves https on.
+/** `raw` as the harness serves it: `main` replaced by `entry` and `compatibility_flags` by `compatibilityFlags` where given, `__FORGE_DEV__` defined under `dev`, and over `protocol`, plain http where unset. @internal */
+export function deriveHarnessConfig(
+  raw: RawConfig,
+  options: Pick<ServeWorkerOptions, "entry" | "dev" | "compatibilityFlags" | "protocol"> = {},
+): RawConfig {
   const { local_protocol: _protocol, ...dev } = raw.dev ?? {};
   const { dev: _dev, ...rest } = raw;
   return {
@@ -47,7 +66,7 @@ export function deriveHarnessConfig(raw: RawConfig, options: Pick<ServeWorkerOpt
     ...(options.entry === undefined ? {} : { main: resolve(options.entry) }),
     ...(options.compatibilityFlags === undefined ? {} : { compatibility_flags: [...options.compatibilityFlags] }),
     ...(options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {}),
-    ...(Object.keys(dev).length > 0 ? { dev } : {}),
+    ...(options.protocol === "https" ? { dev: { ...dev, local_protocol: "https" } } : Object.keys(dev).length > 0 ? { dev } : {}),
   };
 }
 
@@ -121,7 +140,6 @@ export function resolveHarnessSecrets(
   return secrets;
 }
 
-/** `start` run with the process env's `name` set to `value`, the variable put back as it was however `start` ends. */
 async function withEnvVariable<T>(name: string, value: string, start: () => Promise<T>): Promise<T> {
   const previous = process.env[name];
   process.env[name] = value;
@@ -138,7 +156,6 @@ export function withDevConditions<T>(start: () => Promise<T>): Promise<T> {
   return withEnvVariable("WRANGLER_BUILD_CONDITIONS", appendForgeDev(process.env.WRANGLER_BUILD_CONDITIONS), start);
 }
 
-/** `start` run with wrangler reading neither `.env` files nor the shell for bindings, which under a `secrets` block it binds over the config's `vars`. */
 function withoutShellBindings<T>(start: () => Promise<T>): Promise<T> {
   return withEnvVariable("CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV", "false", start);
 }
@@ -154,10 +171,18 @@ export function enqueueStart<T>(start: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** The harness input serving the config file at `configPath`, the caller's vars and secrets bound over its own. @internal */
+type HarnessWorkerInput = TestHarnessOptions["workers"][number];
+
+function createWorkerInput(worker: Pick<CompanionWorkerOptions, "vars" | "secrets">, configPath: string): HarnessWorkerInput {
+  const vars = worker.vars ?? {};
+  return { configPath, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(worker.secrets ? { secrets: worker.secrets } : {}) };
+}
+
+/** The harness input serving the config file at `configPath`, then each companion's `config` after it, the caller's vars and secrets bound over each one's own. @internal */
 export function createHarnessInput(options: ServeWorkerOptions, configPath: string): TestHarnessOptions {
-  const vars = options.vars ?? {};
-  return { workers: [{ configPath, ...(Object.keys(vars).length > 0 ? { vars } : {}), ...(options.secrets ? { secrets: options.secrets } : {}) }] };
+  return {
+    workers: [createWorkerInput(options, configPath), ...(options.with ?? []).map((companion) => createWorkerInput(companion, companion.config))],
+  };
 }
 
 /** `input` with `SITE_ORIGIN` set to `origin` on its primary Worker, over every other var. @internal */
@@ -167,15 +192,62 @@ export function withSiteOrigin(input: TestHarnessOptions, origin: string): TestH
   return { ...input, workers: [{ ...primary, vars: { ...primary.vars, SITE_ORIGIN: origin } }, ...rest] };
 }
 
+/** `input` with each Worker `vars` names bound over its current vars, `names` holding the Workers' config names in input order; throws naming a Worker it does not serve. @internal */
+export function withWorkerVars(
+  input: TestHarnessOptions,
+  names: readonly string[],
+  vars: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): TestHarnessOptions {
+  const unserved = Object.keys(vars).find((name) => !names.includes(name));
+  if (unserved !== undefined) throw new Error(`serveWorker: \`setVars\` names \`${unserved}\`, which is not a Worker this harness serves`);
+  return {
+    ...input,
+    workers: input.workers.map((worker, index) => {
+      const next = vars[names[index] ?? ""];
+      return next === undefined || "config" in worker ? worker : { ...worker, vars: { ...worker.vars, ...next } };
+    }),
+  };
+}
+
+interface ReadWorker {
+  worker: CompanionWorkerOptions;
+  name: string;
+  raw: RawConfig;
+  secrets: Record<string, string>;
+}
+
+async function readWorker(worker: CompanionWorkerOptions): Promise<ReadWorker> {
+  const raw = experimental_readRawConfig({ config: worker.config }).rawConfig as RawConfig;
+  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(worker.config, worker.secretsModule), worker.secrets);
+  return { worker, name: String(raw["name"]), raw, secrets };
+}
+
+function writeDerivedConfig(path: string, raw: RawConfig, config: string): string {
+  writeFileSync(path, JSON.stringify(resolveConfigPaths(raw, dirname(resolve(config)))));
+  return path;
+}
+
 /** Starts a Worker under wrangler's `createTestHarness`, its origin known to it as `SITE_ORIGIN`, and resolves once it answers. @public */
 export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWorker> {
-  const raw = experimental_readRawConfig({ config: options.config }).rawConfig as RawConfig;
-  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
+  const primary = await readWorker(options);
+  const companions: ReadWorker[] = [];
+  for (const companion of options.with ?? []) companions.push(await readWorker(companion));
   // In a directory of its own, so no `.dev.vars` beside the config is read; its paths are made absolute to resolve as the original's do.
   const dir = mkdtempSync(join(tmpdir(), "forge-harness-"));
-  const derived = join(dir, "wrangler.json");
-  writeFileSync(derived, JSON.stringify(resolveConfigPaths(deriveHarnessConfig(raw, options), dirname(resolve(options.config)))));
-  const input = createHarnessInput({ ...options, secrets }, derived);
+  const derived = writeDerivedConfig(join(dir, "wrangler.json"), deriveHarnessConfig(primary.raw, options), options.config);
+  const input = createHarnessInput(
+    {
+      ...options,
+      secrets: primary.secrets,
+      with: companions.map(({ worker, raw, secrets }, index) => ({
+        ...worker,
+        secrets,
+        config: writeDerivedConfig(join(dir, `${index + 1}.wrangler.json`), deriveHarnessConfig(raw), worker.config),
+      })),
+    },
+    derived,
+  );
+  const names = [primary.name, ...companions.map((companion) => companion.name)];
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);
   harness.close = async () => {
@@ -196,7 +268,10 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
     return url.origin;
   };
   try {
-    return { harness, origin: await build(start) };
+    const origin = await build(start);
+    const setVars = (vars: Readonly<Record<string, Readonly<Record<string, string>>>>): Promise<void> =>
+      harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
+    return { harness, origin, setVars };
   } catch (error) {
     await harness.close();
     throw error;

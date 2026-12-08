@@ -18,15 +18,6 @@ export interface BindTextOptions {
   format?: (value: unknown) => string;
 }
 
-export interface MountOptions {
-  /** Modules to publish on `window`, keyed by global name; values are specifiers resolved from `src/`. */
-  expose?: Record<string, string>;
-  /** Stylesheets to load into the page, as paths resolved from `src/`, served raw with no Tailwind build. */
-  css?: string[];
-  /** The origin the fixture is served from. Pass `SECURE_ORIGIN` where Chromium gates an API on a secure context; defaults to `ORIGIN`. */
-  origin?: string;
-}
-
 /** Options for {@link mountCarouselDots}. @public */
 export interface CarouselDotsOptions {
   /** The `Carousel.Dots` nav whose anchors point at the slides. */
@@ -118,6 +109,7 @@ export type TrustedTypesWindow = Window & {
   trustedTypes?: { createPolicy(name: string, rules: { createHTML(input: string): string; createScript(input: string): string }): HtmxSinkPolicy };
 };
 
+/** Options for {@link registerLazyImport}: the `data-ref` to watch, the module to load, and how to start it. @public */
 export interface LazyImportOptions<T> {
   ref: string;
   load: () => Promise<T>;
@@ -200,15 +192,6 @@ export interface OwnedRun<T> {
 export interface TabsOptions {
   /** Select a tab as soon as focus reaches it; defaults to the root's `data-activation`. */
   activation?: "automatic" | "manual";
-}
-
-/** One recorded `fetch`, with the body already parsed back from JSON where it was JSON. */
-export interface FakeRequest {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body: unknown;
-  keepalive?: boolean;
 }
 
 export interface TooltipOptions {

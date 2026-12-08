@@ -44,7 +44,6 @@ export const APPROVAL_CODE_SESSION_KEY = "approval.code";
 /** Per-request accessor for the identity `requireAuth` or `resolveAuth` establishes. @public */
 export const authCtx = createContextVar<AuthIdentity>("auth.identity");
 
-/** The finite timestamp `session` holds under `key`, or `null` when it holds none. */
 function readStamp(session: Session, key: string): number | null {
   const at = session.get(key);
   return typeof at === "number" && Number.isFinite(at) ? at : null;
@@ -85,26 +84,37 @@ export async function establishAuthSession(
   // Never later than now, for the reason `markAuthStepUp` clamps: a stamp in the future is a
   // lifetime that never runs out.
   const signedInAt = Math.min(at, now);
-  const token = mintToken();
-  const previous = readToken(session);
+  const minted = await mintAuthSignin(session);
   const created = await sessions.create(
     {
-      tokenHash: await tokenHash(token),
+      tokenHash: minted.tokenHash,
       userId,
       signedInAt,
       signedInWith: options.kind,
       device: options.device ?? null,
       ...(options.steppedUp === true ? { stepUp: { at: signedInAt, kind: options.kind } } : {}),
     },
-    previous === null ? null : await tokenHash(previous),
+    minted.replaces,
   );
   if (!created.ok) return created;
-  session.set(AUTH_SESSION_TOKEN_KEY, token);
-  session.unset(AUTH_PENDING_SIGNIN_SESSION_KEY);
-  session.unset(AUTH_SITE_DATA_OWED_SESSION_KEY);
-  clearCookieApproval(session);
-  session.regenerateId(true);
+  minted.apply();
   return ok();
+}
+
+/** A new signed-in token's SHA-256 and that of the one `session` holds, and `apply` to put the new token on `session` once its row exists — dropping the pending sign-in, the owed site data and the approval, and rotating the session id. @internal */
+export async function mintAuthSignin(
+  session: Session,
+): Promise<{ readonly tokenHash: Uint8Array<ArrayBuffer>; readonly replaces: Uint8Array<ArrayBuffer> | null; readonly apply: () => void }> {
+  const token = mintToken();
+  const previous = readToken(session);
+  const apply = (): void => {
+    session.set(AUTH_SESSION_TOKEN_KEY, token);
+    session.unset(AUTH_PENDING_SIGNIN_SESSION_KEY);
+    session.unset(AUTH_SITE_DATA_OWED_SESSION_KEY);
+    clearCookieApproval(session);
+    session.regenerateId(true);
+  };
+  return { tokenHash: await tokenHash(token), replaces: previous === null ? null : await tokenHash(previous), apply };
 }
 
 /** Records on `session` the address a started sign-in is waiting on. @public */
@@ -231,6 +241,19 @@ export async function revokeOtherAuthSessions(
   const origin = await authWriteOrigin(session);
   if (origin.keep === null) return ok(0);
   return sessions.revokeOthers(userId, at, origin);
+}
+
+/** When the live row `session` names was signed in, or `null` when it names none. @internal */
+export async function authSignedInAt(
+  session: Session,
+  sessions: Pick<AuthSessionStore, "resolve">,
+  at: number,
+): Promise<AuthStoreResult<number | null>> {
+  const token = readToken(session);
+  if (token === null) return ok(null);
+  const found = await sessions.resolve(await tokenHash(token), at);
+  if (!found.ok) return err(found.error);
+  return ok(found.data === null ? null : found.data.session.signedInAt);
 }
 
 /** Reads the identity the row `session` names, live as of `at` and owned by an active user. @public */

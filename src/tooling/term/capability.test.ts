@@ -31,7 +31,7 @@ const CASES: readonly [string, CapabilityInput, ColorLevel][] = [
   ["GitLab CI", { env: { CI: "true", GITLAB_CI: "true" } }, 1],
   ["codeship", { env: { CI: "true", CI_NAME: "codeship" } }, 1],
   ["Azure Pipelines, folded into the CI branch", { env: { TF_BUILD: "True", AGENT_NAME: "agent" } }, 1],
-  ["an unrecognised CI, which must not be assumed to render color", { env: { CI: "true" } }, 0],
+  ["an unrecognized CI, which must not be assumed to render color", { env: { CI: "true" } }, 0],
   ["CI is decided before COLORTERM", { env: { CI: "true", COLORTERM: "truecolor" } }, 0],
   ["COLORTERM=truecolor", { env: { COLORTERM: "truecolor" } }, 3],
   ["kitty", { env: { TERM: "xterm-kitty" } }, 3],
@@ -48,7 +48,7 @@ const CASES: readonly [string, CapabilityInput, ColorLevel][] = [
   ["GitHub Actions, which is never a TTY, still gets truecolor", { env: { CI: "1", GITHUB_ACTIONS: "1" }, isTTY: false }, 3],
   ["a color TERM on a terminal", { env: { TERM: "xterm" }, isTTY: true }, 1],
   ["the same TERM when piped", { env: { TERM: "xterm" }, isTTY: false }, 0],
-  ["COLORTERM present but unrecognised, on a terminal", { env: { COLORTERM: "1" }, isTTY: true }, 1],
+  ["COLORTERM present but unrecognized, on a terminal", { env: { COLORTERM: "1" }, isTTY: true }, 1],
   ["an unknown TERM on a terminal", { env: { TERM: "wat" }, isTTY: true }, 0],
 ];
 

@@ -18,7 +18,7 @@ function columnBaseType(table: SchemaTable, declared: string): string {
   return table.strict ? "number" : "number | string";
 }
 
-function capitaliseWord(word: string): string {
+function capitalizeWord(word: string): string {
   const [first = "", ...rest] = [...word];
   return first.toUpperCase() + rest.join("");
 }
@@ -40,7 +40,7 @@ export function rowInterfaceName(table: string): string {
   const words = table.split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "");
   if (words.length === 0)
     throw new CliError("invalid-args", `table ${JSON.stringify(table)} has no letter or digit to name a row interface after — rename it`);
-  const name = `${words.map(capitaliseWord).join("")}Row`;
+  const name = `${words.map(capitalizeWord).join("")}Row`;
   return ID_START.test(name) ? name : `Table${name}`;
 }
 

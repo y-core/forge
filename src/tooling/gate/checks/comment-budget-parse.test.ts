@@ -84,27 +84,27 @@ describe("isToolingDirective() — outside the budget entirely", () => {
   });
 
   it("is true of a block holding a whole-line `--` marker, which needs three lines to exist at all", () => {
-    expect(isToolingDirective(only("/*\n-- row-removal-authorised-by: retention-policy\n*/"))).toBe(true);
+    expect(isToolingDirective(only("/*\n-- row-removal-authorized-by: retention-policy\n*/"))).toBe(true);
   });
 
   it("is true of a `--` marker block carrying more than one marker line", () => {
-    expect(isToolingDirective(only("/*\n  -- row-removal-authorised-by: feat-1\n  -- reviewed-by: feat-2\n*/"))).toBe(true);
+    expect(isToolingDirective(only("/*\n  -- row-removal-authorized-by: feat-1\n  -- reviewed-by: feat-2\n*/"))).toBe(true);
   });
 
   it("is false of a marker sharing its line with the delimiters, which no whole-line reader can parse", () => {
-    expect(isToolingDirective(only("/* -- row-removal-authorised-by: feat-1 */"))).toBe(false);
+    expect(isToolingDirective(only("/* -- row-removal-authorized-by: feat-1 */"))).toBe(false);
   });
 
   it("is false of a marker sharing its line with the closing delimiter alone", () => {
-    expect(isToolingDirective(only("/*\n-- row-removal-authorised-by: feat-1 */"))).toBe(false);
+    expect(isToolingDirective(only("/*\n-- row-removal-authorized-by: feat-1 */"))).toBe(false);
   });
 
   it("is false of a `--` marker block that also carries prose", () => {
-    expect(isToolingDirective(only("/*\n-- row-removal-authorised-by: feat-1\nthe epic is gone by then\n*/"))).toBe(false);
+    expect(isToolingDirective(only("/*\n-- row-removal-authorized-by: feat-1\nthe epic is gone by then\n*/"))).toBe(false);
   });
 
   it("is false of a TSDoc block, so `--` in documentation buys no exemption", () => {
-    expect(isToolingDirective(only("/**\n-- row-removal-authorised-by: feat-1\n*/"))).toBe(false);
+    expect(isToolingDirective(only("/**\n-- row-removal-authorized-by: feat-1\n*/"))).toBe(false);
   });
 
   it("is true of every triple-slash directive TypeScript reads", () => {
@@ -126,6 +126,22 @@ describe("isToolingDirective() — outside the budget entirely", () => {
   it("is false of prose that merely opens with a word", () => {
     expect(isToolingDirective(only("// globally unique across every ledger"))).toBe(false);
   });
+
+  it("is true of a block `global` list the linters read, and false of a line comment opening with the word", () => {
+    const sources = [
+      "/* global Bun, caches: readonly */",
+      "/* globals HTMLRewriter */",
+      "// global state lives here",
+      "/* global state lives here */",
+    ];
+    expect(sources.map((source) => isToolingDirective(only(source)))).toEqual([true, true, false, false]);
+  });
+
+  it("is false of a `<marker>: <rule> — <reason>` block that runs past its first line", () => {
+    expect(isToolingDirective(only("/* modern-css-allow: forge-ui-platform-isolation — behind an ancestor\n   and an essay below it\n*/"))).toBe(
+      false,
+    );
+  });
 });
 
 describe("validateCommentBudget() — §5a form 1, one line of TSDoc", () => {
@@ -145,36 +161,166 @@ describe("validateCommentBudget() — §5a form 1, one line of TSDoc", () => {
   });
 });
 
+describe("validateCommentBudget() — §5a form 1, TSDoc sits on an exported symbol", () => {
+  const unexported = (name: string): string =>
+    `TSDoc on \`${name}\`, which is not exported — the comment budget permits TSDoc only on an exported symbol`;
+  const declarations = [
+    ["function", "function render(): void {}\n"],
+    ["const", "const render = 1;\n"],
+    ["type", "type render = string;\n"],
+    ["interface", "interface render {}\n"],
+    ["class", "class render {}\n"],
+    ["enum", "enum render {}\n"],
+    ["async function", "async function render(): Promise<void> {}\n"],
+    ["abstract class", "abstract class render {}\n"],
+  ] as const;
+
+  it.each(declarations)("fails a block on a non-exported %s, in source and in a test file", (_, declaration) => {
+    const source = `/** Renders a fragment. */\n${declaration}`;
+
+    expect([messagesIn("src/a.ts", source), messagesIn("src/a.test.ts", source)]).toEqual([[unexported("render")], [unexported("render")]]);
+  });
+
+  it.each(declarations)("passes a block on an exported %s", (_, declaration) => {
+    expect(messages(`/** Renders a fragment. */\nexport ${declaration}`)).toEqual([]);
+  });
+
+  it("passes a block on a default export", () => {
+    expect(messages("/** Renders a fragment. */\nexport default function render(): void {}\n")).toEqual([]);
+  });
+
+  it("passes a block on a declaration an export list or a default export names, under its own name or an alias", () => {
+    const source =
+      "/** One. */\nconst one = 1;\n/** Two. */\ntype Two = 2;\n/** Three. */\nconst three = 3;\nexport { one, three as third };\nexport type { Two };\n";
+
+    expect(messages(source)).toEqual([]);
+    expect(messages("/** Renders. */\nfunction render(): void {}\nexport default render;\n")).toEqual([]);
+  });
+
+  it("fails a block on a declaration only a re-export from another module shares its name with", () => {
+    expect(messages('/** One. */\nconst one = 1;\nexport { one } from "./one";\n')).toEqual([unexported("one")]);
+  });
+
+  it("fails a block on a statement that declares nothing, such as a module header above the imports", () => {
+    expect(messages('/** The gate the release runs. */\n\nimport { a } from "./a";\n\nexport const b = a;\n')).toEqual([
+      "TSDoc on a statement that declares nothing — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+  });
+
+  it("fails `@internal` on a non-exported symbol, since the tag earns a block no placement", () => {
+    expect(messages("/** Renders. @internal */\nfunction render(): void {}\n")).toEqual([unexported("render")]);
+  });
+
+  it("passes `@internal` on an exported symbol", () => {
+    expect(messages("/** Renders. @internal */\nexport function render(): void {}\n")).toEqual([]);
+  });
+
+  it("judges each overload signature as the declaration it is", () => {
+    const overloads = (prefix: string): string =>
+      `/** From a string. */\n${prefix}function parse(a: string): number;\n/** From a number. */\n${prefix}function parse(a: number): number;\n${prefix}function parse(a: unknown): number {\n  return Number(a);\n}\n`;
+
+    expect([messages(overloads("export ")), messages(overloads(""))]).toEqual([[], [unexported("parse"), unexported("parse")]]);
+  });
+
+  it("passes a member of an exported interface, class or object literal, which §5f judges as a symbol of its holder", () => {
+    const source =
+      "export interface Options {\n  /** Hard ceiling in bytes. */\n  maxBytes: number;\n}\n" +
+      "export class Store {\n  /** Entries by key, oldest first. */\n  readonly entries = new Map<string, number>();\n}\n" +
+      "export const DEFAULTS = {\n  /** In milliseconds. */\n  timeout: 1000,\n};\n" +
+      'export type Reason =\n  | "locked"\n  /** The key its secret needs is missing. */\n  | "unusable";\n';
+
+    expect(messages(source)).toEqual([]);
+  });
+
+  it("passes a member of an unexported holder an export reaches, directly or through another, where a consumer's editor shows it", () => {
+    const source =
+      "type Shared = {\n  /** Defaults to `Close`. */\n  label?: string;\n};\n" +
+      "type AlertProps = Shared & { tone?: string };\n" +
+      "const AlertRoot = (props: AlertProps): string => String(props.tone);\n" +
+      "export const Alert = AlertRoot;\n";
+
+    expect(messages(source)).toEqual([]);
+  });
+
+  it("fails a member of an unexported holder no export reaches, as in a test's fixture shape", () => {
+    const source = "interface Seed {\n  /** Whether the seeded identity is an administrator. */\n  admin?: boolean;\n}\nconst seed: Seed = {};\n";
+
+    expect(messagesIn("src/a.test.ts", source)).toEqual([
+      "TSDoc on a member of `Seed`, which no export reaches — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+  });
+
+  it("fails a block inside a statement that exports nothing, such as a `describe` callback", () => {
+    const source = 'describe("a", () => {\n  interface Case {\n    /** Read as raw bytes, never decoded. */\n    input: string;\n  }\n});\n';
+
+    expect(messagesIn("src/a.test.ts", source)).toEqual([
+      "TSDoc on a symbol inside a statement that exports nothing — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+  });
+
+  it("fails a block on a local declaration, even inside an exported function", () => {
+    const source =
+      "export function render(): string {\n  /** The fragment. */\n  const html = '';\n  /** Wraps it. */\n  function wrap(): string {\n    return html;\n  }\n  return wrap();\n}\n";
+
+    expect(messages(source)).toEqual([
+      "TSDoc on a local declaration — the comment budget permits TSDoc only on an exported symbol",
+      "TSDoc on a local declaration — the comment budget permits TSDoc only on an exported symbol",
+    ]);
+  });
+
+  it("passes what a `declare global` or `declare module` block holds, and every declaration of a `.d.ts`", () => {
+    expect(messages("declare global {\n  /** True in the entry module. */\n  var main: boolean;\n}\n")).toEqual([]);
+    expect(messages('declare module "node:fs" {\n  /** Reads a file. */\n  function readFileSync(path: string): string;\n}\n')).toEqual([]);
+    expect(messagesIn("types/a.d.ts", "interface ImportMeta {\n  /** True in the entry module. */\n  main: boolean;\n}\n")).toEqual([]);
+  });
+
+  it("passes a JSX pragma above the imports, which is a directive rather than TSDoc", () => {
+    expect(messagesIn("src/a.tsx", '/** @jsxImportSource @y-core/forge/render/jsx */\n\nimport { a } from "./a";\n')).toEqual([]);
+  });
+
+  it("passes §5d's note on an adversarial fixture as the one-line `//` it is, and fails it as TSDoc", () => {
+    const note = "Carries a NUL byte inside the quoted name.";
+    const fixture = 'const header = "a\\u0000b";\n';
+
+    expect([messagesIn("src/a.test.ts", `// ${note}\n${fixture}`), messagesIn("src/a.test.ts", `/** ${note} */\n${fixture}`)]).toEqual([
+      [],
+      [unexported("header")],
+    ]);
+  });
+});
+
 describe("validateCommentBudget() — §5a form 2, the allow-listed tags", () => {
   it("passes `@public` and `@internal`", () => {
-    expect(messages("/** One. @public */\n/** Two. @internal */\n")).toEqual([]);
+    expect(messages("/** One. @public */\nexport const one = 1;\n/** Two. @internal */\nexport const two = 2;\n")).toEqual([]);
   });
 
   it("fails `@example`, whose usage belongs in the unit's README", () => {
-    expect(messages("/** Builds a config. @example `buildConfig()` @public */\n")).toEqual([
+    expect(messages("/** Builds a config. @example `buildConfig()` @public */\nexport const a = 1;\n")).toEqual([
       "`@example` — the comment budget permits only `@public`, `@internal`, `@jsxImportSource`, `@jsxRuntime` and an inline `{@link}`",
     ]);
   });
 
   it("fails `@param` and `@defaultValue`, which restate the signature", () => {
-    expect(messages("/** One. @param one - the first @public */\n/** Two. @defaultValue `0` */\n")).toEqual([
+    expect(
+      messages("/** One. @param one - the first @public */\nexport const one = 1;\n/** Two. @defaultValue `0` */\nexport const two = 2;\n"),
+    ).toEqual([
       "`@param` — the comment budget permits only `@public`, `@internal`, `@jsxImportSource`, `@jsxRuntime` and an inline `{@link}`",
       "`@defaultValue` — the comment budget permits only `@public`, `@internal`, `@jsxImportSource`, `@jsxRuntime` and an inline `{@link}`",
     ]);
   });
 
   it("passes the inline `{@link}` cross-reference, which costs the reader no line", () => {
-    expect(messages("/** A {@link ZoneConfig} whose `apex` is filled in. @public */\n")).toEqual([]);
+    expect(messages("/** A {@link ZoneConfig} whose `apex` is filled in. @public */\nexport const a = 1;\n")).toEqual([]);
   });
 
   it("fails `@default`, which no allow-list entry names", () => {
-    expect(messages("/** Two. @default 0 */\n")).toEqual([
+    expect(messages("/** Two. @default 0 */\nexport const a = 1;\n")).toEqual([
       "`@default` — the comment budget permits only `@public`, `@internal`, `@jsxImportSource`, `@jsxRuntime` and an inline `{@link}`",
     ]);
   });
 
   it("fails a tag nobody has heard of, so the list permits rather than forbids", () => {
-    expect(messages("/** Two. @remarkable */\n")).toEqual([
+    expect(messages("/** Two. @remarkable */\nexport const a = 1;\n")).toEqual([
       "`@remarkable` — the comment budget permits only `@public`, `@internal`, `@jsxImportSource`, `@jsxRuntime` and an inline `{@link}`",
     ]);
   });
@@ -184,11 +330,11 @@ describe("validateCommentBudget() — §5a form 2, the allow-listed tags", () =>
   });
 
   it("passes an at-rule named inside a code span, which is prose about CSS rather than a tag", () => {
-    expect(messages("/** Reads `@source` and `@theme` out of the stylesheet. @public */\n")).toEqual([]);
+    expect(messages("/** Reads `@source` and `@theme` out of the stylesheet. @public */\nexport const a = 1;\n")).toEqual([]);
   });
 
   it("passes a package scope, which is not a tag", () => {
-    expect(messages("/** Wraps `@remix-run/headers` for `@y-core/forge`. @public */\n")).toEqual([]);
+    expect(messages("/** Wraps `@remix-run/headers` for `@y-core/forge`. @public */\nexport const a = 1;\n")).toEqual([]);
   });
 });
 
@@ -251,7 +397,7 @@ describe("validateCommentBudget() — §5b, forbidden outright", () => {
   });
 
   it("fails `TODO`, `FIXME` and `XXX`, whichever comment carries them", () => {
-    expect(messages("// TODO: widen this\n/** FIXME @public */\nconst a = 1; // XXX\n")).toEqual([
+    expect(messages("// TODO: widen this\n/** FIXME @public */\nexport const a = 1; // XXX\n")).toEqual([
       "`TODO`/`FIXME`/`XXX` in a comment — open a ledger task",
       "`TODO`/`FIXME`/`XXX` in a comment — open a ledger task",
       "`TODO`/`FIXME`/`XXX` in a comment — open a ledger task",
@@ -295,7 +441,7 @@ describe("validateCommentBudget() — a stylesheet", () => {
 });
 
 describe("validateCommentBudget() — §5f, a field gloss that earns nothing", () => {
-  const field = (gloss: string, declaration: string): string => `interface Options {\n  ${gloss}\n  ${declaration}\n}\n`;
+  const field = (gloss: string, declaration: string): string => `export interface Options {\n  ${gloss}\n  ${declaration}\n}\n`;
 
   it("fails a gloss whose words reduce to the field's own name", () => {
     expect(messages(field("/** The user's name. */", "name: string;"))).toEqual([
@@ -304,7 +450,7 @@ describe("validateCommentBudget() — §5f, a field gloss that earns nothing", (
   });
 
   it("fails the same gloss written on the field's own line", () => {
-    expect(messages("interface Options {\n  /** Repository root. */ root: string;\n}\n")).toEqual([
+    expect(messages("export interface Options {\n  /** Repository root. */ root: string;\n}\n")).toEqual([
       "`root` — the gloss spells the field name back, which the comment budget has no room for",
     ]);
   });
@@ -397,7 +543,7 @@ describe("validateCommentBudget() — an inventory count", () => {
   });
 });
 
-describe("validateCommentBudget() — the licence allowance", () => {
+describe("validateCommentBudget() — the license allowance", () => {
   const header = "// Adapted from upstream (MIT, Copyright (c) upstream)\n// itself after another (ISC)\n// https://example.test/upstream\n";
 
   it("waives the run cap for the leading run when the file is listed", () => {
@@ -427,7 +573,7 @@ describe("validateCommentBudget() — the rule each finding reports under", () =
   });
 
   it("reports a gloss that spells the field back under the field-gloss rule", () => {
-    expect(rules("interface Options {\n  /** Repository root. */ root: string;\n}\n")).toEqual(["code-rules-field-gloss"]);
+    expect(rules("export interface Options {\n  /** Repository root. */ root: string;\n}\n")).toEqual(["code-rules-field-gloss"]);
   });
 
   it("reports a ledger id in a comment under the forbidden-comment rule", () => {

@@ -27,7 +27,6 @@ const codePoints = [...new Set([...CORPUS].map((character) => character.codePoin
 // The glyph ids the subset actually assigned — read off the built face, never guessed from order.
 const glyphs = FONT.glyphs;
 
-/** The glyph ids a `TJ` array carries, ignoring the kern numbers between its groups. */
 function idsOf(stream: string): string {
   return [...stream.matchAll(/Td \[([^\]]+)\] TJ/g)]
     .flatMap((found) => [...(found[1] ?? "").matchAll(/<([\dA-F]+)>/g)].map((group) => group[1] ?? ""))

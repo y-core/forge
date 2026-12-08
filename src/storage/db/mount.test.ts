@@ -51,7 +51,13 @@ function mounted(options: { now?: () => number; recheckMs?: number } = {}) {
   });
   const db = defineD1Binding({ name: "DB", logger, ...options });
   const app = new Forge();
-  applyMiddlewareChain(app, { securityHeaders: {}, requestId: false, bindings: createBindingSetSchema([db.spec]), globals: db.globals });
+  applyMiddlewareChain(app, {
+    csrf: false,
+    securityHeaders: {},
+    requestId: false,
+    bindings: createBindingSetSchema([db.spec]),
+    globals: db.globals,
+  });
   mapHandler(app, "GET", "/health", createHealthCheck({ ...db.health }, { access: "allow-unauthenticated" }));
   let pinged = false;
   mapHandler(app, "GET", "/ping", () => {
@@ -83,6 +89,7 @@ function logged(db: ReturnType<typeof defineD1Binding>) {
   const capture = captureLogs();
   const app = new Forge();
   applyMiddlewareChain(app, {
+    csrf: false,
     securityHeaders: {},
     logging: { channels: () => [capture.channel], bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }) },
     globals: db.globals,
@@ -144,7 +151,7 @@ const audit = (id: number) => sql`SELECT * FROM audit WHERE id = ${id}`;
 
 function chained(uses: Use[], logging: RequestLoggerOptions<Record<string, unknown>>) {
   const app = new Forge();
-  applyMiddlewareChain(app, { securityHeaders: {}, logging, globals: uses.flatMap(({ db }) => db.globals) });
+  applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, logging, globals: uses.flatMap(({ db }) => db.globals) });
   mapHandler(app, "GET", "/users", async (context) => {
     for (const { db, statement } of uses) {
       const client = db.client(context as never);
@@ -369,7 +376,7 @@ describe("defineD1Binding()", () => {
   it("writes the monitor's record to the console outside a request logger", async () => {
     const db = defineD1Binding({ name: "DB" });
     const app = new Forge();
-    applyMiddlewareChain(app, { securityHeaders: {}, globals: db.globals });
+    applyMiddlewareChain(app, { csrf: false, securityHeaders: {}, globals: db.globals });
     mapHandler(app, "GET", "/ping", () => new Response("pong"));
     const written = spyOn(console, "log").mockImplementation(() => {});
     try {

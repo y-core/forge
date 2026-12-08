@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 
 import { extractViewBoxes, convertSvgToSymbol } from "../../ui/assets/build/svg-symbols";
 import { fetchURL } from "./download";
-import { hashFile } from "./hash";
+import { hashFile, isOwnOutput } from "./hash";
 import { joinWithinBase } from "./paths";
 import type { SpriteGroup, Sprites } from "./types";
 import type { SpriteBuildResult, SpriteGroupResult } from "./types";
@@ -75,7 +75,7 @@ async function buildSpriteGroup(
   const targetStem = basename(group.target, ".svg");
   try {
     for (const entry of readdirSync(spriteDir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith(".svg") && (entry.name === `${targetStem}.svg` || entry.name.startsWith(`${targetStem}.`))) {
+      if (entry.isFile() && isOwnOutput(entry.name, targetStem, ".svg")) {
         rmSync(join(spriteDir, entry.name));
       }
     }

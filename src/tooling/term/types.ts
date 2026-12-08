@@ -101,7 +101,6 @@ export interface AnsiCodes {
   methods: ColorMethods;
 }
 
-/** Every color and style name, each returning a styler to chain the next off. */
 type Chain = { readonly [K in AnsiColor | AnsiStyle]: Colorize };
 
 /** A callable styler that is also a chain: `style.red.bold("x")`. @public */

@@ -39,6 +39,14 @@ export interface PropertyNode extends AstNode {
   key?: (AstNode & { name?: string | undefined; value?: unknown }) | undefined;
 }
 
+/** Which local names forge's `sql` tag goes by in one file, learned from its import declarations. */
+export interface SqlTagTracker {
+  /** Records the local name an `import { sql as … }` binds, or a namespace import's name. */
+  ImportDeclaration(node: AstNode): void;
+  /** Whether `tag` is the bare `sql`, an alias of it, or `<namespace>.sql`. */
+  isSqlTag(tag: AstNode | null | undefined): boolean;
+}
+
 /** A call, whose callee decides whether its arguments are class text. */
 export interface CallNode extends AstNode {
   callee: AstNode;
@@ -207,7 +215,7 @@ export type ModernCssCitedRuleId = "forge-ui-interaction-focus-visible";
 /** Any id this check reports a finding under. @public */
 export type ModernCssReportedId = ModernCssRuleId | ModernCssCitedRuleId;
 
-/** How a rule is detected: `A` is textual, `B` and `C` need rendered behaviour. @public */
+/** How a rule is detected: `A` is textual, `B` and `C` need rendered behavior. @public */
 export type ModernCssTier = "A" | "B" | "C";
 
 /** What the check knows about one rule beyond how to detect it. @public */

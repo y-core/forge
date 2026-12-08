@@ -2,7 +2,6 @@ import type { ArgToken } from "./types";
 
 const DIGITS = /^[0-9]$/;
 
-/** Whether the character after the leading `-` is a digit, i.e. this is a negative number. */
 function startsWithDigit(arg: string): boolean {
   return DIGITS.test(arg[1] ?? "");
 }
@@ -13,7 +12,6 @@ function longToken(arg: string, index: number): ArgToken {
   return { kind: "option", index, name: arg.slice(2, eq), raw: arg.slice(0, eq), value: arg.slice(eq + 1), inline: true };
 }
 
-/** Expands `-abc` into `-a -b -c`, and `-ab=cd` into `-a -b=cd`. */
 function clusterTokens(arg: string, index: number): ArgToken[] {
   const eq = arg.indexOf("=");
   const letters = [...(eq === -1 ? arg.slice(1) : arg.slice(1, eq))];

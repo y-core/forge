@@ -63,7 +63,6 @@ interface Blocks {
 
 const APP_SLOTS = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
 
-/** A wrangler.jsonc with comments around and inside each block, so a byte-equal comparison also proves they survived. */
 function wranglerSource(blocks: Blocks, required: readonly string[] = APP_SLOTS): string {
   const secrets = JSON.stringify({ required });
   return `// the app's Worker; every comment here survives a rotation
@@ -81,7 +80,6 @@ function wranglerSource(blocks: Blocks, required: readonly string[] = APP_SLOTS)
 `;
 }
 
-/** `APP_KEY_ACTIVE` per block, `null` leaving that block's `vars` empty. */
 function selectors(top: string | null, dev: string | null, staging: string | null): Blocks {
   const vars = (slot: string | null): Vars => (slot === null ? {} : { APP_KEY_ACTIVE: slot });
   return { top: vars(top), dev: vars(dev), staging: vars(staging) };
@@ -110,7 +108,6 @@ function freshApp(options: { roots?: string; wrangler?: string; declared?: boole
 
 const wranglerOf = (app: string) => readFileSync(join(app, "wrangler.jsonc"), "utf-8");
 
-/** Every path under `dir`, so a test can pin that a run wrote nothing. */
 function tree(dir: string): string[] {
   return readdirSync(dir, { recursive: true }).map(String).sort();
 }
@@ -121,7 +118,6 @@ const failure = (code: number, status = 400, message = `cloudflare error ${code}
 
 type Binding = { type: "plain_text"; name: string; text: string } | { type: "secret_text"; name: string };
 
-/** A version's bindings: each var as plain text, each secret by name only, as Cloudflare answers. */
 function version(vars: Vars, secrets: readonly string[] = ["APP_KEY_A", "APP_KEY_B", "API_KEY"]): Binding[] {
   return [
     ...Object.entries(vars).map(([name, text]): Binding => ({ type: "plain_text", name, text })),
@@ -146,7 +142,6 @@ const deployment = (at: string, ...versions: (readonly [string, number])[]): Dep
 
 const HISTORY: readonly Deployment[] = [deployment(LATEST_AT, ["v3", 100]), deployment(FLIP_AT, ["v2", 100]), deployment(FIRST_AT, ["v1", 100])];
 
-/** Deployed "A" since FLIP_AT: a later ordinary deploy, the deploy that flipped to "A", and the first deploy on "B". */
 const DEPLOYED_A: FakeWorker = { deployments: HISTORY, versions: { v3: bound("A"), v2: bound("A"), v1: bound("B") } };
 
 const DEPLOYED_B: FakeWorker = { deployments: HISTORY, versions: { v3: bound("B"), v2: bound("B"), v1: bound("A") } };
@@ -157,7 +152,6 @@ interface Sent {
   body: string;
 }
 
-/** A Cloudflare API answering the deployments listing, each version and the bulk PATCH, recording each request; anything else is refused. */
 function cloudflare(worker: FakeWorker): { fetch: typeof globalThis.fetch; sent: Sent[] } {
   const sent: Sent[] = [];
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -194,7 +188,6 @@ function cloudflare(worker: FakeWorker): { fetch: typeof globalThis.fetch; sent:
 const requests = (sent: readonly Sent[]) => sent.map((s) => `${s.method} ${s.path}`);
 const patches = (sent: readonly Sent[]) => sent.filter((s) => s.method === "PATCH");
 
-/** The one value the PATCH bodies carry, and every slot name they name. */
 function written(sent: readonly Sent[]): { slots: string[]; value: string | undefined } {
   const bodies = patches(sent).map((s) => JSON.parse(s.body) as { secrets: Record<string, { name: string; text: string; type: string }> });
   const entries = bodies.flatMap((b) => Object.entries(b.secrets));
@@ -209,7 +202,6 @@ interface Run {
   err: string[];
 }
 
-/** Runs `forge cf secret rotate` through the real parser, keeping what precedes the first exit. */
 async function runRotate(app: string, argv: string[], deps: Omit<SecretCommandDeps, "cwd">): Promise<Run> {
   const run: Run = { exits: [], out: [], err: [] };
   let exited = false;
@@ -234,7 +226,6 @@ async function runRotate(app: string, argv: string[], deps: Omit<SecretCommandDe
   return run;
 }
 
-/** Rotates APP_KEY on staging against `worker` at `now`, with an Edit token and no workspace. */
 async function rotateStaging(app: string, worker: FakeWorker, now: number, extra: string[] = []) {
   const { fetch, sent } = cloudflare(worker);
   const run = await runRotate(app, ["APP_KEY", "--env", "staging", ...extra], { fetch, env: EDIT_ENV, now: () => now });
@@ -1041,7 +1032,6 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
 });
 
 describe("forge cf secret rotate — local", () => {
-  /** An app whose `generated.json` already holds both APP_KEY slots, owner-only. */
   function seededApp(wrangler = wranglerSource(selectors("A", "A", "A")), mode = 0o600): string {
     const app = freshApp({ wrangler });
     const dir = join(app, ".forge", "secrets");
@@ -1279,7 +1269,6 @@ describe("forge cf secret rotate — local", () => {
   }
   const SEEDED = `${JSON.stringify({ APP_KEY_A: LOCAL_A, APP_KEY_B: LOCAL_B }, null, 2)}\n`;
 
-  /** Writes the seeded owner-only generated.json at `path`, creating its owner-only folder. */
   function seed(path: string): void {
     mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
     writeFileSync(path, SEEDED, { encoding: "utf-8", mode: 0o600 });
@@ -1344,7 +1333,6 @@ describe("forge cf secret rotate — local", () => {
 describe("forge cf secret rotate --check", () => {
   const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-token" };
 
-  /** Each table row's cells, header first, border lines dropped. */
   function rows(out: readonly string[]): string[][] {
     return out
       .join("\n")
@@ -1408,7 +1396,6 @@ describe("forge cf secret rotate --check", () => {
     expect([run.exits, run.rows.find((row) => row[0] === "APP_KEY")?.at(-1)]).toEqual([[1], "overdue"]);
   });
 
-  /** `--check` on staging against `worker` at a fixed table width, which the parser would otherwise take from the test's own stdout. */
   async function checkAtWidth(width: number, worker: FakeWorker, now: number) {
     const { fetch } = cloudflare(worker);
     const out: string[] = [];

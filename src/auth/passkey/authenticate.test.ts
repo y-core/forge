@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/mod";
 import { ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
+import { AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import type { AuthAlgorithm, AuthChallenge, AuthCredential, AuthUser, ChallengeStore, CredentialStore, UserStore } from "../types";
 import { verifyPasskeyAuthentication } from "./authenticate";
 import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, fakeClientData, fakePasskeyAssertion } from "./passkey.fixture";
@@ -70,6 +71,8 @@ function credentialRow(overrides: Partial<AuthCredential> = {}): AuthCredential 
   };
 }
 
+const NO_ORIGIN = { keep: null };
+
 interface RecordedUse {
   id: string;
   signCount: number;
@@ -88,11 +91,12 @@ function fakeCredentials(row: AuthCredential | null) {
     create: () => Promise.reject(new Error("not used")),
     recordUse: (id, signCount, backedUp, at) => {
       const current = stored;
-      if (!current || current.id !== id) return Promise.resolve(ok(false));
-      if (!(current.signCount < signCount || (current.signCount === 0 && signCount === 0))) return Promise.resolve(ok(false));
+      if (!current || current.id !== id) return Promise.resolve(ok({ used: false, guesses: null }));
+      if (!(current.signCount < signCount || (current.signCount === 0 && signCount === 0)))
+        return Promise.resolve(ok({ used: false, guesses: null }));
       stored = { ...current, signCount, backedUp, lastUsedAt: at };
       uses.push({ id, signCount, backedUp, at });
-      return Promise.resolve(ok(true));
+      return Promise.resolve(ok({ used: true, guesses: null }));
     },
     relabel: () => Promise.resolve(ok(true)),
     removeForUser: () => Promise.resolve(ok("changed" as const)),
@@ -150,12 +154,37 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
       const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
       const outcome = await verifyPasskeyAuthentication(
         verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-        { sessionId: SESSION_ID, credential: assertion },
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
       expect(`${algorithm}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${algorithm}: accepted`);
       expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 5, backedUp: false, at: AT }]);
     }
+  });
+
+  it("records the use from the input's origin under the authenticator app's default maxAttempts, and answers the wrong codes it cleared", async () => {
+    const keep = new Uint8Array(32).fill(3);
+    const key = keyFor(-7);
+    const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -7, signCount: 4 }));
+    const handed: unknown[] = [];
+    const store: CredentialStore = {
+      ...credentials.store,
+      recordUse: async (id, signCount, backedUp, at, guessFloor, origin) => {
+        handed.push([guessFloor, origin]);
+        const used = await credentials.store.recordUse(id, signCount, backedUp, at, guessFloor, origin);
+        return used.ok ? ok({ ...used.data, guesses: 9 }) : used;
+      },
+    };
+    const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: assertion, origin: { keep } },
+      AT,
+    );
+    expect({ guesses: outcome.ok ? outcome.data.guesses : outcome.error, handed }).toEqual({
+      guesses: 9,
+      handed: [[AUTH_TOTP_MAX_ATTEMPTS, { keep }]],
+    });
   });
 
   // `signature.ts` can verify Ed25519 but `AUTH_SUPPORTED_ALGORITHMS` does not advertise it, and
@@ -168,7 +197,7 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
       const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
       return verifyPasskeyAuthentication(
         verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), overrides),
-        { sessionId: SESSION_ID, credential: assertion },
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
     };
@@ -177,28 +206,38 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
     expect((await assert({ algorithms: [-7, -8, -257] })).ok).toBe(true);
   });
 
+  it("throws on an empty `algorithms`, naming the option, before the challenge is taken", async () => {
+    const challenges = fakeChallenges();
+    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5 });
+    const outcome = verifyPasskeyAuthentication(
+      verifyOptions(challenges.store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { algorithms: [] }),
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+      AT,
+    );
+    await expect(outcome).rejects.toThrow("verifyPasskeyAuthentication: `algorithms` is empty");
+    expect(challenges.entries.size).toBe(1);
+  });
+
   it("refuses a stored credential whose algorithm sits outside a narrowed allowlist", async () => {
     const key = keyFor(-257);
     const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
     const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), { algorithms: [-7] }),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
     expect(credentials.uses).toEqual([]);
   });
 
-  // The blob is what verifies the signature; the column is only a label on it. A row where the two
-  // disagree is refused rather than judged by whichever the check happened to read.
   it("refuses a credential whose algorithm column disagrees with its stored key", async () => {
     const key = keyFor(-7);
     const credentials = fakeCredentials(credentialRow({ publicKey: key.cosePublicKey, algorithm: -257, signCount: 4 }));
     const assertion = await fakePasskeyAssertion({ ...base(), key, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
@@ -210,10 +249,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 5, signOver: new Uint8Array([1, 2, 3, 4]) });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(outcome).toEqual({ ok: false, error: "unrecognized" });
     expect(credentials.uses).toEqual([]);
   });
 
@@ -223,10 +262,10 @@ describe("verifyPasskeyAuthentication — a signature per algorithm", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: stranger, signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(outcome).toEqual({ ok: false, error: "unrecognized" });
   });
 });
 
@@ -236,7 +275,7 @@ describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(algorithm), signCount: 5 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), overrides),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     return { outcome, uses: credentials.uses };
@@ -297,11 +336,39 @@ describe("verifyPasskeyAuthentication — ML-DSA, opted into", () => {
     const tampered = { ...genuine, response: { ...genuine.response, signature: base64urlEncode(signature) } };
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()]), { algorithms: [-49] }),
-      { sessionId: SESSION_ID, credential: tampered },
+      { sessionId: SESSION_ID, credential: tampered, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(outcome).toEqual({ ok: false, error: "unrecognized" });
     expect(credentials.uses).toEqual([]);
+  });
+});
+
+describe("verifyPasskeyAuthentication — the challenge", () => {
+  it("refuses an assertion whose client data carries a challenge other than the one this session was issued, spending it and writing nothing", async () => {
+    const challenges = fakeChallenges();
+    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await fakePasskeyAssertion({
+      ...base(),
+      challenge: `${CHALLENGE.slice(0, -1)}${CHALLENGE.endsWith("A") ? "B" : "A"}`,
+      key: keyFor(-7),
+      signCount: 2,
+    });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+      AT,
+    );
+    const retried = await verifyPasskeyAuthentication(
+      verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 }), origin: NO_ORIGIN },
+      AT,
+    );
+    expect({ outcome, retried, uses: credentials.uses }).toEqual({
+      outcome: { ok: false, error: "challenge-mismatch" },
+      retried: { ok: false, error: "challenge-not-found" },
+      uses: [],
+    });
   });
 });
 
@@ -311,16 +378,51 @@ describe("verifyPasskeyAuthentication — the surface a caller sees", () => {
   it("answers an unknown credential id and a bad signature with the same reason", async () => {
     const unknown = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(null).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7) }) },
+      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7) }), origin: NO_ORIGIN },
       AT,
     );
     const forged = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signOver: new Uint8Array([9]) }) },
+      {
+        sessionId: SESSION_ID,
+        credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signOver: new Uint8Array([9]) }),
+        origin: NO_ORIGIN,
+      },
       AT,
     );
     expect(unknown).toEqual(forged);
-    expect(unknown).toEqual({ ok: false, error: "unrecognised" });
+    expect(unknown).toEqual({ ok: false, error: "unrecognized" });
+  });
+
+  it("answers a known and an unknown credential id alike for tampered authenticator data", async () => {
+    const genuine = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
+    const truncated = base64urlEncode(base64urlDecode(genuine.response.authenticatorData).slice(0, 20));
+    const tampered = [
+      { name: "another relying party", credential: await fakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 }) },
+      { name: "truncated", credential: { ...genuine, response: { ...genuine.response, authenticatorData: truncated } } },
+      {
+        name: "backup eligibility flipped, another key",
+        credential: await fakePasskeyAssertion({
+          ...base(),
+          key: await createPasskeyKeyPair(-7),
+          flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.be,
+          signCount: 2,
+        }),
+      },
+    ];
+    const answers = async (row: AuthCredential | null) => {
+      const reasons: string[] = [];
+      for (const { name, credential } of tampered) {
+        const outcome = await verifyPasskeyAuthentication(
+          verifyOptions(fakeChallenges().store, fakeCredentials(row).store, fakeUsers([userRow()])),
+          { sessionId: SESSION_ID, credential, origin: NO_ORIGIN },
+          AT,
+        );
+        reasons.push(`${name}: ${outcome.ok ? "accepted" : outcome.error}`);
+      }
+      return reasons;
+    };
+    expect(await answers(credentialRow({ backupEligible: false, signCount: 1 }))).toEqual(await answers(null));
   });
 });
 
@@ -330,7 +432,7 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok).toBe(true);
@@ -343,7 +445,7 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
       const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: presented });
       const outcome = await verifyPasskeyAuthentication(
         verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-        { sessionId: SESSION_ID, credential: assertion },
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
       expect(`${presented}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${presented}: sign-count-reused`);
@@ -359,7 +461,7 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
     const replay = () =>
       verifyPasskeyAuthentication(
         verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-        { sessionId: SESSION_ID, credential: assertion },
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
 
@@ -378,7 +480,7 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 42 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "sign-count-reused" });
@@ -386,12 +488,31 @@ describe("verifyPasskeyAuthentication — the sign count", () => {
     expect(deleted.uses).toEqual([]);
   });
 
+  it("refuses a presented zero after a stored counter above zero, never reaching the write", async () => {
+    const credentials = fakeCredentials(credentialRow({ signCount: 4 }));
+    const written: number[] = [];
+    const store: CredentialStore = {
+      ...credentials.store,
+      recordUse: (_id, signCount) => {
+        written.push(signCount);
+        return Promise.resolve(ok({ used: true, guesses: null }));
+      },
+    };
+    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(fakeChallenges().store, store, fakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+      AT,
+    );
+    expect({ outcome, written }).toEqual({ outcome: { ok: false, error: "sign-count-reused" }, written: [] });
+  });
+
   it("skips the check entirely when the stored and presented counters are both zero", async () => {
     const credentials = fakeCredentials(credentialRow({ signCount: 0 }));
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 0 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok).toBe(true);
@@ -410,15 +531,13 @@ describe("verifyPasskeyAuthentication — the backup flags", () => {
     });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok && outcome.data.backedUp).toBe(true);
     expect(credentials.uses).toEqual([{ id: CREDENTIAL_ROW_ID, signCount: 2, backedUp: true, at: AT }]);
   });
 
-  // WebAuthn L3 §6.1.3 fixes BE for the life of a credential, so a changed one is an authenticator
-  // misreporting its own state — the same thing an impossible BE/BS pair is, and the same refusal.
   it("refuses an assertion whose backup eligibility differs from the enrolled credential's, writing nothing", async () => {
     const credentials = fakeCredentials(credentialRow({ backupEligible: false, signCount: 1 }));
     const assertion = await fakePasskeyAssertion({
@@ -429,7 +548,7 @@ describe("verifyPasskeyAuthentication — the backup flags", () => {
     });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "invalid-backup-state" });
@@ -438,40 +557,41 @@ describe("verifyPasskeyAuthentication — the backup flags", () => {
 });
 
 describe("verifyPasskeyAuthentication — resolving the user", () => {
-  // A discoverable sign-in is one where nothing but the authenticator's handle says whose account
-  // this is, so admitting an assertion without one falls back to whichever account the row names.
-  it("refuses a discoverable assertion that carries no user handle", async () => {
-    const discoverable = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID });
+  it("refuses an assertion against a challenge that names no user, even one carrying the account's own handle, writing nothing", async () => {
     const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
-    const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(discoverable.store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
-      AT,
-    );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
-    expect(credentials.uses).toEqual([]);
+    const outcomes = [];
+    for (const userHandle of [undefined, base64urlEncode(HANDLE)]) {
+      const unbound = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID });
+      const assertion = await fakePasskeyAssertion({
+        ...base(),
+        key: keyFor(-7),
+        signCount: 2,
+        ...(userHandle === undefined ? {} : { userHandle }),
+      });
+      outcomes.push(
+        await verifyPasskeyAuthentication(
+          verifyOptions(unbound.store, credentials.store, fakeUsers([userRow()])),
+          { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+          AT,
+        ),
+      );
+    }
+    expect({ outcomes, uses: credentials.uses }).toEqual({
+      outcomes: [
+        { ok: false, error: "unrecognized" },
+        { ok: false, error: "unrecognized" },
+      ],
+      uses: [],
+    });
   });
 
-  it("admits a discoverable assertion that carries one", async () => {
-    const discoverable = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID });
-    const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
-    const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, userHandle: base64urlEncode(HANDLE) });
-    const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(discoverable.store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
-      AT,
-    );
-    expect(outcome.ok && outcome.data.user.id).toBe(USER_ID);
-  });
-
-  // Where the challenge names the subject the account was already known, so no handle is owed.
-  it("still admits a bound assertion that carries no handle, which is the step-up shape", async () => {
+  // The challenge names the subject, so no handle is owed.
+  it("admits an assertion that carries no handle, which is the step-up shape", async () => {
     const credentials = fakeCredentials(credentialRow({ signCount: 1 }));
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok && outcome.data.user.id).toBe(USER_ID);
@@ -482,7 +602,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, userHandle: base64urlEncode(HANDLE) });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok && outcome.data.user.id).toBe(USER_ID);
@@ -499,10 +619,10 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow(), other])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(outcome).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("refuses an unverified account, however its credential row came to exist", async () => {
@@ -510,7 +630,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow({ emailVerifiedAt: null })])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "account-unverified" });
@@ -524,7 +644,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, credentials.store, fakeUsers([userRow({ deactivatedAt: 1_650_000_000_000 })])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "account-deactivated" });
@@ -541,7 +661,7 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
       const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
       const outcome = await verifyPasskeyAuthentication(
         verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow({ signCount: 1 })).store, fakeUsers([row.user])),
-        { sessionId: SESSION_ID, credential: assertion },
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
         AT,
       );
       expect(`${row.reason}: ${outcome.ok ? "accepted" : outcome.error}`).toBe(`${row.reason}: ${row.reason}`);
@@ -554,10 +674,10 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     const challenges = fakeChallenges({ challenge: CHALLENGE, sessionId: SESSION_ID, userId: generateUuidv7() });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
-    expect(outcome).toEqual({ ok: false, error: "unrecognised" });
+    expect(outcome).toEqual({ ok: false, error: "unrecognized" });
   });
 });
 
@@ -566,14 +686,14 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
     const missing = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges(null).store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(missing).toEqual({ ok: false, error: "challenge-not-found" });
 
     const foreign = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges({ challenge: CHALLENGE, sessionId: "other" }).store, fakeCredentials(credentialRow()).store, fakeUsers([])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(foreign).toEqual({ ok: false, error: "session-mismatch" });
@@ -589,6 +709,7 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
             clientDataJSON: base64urlEncode(fakeClientData({ type: "webauthn.get", challenge: CHALLENGE, origin: "https://evil.test" })),
           },
         },
+        origin: NO_ORIGIN,
       },
       AT,
     );
@@ -599,7 +720,7 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), rpId: "evil.test", signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "rp-id-mismatch" });
@@ -609,18 +730,17 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { requireUserVerification: true }),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
   });
 
-  // The default posture, not a configured one: a deployment that says nothing gets the safe answer.
   it("refuses a presence-only assertion when the deployment configured nothing", async () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()])),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
@@ -630,7 +750,7 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
     const assertion = await fakePasskeyAssertion({ ...base(), key: keyFor(-7), flags: PASSKEY_FLAG.up, signCount: 2 });
     const outcome = await verifyPasskeyAuthentication(
       verifyOptions(fakeChallenges().store, fakeCredentials(credentialRow()).store, fakeUsers([userRow()]), { requireUserVerification: false }),
-      { sessionId: SESSION_ID, credential: assertion },
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome.ok).toBe(true);
@@ -645,16 +765,16 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
     expect(
       await verifyPasskeyAuthentication(
         verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
-        { sessionId: SESSION_ID, credential: forged },
+        { sessionId: SESSION_ID, credential: forged, origin: NO_ORIGIN },
         AT,
       ),
-    ).toEqual({ ok: false, error: "unrecognised" });
+    ).toEqual({ ok: false, error: "unrecognized" });
     expect(challenges.entries.size).toBe(0);
 
     expect(
       await verifyPasskeyAuthentication(
         verifyOptions(challenges.store, credentials.store, fakeUsers([userRow()])),
-        { sessionId: SESSION_ID, credential: valid },
+        { sessionId: SESSION_ID, credential: valid, origin: NO_ORIGIN },
         AT,
       ),
     ).toEqual({ ok: false, error: "challenge-not-found" });

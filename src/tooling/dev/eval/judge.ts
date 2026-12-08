@@ -95,7 +95,6 @@ function testsPass(task: EvalTask, tree: string, files: readonly string[], spawn
   });
 }
 
-/** Runs a gate step with `HEAD` moved back to `base` and the tree left as it is, so a change-scoped row sees the run's whole change as pending. */
 function stepPassesOnChange(label: string, tree: string, base: string, spawn?: SpawnSync): boolean {
   const head = headSha(tree, spawn);
   step("git", ["reset", "-q", "--soft", base], tree, spawn);

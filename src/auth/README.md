@@ -21,6 +21,8 @@ Which subpath you reach for is decided by what you are building:
 | `@y-core/forge/auth` | calling the domain — key rings, stores, factors, flows. It builds no `Response`, touches no `Session`, renders nothing |
 | `@y-core/forge/auth/web` | mounting pages, guarding routes, or replacing forge's markup |
 | `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony or of `signoutClearsSiteData` — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey |
+| `@y-core/forge/auth/issuer` | running the central auth host that signs in every app ([`src/auth/issuer/README.md`][issuer-readme]) |
+| `@y-core/forge/auth/relying` | building an app that signs in at that auth host ([`src/auth/relying/README.md`][relying-readme]) |
 
 `auth/web` imports `auth`, never the other way round ([`NAMESPACES.md`][n-5h] §5h). The order you mount in, the route groups and the
 seams you supply are [`AUTH_MOUNTING.md`][am] §1 to §3, and what each flow then does is [`AUTH_FLOWS.md`][af].
@@ -33,14 +35,14 @@ Everything the auth pages run against is built **per request** — a passkey cer
 binding off `c.env`. `createAuthRequestServices` builds all of it from one D1 client and the seams only you can supply:
 
 ```ts
-import { AUTH_OTP_TTL_MS, importAuthKeyRing } from "@y-core/forge/auth";
+import { AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS, importAuthKeyRing } from "@y-core/forge/auth";
 import { createAuthRequestServices } from "@y-core/forge/auth/web";
 import { createConfig, defineSecrets } from "@y-core/forge/config";
 import { createD1Client } from "@y-core/forge/storage/db";
 import { v } from "@y-core/forge/validation";
 
 const { secret } = defineSecrets({
-  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS] }, { kind: "at-rest" }] },
+  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS] }, { kind: "at-rest" }] },
 });
 const authKey = secret("AUTH_KEY");
 const authKeys = createConfig({ authKey }, v.object({ authKey: authKey.schema }));
@@ -52,6 +54,7 @@ const resolveServices = createAuthRequestServices<Env>({
   notifier: () => notifier,
   defer: (c) => (work) => c.executionCtx.waitUntil(work),
   confirmUrl: (c, token) => `${c.env.ORIGIN}/email/confirm?t=${token}`,
+  unlockUrl: (c, token) => `${c.env.ORIGIN}/auth/unlock/${token}`,
   secondFactors: {
     "totp-app": { issuer: "Example", requirement: "mandatory" },
     passkey: { rpId: "example.com", rpName: "Example", origin: "https://example.com", requirement: "optional" },
@@ -62,8 +65,13 @@ const resolveServices = createAuthRequestServices<Env>({
 Hand `resolveServices` to `AuthWebOptions.resolveServices` and mount the pages as [Mounting the auth pages](#mounting-the-auth-pages) shows.
 However many guards, loaders and actions ask for it, it builds each request's services once.
 
-The seams with no default are `notifier` (next section), `defer` and `confirmUrl`. Pass `executionCtx.waitUntil` or an equivalent as `defer`; never
-run the work inline. `confirmUrl` names the confirm route you mount yourself ([`AUTH_MOUNTING.md`][am-3] §3).
+**The `ttl` guard lists every lifetime auth signs a token under**, so a rotation waits until nothing mailed under the old key can still be
+opened: the emailed code's `AUTH_OTP_TTL_MS`, and the hour that an unlock link and an email-change link each live, `AUTH_OTP_UNLOCK_TTL_MS`. An
+email-change flow you build yourself with `createEmailChangeFlow` and a `ttlMs` of up to 24 hours adds that lifetime to the list.
+
+The seams with no default are `notifier` (next section), `defer`, `confirmUrl` and `unlockUrl`. Pass `executionCtx.waitUntil` or an equivalent as
+`defer`; never run the work inline. `confirmUrl` names the confirm route you mount yourself ([`AUTH_MOUNTING.md`][am-3] §3). `unlockUrl` names
+forge's own `unlock` route, on your origin and under the path you mount `defineAuthRoutes` at.
 
 **`secondFactors` lists what a user may enroll after the emailed code**, in the order the pages list them and owed factors are enrolled in.
 Any entry brings recovery codes with it. Leave it out and every sign-in is the emailed code alone. Where the host or the env varies, `rpId`,
@@ -78,8 +86,8 @@ returns in `applyMiddlewareChain`'s `contributions`. The services set a new sess
 signed in. Both go through the one store it builds per request, so one lifetime holds everywhere. To shorten it, pass `sessionOptions: {
 absoluteLifetimeMs, idleTimeoutMs }` once; which values reach AAL2 is [`AUTH_MOUNTING.md`][am-5] §5.
 
-Every store is built over the one client `db` returns, and one `FactorStore` is handed to the registry, the `enrolments` and every second factor.
-The account pages read all of a user's factors from `enrolments` in one read. `createAuthRequestServices` is the supported way to build the
+Every store is built over the one client `db` returns, and one `FactorStore` is handed to the registry, the `enrollments` and every second factor.
+The account pages read all of a user's factors from `enrollments` in one read. `createAuthRequestServices` is the supported way to build the
 services: the store and flow constructors it calls are exported, and their TSDoc is their only documentation.
 
 **Back the session with `storage: "cookie"`.** A signed-in identity lives in D1, so the session only carries that row's token beside the visitor's
@@ -101,7 +109,7 @@ import { applyMiddlewareChain } from "@y-core/forge/app";
 import {
   defineAccountRoutes,
   defineAdminRoutes,
-  listAuthEnrolmentPaths,
+  listAuthEnrollmentPaths,
   createAuthPaths,
   defineAuthRoutes,
   createAuthGuards,
@@ -130,9 +138,10 @@ applyMiddlewareChain<Env>(app, {
     createAuthGuards<Env>({
       routes: { auth: authMap, account: accountMap, admin: adminMap },
       auth: { services: resolveServices, signinPath: paths.auth.signin() },
-      enrolment: {
+      web: options,
+      enrollment: {
         factors: async (c) => (await resolveServices(c)).factors,
-        enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+        enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
         stepUpPath: paths.auth.verify.show(),
         settledPath: paths.account.passkeys(),
       },
@@ -168,7 +177,7 @@ app, and lets them add passkeys as well looks like this:
 ```ts
 import { createFactorRegistry } from "@y-core/forge/auth";
 
-const factors = createFactorRegistry(enrolments, {
+const factors = createFactorRegistry(enrollments, {
   primary: emailOtp,
   second: {
     offered: [
@@ -198,7 +207,7 @@ Leave `second` out and the deployment has no second factor: every sign-in is the
 as `primary` is a type error, and `createFactorRegistry` refuses it at construction for a caller casting past the type.
 
 **Where `second` offers no passkey, set both `settledPath`s to a page the deployment serves**, such as the account root:
-`AuthWebOptions.settledPath` and `createAuthGuards`' `enrolment.settledPath`. Otherwise a settled visitor lands on the passkey page, which answers
+`AuthWebOptions.settledPath` and `createAuthGuards`' `enrollment.settledPath`. Otherwise a settled visitor lands on the passkey page, which answers
 404 there ([`AUTH_MOUNTING.md`][am-1] §1).
 
 Each shipped factor is built per request alongside the stores. The email-OTP, passkey and authenticator-app factors each take one seam that is a
@@ -206,12 +215,13 @@ Each shipped factor is built per request alongside the stores. The email-OTP, pa
 additionally takes **this request's session id**, which is what its challenge is bound to — a registry built once at bootstrap issues challenges
 bound to nobody.
 
-The recovery-code factor takes the factor store and a code store of its own instead:
+The recovery-code factor takes the factor store, a code store of its own, and the challenge store that counts a new set's confirmation guesses
+apart from the live codes':
 
 ```ts
-import { createRecoveryCodeFactor, createRecoveryCodeStore } from "@y-core/forge/auth";
+import { createChallengeStore, createRecoveryCodeFactor, createRecoveryCodeStore } from "@y-core/forge/auth";
 
-const recoveryCodes = createRecoveryCodeFactor({ factors: enrolments, codes: createRecoveryCodeStore(db) });
+const recoveryCodes = createRecoveryCodeFactor({ factors: enrollments, codes: createRecoveryCodeStore(db), challenges: createChallengeStore(db) });
 ```
 
 Every numeric knob on a factor's options is optional, and each is bounded at construction with a message naming the bound it broke. Omit one
@@ -233,8 +243,12 @@ function mailFor(message: AuthMessage): Mail {
       return codeMail(message.code, message.expiresAt);
     case "email-change":
       return linkMail(message.url, message.expiresAt);
-    case "security-event":
-      return noticeMail(message.notice.type, message.notice.factorKind, message.notice.at);
+    case "otp-unlock":
+      return linkMail(message.url, message.expiresAt);
+    case "security-event": {
+      const { notice } = message;
+      return noticeMail(notice.type, notice.factorKind, notice.at, notice.type === "factor-guesses" ? notice.guesses : null);
+    }
   }
 }
 
@@ -246,8 +260,12 @@ const notifier: AuthNotifier = {
 };
 ```
 
-**Switch on `message.kind` before reading a field.** A code carries `code`, an address change `url`, and a security notice `notice` — which change
-happened, the factor it touched, and when — with no expiry. Write the notice as "this happened to your account; if it was not you, act", because
+**Switch on `message.kind` before reading a field.** A code carries `code`, an address change and an unlock link `url`, and a security notice
+`notice` — which change happened, the factor it touched, and when — with no expiry. A `factor-guesses` notice also carries `guesses`, the wrong
+codes entered since the factor in `factorKind` last worked: say so, as "N wrong codes were entered since you last used it". After a step-up by
+passkey or recovery code, that factor is the authenticator app, so name it. An `otp-unlock` mail goes out when too many wrong codes have
+locked the account's emailed codes, in place of a code: say so, and say that the link unlocks them and does not sign anyone in
+([`AUTH_FLOWS.md`][af-8] §8). Write the notice as "this happened to your account; if it was not you, act", because
 it is sent after the change, never to approve one. Which changes send one, and to which address, is [`AUTH_FLOWS.md`][af-7] §7.
 
 **Key your notice copy by `AuthNotifiedEventType`, so a notice type you have not written fails to compile.** A forge release that adds one —
@@ -262,18 +280,25 @@ const NOTICE_SUBJECTS: Record<AuthNotifiedEventType, string> = {
 };
 ```
 
-Return `ok()` on success — not `undefined` — and `err(new AuthStoreError("unavailable", "notifier.send"))` on failure. For a code or a link, the
-flows read **any** failure as unavailable and refuse the attempt; for a notice, the failure is logged as `auth.security-notice.failed` and the
-change it reports stands.
+Return `ok()` on success — not `undefined` — and `err(new AuthStoreError("unavailable", "notifier.send"))` on failure. For a code, the flows read
+**any** failure as unavailable and refuse the attempt. An address-change link is mailed after the request has answered, so its failure, thrown or
+returned, is logged as `auth.email-change.deliver.failed` and the user's next request after the cooldown mails a new one. For an unlock link, the
+failure is logged and the next request after the cooldown mails it again. For a notice, the failure is logged as `auth.security-notice.failed` and
+the change it reports stands.
 
 **A code nobody could receive costs no cooldown.** When `send` fails, the email-OTP factor rolls the claimed cooldown back.
 
 Forge aborts `signal` once its delivery deadline passes, and a `send` that rejects is read like one that returns an error, so the cooldown is still
 rolled back. **Watch `auth.email-otp.deliver.failed`:** the factor logs it at `error`, with what `send` answered, whenever a code could not be
 delivered. Nobody else sees that failure, because sign-in and sign-up send their codes after the response. Every store failure the factor meets is
-logged the same way, as `auth.email-otp.<step>.failed`, and a flow's own deferred failure as `auth.signin.issue.failed` or
-`auth.signup.issue.failed`. `createAuthRequestServices` sends all of them, and the notices' failures, to the request logger, or to the console
-without one; its `logger` option chooses another. A factor or flow built by hand takes `logger` in its own options.
+logged the same way, as `auth.email-otp.<step>.failed`, an unlock link that could not be sent as `auth.email-otp.unlock.failed`, and a flow's own
+deferred failure as `auth.signin.issue.failed` or `auth.signup.issue.failed`. `createAuthRequestServices` sends all of them, and the notices'
+failures, to the request logger, or to the console without one; its `logger` option chooses another. A factor or flow built by hand takes
+`logger` in its own options.
+
+**Deferred work flushes its logger before it settles**, so the promise handed to `defer` also covers the writes of an asynchronous channel such
+as `createKvLogChannel`. A flow flushes only its own logger, so give a hand-built factor the same logger as the flows that call it. Otherwise the
+lines the factor writes during their deferred work are not awaited.
 
 ---
 
@@ -292,9 +317,9 @@ async function complete(code: string) {
   const outcome = await services.signin.complete(email, code, Date.now(), caller);
   if (!outcome.ok) return page(redactSigninReason(outcome.error));
   switch (outcome.data.resolution.status) {
-    case "enrolment-required": {
+    case "enrollment-required": {
       const { kinds, stepUpKinds } = outcome.data.resolution;
-      return redirect(stepUpKinds.length > 0 ? verifyPath : enrolmentPageFor(kinds));
+      return redirect(stepUpKinds.length > 0 ? verifyPath : enrollmentPageFor(kinds));
     }
     case "step-up-required":
       return redirect(verifyPath);
@@ -310,10 +335,10 @@ code is bound to it, so a code typed into any other browser does not match. A `n
 SHA-256 of the signed-in session's token, which a factor change spares when it signs other sessions out; it is `null` before sign-in.
 
 **`request` returns synchronously, and its unknown-address branch spends the same statements the known one spends.** That is why
-`AuthSigninOptions` takes `state` and `nonces` as well as the factors: they are the decoy's stores.
+`AuthSigninOptions` takes `state` as well as the factors: it is the decoy's store.
 
 **A resolution that is not `satisfied` is a success, not a refusal** — a page to visit rather than a 4xx, and [`AUTH_FLOWS.md`][af-2c] §2c is
-where each one sends the visitor. **An `enrolment-required` with a non-empty `stepUpKinds` goes to step-up first**, or a mailbox alone is enough to
+where each one sends the visitor. **An `enrollment-required` with a non-empty `stepUpKinds` goes to step-up first**, or a mailbox alone is enough to
 enroll ([`AUTH_FLOWS.md`][af-9b] §9b). `requestStepUp` and `stepUp` run the second factor for a session that is already signed in.
 
 **Pass every sign-in refusal through `redactSigninReason` before it reaches a page.** It folds `AuthSigninReason` into the notices a
@@ -336,7 +361,6 @@ Forge mounts every auth route except this one: the confirmation URL is yours, so
 `POST` from that form that calls `confirm`**:
 
 ```tsx
-import { AuthStoreError } from "@y-core/forge/auth";
 import { EmailChangeConfirmView } from "@y-core/forge/auth/web";
 import { issueCsrfToken, parseFormData } from "@y-core/forge/form";
 
@@ -354,7 +378,7 @@ async function showConfirm() {
 async function confirm() {
   const form = await parseFormData(c);
   const outcome = await services.emailChange.confirm(String(form.get("token") ?? ""), Date.now());
-  if (!outcome.ok) return outcome.error instanceof AuthStoreError ? unavailablePage() : refusalPage(outcome.error);
+  if (!outcome.ok) return outcome.error === "unavailable" ? unavailablePage() : refusalPage(outcome.error);
   if (outcome.data.status === "forwarded") return checkInboxPage(outcome.data.sentTo);
   return changedPage(outcome.data.user);
 }
@@ -363,7 +387,7 @@ async function confirm() {
 **Never call `confirm` from the `GET`.** A mail client's link scanner opens the link before its owner does, and whichever request calls
 `confirm` is the one that moves the account; `inspect` reads the link and writes nothing ([`AUTH_FLOWS.md`][af-5] §5).
 
-The **error** channel is a union of a reason string and a class, so the two arms are told apart with `instanceof` rather than by value. The
+The **error** channel is a reason string, and `unavailable` is a store outage rather than a bad link, so it gets the outage page. The
 **success** value is discriminated on `status`, and a `forwarded` page shall say a step is left — [`AUTH_FLOWS.md`][af-5] §5 owns both stages,
 and why a completed move signs every session out.
 
@@ -463,7 +487,7 @@ than the sign-in, so on a group without `require-auth` it holds until `ttlMs` ru
 
 `createAuthGuards` builds the stack for every group in one call and is what a mount uses (`AUTH_ROUTE_GROUPS` is the table it cuts them from, and
 [`AUTH_MOUNTING.md`][am-2] §2 says why each group is guarded as it is). How its `rateLimit` keys each group is [`AUTH_MOUNTING.md`][am-1] §1's. The
-guard primitives, `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`, are
+guard primitives, `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp`, are
 exported from `@y-core/forge/auth/web` for a page you route yourself; each one's TSDoc says whom it admits.
 
 **Every `auth`, `account` or `admin` map that holds a route needs a group of its own in the group table, the shipped one or the one you pass as
@@ -520,8 +544,11 @@ guard answers in that medium is [`AUTH_MOUNTING.md`][am-2] §2.
 redirect — answers an htmx request with a 204 carrying `HX-Redirect`, so htmx loads the page rather than swapping it into the target. Your htmx
 forms and links need nothing extra.
 
-**After sign-in, `requireAuth` returns the visitor to the page they were on.** It records that page in the sign-in URL's `next` parameter, or
-the name you pass as `returnParam`:
+**After sign-in, an owed step-up or an owed enrollment, the guards return the visitor to the page they were on.** `requireAuth` and
+`requireEnrollment` record that page in the `next` parameter of the sign-in, verify or enrollment URL, or under `AuthWebOptions.returnParam`, which
+`createAuthGuards` reads from the `web` option you pass it, the same options the pages are registered with. Verify, each enrollment page and the
+recovery codes page carry it onward, and `requirePendingEnrollment` hands on the one its page was given. A `next` on another origin is dropped at
+every hop:
 
 - An htmx request records the page named by its `HX-Current-URL` header, whatever its method, so a visitor whose session expired mid-save lands
   back on the page holding the form. A header on another origin, or no header, records nothing.
@@ -627,6 +654,9 @@ recomputing the CRC over all but the checksum, without ever calling you.
 
 **A deactivated owner's tokens stop verifying at once** and verify again on reactivation; deleting the user removes their tokens in the same batch.
 
+**A confirmed address change, a spent recovery code and the administrator's reset revoke every token the user holds**, and a script that held
+one needs a new one ([`AUTH_FLOWS.md`][af-10] §10).
+
 ---
 
 ## Showing a navbar that knows the viewer
@@ -715,11 +745,11 @@ you render the edit page at another level, set the fragment's in a `views.adminU
 To put one page inside a page of your own rather than replacing it, see
 [Placing one auth page inside a page of your own](#placing-one-auth-page-inside-a-page-of-your-own).
 
-Some shipped views take props an override shall supply as well: `PasskeyEnrolView` needs `exit` and `csrfHeader`,
-`AdminUserEditView` needs `self`, and `TotpEnrolView` needs `codeDigits` and `codePeriodSeconds` — read off the factor, never hard-coded.
+Some shipped views take props an override shall supply as well: `PasskeyEnrollView` needs `exit` and `csrfHeader`,
+`AdminUserEditView` needs `self`, and `TotpEnrollView` needs `codeDigits` and `codePeriodSeconds` — read off the factor, never hard-coded.
 
 **Some views update themselves in place.** Their htmx forms swap the action's answer, which is the whole view re-rendered, over the view's root
-with `outerHTML`. `PasskeyListView`, `PasskeyEditView`, `TotpEnrolView` and `AdminUserEditView` do, and each root id is a constant exported from
+with `outerHTML`. `PasskeyListView`, `PasskeyEditView`, `TotpEnrollView` and `AdminUserEditView` do, and each root id is a constant exported from
 `@y-core/forge/auth/web` beside its view, such as `AUTH_PASSKEY_LIST_ID`. The action answers with your override when you have one, so an
 override of one of these pages that submits by htmx does the same: it puts the id on its own root and targets it.
 
@@ -890,8 +920,8 @@ token and its nonce key from this release, and `src/auth/keys/ring.test.ts` "der
 
 **`AuthTokenPurpose` is `"identity" | "verify"`, both are taken, and `identity` in particular is not a spare** — it is the email-change
 purpose. A new use needs a purpose of its own, which is a change to this namespace rather than a call you can make. The ring's other subkeys,
-`totpWrap` for sealed TOTP secrets and `nonce` for `deriveAuthNonceKey`, are forge's own: `encodeAuthToken` and `decodeAuthToken` throw on either,
-so no key bytes serve two uses.
+`totpWrap` for sealed TOTP secrets, `unlock` for the links that unlock emailed codes and `nonce` for `deriveAuthNonceKey`, are forge's own:
+`encodeAuthToken` and `decodeAuthToken` throw on each, so no key bytes serve two uses.
 
 `deriveAuthNonceKey(ring, token)` derives the key to spend a token against a `NonceStore`.
 
@@ -980,15 +1010,16 @@ applies again to a ring built by hand. Generate each with `openssl rand -hex 32`
 ## Replacing a user's authenticator app
 
 A user whose phone is lost or replaced swaps the app for a new one from the account pages, without removing it first. That matters wherever the app
-is mandatory, because removing it would be refused. Mount `defineAccountRoutes` and the `totp` page links to the replacement page. The one thing the
-factor needs from you is a `ChallengeStore` to hold the new secret until a code from it confirms the swap:
+is mandatory, because removing it would be refused. Mount `defineAccountRoutes` and the `totp` page links to the replacement page. The one thing
+the factor needs from you is a `ChallengeStore`, which holds the new secret until a code from it confirms the swap, and binds a pending enrollment
+to the session that began it:
 
 ```ts
 import { createChallengeStore, createTotpAppFactor } from "@y-core/forge/auth";
 
 const totpApp = createTotpAppFactor({
   keys,
-  factors: enrolments,
+  factors: enrollments,
   challenges: createChallengeStore(db),
   issuer: "Example",
   account: async (userId) => {
@@ -1010,18 +1041,23 @@ guarantees, and why it is not a removal, is [`AUTH_FLOWS.md`][af-3c] §3c.
 ## Recovering a user whose factor stopped working
 
 What a user sees when a key, a device or their codes go missing, and their way back from each, is [`AUTH_FLOWS.md`][af-9] §9. What falls to you
-is noticing a lost key, and resetting an account nothing else can reach.
+is noticing a lost key, clearing a lock, and resetting an account nothing else can reach.
 
 **Treat `auth.factor.unusable` as a key to put back.** The verify page logs it at warn, with the factor's `kind`, when an authenticator-app
 secret will not open under the ring — in practice, a secret dropped from the ring while enrollments were still sealed under it. It is written
-through `requestLog`, so it reaches your logs only where `createRequestLogger` from `@y-core/forge/logging` is mounted. Append the dropped secret to
-the end of the ring, keeping the active one first, and every enrollment still under it works again, with nobody re-enrolling.
+through `requestLog`, so it reaches your logs only where `createRequestLogger` from `@y-core/forge/logging` is mounted. Write the dropped key back
+into the inactive slot, the one `AUTH_KEY_ACTIVE` does not name, and every enrollment still under it works again, with nobody re-enrolling. That
+overwrites the key the slot held, so first check that the root's guards would let a rotation overwrite it ([`CRYPTOGRAPHY.md`][c-7c] §7c).
 
 **Reset an account only for a user who has nothing left to step up with.** Once every second factor and every recovery code is gone, only an
 administrator can let them back in. A user who lost their authenticator app but can still step up replaces it themselves
 ([Replacing a user's authenticator app](#replacing-a-users-authenticator-app)). The admin factors page, `defineAdminRoutes`'
 `users.factors`, carries the reset control. From a route of your own the same write is `resetFactors` on the `AdminUserStore` you hand
 `resolveServices`.
+
+**Clear a lock instead of resetting, where the user still holds the factor.** An authenticator app or emailed codes that too many wrong codes
+locked come back through the same page's "Clear locks" button, which keeps every factor and tells the holder ([`AUTH_FLOWS.md`][af-9e] §9e). From
+a route of your own the same write is `clearLocks` on that `AdminUserStore`; refuse the administrator's own account there too.
 
 **Confirm who is asking before you reset.** The user signs back in on their address alone, which makes the reset the one path that admits an account
 on less than it needed before ([`AUTH_FLOWS.md`][af-9e] §9e). The shipped action refuses an administrator's own account; refuse it on a route of
@@ -1032,8 +1068,9 @@ your own too, because the store does not.
 ## Clearing expired challenges, nonces and sessions
 
 Challenges, one-shot nonces and signed-in sessions live on the same D1 binding every durable store does, and SQLite keeps an expired row. The same
-purge deletes the accounts that never verified their address, the security events past their retention, and the access tokens revoked or
-expired past theirs. Call it from your Worker's scheduled handler:
+purge deletes the accounts that never verified their address, the security events past their retention, the access tokens revoked or
+expired past theirs, and the deleted accounts' tombstones older than `AUTH_USER_TOMBSTONE_TTL_MS`, 90 days. Call it from your Worker's scheduled
+handler:
 
 ```ts
 import { purgeAuthEphemera } from "@y-core/forge/auth";
@@ -1055,8 +1092,12 @@ an account that sign-up created for an address that never answered, or a securit
 
 **One run deletes a bounded amount, so a backlog clears over several runs.** A run sends at most `PURGE_STEPS_PER_TABLE` queries per table
 ([`src/auth/stores/ephemera.ts`](./stores/ephemera.ts)), against the free plan's 50 per invocation, so leave it little company in its invocation.
-`deleted` counts each table's own rows, not what a deleted account's cascade removes. Its `signIns` counts sessions and `accessGrants` access
-tokens, named so the default log redaction keeps the counts.
+`deleted` counts each table's own rows, not what a deleted account's cascade removes. Its `signIns` counts sessions, `accessGrants` access
+tokens and `tombstones` the rows of `auth_user_tombstones`, named so the default log redaction keeps the counts.
+
+**The newest tombstone is never deleted, however old.** A tombstone's `seq` is allocated one above the highest left, so deleting the newest would
+let the next deletion reuse a `seq` at or below an app's cursor, and that app would never see it ([`AUTH_CENTRAL.md`][ac-7] §7). The 90 days
+have no option: an app that pulls the deletion feed less often than that misses the deletions swept before its next pull.
 
 **Schedule it more often while `complete` is `false`.** A table still held lapsed rows when its step ceiling ran out, or a constraint blocked
 it, and the rest waits for the next run.
@@ -1128,18 +1169,6 @@ The window is measured from `last_verified_at` — the moment a code was last _a
 indefinitely, and they are exactly who this is for. `idleForMs` is held between a day and a year. **It throws unless `totp-app` is offered
 and mandatory**, for the reason [`AUTH_MOUNTING.md`][am-7] §7 gives, and on a kind listed twice or one that is
 not a second factor.
-
-**Backfill `last_verified_at` when you add the column, or the first purge drops standing enrollments.** A row that predates the column reads NULL,
-the window falls back to `created_at`, and every confirmed factor not re-sealed since the rotation is old enough to delete. Run this once, in the
-migration that adds the column:
-
-```sql
-UPDATE auth_factors SET last_verified_at = <migration time>
-  WHERE last_verified_at IS NULL AND confirmed_at IS NOT NULL;
-```
-
-The `confirmed_at IS NOT NULL` half is what keeps the fallback doing its other job: an abandoned, never-confirmed ceremony stays purgeable on
-`created_at`, and without that nothing would ever let the retiring key go.
 
 Whether the key is droppable at all is `checkAuthKeysRetirable(factors, "totp-app", ring)`.
 
@@ -1311,15 +1340,15 @@ the page offers a resend. A replacement whose forms swap a refusal into the view
 
 **Every store method is total, including on input you never validated.** An id that is not a canonical UUID answers what that method calls no
 such row — `null`, `false`, or `"not-found"` — and binds no statement at all, so a crafted `?after=u9` is an empty page and not a 500. An insert
-is the one shape with no in-band answer of that kind, so a malformed owner id comes back as `unavailable`.
+is the one shape with no in-band answer of that kind, so a malformed owner id comes back as `reference`, the refusal the foreign key would give.
 
 **`list` and `search` clamp `limit` in the adapter.**
 
 **Deleting a user removes its auth rows through the schema's `ON DELETE CASCADE`.** D1 always enforces foreign keys, so the cascade needs no
 `PRAGMA`. A key of yours that is neither `CASCADE` nor `SET NULL` on a nullable column makes `remove` answer `referenced` and delete nothing.
 
-**`AuthFactorService` is a union discriminated on `enrolment`, at the top level.** Write `if (service.enrolment === "explicit")` to reach
-`beginEnrolment` and `completeEnrolment`.
+**`AuthFactorService` is a union discriminated on `enrollment`, at the top level.** Write `if (service.enrollment === "explicit")` to reach
+`beginEnrollment` and `completeEnrollment`.
 
 **If you route a page that serves auth content yourself, set `Cache-Control: no-store` and `robots: "noindex"` on it.** Forge's own auth pages
 default to both ([`AUTH_MOUNTING.md`][am-6] §6).
@@ -1345,6 +1374,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 - [`docs/AUTH_FLOWS.md`][af-7] §7 — how a session ends and is revoked, and why its row holds only a hash of the token
 - [`docs/CRYPTOGRAPHY.md`][c-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
 
+[ac-7]: ../../docs/AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ../../docs/AUTH_FLOWS.md
 [af-1]: ../../docs/AUTH_FLOWS.md#1-sign-up-challenges-an-address-never-refuses-it
 [af-10]: ../../docs/AUTH_FLOWS.md#10-personal-access-tokens
@@ -1374,6 +1404,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [b-2c]: ../../warden/canon/libs/BOUNDARIES.md#2c-why-identity-is-application-layer
 [c-5]: ../../docs/CRYPTOGRAPHY.md#5-passkey-signatures--the-one-exposure
 [c-7b]: ../../docs/CRYPTOGRAPHY.md#7b-a-frame-carries-no-version-byte
+[c-7c]: ../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [cf-dev]: ../tooling/cf/README.md#running-the-app-locally
 [config-secrets]: ../config/README.md#declaring-your-secrets
 [crypto-readme]: ../crypto/README.md
@@ -1385,6 +1416,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [fe-5e]: ../../docs/FORGE_ERRORS.md#5e-startup-invariants--env-validation-and-binding-resolvers-throw
 [form-readme]: ../form/README.md
 [form-readme-refusal]: ../form/README.md#answering-a-refusal-yourself
+[issuer-readme]: issuer/README.md
 [iv-4a]: ../../docs/INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha
 [keyring-readme]: ../crypto/keyring/README.md
 [keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
@@ -1392,6 +1424,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-6]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
+[relying-readme]: relying/README.md
 [session-readme]: ../session/README.md
 [sh-4e]: ../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-8]: ../../docs/SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret

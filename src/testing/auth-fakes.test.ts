@@ -93,12 +93,12 @@ describe("createFakeAuthD1 through the user store", () => {
 });
 
 describe("createFakeAuthD1 through the factor store", () => {
-  it("lists a user's enrolments", async () => {
+  it("lists a user's enrollments", async () => {
     const found = await stores(ACCOUNTS).factors.listByUser(ADA);
     expect(found.ok && found.data.map((row) => row.kind)).toEqual(["passkey", "totp-app"]);
   });
 
-  it("finds one enrolment by kind", async () => {
+  it("finds one enrollment by kind", async () => {
     const found = await stores(ACCOUNTS).factors.find(ADA, "passkey");
     expect(found.ok && found.data?.kind).toBe("passkey");
   });
@@ -111,13 +111,13 @@ describe("createFakeAuthD1 through the factor store", () => {
     expect([asked, both]).toEqual([ok([]), ok(["passkey"])]);
   });
 
-  // An unconfirmed row is what an owed enrolment looks like to the registry, so it has to survive.
-  it("keeps an unconfirmed enrolment unconfirmed, and confirms the rest by default", async () => {
+  // An unconfirmed row is what an owed enrollment looks like to the registry, so it has to survive.
+  it("keeps an unconfirmed enrollment unconfirmed, and confirms the rest by default", async () => {
     const found = await stores(ACCOUNTS).factors.listByUser(ADA);
     expect(found.ok && found.data.map((row) => row.confirmedAt)).toEqual([1, null]);
   });
 
-  it("answers no enrolments for a user that has none", async () => {
+  it("answers no enrollments for a user that has none", async () => {
     const found = await stores(ACCOUNTS).factors.listByUser(GRACE);
     expect(found.ok && found.data).toEqual([]);
   });
@@ -673,7 +673,11 @@ describe("createFakeAuthD1 through a purge", () => {
     );
     const session = await sessions.resolve(new Uint8Array(32).fill(7), PURGE_AT);
     expect({ purged, found, session }).toEqual({
-      purged: ok({ deleted: { challenges: 0, nonces: 0, signIns: 0, users: 1, securityEvents: 0, accessGrants: 0 }, complete: true, blocked: [] }),
+      purged: ok({
+        deleted: { challenges: 0, nonces: 0, signIns: 0, users: 1, securityEvents: 0, accessGrants: 0, tombstones: 0 },
+        complete: true,
+        blocked: [],
+      }),
       found: [false, true, true],
       session: ok(null),
     });
@@ -693,7 +697,11 @@ describe("createFakeAuthD1 through a purge", () => {
     const purged = await purgeAuthEphemera(client, at);
     const live = await challenges.take("live");
     expect({ purged, live: live.ok && live.data }).toEqual({
-      purged: ok({ deleted: { challenges: 1, nonces: 0, signIns: 2, users: 0, securityEvents: 2, accessGrants: 0 }, complete: true, blocked: [] }),
+      purged: ok({
+        deleted: { challenges: 1, nonces: 0, signIns: 2, users: 0, securityEvents: 2, accessGrants: 0, tombstones: 0 },
+        complete: true,
+        blocked: [],
+      }),
       live: { challenge: "c2", sessionId: "s2" },
     });
   });

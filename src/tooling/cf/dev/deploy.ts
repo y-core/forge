@@ -144,7 +144,6 @@ export function bundleHazards(root: string, projectRoot: string, outdir: string,
   return found;
 }
 
-/** One wrangler verb forge runs only after judging what it would upload. */
 interface JudgedVerb {
   name: string;
   verb: readonly string[];
@@ -161,7 +160,6 @@ function refuse(hazards: readonly DeployHazard[], word: string, stderr: (message
   throw new CliError("invalid-args", `refused to ${word}: ${n} finding${n === 1 ? "" : "s"} above, so wrangler uploaded nothing`);
 }
 
-/** Refuses while the deployed Worker wrangler selects lacks a declared secret, printing what `forge cf secret status` would; nothing when no declaration is loaded. */
 async function refuseUnreadySecrets(
   word: string,
   target: { definitions: SecretDefinitions | undefined; config: WranglerConfig; env: string | null },
@@ -185,7 +183,6 @@ async function refuseUnreadySecrets(
   );
 }
 
-/** Judges the environment and the config, then the bundle a dry run builds, and only then runs wrangler's own verb with the arguments forge built. */
 async function runJudged(verb: JudgedVerb, run: JudgedRun, ctx: CliContext | undefined, spawn: SpawnSync | undefined): Promise<number> {
   const word = verb.name;
   const stderr = ctx?.io.stderr ?? ((message: string) => process.stderr.write(`${message}\n`));
@@ -361,7 +358,6 @@ export function createUploadCommand(
   });
 }
 
-/** A missing `previews` block for the environment wrangler selects, its own or the top level's it inherits, as `wrangler preview` resolves it. */
 function previewsBlockHazards(file: string, config: WranglerConfig, envName: string | undefined): DeployHazard[] {
   const environment = envName ? config.env?.[envName] : undefined;
   if ((environment?.previews ?? config.previews) !== undefined) return [];

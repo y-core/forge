@@ -12,7 +12,7 @@ describe("Resumable", () => {
     expect(out).toBe('<div data-scope="show-filter">x</div>');
   });
 
-  it("serialises state to data-state as JSON that round-trips", async () => {
+  it("serializes state to data-state as JSON that round-trips", async () => {
     const state = { query: "a", n: 2 };
     const out = await render(
       <Resumable name='s' state={state}>

@@ -12,7 +12,6 @@ import type { AuthViewName } from "./types";
 import type { AuthViewRequest } from "./types";
 import type { AuthSiteDataProps } from "./views/types";
 
-/** The storage clear this session still owes, minted for its own route, or `undefined` when it owes none. */
 async function owedSiteData<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthSiteDataProps | undefined> {
   const owed = sessionCtx.getOptional(c)?.get(AUTH_SITE_DATA_OWED_SESSION_KEY) === true || (await hasSiteDataOwedCookie(c));
   if (!owed) return undefined;
@@ -20,7 +19,6 @@ async function owedSiteData<Bindings>(c: AppContext<Bindings>, options: AuthWebO
   return { path, csrfToken: await issueCsrfToken(c, path), csrfHeader: csrfHeaderCtx.getOptional(c) ?? CSRF_HEADER_DEFAULT };
 }
 
-/** Resolves one page against this request and renders it, or answers the refusal the resolver gave. */
 async function authPage<Name extends AuthViewName, Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
@@ -59,32 +57,37 @@ export function loadSignoutConfirm<Bindings>(
   return authPage(c, options, { name: "signoutConfirm", state, guarded: AUTH_VIEW_GUARDS.signoutConfirm });
 }
 
+/** The page an emailed-code unlock link opens, which spends nothing until its button is pressed. @public */
+export function loadUnlock<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
+  return authPage(c, options, { name: "unlock", state, guarded: AUTH_VIEW_GUARDS.unlock });
+}
+
 /** The verification page, whose affordance is the code field or a ceremony, per the factor. @public */
 export function loadVerify<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
   return authPage(c, options, { name: "verify", state, guarded: AUTH_VIEW_GUARDS.verify });
 }
 
-/** The page a visitor lands on when the factor policy says they still owe an enrolment. @public */
-export function loadPasskeyEnrol<Bindings>(
+/** The page a visitor lands on when the factor policy says they still owe an enrollment. @public */
+export function loadPasskeyEnroll<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   state: AuthPageState = {},
 ): Promise<Response> {
-  return authPage(c, options, { name: "enrolPasskey", state, guarded: AUTH_VIEW_GUARDS.enrolPasskey });
+  return authPage(c, options, { name: "enrollPasskey", state, guarded: AUTH_VIEW_GUARDS.enrollPasskey });
 }
 
-/** The passkey enrolment page a settled visitor reaches from their account, outside the pending-enrolment group. @public */
-export function loadAccountPasskeyEnrol<Bindings>(
+/** The passkey enrollment page a settled visitor reaches from their account, outside the pending-enrollment group. @public */
+export function loadAccountPasskeyEnroll<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   state: AuthPageState = {},
 ): Promise<Response> {
-  return authPage(c, options, { name: "accountPasskeyEnrol", state, guarded: AUTH_VIEW_GUARDS.accountPasskeyEnrol });
+  return authPage(c, options, { name: "accountPasskeyEnroll", state, guarded: AUTH_VIEW_GUARDS.accountPasskeyEnroll });
 }
 
-/** The authenticator-app page a visitor owing that enrolment lands on, outside the account group the enrolment guard closes. @public */
-export function loadEnrolTotp<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
-  return authPage(c, options, { name: "enrolTotp", state, guarded: AUTH_VIEW_GUARDS.enrolTotp });
+/** The authenticator-app page a visitor owing that enrollment lands on, outside the account group the enrollment guard closes. @public */
+export function loadEnrollTotp<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
+  return authPage(c, options, { name: "enrollTotp", state, guarded: AUTH_VIEW_GUARDS.enrollTotp });
 }
 
 /** The visitor's registered passkeys, each with its rename and remove affordances. @public */
@@ -110,8 +113,8 @@ export function loadPasskeyEdit<Bindings>(
   return authPage(c, options, { name: "accountPasskeyEdit", state, guarded: AUTH_VIEW_GUARDS.accountPasskeyEdit });
 }
 
-/** The authenticator-app page: the once-only secret and its confirmation, or the settled enrolment. @public */
-export function loadTotpEnrol<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
+/** The authenticator-app page: the once-only secret and its confirmation, or the settled enrollment. @public */
+export function loadTotpEnroll<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
   return authPage(c, options, { name: "accountTotp", state, guarded: AUTH_VIEW_GUARDS.accountTotp });
 }
 

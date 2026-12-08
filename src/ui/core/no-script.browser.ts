@@ -12,7 +12,6 @@ async function mountWithoutScript(page: Page, body: string): Promise<void> {
   await mount(page, await withCompiledCss(`<form id="f" action="/submit">${body}</form>`));
 }
 
-/** The FormData a native submit would carry, read without running any page script. */
 async function submitted(page: Page): Promise<Array<[string, string]>> {
   const [request] = await Promise.all([page.waitForRequest("**/submit*"), page.locator("#go").click()]);
   return [...new URL(request.url()).searchParams.entries()];

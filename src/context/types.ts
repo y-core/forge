@@ -89,7 +89,8 @@ export type Refusal =
         | "path-mismatch"
         | "subject-mismatch"
         | "unknown-key"
-        | "unbound-subject";
+        | "unbound-subject"
+        | "no-policy";
     }
   | { readonly guard: "csrf"; readonly status: 413; readonly reason: "too-large" }
   | { readonly guard: "csrf"; readonly status: 400; readonly reason: "unreadable-body" }

@@ -20,7 +20,6 @@ function config(r2: unknown[] | undefined, env: string | null = null, envR2?: un
   } as unknown as DbConfig;
 }
 
-/** A local run over `c`, whose home carries no deployed id. */
 const at = (c: DbConfig) => ({ config: c, home: { databaseId: null } as unknown as Home });
 
 const bucket = (binding: string) => ({ binding, bucket_name: binding.toLowerCase() });

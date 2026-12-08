@@ -194,7 +194,6 @@ describe("kvHandler.reconcile() — a listing it cannot trust creates nothing", 
   }
 });
 
-/** An account holding `namespaces`, recording every request and answering a write with an empty success. */
 function recordingAccount(namespaces: unknown[]) {
   const calls: { method: string; path: string }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -205,7 +204,12 @@ function recordingAccount(namespaces: unknown[]) {
   return { calls, fetch };
 }
 
-const orphanInputs = (prune: string[] = []): OrphanContext => ({ prune, pruneData: false, sandboxed: false });
+const orphanInputs = (prune: string[] = [], over: Partial<OrphanContext> = {}): OrphanContext => ({
+  prune,
+  pruneData: false,
+  sandboxed: false,
+  ...over,
+});
 
 describe("kvHandler.reconcile() — adoption", () => {
   it("asks for --adopt on a namespace the project name does not derive, and binds it under --adopt", async () => {
@@ -237,12 +241,25 @@ describe("kvHandler.reconcileConfig() — orphans", () => {
     expect(res.results.map((r) => [r.binding, r.action])).toEqual([["SHOP_OLD", "remote-only"]]);
   });
 
-  it("deletes a pruned orphan by its id", async () => {
+  it("deletes a pruned orphan by its id under --prune-data", async () => {
     const account = recordingAccount([{ id: "ns-old", title: "SHOP_OLD" }]);
-    const res = await kvHandler.reconcileConfig({ name: "shop" }, makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["SHOP_OLD"]) }));
+    const res = await kvHandler.reconcileConfig(
+      { name: "shop" },
+      makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["SHOP_OLD"], { pruneData: true }) }),
+    );
     expect(res.results.map((r) => r.action)).toEqual(["deleted"]);
     expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([
       { method: "DELETE", path: "/client/v4/accounts/acc/storage/kv/namespaces/ns-old" },
     ]);
+  });
+
+  it("refuses a pruned namespace without --prune-data, or in a workspace (IS_SANDBOX=1), sending no DELETE", async () => {
+    for (const over of [{}, { pruneData: true, sandboxed: true }]) {
+      const account = recordingAccount([{ id: "ns-old", title: "SHOP_OLD" }]);
+      const ctx = makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["SHOP_OLD"], over) });
+      const res = await kvHandler.reconcileConfig({ name: "shop" }, ctx);
+      expect(res.results.map((r) => r.action)).toEqual(["refused"]);
+      expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([]);
+    }
   });
 });

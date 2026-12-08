@@ -31,7 +31,6 @@ export function ceremonyCborEncode(value: CeremonyCborValue): Uint8Array<ArrayBu
   ]);
 }
 
-/** The inverse of `unwrapEcdsaSignature` — WebCrypto signs to `r‖s`, and an authenticator sends DER. */
 function wrapEcdsaSignature(raw: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   const integer = (part: Uint8Array<ArrayBuffer>): number[] => {
     let start = 0;
@@ -114,7 +113,6 @@ export async function createPasskeyKeyPair(algorithm: AuthAlgorithm): Promise<Pa
   };
 }
 
-/** What an authenticator-data fixture carries after its last segment: the extensions map, written as given. */
 type WithExtensions = { readonly extensions?: Map<CeremonyCborValue, CeremonyCborValue> };
 
 /** Builds one authenticator-data blob, the attested segment and then the extensions map each when supplied. @internal */
@@ -138,7 +136,7 @@ export async function fakeAuthenticatorData(fixture: AuthenticatorDataFixture & 
   ]);
 }
 
-/** Builds one `clientDataJSON` blob, exactly as the browser would serialise it. @internal */
+/** Builds one `clientDataJSON` blob, exactly as the browser would serialize it. @internal */
 export function fakeClientData(fields: { type: string; challenge: string; origin: string; crossOrigin?: boolean }): Uint8Array<ArrayBuffer> {
   return utf8Encode(JSON.stringify(fields));
 }

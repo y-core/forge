@@ -273,7 +273,7 @@ describe("buildCursors()", () => {
     }
   });
 
-  it("template without cssvar() bakes identically to pre-cssvar behaviour (regression)", () => {
+  it("template without cssvar() bakes identically to pre-cssvar behavior (regression)", () => {
     const { dir, config } = setup();
     try {
       const result = buildCursors(config, CSS);
@@ -387,7 +387,9 @@ describe("buildCursors()", () => {
       );
       const light = parseCursorValue(buildCursors(config, CSS).select!.light!).svg;
       expect(light).not.toContain("<img");
-      expect(light).toContain("<text>&lt;");
+      expect(light).toBe(
+        '<svg width="32" height="32" viewBox="0 0 24 24"><g stroke="#ffffff" fill="none"><text>&lt;img onerror=1&gt;</text></g><g stroke="#11161f" fill="none"><text>&lt;img onerror=1&gt;</text></g></svg>',
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -401,7 +403,9 @@ describe("buildCursors()", () => {
         `<svg viewBox="0 0 24 24" data-cursor-token="--foreground"><svg x="2"><circle r="1"/></svg><path d="M1 0"/></svg>`,
       );
       const light = parseCursorValue(buildCursors(config, CSS).select!.light!).svg;
-      expect(light).toContain(`<svg x="2"><circle r="1"/></svg><path d="M1 0"/>`);
+      expect(light).toBe(
+        '<svg width="32" height="32" viewBox="0 0 24 24"><g stroke="#ffffff" fill="none"><svg x="2"><circle r="1"/></svg><path d="M1 0"/></g><g stroke="#11161f" fill="none"><svg x="2"><circle r="1"/></svg><path d="M1 0"/></g></svg>',
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

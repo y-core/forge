@@ -24,5 +24,6 @@ export function createAdminUserService(options: AdminUserServiceOptions): AdminU
     reactivate: (id, at, adminId) => options.users.setDeactivated(id, false, at, adminId),
     remove: (id) => options.users.remove(id),
     resetFactors: (id, at, adminId) => options.users.resetFactors(id, at, adminId),
+    clearLocks: (id, at, adminId) => options.users.clearLocks(id, at, adminId),
   };
 }

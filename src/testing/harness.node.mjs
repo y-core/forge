@@ -73,7 +73,7 @@ function deriveHarnessConfig(raw, options = {}) {
     ...options.entry === void 0 ? {} : { main: resolve3(options.entry) },
     ...options.compatibilityFlags === void 0 ? {} : { compatibility_flags: [...options.compatibilityFlags] },
     ...options.dev === true ? { define: { ...raw.define, [FORGE_DEV_DEFINE.name]: FORGE_DEV_DEFINE.value } } : {},
-    ...Object.keys(dev).length > 0 ? { dev } : {}
+    ...options.protocol === "https" ? { dev: { ...dev, local_protocol: "https" } } : Object.keys(dev).length > 0 ? { dev } : {}
   };
 }
 function relocatePath(value, fromDir) {
@@ -152,22 +152,59 @@ function enqueueStart(start) {
   startQueue = run.catch(() => void 0);
   return run;
 }
+function createWorkerInput(worker, configPath) {
+  const vars = worker.vars ?? {};
+  return { configPath, ...Object.keys(vars).length > 0 ? { vars } : {}, ...worker.secrets ? { secrets: worker.secrets } : {} };
+}
 function createHarnessInput(options, configPath) {
-  const vars = options.vars ?? {};
-  return { workers: [{ configPath, ...Object.keys(vars).length > 0 ? { vars } : {}, ...options.secrets ? { secrets: options.secrets } : {} }] };
+  return {
+    workers: [createWorkerInput(options, configPath), ...(options.with ?? []).map((companion) => createWorkerInput(companion, companion.config))]
+  };
 }
 function withSiteOrigin(input, origin) {
   const [primary, ...rest] = input.workers;
   if (primary === void 0 || "config" in primary) return input;
   return { ...input, workers: [{ ...primary, vars: { ...primary.vars, SITE_ORIGIN: origin } }, ...rest] };
 }
+function withWorkerVars(input, names, vars) {
+  const unserved = Object.keys(vars).find((name) => !names.includes(name));
+  if (unserved !== void 0) throw new Error(`serveWorker: \`setVars\` names \`${unserved}\`, which is not a Worker this harness serves`);
+  return {
+    ...input,
+    workers: input.workers.map((worker, index) => {
+      const next = vars[names[index] ?? ""];
+      return next === void 0 || "config" in worker ? worker : { ...worker, vars: { ...worker.vars, ...next } };
+    })
+  };
+}
+async function readWorker(worker) {
+  const raw = experimental_readRawConfig({ config: worker.config }).rawConfig;
+  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(worker.config, worker.secretsModule), worker.secrets);
+  return { worker, name: String(raw["name"]), raw, secrets };
+}
+function writeDerivedConfig(path, raw, config) {
+  writeFileSync(path, JSON.stringify(resolveConfigPaths(raw, dirname2(resolve3(config)))));
+  return path;
+}
 async function serveWorker(options) {
-  const raw = experimental_readRawConfig({ config: options.config }).rawConfig;
-  const secrets = resolveHarnessSecrets(raw, await loadSecretFixtures(options.config, options.secretsModule), options.secrets);
+  const primary = await readWorker(options);
+  const companions = [];
+  for (const companion of options.with ?? []) companions.push(await readWorker(companion));
   const dir = mkdtempSync(join2(tmpdir(), "forge-harness-"));
-  const derived = join2(dir, "wrangler.json");
-  writeFileSync(derived, JSON.stringify(resolveConfigPaths(deriveHarnessConfig(raw, options), dirname2(resolve3(options.config)))));
-  const input = createHarnessInput({ ...options, secrets }, derived);
+  const derived = writeDerivedConfig(join2(dir, "wrangler.json"), deriveHarnessConfig(primary.raw, options), options.config);
+  const input = createHarnessInput(
+    {
+      ...options,
+      secrets: primary.secrets,
+      with: companions.map(({ worker, raw, secrets }, index) => ({
+        ...worker,
+        secrets,
+        config: writeDerivedConfig(join2(dir, `${index + 1}.wrangler.json`), deriveHarnessConfig(raw), worker.config)
+      }))
+    },
+    derived
+  );
+  const names = [primary.name, ...companions.map((companion) => companion.name)];
   const harness = createTestHarness(input);
   const close = harness.close.bind(harness);
   harness.close = async () => {
@@ -187,7 +224,9 @@ async function serveWorker(options) {
     return url.origin;
   };
   try {
-    return { harness, origin: await build(start) };
+    const origin = await build(start);
+    const setVars = (vars) => harness.update((current) => withSiteOrigin(withWorkerVars(current, names, vars), origin));
+    return { harness, origin, setVars };
   } catch (error) {
     await harness.close();
     throw error;
@@ -201,5 +240,6 @@ export {
   resolveHarnessSecrets,
   serveWorker,
   withDevConditions,
-  withSiteOrigin
+  withSiteOrigin,
+  withWorkerVars
 };

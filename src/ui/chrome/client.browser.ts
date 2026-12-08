@@ -31,7 +31,6 @@ const navIcon = createIcon("/sprite.svg", {
   "icon-panel-close": "0 0 24 24",
 });
 
-/** The FOUC script's job, done inline: the preference is on `<html>` before anything resumes. */
 async function seed(page: Page, pref: string): Promise<void> {
   await page.evaluate(
     ([attr, key, value]) => {
@@ -133,14 +132,12 @@ test.describe("theme scope — the system preference", () => {
 });
 
 test.describe("theme scope — two toggles on one page", { tag: "@cross-engine" }, () => {
-  /** Two `ThemeToggle`s, exactly as a navbar toggle beside a settings toggle would render. */
   async function mountThemePair(page: Page, pref: string): Promise<void> {
     const one = await render(ThemeToggle({ icon }));
     await mount(page, `${one}${one}`, EXPOSE);
     await seed(page, pref);
   }
 
-  /** Nth toggle button, in document order. */
   const toggle = (page: Page, index: number) => page.locator("[data-on-click='cycleTheme']").nth(index);
 
   test("either toggle advances the one preference, so alternating clicks never repeat a step", async ({ page }) => {
@@ -283,7 +280,6 @@ test.describe("theme toggle — exactly one icon paints, the one the preference 
 });
 
 test.describe("theme toggle — the accessible name follows the theme", () => {
-  /** The rendered name, which is exactly what a screen reader would announce. */
   function buttonName(page: Page): Promise<string | undefined> {
     return page.evaluate(() => document.querySelector<HTMLElement>("[data-on-click='cycleTheme']")?.innerText.trim());
   }
@@ -326,7 +322,6 @@ test.describe("navbar scope — auth filters", () => {
     await page.evaluate(() => window.forgeResume.resume());
   }
 
-  /** Which filtered links are visible, by label. */
   function visible(page: Page): Promise<string[]> {
     return page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("[data-filter]")].filter((el) => !el.hidden).map((el) => el.textContent ?? ""),

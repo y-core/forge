@@ -20,19 +20,14 @@ export interface DuplicateCheckConfig extends DependencyOptions {
   threshold?: number;
 }
 
-/** How many words one shingle spans. */
 const WIDTH = 5;
 
-/** The Jaccard overlap at which two sections are reported as saying the same thing twice. */
 const THRESHOLD = 0.28;
 
-/** Below this many shingles a ratio is noise: two shared clauses out of five are 0.4 and mean nothing. */
 const FLOOR = 20;
 
-/** A cross-reference list points at single homes instead of being one, so a shared citation row is the convention working. */
 const NAVIGATIONAL = "~see-also";
 
-/** How many pairs are reported. */
 const CAP = 20;
 
 interface Section {
@@ -109,7 +104,6 @@ export function checkDuplicates(config: DuplicateCheckConfig): CheckResult {
   );
 }
 
-/** Every chunk long enough to compare, as a set of hashed word shingles. */
 function shingle(sources: Parameters<typeof load>[0], statements: ReadonlyMap<string, string>): Section[] {
   const sections: Section[] = [];
   for (const entry of load(sources, undefined, statements)) {
@@ -126,7 +120,6 @@ function shingle(sources: Parameters<typeof load>[0], statements: ReadonlyMap<st
   return sections;
 }
 
-/** Exact Jaccard over every pair sharing at least one shingle, through an inverted index. */
 function score(sections: readonly Section[], threshold: number): { pairs: Pair[]; highest: number } {
   const postings = new Map<number, number[]>();
   sections.forEach((section, index) => {
@@ -157,7 +150,6 @@ function score(sections: readonly Section[], threshold: number): { pairs: Pair[]
   return { pairs, highest };
 }
 
-/** Which class a pair belongs to, lowest first. */
 function klass(pair: Pair, docsDir: string): number {
   const corpora = [pair.a.corpus, pair.b.corpus];
   const canon = corpora.filter((corpus) => corpus === "canon").length;

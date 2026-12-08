@@ -2,13 +2,13 @@ import { describe, expect, it } from "bun:test";
 
 import { WORKERS_CI_PERMISSION } from "./endpoints";
 import { classifyCfError, describeCfFailure } from "./errors";
-import type { CfApiClientError, CfApiClientErrorKind, CfApiError } from "./types";
-import { CfApiClientError as CfError } from "./types";
+import type { CfApiClientErrorKind, CfApiError } from "./types";
+import { CfApiClientError } from "./types";
 
 const WORKER = "my-worker";
 
 const fail = (kind: CfApiClientErrorKind, message: string, opts?: { statusCode?: number; cfErrors?: CfApiError[] }): CfApiClientError =>
-  new CfError(kind, message, opts);
+  new CfApiClientError(kind, message, opts);
 
 const cf = (...codes: number[]): CfApiError[] => codes.map((code) => ({ code, message: `upstream ${code}` }));
 
@@ -33,7 +33,7 @@ describe("classifyCfError", () => {
     expect(classifyCfError(fail("api", "mixed", { cfErrors: cf(10000, 7003) }))).toBe("not-found");
   });
 
-  it("finds the recognised code behind unrecognised ones", () => {
+  it("finds the recognized code behind unrecognized ones", () => {
     expect(classifyCfError(fail("api", "mixed", { cfErrors: cf(1, 2, 9106) }))).toBe("auth");
   });
 
@@ -42,17 +42,17 @@ describe("classifyCfError", () => {
     [401, "auth"],
     [403, "auth"],
   ] as const) {
-    it(`falls back to HTTP ${status} as ${expected} when no code is recognised`, () => {
+    it(`falls back to HTTP ${status} as ${expected} when no code is recognized`, () => {
       expect(classifyCfError(fail("api", "x", { statusCode: status, cfErrors: cf(1234) }))).toBe(expected);
     });
   }
 
-  it("lets a recognised code override the HTTP status, which is the whole reason the status is only a hint", () => {
+  it("lets a recognized code override the HTTP status, which is the whole reason the status is only a hint", () => {
     expect(classifyCfError(fail("api", "x", { statusCode: 404, cfErrors: cf(10000) }))).toBe("auth");
   });
 
   for (const status of [400, 429, 500]) {
-    it(`classifies an unrecognised failure at HTTP ${status} as other`, () => {
+    it(`classifies an unrecognized failure at HTTP ${status} as other`, () => {
       expect(classifyCfError(fail("api", "x", { statusCode: status, cfErrors: cf(1234) }))).toBe("other");
     });
   }

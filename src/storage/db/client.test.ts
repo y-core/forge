@@ -53,7 +53,7 @@ function makeD1Stub(
 }
 
 describe("createD1Client — query", () => {
-  it("returns rows from a parameterised fragment", async () => {
+  it("returns rows from a parameterized fragment", async () => {
     const { db } = makeD1Stub([{ id: 1 }]);
     const client = createD1Client(db);
     const res = await client.query<{ id: number }>(sql`SELECT * FROM t WHERE id = ${1}`);
@@ -211,7 +211,7 @@ describe("createD1Client — batch", () => {
     if (res.ok) expect(res.data).toHaveLength(2);
   });
 
-  it("normalises every statement's write count the way execute does", async () => {
+  it("normalizes every statement's write count the way execute does", async () => {
     const { db } = makeD1Stub([{ id: 1 }], {}, [
       { rows_written: 2, changes: 1 },
       { changes: 1 },

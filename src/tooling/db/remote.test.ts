@@ -718,3 +718,30 @@ describe("isD1ResultOverCap()", () => {
     });
   }
 });
+
+describe("queryDeployed() — the API token in a refusal", () => {
+  const TOKEN = "cf-token-5f0e1d2c3b4a";
+  const HOME: Home = { ...REMOTE, auth: { ...REMOTE_AUTH, apiToken: TOKEN } };
+  const reported = (error: CliError): string => [error.message, error.cause instanceof Error ? error.cause.message : ""].join("\n");
+
+  it("never carries the token a transport's thrown text echoes", async () => {
+    const io = remoteIo();
+    io.restRules.push({
+      match: () => true,
+      reply: () => {
+        throw new Error(`proxy refused the request carrying Authorization: Bearer ${TOKEN}`);
+      },
+    });
+    const error = await capture(() => queryDeployed(io, HOME, ["SELECT 1"], "query"));
+
+    expect(reported(error)).not.toContain(TOKEN);
+  });
+
+  it("never carries the token an error envelope echoes", async () => {
+    const io = remoteIo();
+    replyTo(io, "/query", cfRefusal(7000, `no route for token ${TOKEN}`));
+    const error = await capture(() => queryDeployed(io, HOME, ["SELECT 1"], "query"));
+
+    expect(reported(error)).not.toContain(TOKEN);
+  });
+});

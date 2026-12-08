@@ -58,6 +58,9 @@ What that expression settles:
   whatever order you wrote the fields in. `finalize` is for late registrations that still go before the catch-all, such as a route only a
   development build registers.
 - **`Bindings` types `c.env` everywhere downstream**, in middleware, loaders, views and handlers alike.
+- **The chain refuses every mutation until it has a `csrf` policy.** This example takes no form posts; an app that does passes `csrf` (the
+  [`@y-core/forge/form`][form-readme] README has the policy), and one that verifies its posts another way passes `csrf: false`. Each refusal
+  is a `403` whose reason is `no-policy` ([`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f).
 - **`config` is resolved once per request** and reaches handlers as their `config` argument, and the context as `c.config`. Pass a store built with
   `createConfig` from [`@y-core/forge/config`][config-readme].
 
@@ -599,7 +602,8 @@ const actions = {
 
 **The deep result is held for 30 seconds per `env`.** Requests in that window, concurrent ones included, share one run of the checks, so a
 monitor polling every few seconds costs one run per window. Each check is handed the context of the request that started the run, so a check
-reads bindings, never the request. A failing result is held as long as a passing one.
+reads bindings, never the request. A failing result is held as long as a passing one. If that request ends before the run settles, workerd
+will never settle the run for anyone else, so the next request drops it and runs the checks itself.
 
 **Cloudflare Access keeps the secret out of an outside monitor.** Put the deep route behind an Access application and give the
 monitor a service token: it sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`, and Access refuses anyone else before the Worker
@@ -660,15 +664,15 @@ twice throws. Why a slice exports data rather than calling into the app is [`ROU
 
 ## Validating bindings before anything reads them
 
-Both forms check a Worker's bindings against a valibot schema and **throw** on failure ([`FORGE_ERRORS.md`][fe-5e] §5e). Choose by where you are
-standing:
+Both forms check a Worker's bindings against a valibot schema and **throw** on failure ([`FORGE_ERRORS.md`][fe-5e] §5e). Both are exported by
+`@y-core/forge/context` ([`src/context/README.md`][context-readme]), not by this barrel. Choose by where you are standing:
 
 - `validateBindings(schema)` — middleware. Validates `c.env` on the first request and again whenever the env reference changes. Pass it as
   `applyMiddlewareChain`'s `bindings` field, or register it with `app.use("*", …)`.
 - `validateEnv(env, schema)` — one-shot, returning the typed env. Use it where you already hold the raw env, outside a request.
 
 ```ts
-import { validateEnv } from "@y-core/forge/app";
+import { validateEnv } from "@y-core/forge/context";
 
 const env = validateEnv(rawEnv, EnvSchema); // or throws `Invalid environment: <field>: <reason>; …`
 ```
@@ -696,7 +700,9 @@ export default createApp<Bindings>({
 `createErrorPage` works as `definePage`'s `onError` too, and keeps the default boundary's guarantees. Everything interpolated is escaped. The
 thrown message appears **only** in an armed Worker ([armed builds][cf-dev]), so you see what broke locally and a deployed
 Worker never says. It takes no
-option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page.
+option for this. A `stylesheetHref` resolver that throws yields the page without the link rather than no page. The page carries its own CSP,
+`default-src 'none'; style-src 'self'`, wherever your chain's security headers do not replace it, so a stylesheet on another origin does not
+load on a throw outside the chain.
 
 A `Reference: <id>` line appears when `createRequestIdMiddleware` ran, matching the `x-request-id` header for a user to quote. Neither page mints an
 id, so without that middleware the line is absent.
@@ -771,6 +777,7 @@ hooks guarantee. A `use()` after the first request throws rather than being sile
 [cf-readme]: ../tooling/cf/README.md
 [config-readme]: ../config/README.md
 [config-secrets]: ../config/README.md#reading-a-secret-in-a-config-store
+[context-readme]: ../context/README.md
 [fe]: ../../docs/FORGE_ERRORS.md
 [fe-3e]: ../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [fe-5b]: ../../docs/FORGE_ERRORS.md#5b-unexpected-errors--the-router-error-boundary

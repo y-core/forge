@@ -16,14 +16,12 @@ export const AUTH_NAV_FILTERS = { anonymous: "anonymous", signedIn: "signedIn", 
 export const AUTH_NAV_SIGNOUT_SLOT = "signout";
 
 // An administrator holds both tokens: the ordinary signed-in destinations are theirs too.
-/** The tokens this request's viewer holds. */
 function navFilters(context: AuthNavContext): string[] {
   const identity = authCtx.getOptional(context);
   if (identity === undefined) return [AUTH_NAV_FILTERS.anonymous];
   return identity.isAdmin ? [AUTH_NAV_FILTERS.signedIn, AUTH_NAV_FILTERS.admin] : [AUTH_NAV_FILTERS.signedIn];
 }
 
-/** The sign-out link for a page no CSRF policy covers: a GET to the confirm page, which mints the token the POST needs. */
 function signoutLink(href: string, inMenu: boolean, props: AuthNavOptions["signout"]): JSXNode {
   return (
     <Button

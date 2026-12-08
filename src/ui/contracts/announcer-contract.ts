@@ -32,3 +32,6 @@ export const ANNOUNCE_TOAST_CHANNEL = "toast";
 
 /** The channel a Turnstile challenge's failure is announced on. @public */
 export const ANNOUNCE_TURNSTILE_CHANNEL = "turnstile";
+
+/** The `data-slot` of a field error and of a spinner, which the announcer reads aloud when a swap brings one in. @internal */
+export const ANNOUNCED_SLOTS: Readonly<Record<"fieldError" | "spinner", string>> = { fieldError: "field-error", spinner: "spinner" };

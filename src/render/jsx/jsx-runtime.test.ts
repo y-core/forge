@@ -28,7 +28,7 @@ describe("jsx", () => {
 });
 
 describe("jsxs", () => {
-  it("is the same function as jsx — the multi-child form needs no separate behaviour", () => {
+  it("is the same function as jsx — the multi-child form needs no separate behavior", () => {
     expect(jsxs).toBe(jsx);
   });
 

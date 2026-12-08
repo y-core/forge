@@ -1,22 +1,23 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { TURNSTILE_STAND_IN_PREFIX } from "../../tests/fixtures/turnstile-stand-in";
 import { harnessTest } from "../../tests/workerd/harness.fixture";
 import type { ServedWorker } from "../testing/harness";
 import { deriveTotpCodes } from "../testing/totp";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
 import { TURNSTILE_SCRIPT_SRC } from "../ui/contracts/turnstile-contract";
 import { addVirtualAuthenticator } from "./client/authenticator.fixture";
-import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_TURNSTILE_TOKEN } from "./journey.fixture";
-
-/** Sign-up straight onto the mandatory app's enrolment, TOTP step-up, recovery codes, replacing the app in place, the app's removal refused, an optional passkey added, a passkey step-up on sign-in, and that passkey removed, against the real mount under workerd. */
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
+import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
+import type { JourneyNotice, JourneySeed } from "./journey.fixture";
+import { AUTH_FACTOR_LOCKED_NOTICE } from "./web/resolve";
 
 const CONFIG = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import.meta.url).pathname;
 
 // The emailed code's success redirects to the same `/auth/verify` over htmx, so the step-up is waited on by its prompt, not its URL.
 const TOTP_PROMPT = "Enter the current code from your authenticator app.";
 
-/** Stands in for Cloudflare's `api.js`: each `execute` solves at once, issuing the token the fixture's siteverify answers for that widget's action. */
 const STAND_IN_TURNSTILE = `
   (() => {
     const widgets = new Map();
@@ -33,7 +34,7 @@ const STAND_IN_TURNSTILE = `
       execute(target) {
         const widget = find(target);
         if (widget === undefined) return;
-        const token = ${JSON.stringify(JOURNEY_TURNSTILE_TOKEN)} + widget.params.action + "@" + location.hostname;
+        const token = ${JSON.stringify(TURNSTILE_STAND_IN_PREFIX)} + widget.params.action + "@" + location.hostname;
         let input = widget.el.querySelector("input[name='" + field(widget) + "']");
         if (input === null) {
           input = document.createElement("input");
@@ -57,10 +58,10 @@ const STAND_IN_TURNSTILE = `
 `;
 
 // `localhost` rather than the loopback address the harness binds: WebAuthn refuses an IP address as an RP ID.
-const test = harnessTest({ config: CONFIG, siteHost: "localhost" }).extend<object, { schema: undefined }>({
+const test = harnessTest({ config: CONFIG, siteHost: "localhost", protocol: "https" }).extend<object, { schema: undefined }>({
   schema: [
     async ({ served }, use) => {
-      const reset = await fetch(`${served.origin}${JOURNEY_RESET}`, { method: "POST" });
+      const reset = await served.harness.fetch(JOURNEY_RESET, { method: "POST" });
       if (!reset.ok) throw new Error(`journey: schema reset answered ${reset.status}`);
       await use(undefined);
     },
@@ -84,21 +85,68 @@ const test = harnessTest({ config: CONFIG, siteHost: "localhost" }).extend<objec
   },
 });
 
-/** The `nth` one-time code the fixture's notifier printed for `email`, polled until it appears. */
-async function emailedCode(served: ServedWorker, email: string, nth: number): Promise<string> {
+test.use({ ignoreHTTPSErrors: true });
+
+function notices(served: ServedWorker, email: string): JourneyNotice[] {
+  return served.harness
+    .getLogs()
+    .map((log) => log.message)
+    .filter((line) => line.startsWith(JOURNEY_NOTICE))
+    .map((line) => JSON.parse(line.slice(JOURNEY_NOTICE.length)) as JourneyNotice)
+    .filter((notice) => notice.to === email);
+}
+
+async function awaitNotice<T>(served: ServedWorker, email: string, pick: (sent: JourneyNotice[]) => T | undefined, what: string): Promise<T> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const codes = served.harness
-      .getLogs()
-      .map((log) => log.message)
-      .filter((line) => line.startsWith(JOURNEY_NOTICE))
-      .map((line) => JSON.parse(line.slice(JOURNEY_NOTICE.length)) as { kind: string; to: string; code?: string })
-      .filter((notice) => notice.kind === "otp" && notice.to === email)
-      .flatMap((notice) => (notice.code === undefined ? [] : [notice.code]));
-    const code = codes[nth - 1];
-    if (code !== undefined) return code;
+    const found = pick(notices(served, email));
+    if (found !== undefined) return found;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new Error(`no code #${nth} was printed for ${email}`);
+  throw new Error(`no ${what} was printed for ${email}`);
+}
+
+async function emailedCode(served: ServedWorker, email: string, nth: number): Promise<string> {
+  return awaitNotice(
+    served,
+    email,
+    (sent) => sent.filter((notice) => notice.kind === "otp").flatMap((notice) => (notice.code === undefined ? [] : [notice.code]))[nth - 1],
+    `code #${nth}`,
+  );
+}
+
+function securityNotices(served: ServedWorker, email: string, type: string): Record<string, unknown>[] {
+  return notices(served, email).flatMap(({ kind, notice }) =>
+    kind !== "security-event" || notice?.type !== type
+      ? []
+      : [{ type: notice.type, factorKind: notice.factorKind, ...(notice.type === "factor-guesses" ? { guesses: notice.guesses } : {}) }],
+  );
+}
+
+async function seed(served: ServedWorker, body: JourneySeed): Promise<void> {
+  const answer = await served.harness.fetch(JOURNEY_SEED, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (answer.status !== 204) throw new Error(`journey: seed answered ${answer.status} ${await answer.text()}`);
+}
+
+function wrongCode(code: string): string {
+  return code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10));
+}
+
+async function totpAfter(uri: string, usedAt: number): Promise<{ code: string; at: number }> {
+  const at = Math.max((Math.floor(usedAt / 30_000) + 1) * 30_000, Date.now());
+  const early = at - 30_000 - Date.now();
+  if (early > 0) await new Promise((resolve) => setTimeout(resolve, early));
+  return { code: (await deriveTotpCodes(uri, at)).current, at };
+}
+
+async function submitSignUp(page: Page, email: string): Promise<void> {
+  await page.goto("/auth/signup");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Sign up" }).click();
+  await expect(page).toHaveURL(/\/auth\/verify$/);
 }
 
 async function confirmCode(page: Page, label: string, code: string): Promise<void> {
@@ -106,7 +154,55 @@ async function confirmCode(page: Page, label: string, code: string): Promise<voi
   await page.getByRole("button", { name: "Confirm" }).click();
 }
 
-/** Pastes `text` into the emailed-code field and confirms, asserting the verify post carries `digits`. */
+async function enrollNewAccount(
+  page: Page,
+  served: ServedWorker,
+  email: string,
+): Promise<{ totpUri: string; recoveryCodes: string[]; totpUsedAt: number }> {
+  await submitSignUp(page, email);
+  await confirmCode(page, "Verification code", await emailedCode(served, email, 1));
+  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
+  await page.getByRole("button", { name: "Set up authenticator app" }).click();
+  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
+  const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
+  const t0 = Date.now();
+  await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, t0)).current);
+  await expect(page).toHaveURL(/\/auth\/verify$/);
+  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current);
+  await expect(page).toHaveURL(/\/account\/recovery-codes$/);
+  await page.getByRole("button", { name: "Generate recovery codes" }).click();
+  const recoveryCodes = ((await page.locator("[data-ref='recovery-codes']").textContent()) ?? "")
+    .split("\n")
+    .map((code) => code.trim())
+    .filter((code) => code !== "");
+  await page.getByLabel("Recovery code").fill(recoveryCodes[0] ?? "");
+  await page.getByRole("button", { name: "Confirm the new codes" }).click();
+  await expect(page).toHaveURL(/\/account\/passkeys$/);
+  return { totpUri, recoveryCodes, totpUsedAt: t0 + 30_000 };
+}
+
+async function requestCode(page: Page, email: string): Promise<void> {
+  await page.goto("/auth/signin");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/auth\/verify$/);
+}
+
+async function signIn(page: Page, served: ServedWorker, email: string, nth: number): Promise<void> {
+  await requestCode(page, email);
+  await confirmCode(page, "Verification code", await emailedCode(served, email, nth));
+}
+
+async function guessCode(page: Page, code: string): Promise<void> {
+  const field = page.getByLabel("Verification code");
+  await field.fill(code);
+  await Promise.all([
+    page.waitForResponse((answer) => answer.request().method() === "POST" && new URL(answer.url()).pathname === "/auth/verify"),
+    page.getByRole("button", { name: "Confirm" }).click(),
+  ]);
+  await expect(field).toHaveValue("");
+}
+
 async function pasteCode(page: Page, text: string, digits: string): Promise<void> {
   const field = page.getByLabel("Verification code");
   await field.focus();
@@ -131,18 +227,15 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   const signout = page.locator("[data-ref='signout']");
   const removeTotp = page.getByRole("button", { name: "Remove authenticator app" });
 
-  await page.goto("/auth/signup");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Sign up" }).click();
-  await expect(page).toHaveURL(/\/auth\/verify$/);
+  await submitSignUp(page, email);
   const signupCode = await emailedCode(served, email, 1);
   await pasteCode(page, `${signupCode.slice(0, 3)} ${signupCode.slice(3)}`, signupCode);
 
-  await expect(page).toHaveURL(/\/auth\/enrol\/totp$/);
+  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
-  await expect(page).toHaveURL(/\/auth\/enrol\/totp$/);
+  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
 
-  // Enrolment spends the current step, so the step-up takes the next one: inside the server's one-step drift and above the recorded counter.
+  // Enrollment spends the current step, so the step-up takes the next one: inside the server's one-step drift and above the recorded counter.
   const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
   await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, Date.now())).current);
   await expect(page).toHaveURL(/\/auth\/verify$/);
@@ -157,7 +250,7 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await page.getByRole("button", { name: "Confirm the new codes" }).click();
   await expect(page).toHaveURL(/\/account\/passkeys$/);
 
-  // Still inside the enrolment's fresh step-up, so the replacement page opens without another one. The replacement spends the current step, so
+  // Still inside the enrollment's fresh step-up, so the replacement page opens without another one. The replacement spends the current step, so
   // the sign-in takes the next one.
   await page.goto("/account/totp");
   await page.getByRole("link", { name: "Replace authenticator app" }).click();
@@ -188,7 +281,7 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(removeTotp).toHaveAccessibleDescription("Your account requires an authenticator app, so it can't be removed. Replace it instead.");
 
   await page.goto("/account/passkeys");
-  await page.locator("[data-ref='passkey-enrol']").click();
+  await page.locator("[data-ref='passkey-enroll']").click();
   await expect(page).toHaveURL(/\/account\/passkeys\/new$/);
   await page.getByLabel("Name this passkey").fill("virtual");
   await page.getByRole("button", { name: "Create a passkey" }).click();
@@ -230,3 +323,120 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(removePasskey).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test(
+  "holds the __Host- session from sign-up through the emailed code to the authenticator app's enrollment",
+  { tag: "@cross-engine" },
+  async ({ page, served }) => {
+    const email = `session-${Date.now()}@example.com`;
+    await submitSignUp(page, email);
+    await confirmCode(page, "Verification code", await emailedCode(served, email, 1));
+    await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
+    expect((await page.context().cookies()).find((cookie) => cookie.name === "__Host-session")).toMatchObject({ secure: true, path: "/" });
+  },
+);
+
+test(
+  "locks the authenticator app at its ceiling, says so and mails it, and a recovery-code step-up clears the lock",
+  { tag: "@cross-engine" },
+  async ({ page, served }) => {
+    test.slow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const email = `totp-lock-${Date.now()}@example.com`;
+    const signout = page.locator("[data-ref='signout']");
+    const locked = page.getByText(AUTH_FACTOR_LOCKED_NOTICE);
+    const { totpUri, recoveryCodes, totpUsedAt } = await enrollNewAccount(page, served, email);
+
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await signIn(page, served, email, 2);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await seed(served, { email, totpFailedTotal: AUTH_FACTOR_GUESS_CEILING - AUTH_TOTP_MAX_ATTEMPTS + 1 });
+
+    const wrong = wrongCode((await deriveTotpCodes(totpUri, Date.now())).current);
+    for (let guess = 1; guess < AUTH_TOTP_MAX_ATTEMPTS; guess += 1) {
+      await guessCode(page, wrong);
+      await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
+    }
+    await guessCode(page, wrong);
+    await expect(locked).toBeVisible();
+    await guessCode(page, (await totpAfter(totpUri, totpUsedAt)).code);
+    await expect(locked).toBeVisible();
+
+    await page.getByRole("link", { name: "Use a recovery code instead" }).click();
+    await expect(page).toHaveURL(/\/auth\/verify\?factor=recovery-code$/);
+    await confirmCode(page, "Recovery code", recoveryCodes[1] ?? "");
+    await expect(page).toHaveURL(/\/account\/factors\?recovered=1$/);
+    await expect(page.getByText("You signed in with a recovery code")).toBeVisible();
+
+    const mailed = (type: string): Promise<Record<string, unknown>[]> =>
+      awaitNotice(served, email, () => (securityNotices(served, email, type).length > 0 ? securityNotices(served, email, type) : undefined), type);
+    expect(await mailed("factor-locked")).toEqual([{ type: "factor-locked", factorKind: "totp-app" }]);
+    expect(await mailed("recovery-code-used")).toEqual([{ type: "recovery-code-used", factorKind: "recovery-code" }]);
+    expect(await mailed("factor-guesses")).toEqual([{ type: "factor-guesses", factorKind: "totp-app", guesses: AUTH_FACTOR_GUESS_CEILING }]);
+
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await signIn(page, served, email, 3);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await expect(locked).toHaveCount(0);
+    await confirmCode(page, "Verification code", (await totpAfter(totpUri, totpUsedAt)).code);
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await expect(signout).toHaveCount(1);
+    expect(errors).toEqual([]);
+  },
+);
+
+test(
+  "locks emailed codes at their ceiling, mails the unlock link, and the link lets the owner sign in again",
+  { tag: "@cross-engine" },
+  async ({ page, served }) => {
+    test.slow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const email = `otp-lock-${Date.now()}@example.com`;
+    const signout = page.locator("[data-ref='signout']");
+    const refused = page.getByText("That did not match. Ask for a new code and try again.");
+    const unlockLinks = (): string[] =>
+      notices(served, email).flatMap((notice) => (notice.kind === "otp-unlock" && notice.url !== undefined ? [notice.url] : []));
+    const { totpUri, totpUsedAt } = await enrollNewAccount(page, served, email);
+
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await requestCode(page, email);
+    const sent = await emailedCode(served, email, 2);
+    await seed(served, { email, otpFailedTotal: AUTH_OTP_GUESS_CEILING - AUTH_OTP_MAX_ATTEMPTS + 1, otpCooldownLapsed: true });
+
+    for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS; guess += 1) {
+      await guessCode(page, wrongCode(sent));
+      await expect(refused).toBeVisible();
+    }
+    const url = await awaitNotice(served, email, () => unlockLinks()[0], "unlock link");
+    expect(new URL(url).pathname).toMatch(/^\/auth\/unlock\/[^/]+$/);
+    await guessCode(page, sent);
+    await expect(refused).toBeVisible();
+    expect(unlockLinks()).toEqual([url]);
+
+    await page.goto(new URL(url).pathname);
+    await page.getByRole("button", { name: "Unlock sign-in codes" }).click();
+    await expect(page).toHaveURL(/\/auth\/signin\?unlocked=1$/);
+    await expect(page.getByText("Sign-in codes unlocked")).toBeVisible();
+    expect(
+      await awaitNotice(
+        served,
+        email,
+        () => (securityNotices(served, email, "locks-cleared").length > 0 ? securityNotices(served, email, "locks-cleared") : undefined),
+        "locks-cleared",
+      ),
+    ).toEqual([{ type: "locks-cleared", factorKind: "email-otp" }]);
+    expect(securityNotices(served, email, "otp-locked")).toEqual([]);
+
+    await signIn(page, served, email, 3);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await confirmCode(page, "Verification code", (await totpAfter(totpUri, totpUsedAt)).code);
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await expect(signout).toHaveCount(1);
+    expect(errors).toEqual([]);
+  },
+);

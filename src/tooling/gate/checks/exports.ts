@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { checkResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findPublicSymbols, parseBarrelExportNames, parseBarrelExports } from "./barrel-parse";
-import { maskSourceComments, collectFiles, listDirectories, listFiles } from "./source-scan";
+import { maskSourceComments, collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
 import type { ExportsCheckConfig, ExportsMap } from "./types";
 
 interface PatternEntry {
@@ -15,12 +15,10 @@ interface PatternEntry {
   targetSuffix: string;
 }
 
-/** The import target of one `exports` entry, in either the string or conditional form. */
 function targetOf(entry: ExportsMap[string]): string | undefined {
   return typeof entry === "string" ? entry : (entry.import ?? entry.types);
 }
 
-/** Strip a leading `./` so map targets and repo-relative paths compare directly. */
 function bare(path: string): string {
   return path.startsWith("./") ? path.slice(2) : path;
 }
@@ -68,20 +66,17 @@ export function isPublished(relPath: string, files: readonly string[]): boolean 
   return false;
 }
 
-/** The consumer specifier a pattern member is reachable under — the `*` substituted into the key. */
 function specifierForMember(entry: PatternEntry, relPath: string, packageName: string): string {
   const prefix = bare(entry.targetPrefix);
   const star = relPath.slice(prefix.length, relPath.length - entry.targetSuffix.length);
   return `${packageName}${entry.keyPrefix.slice(1)}${star}${entry.keySuffix}`;
 }
 
-/** Whether a pattern's target covers `relPath`. */
 function covers(entry: PatternEntry, relPath: string): boolean {
   const prefix = bare(entry.targetPrefix);
   return relPath.startsWith(prefix) && relPath.endsWith(entry.targetSuffix) && relPath.length >= prefix.length + entry.targetSuffix.length;
 }
 
-/** Every file on disk a pattern's target matches, repo-relative and sorted. */
 function expandPattern(root: string, entry: PatternEntry): string[] {
   const prefix = bare(entry.targetPrefix);
   const staticDir = prefix.slice(0, prefix.lastIndexOf("/") + 1);
@@ -91,19 +86,17 @@ function expandPattern(root: string, entry: PatternEntry): string[] {
   return collectFiles(root, staticDir, () => true).filter((file) => covers(entry, file));
 }
 
-/** Source files a barrel owns, stopping at any nested directory that is itself a registered barrel. */
 function collectOwnedSourceFiles(ownerDir: string, barrelDirs: Set<string>, barrelFile: string, ownTargets: Set<string>): string[] {
   const nested = listDirectories(ownerDir)
     .map((name) => resolve(ownerDir, name))
     .filter((dir) => !barrelDirs.has(dir))
     .flatMap((dir) => collectOwnedSourceFiles(dir, barrelDirs, barrelFile, ownTargets));
-  const own = listFiles(ownerDir, (name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name))
+  const own = listFiles(ownerDir, (name) => /\.tsx?$/.test(name) && !isTestSource(name))
     .map((name) => resolve(ownerDir, name))
     .filter((full) => full !== barrelFile && !ownTargets.has(full));
   return [...own, ...nested];
 }
 
-/** Every `mod.ts` under `dir`, repo-relative. */
 function collectModFiles(root: string, dir: string): string[] {
   return collectFiles(root, dir, (name) => name === "mod.ts");
 }

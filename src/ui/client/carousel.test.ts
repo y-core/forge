@@ -12,9 +12,7 @@ class FakeElement {
   private readonly attrs = new Map<string, string>();
 
   readonly ownerDocument: FakeDocument;
-  /** The strip `closest()` resolves to, or `null` for an element outside one. */
   readonly strip: FakeElement | null;
-  /** Document position, which the shared resolver sorts entries by. */
   readonly order: number;
 
   constructor(ownerDocument: FakeDocument, strip: FakeElement | null = null, order = 0) {
@@ -47,7 +45,6 @@ class FakeElement {
     return this.ownerDocument;
   }
 
-  /** Only the strip lookup is under test, so the selector is not matched — the fixture wires it. */
   closest(): FakeElement | null {
     return this.strip;
   }
@@ -104,7 +101,6 @@ interface Fixture {
   classes: () => (string | null)[];
 }
 
-/** A dots nav over `count` slides, with the dot at `current` rendered selected as the server would. */
 function fixture(count: number, current = 0, options: { slides?: number; inStrip?: boolean } = {}): Fixture {
   const doc = new FakeDocument();
   const strip = new FakeElement(doc);

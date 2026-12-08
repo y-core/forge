@@ -52,6 +52,13 @@ function strayFinding(root: string, stray: StraySecretFile): Finding {
 
 function exposureFinding(root: string, problem: LocalSecretsProblem): Finding {
   const file = relative(root, problem.path).split(sep).join(posix.sep);
+  if (problem.kind === "git-failed") {
+    return createFailure(`git could not list \`${file}\`, so whether it commits the secret values there is unknown`, {
+      file,
+      rule: "forge-local-secrets-gitignored",
+      detail: [problem.reason, "repair the repository, then run the gate again"],
+    });
+  }
   if (problem.kind === "tracked") {
     return createFailure(`\`${file}\` is tracked by git, so the secret values in it are committed`, {
       file,

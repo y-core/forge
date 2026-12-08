@@ -29,7 +29,6 @@ export const MENU_ITEM_CLASS =
   "data-checked:before:rotate-45 rtl:data-checked:before:-scale-x-100 data-checked:before:border-e-2 data-checked:before:border-b-2 " +
   "state-disabled";
 
-/** The `aria-checked` and delegated-action attributes a checkable row carries; empty for a plain row. */
 // `data-checked` beside `aria-checked` and never without it (`STATE_ATTRIBUTES.md` §1b): a row
 // emitting only the ARIA half styles nothing the CSS hooks paint from.
 function checkableAttrs(
@@ -55,3 +54,6 @@ export function createMenuItemAttrs(options: MenuItemAttrsOptions = {}): MenuIte
     ...(disabled ? { "aria-disabled": "true" } : closes ? { command: "hide-popover", commandfor: closes } : {}),
   };
 }
+
+/** The `data-slot` of a menu popup and of the row that opens a nested one, which the controller walks between. @internal */
+export const MENU_SLOTS: Readonly<Record<"popup" | "submenuTrigger", string>> = { popup: "menu-popup", submenuTrigger: "menu-submenu-trigger" };

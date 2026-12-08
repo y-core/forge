@@ -44,7 +44,7 @@ describe("cn conflict resolution", () => {
     {
       input: ["h-full", "not-a-tailwind-class"],
       expected: "h-full not-a-tailwind-class",
-      why: "an unrecognised utility is kept and consumes nothing",
+      why: "an unrecognized utility is kept and consumes nothing",
     },
     { input: ["h-5", "h-[3px]"], expected: "h-[3px]", why: "an arbitrary value still occupies the group" },
     { input: ["bg-primary", "bg-primary/90"], expected: "bg-primary/90", why: "the value slash is not part of the group" },
@@ -379,7 +379,7 @@ describe("cn utilities that compile to different properties", () => {
   }
 });
 
-describe("cn memoisation", () => {
+describe("cn memoization", () => {
   it("returns the same string for a repeated call as for a fresh one", () => {
     expect(cn("flex", "items-center", "gap-2")).toBe("flex items-center gap-2");
     expect(cn("flex", "items-center", "gap-2")).toBe("flex items-center gap-2");

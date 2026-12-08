@@ -25,7 +25,6 @@ export interface ChangelogCheckConfig {
 
 // The manifest is what makes "a released section is not edited by hand" checkable offline: the
 // release command records each section's digest as it promotes, so a later edit no longer matches.
-/** Reports every released section whose prose no longer matches the digest the release recorded. */
 function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<string, string>> | undefined, file: string): Finding[] {
   if (sections === undefined) return [];
   const findings: Finding[] = [];
@@ -56,7 +55,6 @@ function sectionFindings(parsed: ChangelogDocument, sections: Readonly<Record<st
   return findings;
 }
 
-/** Reports every released version at or above the oldest heading that the changelog no longer carries a section for. */
 function releaseGapFindings(parsed: ChangelogDocument, releasedVersions: readonly string[] | undefined, file: string): Finding[] {
   if (releasedVersions === undefined) return [];
   const headings = parsed.versions.map((heading) => parseSemVer(heading.version)).filter((version) => version !== null);
@@ -156,14 +154,12 @@ export function validateChangelog(
 
 // Absent rather than empty when the file is missing: a project that has not adopted the manifest
 // gets the checks it had, where an empty record would report every released section as unrecorded.
-/** The recorded section digests, or `undefined` where this project keeps no manifest. */
 function readSections(config: ChangelogCheckConfig): Record<string, string> | undefined {
   const path = resolve(config.root, config.sectionsFile ?? "config/changelog-sections.json");
   if (!existsSync(path)) return undefined;
   return JSON.parse(readFileSync(path, "utf-8")) as Record<string, string>;
 }
 
-/** The versions `prefix`-named git tags release, or `undefined` where `root` has no readable tags. */
 function readReleasedVersions(root: string, prefix: string): string[] | undefined {
   const listed = captureStreams("git", ["tag", "--list", `${prefix}*`], { cwd: root });
   if (listed.code !== 0) return undefined;

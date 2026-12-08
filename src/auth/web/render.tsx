@@ -17,7 +17,7 @@ import { AdminUsersView } from "./views/admin-users";
 import { EmailChangeView } from "./views/email-change";
 import { AuthFactorsView } from "./views/factors";
 import { PasskeyEditView } from "./views/passkey-edit";
-import { PasskeyEnrolView } from "./views/passkey-enrol";
+import { PasskeyEnrollView } from "./views/passkey-enroll";
 import { PasskeyListView } from "./views/passkey-list";
 import { RecoveryCodesView } from "./views/recovery-codes";
 import { SessionListView } from "./views/session-list";
@@ -25,7 +25,8 @@ import { SigninView } from "./views/signin";
 import { SignoutConfirmView } from "./views/signout";
 import { SignupView } from "./views/signup";
 import { AuthSiteData } from "./views/site-data";
-import { TotpEnrolView } from "./views/totp-enrol";
+import { TotpEnrollView } from "./views/totp-enroll";
+import { UnlockView } from "./views/unlock";
 import { VerifyView } from "./views/verify";
 
 // Keyed by name rather than passed alongside one, so a page cannot be rendered by another page's
@@ -35,15 +36,16 @@ export const AUTH_VIEWS: { readonly [Name in AuthViewName]: FC<AuthViewProps[Nam
   signin: SigninView,
   signup: SignupView,
   signoutConfirm: SignoutConfirmView,
+  unlock: UnlockView,
   verify: VerifyView,
-  enrolPasskey: PasskeyEnrolView,
-  enrolTotp: TotpEnrolView,
+  enrollPasskey: PasskeyEnrollView,
+  enrollTotp: TotpEnrollView,
   accountPasskeys: PasskeyListView,
-  accountPasskeyEnrol: PasskeyEnrolView,
+  accountPasskeyEnroll: PasskeyEnrollView,
   accountPasskey: PasskeyListView,
   accountPasskeyEdit: PasskeyEditView,
-  accountTotp: TotpEnrolView,
-  accountTotpReplace: TotpEnrolView,
+  accountTotp: TotpEnrollView,
+  accountTotpReplace: TotpEnrollView,
   accountEmailChange: EmailChangeView,
   accountFactors: AuthFactorsView,
   accountRecoveryCodes: RecoveryCodesView,
@@ -55,16 +57,16 @@ export const AUTH_VIEWS: { readonly [Name in AuthViewName]: FC<AuthViewProps[Nam
   adminElevate: AdminElevateView,
 };
 
-/** The document title forge's default shell gives each page. */
 const AUTH_PAGE_TITLES: Readonly<Record<AuthViewName, string>> = {
   signin: "Sign in",
   signup: "Create an account",
   signoutConfirm: "Sign out",
+  unlock: "Unlock sign-in codes",
   verify: "Verify",
-  enrolPasskey: "Add a passkey",
-  enrolTotp: "Add an authenticator app",
+  enrollPasskey: "Add a passkey",
+  enrollTotp: "Add an authenticator app",
   accountPasskeys: "Passkeys",
-  accountPasskeyEnrol: "Add a passkey",
+  accountPasskeyEnroll: "Add a passkey",
   accountPasskey: "Passkeys",
   accountPasskeyEdit: "Rename passkey",
   accountTotp: "Authenticator app",
@@ -82,7 +84,6 @@ const AUTH_PAGE_TITLES: Readonly<Record<AuthViewName, string>> = {
 
 // No auth page may sit in a shared cache or come back off the back button after a sign-out; merged
 // rather than forced, so a caller stating its own caching keeps it.
-/** The page's headers with `Cache-Control: no-store` supplied where the caller named none. */
 function withNoStore(headers: Record<string, string> | undefined): Record<string, string> {
   if (headers === undefined) return { "cache-control": "no-store" };
   const named = Object.keys(headers).some((key) => key.toLowerCase() === "cache-control");

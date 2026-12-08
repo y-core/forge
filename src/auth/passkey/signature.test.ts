@@ -41,8 +41,6 @@ describe("verifyPasskeySignature", () => {
     }
   });
 
-  // The bytes are the attacker's, so a DER structure that will not parse has to answer `false`
-  // rather than throw past a caller that treats a throw as an outage.
   it("refuses signature bytes that are not parseable at all, without throwing", async () => {
     for (const pair of KEYS) {
       const accepted = await verifyPasskeySignature(decoded(pair), new Uint8Array([0xff, 0xff, 0xff]), DATA);

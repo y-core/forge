@@ -20,6 +20,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`RecoveryCodeFactorOptions` requires `challenges`, and confirming a new set no longer spends the live codes' budget.** The guesses a
+  confirmation spends are counted in that `ChallengeStore`, under the factor's `maxAttempts`. The confirmation at the limit drops the new set,
+  and the codes already held keep working throughout. A set left unconfirmed for an hour, or generated before this release, is generated
+  again. Shipped at `v0.8.4` without the field (`git show v0.8.4:src/auth/factors/types.ts`, line 246), so a hand-built
+  `createRecoveryCodeFactor` no longer type-checks until it passes one; `createAuthRequestServices` passes its own
+  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c).
+- **`createPasskeyRequestOptions` requires `subject.userId`, and `verifyPasskeyAuthentication` refuses a challenge that names no user.** The
+  discoverable branch is gone: no options are built with an empty `allowCredentials`, and an assertion against a challenge stored without a
+  `userId` answers `unrecognized`, whatever user handle it carries. Forge's own passkey factor always passed `userId`, so only a direct caller
+  that left it out to run a discoverable ceremony is affected; pass the signed-in user's id ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §3b: a
+  passkey never starts a sign-in).
 - **Auth requires Turnstile on every form that mails or checks a code.** `AuthWebOptions.turnstile` and `ApprovalOptions.turnstile` are
   required, and `createSigninActions`, `createSignupActions`, `createVerifyActions`, `createEmailChangeActions` and `defineApproval` throw
   without them. The email-change request is now guarded under the action `auth-email-change`, and its view's form submits over htmx
@@ -28,7 +39,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   configuration. `verifyTurnstile`, and so every guarded form, now throws on a Cloudflare Turnstile testing secret outside an armed build,
   before calling siteverify, where it used to verify it in full. A guarded form under a testing secret now answers `500`, where the always-fails
   secret answered the bot refusal's `422`; a test verifying under one, or asserting that `422`, switches to ordinary keys and a stubbed siteverify.
-  `forge cf secret set` refuses a testing secret for a deployed Worker other than `env.dev`'s.
 - **`applyMiddlewareChain` refuses a cross-origin WebSocket upgrade by default**, on every route, not only inside a guard group with `origin`.
   An upgrade with a cross-site or same-site `Sec-Fetch-Site`, or a missing `Origin` or one other than the request's own, answers `403`
   (`security.origin.refused`). An app accepting upgrades from another origin passes them in the new chain option
@@ -37,15 +47,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   anywhere else before any request or spawn: a laptop, an agent workspace or another CI, GitHub Actions included. `--check` still runs anywhere and
   uploads nothing. No forge message names a deploy command as a fix: a refusal that needs a deploy names a push to the connected branch, a
   retried build, or a traffic split set in the dashboard. Migration step 12.
-- **Secrets are declared with `defineSecrets` and read with `secret()`; a key root is two fixed slots and a selector.** `APP_KEY` (CSRF,
-  flash, sessions, signed URLs, seals) and `AUTH_KEY` (auth tokens, `totpWrap`) are each `{ROOT}_A` and `{ROOT}_B` secrets plus a plain
-  `{ROOT}_ACTIVE: "A" | "B"` var; `secret("APP_KEY")` returns `[active, inactive]` for `importKeyRing` / `importAuthKeyRing`. It refuses a
-  missing slot, a bad selector, equal slots, and a slot that is not one hex key of at least 64 characters carrying at least eight distinct byte
-  values. A root lists its rotation `guards`: `ttl`, `at-rest` with an optional `swept` map and `pseudonym` with an optional `reindexed` map,
-  each map keyed by a deployed Worker's script name with the ISO-8601 instant, with a zone, at which the app finished its sweep or re-index
-  there. A comma-joined `*_KEY_RING` is no longer read. **Removed:** `KeyRingSecretSchema`, `parseKeyRingSecrets` (`crypto/keyring`),
-  `CsrfConfigSchema` (`form`). `importKeyRing` and `importAuthKeyRing` take `readonly [string, ...string[]]` (`src/config/README.md` "Declaring
-  your secrets"). Migration steps 3, 5 and 11.
+- **A comma-joined `*_KEY_RING` is no longer read: a key root is two fixed slots and a selector, declared with `defineSecrets` and read with
+  `secret()`.** `APP_KEY` (CSRF, flash, sessions, signed URLs, seals) and `AUTH_KEY` (auth tokens, `totpWrap`) are each `{ROOT}_A` and
+  `{ROOT}_B` secrets plus a plain `{ROOT}_ACTIVE: "A" | "B"` var (Added). **Removed:** `KeyRingSecretSchema`, `parseKeyRingSecrets`
+  (`crypto/keyring`), `CsrfConfigSchema` (`form`) (`src/config/README.md` "Declaring your secrets"). Migration steps 3, 5 and 11.
 - **The gate holds `wrangler.jsonc` to the secrets declaration, refuses stray secret files and keeps secret fixtures and tooling out of Worker
   code.** `createCloudflareWorkerSteps` adds three app rows, dropped with `secrets: false`. `validate-secrets-config` fails an environment whose
   `secrets.required` differs from the declaration, a selector other than `"A"`/`"B"`, a declared name in `vars`, and, with no declaration
@@ -55,38 +60,33 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   a `secrets.fixtures` module or a module under `src/tooling/`, directly, through `#imports` or through a tsconfig `paths` or `baseUrl` alias; it
   also fails an import of `@y-core/forge/tooling` and a module that names `.forge/secrets`. `validate-env-schema` no
   longer checks for a `secrets` block, and `forge cf gen env` drops `--dev-vars` and its `.dev.vars` fallback (`BUILD_TOOLING.md` §2g, §4h).
-  `StraySecretFile` is now a union on `reason`, which gains `env-holds-slot`. The row also fails a self-import by the package's own name,
-  read from the root's `package.json` `name` and `exports`; `SecretsBoundaryCheckConfig` gains `packageName` and `exports` to override them. Rules `forge-csrf-config-via-store` and `forge-signed-url-own-secret` are retired, and `forge-local-secrets-gitignored` is added.
+  `validate-secrets-boundary` also fails a self-import by the package's own name, read from the root's `package.json` `name` and `exports`,
+  which `SecretsBoundaryCheckConfig`'s `packageName` and `exports` override. Rules `forge-csrf-config-via-store` and
+  `forge-signed-url-own-secret` are retired, and `forge-local-secrets-gitignored` is added.
 - **Local secret values live in `.forge/secrets/`, and `.dev.vars` is no longer a secret source.** `forge cf dev` writes both slots of each
   root to `.forge/secrets/generated.json` and reads provided values from `.forge/secrets/provided.json` (folder 0700, files 0600, refused when
   looser). It passes every value to `wrangler dev` in its environment with an empty `--env-file`, so a `.dev.vars` or `.env` supplies nothing.
   It refuses to start, printing the status report, while the served environment's wrangler config disagrees with the declaration or a local
   value is missing or invalid. Forge refuses every local secrets read and write while `.forge`, `.forge/secrets`, `generated.json` or
   `provided.json` is a symbolic link, and every write while git tracks a file under `.forge/secrets/` or does not ignore either value file
-  (`BUILD_TOOLING.md` §4i). New `forge cf secret status` lists each declared secret's local state and next step, never a value, with `--json`,
-  and exits 1 while a step remains; its states include `tracked` and `unignored`, and a provided secret may declare `host`, which it names in an
-  egress step. The `# forge:generate`, `# forge:push` and `# forge:ring` markers and `cf sync --local`, `--rotate` and `--yes` are removed, and
+  (`BUILD_TOOLING.md` §4i). The `# forge:generate`, `# forge:push` and `# forge:ring` markers and `cf sync --local`, `--rotate` and `--yes` are removed, and
   `cf sync` pushes no value read from a local file, `--commit` included. `serveWorker` serves its config copy from a temp directory and binds
   every secret from the app's `secrets.fixtures.ts`, with `secrets` over it and a new `secretsModule` option; a missing fixture throws, and
   neither `.dev.vars` nor the shell reaches the Worker. **Removed from `@y-core/forge/tooling/cf`:** `resolveRotation`, `DevVar`, `DevVarKind`,
   `devVarsPath`, `editDevVars`, `GENERATE_MARKER`, `PUSH_MARKER`, `parseDevVars`, `readDevVars`, `RING_MARKER`, `writeDevVars`,
   `createLocalVarsHandler`, `RotationPlan`, `RotationRefusal`, `describeRefusal`, `planRotation`, `rotateSecrets`,
   `createRotatableSecretsHandler`; `createVarsHandler` takes no argument, and the report actions `local-only`, `would-rotate` and `rotated` are
-  gone. **Added:** `loadFixtureEnv`, `loadSecretFixtures`, `assessLocalSecrets`, `renderSecretStatus`, `createSecretCommand` (`tooling/cf`) and
-  `assessSecretValues` (`config`). Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
+  gone. Rule `forge-harness-copy-ignored` is retired, and `.wrangler-harness-*.json` need no longer be gitignored
   (`BUILD_TOOLING.md` §4d, §4i). Rule `forge-cf-ring-push-create-only` is retired for `forge-cf-sync-pushes-no-local-secret`. Migration steps 3,
   4 and 6.
-- **`forge cf dev` takes only `--tests` and `--secrets`, and serves one of two built-in profiles.** `forge cf dev` serves `env.dev` on
-  `https://127.0.0.1:8787`, with live reload and wrangler's interactive prompt on and its state in `.wrangler/state`. `forge cf dev --tests`
-  replaces `--fixtures`: it serves `env.dev` on `https://127.0.0.1:8788` with both off, on `.wrangler/test-state` cleared at start, with the
-  committed `secrets.fixtures.ts` values, and reads and writes nothing under `.forge/secrets/`. Both serve https and set `SITE_ORIGIN` to the
-  served origin. Any other flag, and anything after `--`, is refused before wrangler starts, so no wrangler flag, `--env-file` or `--var` passes
-  through. An optional `.forge/settings.json` overrides either profile, in the sections `dev` and `tests`, by `env`, `port`, `ip`, `liveReload`,
-  `persistTo`, `with` (other Workers' configs, served unarmed) and `vars`. Forge refuses an unknown key, a value of the wrong type, and a var that
-  a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns, naming the key and never the value. A wrangler
-  config that declares environments but no `env.dev` is refused unless the settings name another. `readTestServer()` in
-  `@y-core/forge/tooling/playwright` returns the tests profile's `command`, `port` and `baseURL` from the same defaults and settings
-  (`src/tooling/cf/README.md` "Running the app locally"). Migration steps 6, 7 and 8.
+- **`forge cf dev` takes only `--tests` and `--secrets`, passes no flag through to wrangler, and serves one of two built-in profiles.**
+  `forge cf dev` serves `env.dev` on `https://127.0.0.1:8787`, with live reload and wrangler's interactive prompt on and its state in
+  `.wrangler/state`. `forge cf dev --tests` serves `env.dev` on `https://127.0.0.1:8788` with both off, on `.wrangler/test-state` cleared at
+  start, with the committed `secrets.fixtures.ts` values, and reads and writes nothing under `.forge/secrets/`. Both serve https and set
+  `SITE_ORIGIN` to the served origin. Any other flag, and anything after `--`, is refused before wrangler starts, so no wrangler flag,
+  `--env-file` or `--var` passes through; `.forge/settings.json` overrides a profile instead (Added). A wrangler config that declares
+  environments but no `env.dev` is refused unless the settings name another (`src/tooling/cf/README.md` "Running the app locally"). Migration
+  steps 6, 7 and 8.
 - **`forge cf deploy`, `forge cf upload` and `forge cf preview` take only their own flags, and pass wrangler no other argument.** All three
   take `--env`, `--check` and `--secrets`; `forge cf upload` adds `--config` and `--preview-alias`, and `forge cf preview` adds `--preview-name`,
   which reaches wrangler as `--name`. None has a short form. Any other flag, a positional and anything after `--` are refused before any request
@@ -122,7 +122,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   while the latest upload is undeployed (10215), which may be a preview, names a Workers Builds deploy of the production commit, and neither
   names promoting the latest upload. Under
   `IS_SANDBOX=1`, `--commit` writes no secret to any Worker, `--env dev` included, and reports each pending write as an error, so the run fails.
-  `--secrets` now resolves beside the wrangler config. The report gains the actions `missing`, `unverified`, `stale`, `would-delete` and
+  It reads the declaration from `--secrets`, resolved beside the wrangler config. The report gains the actions `missing`, `unverified`, `stale`, `would-delete` and
   `deleted`, and `createSecretsHandler` takes `SecretsHandlerOptions`, with an optional `prune`, in place of a config path. Rule
   `forge-cf-sync-secrets-create-only` is added (`BUILD_TOOLING.md` §4d, `AUTH_MOUNTING.md` §7). Migration steps 10 and 11.
 - **`forge cf sync zone --commit` owns only the two rules it marks, and writes every other rule back unchanged and in place.** Forge's rules
@@ -148,7 +148,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   specifier as the module it resolves to. A `tsconfig.json` in that chain that does not parse fails each row. Each of these
   rows declares no `watches`, so `verify --affected` runs it on every change, since no path list bounds the `extends` chain it reads. `@y-core/forge/tooling/gate` exports the type
   `TsconfigPaths`, and `validateSsrBoundary`, `buildGraph` and `diffEdgeModules` take an optional trailing `aliases`. Migration step 9.
-- **`requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp` refuse an identity only `resolveAuth` established.**
+- **`requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp` refuse an identity only `resolveAuth` established.**
   `resolveAuth` never judges an owed step-up, so `[resolveAuth, requireAdmin]` admitted a session that had proved its first factor and still owed
   its second. Each of these guards now throws unless `requireAuth` admitted the request, so that wiring fails on its first request; mount
   `requireAuth` between them. `resolveAuthView` refuses the same identity on a `require-auth` or `require-admin` page with the sign-in redirect,
@@ -190,6 +190,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `js:` or `javascript:` once whitespace and control characters are stripped. `hx-push-url` and `hx-replace-url` render unchanged, as does
   every other request URL. An SVG `<set>` or `<animate>` whose `attributeName` is `href` or `xlink:href` now has `to`, `from` and each
   `values` entry passed through `sanitizeUrl`, so a script URL there renders as `"#"`. No prop or option restores either (`docs/HTMX.md` §7a).
+- **`bindAttr` refuses the htmx selector attributes, and judges an animation into `href` as the renderer does.** `isBindAttrRefused` now
+  refuses `hx-target`, `hx-swap`, `hx-select`, `hx-select-oob`, `hx-swap-oob`, `hx-include`, `hx-indicator`, `hx-disable` and `hx-sync` in
+  every `data-hx-`, `:inherited`, `:append` and letter-case spelling, so `bindAttrAttr` throws on them and `bindAttr` reports and skips them,
+  since a signal is seeded from `data-island-state` (`docs/HTMX.md` §7); `hx-swap` carries a selector in its `show:` and `scroll:` modifiers.
+  `bindAttr` also refuses `attributeName` on a `<set>` or `<animate>`, and on one animating `href` or `xlink:href`, or naming no target, it
+  collapses a script URL in a bound `to`, `from` or `values` entry to `"#"`. Migration: render the selector or swap as a literal and bind the
+  state that chooses between fixed targets instead.
+- **`loadSpriteGlyphs` rejects a `url` that is not absolute with a `TypeError`**, before any fetch, where it used to resolve `{}` on every
+  call and retry the fetch each time. A failed fetch or a non-`ok` response still resolves `{}`. Migration: pass an absolute URL, or read a
+  sprite your own Worker serves through the `ASSETS` binding and `parseSpriteGlyphs` (`src/ui/README.md` "Read a glyph's markup at runtime").
 - **The health route splits into a public liveness route and a deep route behind an access check.** `serveLiveness` answers a constant
   `200` `{ ok: true }` and runs no check. `createHealthCheck(checks, options)` and `createHealthChecks(…).handler(options)` require
   `options.access`, typed `HealthCheckAccess`: a predicate over the request's context, or `"allow-unauthenticated"`. A request it refuses
@@ -205,23 +215,65 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `email_change_requested_at` stamp, each field base64url-encoded. Confirming an `approve` link checks both against the account. The `move`
   stage's `UserStore.changeEmail(id, email, emailKey, at, held)` writes only while the row still holds `held.emailKey` and `held.requestedAt`.
   Either check failing answers the new `AuthEmailChangeReason` `"stale"`, and a refused move signs no session out. `AuthUser` gains `emailChangeRequestedAt: number | null`. The mails
-  and the clicks are unchanged, and `schema.sql` is untouched. Links in flight at deploy fail closed as `unrecognised`, so their owner requests
+  and the clicks are unchanged, and `schema.sql` is untouched. Links in flight at deploy fail closed as `unrecognized`, so their owner requests
   the change again. Migration step 17.
 - **Opening an authenticator-app page no longer creates or rotates a pending secret; a `POST` does.** `GET /account/totp`, `/account/totp/replace`
-  and `/auth/enrol/totp` show a pending secret only when one is already held. Otherwise they show a button posting to the new routes
-  `defineAccountRoutes`' `totpBegin` (`POST /totp/begin`) and `totpReplaceBegin` (`POST /totp/replace/begin`), or `defineAuthRoutes`' `enrol.totpBegin`
-  (`POST /enrol/totp/begin`). `registerAuth` and `registerAccount` mount them. An app mapping these route maps itself adds
-  `createTotpManageActions`' `totpBegin` and `totpReplaceBegin` and `createTotpEnrolActions`' `totpBegin`. `ChallengeStore` gains `peek(key)`,
+  and `/auth/enroll/totp` show a pending secret only when one is already held. Otherwise they show a button posting to the new routes
+  `defineAccountRoutes`' `totpBegin` (`POST /totp/begin`) and `totpReplaceBegin` (`POST /totp/replace/begin`), or `defineAuthRoutes`' `enroll.totpBegin`
+  (`POST /enroll/totp/begin`). `registerAuth` and `registerAccount` mount them. An app mapping these route maps itself adds
+  `createTotpManageActions`' `totpBegin` and `totpReplaceBegin` and `createTotpEnrollActions`' `totpBegin`. `ChallengeStore` gains `peek(key)`,
   which reads a live entry without spending it; a store written by hand adds it. `TotpReplaceableFactorService` now extends the new
-  `TotpAppFactorService` and gains `peekEnrolment` and `peekReplacement`; the authenticator-app pages answer 404 for an offered `totp-app`
-  service without `peekEnrolment`. `TotpEnrolState` gains `{ status: "unstarted", mode, beginPath }`, which a replaced `enrolTotp`,
+  `TotpAppFactorService` and gains `peekEnrollment` and `peekReplacement`; the authenticator-app pages answer 404 for an offered `totp-app`
+  service without `peekEnrollment`. `TotpEnrollState` gains `{ status: "unstarted", mode, beginPath }`, which a replaced `enrollTotp`,
   `accountTotp` or `accountTotpReplace` view renders (`docs/AUTH_FLOWS.md` §4). Migration step 18.
-- **Schema: `auth_otp_state` is keyed by account and browser, and the new table `auth_otp_budget` holds each account's cooldown and guess
-  budget.** The primary key becomes `(user_id, binding)` and `binding` becomes `NOT NULL`; `attempts` and `window_started_at` move to
-  `auth_otp_budget`. A code asked for from another browser no longer cancels the owner's pending one. `OtpStateStore.issue` takes a fifth
-  argument, `maxPending`, and refuses a new browser while that many others hold live codes (`AUTH_OTP_MAX_PENDING`, new). The cooldown and the
-  guess budget hold across every browser. `schema.sql` is edited in place and no migration ships: a database built from the earlier auth schema
-  is reset and rebuilt from the shipped one.
+- **Schema: `auth_otp_state` is keyed by account and browser, and its guess budget moves to the new table `auth_otp_budget`.** The primary
+  key becomes `(user_id, binding)` and `binding` becomes `NOT NULL`; `attempts` and `window_started_at` move to `auth_otp_budget`, which holds
+  each account's cooldown and guess budget across every browser. A code asked for from another browser no longer cancels the owner's pending
+  one. `OtpStateStore.issue` takes a fifth argument, `maxPending`, and refuses a new browser while that many others hold live codes
+  (`AUTH_OTP_MAX_PENDING`, new). The composed migration copies the pending codes into the rebuilt `auth_otp_state` and creates
+  `auth_otp_budget` empty, so each account's cooldown and guess count start again. A code pending at deploy has no budget row, so it reads as
+  expired and its visitor asks for a new one. Migration step 23.
+- **Schema: `auth_factors` adds `failed_total INTEGER NOT NULL DEFAULT 0` and `locked_at INTEGER`, which the authenticator-app lock under
+  Added keeps.** `AuthSecurityEventType`, and so `AuthNotifiedEventType`, gain `factor-locked`; notice copy keyed by `AuthNotifiedEventType`
+  stops compiling until it has that entry. `AuthFactorReason` gains `locked` and `lock-started`, `AuthSigninNotice` gains `locked`, and
+  `AuthFactor` gains `failedTotal` and `lockedAt`. `FactorStore.countAttempt(userId, kind, at, budget, origin)` takes an `AuthGuessBudget`
+  (`maxAttempts`, `lockoutMs`, `ceiling`) and the acting `origin`, and answers an `AuthGuessSpent` (`factor`, `lockStarted`).
+  `CredentialStore.recordUse` and `RecoveryCodeStore.consume` clear the owner's lock in their own batch; a store written by hand does the same.
+  Migration step 23.
+- **The email-code contracts change for the email-code lock under Added.** `AuthSecurityEventType` gains `otp-locked` and `locks-cleared`;
+  `AuthNotifiedEventType` gains `locks-cleared` and excludes `otp-locked`, so notice copy keyed by it stops compiling until it has the new entry.
+  `AuthMessage` gains the kind `otp-unlock`, so an `AuthNotifier` with an exhaustive `switch` on `message.kind` stops compiling until it handles
+  it. `createAuthRequestServices` takes a required `unlockUrl(c, token)`, and `EmailOtpOptions` takes a required `unlockUrl` and `defer`.
+  `OtpStateStore.issue` answers an `AuthOtpIssue` (`issued`, `refused` or `locked`) where it answered a `boolean`;
+  `OtpStateStore.countAttempt(userId, at, budget, binding, origin)` takes an `AuthOtpGuessBudget` (`maxAttempts`, `windowMs`, `ceiling`) and the
+  acting `origin`, and answers an `AuthOtpGuessSpent` (`state`, `lockStarted`, `lockedAt`); the new `OtpStateStore.unlock(userId, lockedAt, at)`
+  clears only the lock stamped at `lockedAt`. `AdminUserStore.resetFactors` clears the email-code lock. A store written by hand does the same
+  (`docs/AUTH_MOUNTING.md` §3a). Migration step 23.
+- **The verification contracts change for the `factor-guesses` event under Added.** `AuthSecurityEventType`, and so `AuthNotifiedEventType`,
+  gain `factor-guesses`: notice copy keyed by `AuthNotifiedEventType` stops compiling until it has that entry. `AuthSecurityNotice` becomes a
+  union whose `factor-guesses` member carries `guesses`: a notifier reading it narrows on `type`, and an `interface` extending it no longer
+  compiles. `FactorStore.recordVerification(id, userId, counter, at, frame, guesses, origin, resealed?)` takes the count, or `null`, and the
+  acting `origin`. `CredentialStore.recordUse(id, signCount, backedUp, at, guessFloor, origin)` answers `{ used, guesses }` and
+  `RecoveryCodeStore.consume(userId, factorId, hash, at, guessFloor, origin)` answers `{ consumed, guesses }`, where each answered a `boolean`.
+  `OtpStateStore.clear(userId, at, guessFloor, origin)` answers the count it recorded, or `null`. `PasskeyAuthenticationInput` takes a
+  required `origin`, and `PasskeyAuthentication` gains `guesses`. `AuthFactorVerified` and `AuthSignin` gain an optional `guessed`. A store
+  written by hand records the event in the same batch (`docs/AUTH_MOUNTING.md` §3a). Migration step 23.
+- **`AdminUserStore` and `AdminUserService` gain a required `clearLocks(id, at, adminId)`**, the administrator's clear-lock under Added. One
+  written by hand implements it (`docs/AUTH_MOUNTING.md` §3a). The `users` map `defineAdminRoutes` builds gains `clearLocks`, so an app that maps
+  it with an actions object of its own maps that route too. Migration step 23.
+- **`createAuthGuards` takes a required `web`, the `AuthWebOptions` the pages are registered with, and writes every return-to under its
+  `returnParam`.** `AuthGuardChainOptions.auth` no longer takes `returnParam`. A mount that set the guards' parameter apart from
+  `AuthWebOptions.returnParam` sent an owed enrollment to a page that read another name, and the visitor lost the page they asked for. A
+  hand-wired `requireAuth` still takes `returnParam` itself. Migration step 24.
+- **The passkey finish endpoints answer `200` with `{}`, where they answered `{ "redirect": "<target>" }`.** This covers
+  `POST /auth/verify/passkey/finish`, `/auth/enroll/passkey/register/finish` and `/account/passkeys/register/finish`. Forge's browser
+  controller never read the body: it navigates to the page's `data-passkey-redirect`, which is unchanged. A client of your own that read
+  `redirect` reads that attribute instead. A demand store that fails after the ceremony no longer turns a stored passkey into a 503.
+- **A confirmed email change and a spent recovery code revoke every access token the user holds**, as `AdminUserStore.resetFactors` already
+  did, in the batch that ends their sessions and only where the change landed. A script that calls your API with a personal access token stops
+  working once its owner changes address, or signs in or steps up with a recovery code, until it is issued a new token. No security event or
+  notice type is added: the existing `email-changed` and `recovery-code-used` ones stand for it. A `UserStore.changeEmail` or
+  `RecoveryCodeStore.consume` written by hand revokes them too (`AUTH_MOUNTING.md` §3a). Migration step 23.
 - **`RecoveryCodeStore.commit(userId, factorId, hash, at, origin)` takes the hash of the code the user confirmed**, and swaps the staged set in
   only while it still holds that code. A set re-staged from another tab between the check and the commit was promoted unseen; it now commits
   nothing and answers `false`. The factor's spent guesses are cleared only by a commit that promoted a set, where a commit that lost the race
@@ -240,7 +292,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `auth_users_webauthn_id` becomes partial, `WHERE webauthn_id IS NOT NULL`. `auth_credentials_user_id`, `auth_identity_links_user_id` and
   `auth_access_tokens_user_id` become `(user_id, id)`. `auth_sessions` now reads `id, token_hash, user_id, device, signed_in_at,
   last_seen_at, expires_at, step_up_at, step_up_kind`, with its keys and checks unchanged, so the next composed migration rebuilds an
-  existing `auth_sessions` through a copy; the index changes are each a `DROP`/`CREATE INDEX`. Migration step 23.
+  existing `auth_sessions` through a copy; the index changes are each a `DROP`/`CREATE INDEX`. The index `auth_sessions_id` becomes the table
+  constraint `UNIQUE (id)`, so a reference to a session's `id` from another schema survives a later rebuild. Migration step 23.
+- **`AuthEphemeraPurgeReport.deleted` gains `tombstones`**, the count of account tombstones the purge swept. Code that builds a whole report,
+  such as a fake, supplies it.
+- **`AuthGuardOptions.services` takes `AuthGuardServices`**, a `sessions` resolver whose store needs only `resolve`, plus
+  `absoluteLifetimeMs`, in place of the whole `createAuthRequestServices` resolver, so the guards can run on a session store with no D1.
+  The resolver `createAuthRequestServices` returns is still accepted unchanged; a type naming `AuthRequestServicesResolver` for the guards
+  names `AuthGuardServices`.
 - **Every exported noun-named behavior factory is renamed verb-first: `create*` for a factory, `define*` for a route map.** Types,
   option types, the `rateLimit:` guard-group key, the `requestId` chain option and the `requestId` log field keep their names. A thrown
   message names the new function. Migration step 19.
@@ -294,19 +353,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `authAdminSearchSchema` | `createAuthAdminSearchSchema` | `auth/web` |
   | `authAdminUserSchema` | `createAuthAdminUserSchema` | `auth/web` |
   | `authEmailChangeSchema` | `createAuthEmailChangeSchema` | `auth/web` |
-  | `authEnrolmentPaths` | `listAuthEnrolmentPaths` | `auth/web` |
+  | `authEnrolmentPaths` | `listAuthEnrollmentPaths` | `auth/web` |
   | `authNav` | `renderAuthNav` | `auth/web` |
   | `authPasskeyLabelSchema` | `createAuthPasskeyLabelSchema` | `auth/web` |
   | `authSessionRevokeSchema` | `createAuthSessionRevokeSchema` | `auth/web` |
   | `authSigninSchema` | `createAuthSigninSchema` | `auth/web` |
   | `authSignupSchema` | `createAuthSignupSchema` | `auth/web` |
-  | `authTotpEnrolSchema` | `createAuthTotpEnrolSchema` | `auth/web` |
+  | `authTotpEnrolSchema` | `createAuthTotpEnrollSchema` | `auth/web` |
   | `authVerifySchema` | `createAuthVerifySchema` | `auth/web` |
   | `env` | `createEnvRef` | `config` |
   | `optionalGroup` | `createOptionalGroup` | `config` |
   | `requiredGroup` | `createRequiredGroup` | `config` |
-  | `secretBindingNames` | `listSecretBindingNames` | `config` |
-  | `secretValueStates` | `assessSecretValues` | `config` |
   | `bindingSchema` | `createBindingSchema` | `context` |
   | `bindingSetSchema` | `createBindingSetSchema` | `context` |
   | `contextVar` | `createContextVar` | `context` |
@@ -658,17 +715,267 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   | `quickReference` | `parseQuickReference` | `warden/checks` |
   | `glossary` | removed; use `parseQuickReference` | `warden` |
 
+- **`AuthRequestServicesResolver` adds `idleTimeoutMs`**, the host's resolved idle bound beside its `absoluteLifetimeMs`; a hand-built
+  resolver adds it.
+
+- **`serveObject` serves an object stored under any JavaScript MIME type as `application/octet-stream`.** The WHATWG list of sixteen
+  essences (`text/javascript`, `application/x-javascript`, `text/jscript` and the rest), in any case and with any parameters, is withheld
+  from the response, so under `nosniff` a `<script src>` pointing at an upload refuses to run it; a sandbox and an attachment disposition
+  do not govern a script load. An app that serves its own scripts from R2 through `serveObject` serves them from its asset pipeline
+  instead (`docs/STORAGE_BINDINGS.md` §3).
+
+- **`@y-core/forge/app` no longer exports `validateBindings`, `validateEnv` or `ConfigKey`.** `@y-core/forge/context`, their canonical
+  home, is now the only barrel that exports them (`docs/ROUTING_AND_MIDDLEWARE.md` §4). Migration step 25.
+
+- **Every name spelled the British way is renamed to its US spelling** (`PLAIN_LANGUAGE.md` §11a): `enrol` becomes `enroll`, `enrolment`
+  becomes `enrollment`, `-ise` becomes `-ize`, `licence` becomes `license` and `customise` becomes `customize`. The rename reaches exports,
+  members, route keys, URL paths, guard names, reason values, markup hooks and the lint rule. A thrown message names the new spelling.
+  Database tables, columns and cookie names keep theirs, since none carries a British spelling. Migration step 26.
+
+  | Old | New | Barrel |
+  | --- | --- | --- |
+  | `requireEnrolment` | `requireEnrollment` | `auth/web` |
+  | `requirePendingEnrolment` | `requirePendingEnrollment` | `auth/web` |
+  | `AuthEnrolmentGuardOptions` | `AuthEnrollmentGuardOptions` | `auth/web` |
+  | `AuthEnrolmentGuardOptions.enrolmentPaths` | `AuthEnrollmentGuardOptions.enrollmentPaths` | `auth/web` |
+  | `AuthEnrolmentPaths` | `AuthEnrollmentPaths` | `auth/web` |
+  | `AuthGuardChainOptions.enrolment` (`createAuthGuards`' option) | `AuthGuardChainOptions.enrollment` | `auth/web` |
+  | `AuthRequestServices.enrolments` | `AuthRequestServices.enrollments` | `auth/web` |
+  | `createPasskeyEnrolActions` | `createPasskeyEnrollActions` | `auth/web` |
+  | `createPasskeyAccountEnrolActions` | `createPasskeyAccountEnrollActions` | `auth/web` |
+  | `createTotpEnrolActions` | `createTotpEnrollActions` | `auth/web` |
+  | `totpEnrol` (`createTotpEnrolActions`' and `createTotpManageActions`' handler) | `totpEnroll` | `auth/web` |
+  | `loadPasskeyEnrol` | `loadPasskeyEnroll` | `auth/web` |
+  | `loadAccountPasskeyEnrol` | `loadAccountPasskeyEnroll` | `auth/web` |
+  | `loadTotpEnrol` | `loadTotpEnroll` | `auth/web` |
+  | `loadEnrolTotp` | `loadEnrollTotp` | `auth/web` |
+  | `PasskeyEnrolView` | `PasskeyEnrollView` | `auth/web` |
+  | `PasskeyEnrolViewProps` | `PasskeyEnrollViewProps` | `auth/web` |
+  | `TotpEnrolView` | `TotpEnrollView` | `auth/web` |
+  | `TotpEnrolViewProps` | `TotpEnrollViewProps` | `auth/web` |
+  | `TotpEnrolState` | `TotpEnrollState` | `auth/web` |
+  | `enrolPath` (`PasskeyListViewProps`, `TotpEnrolViewProps`) | `enrollPath` | `auth/web` |
+  | `enrolPasskey`, `enrolTotp`, `accountPasskeyEnrol` (`AuthViewProps`, view and title keys) | `enrollPasskey`, `enrollTotp`, `accountPasskeyEnroll` | `auth/web` |
+  | `defineAuthRoutes`' `enrol` group and its `enrol.totpEnrol` | `enroll` and `enroll.totpEnroll` | `auth/web` |
+  | `defineAccountRoutes`' `passkeyEnrol` and `totpEnrol` | `passkeyEnroll` and `totpEnroll` | `auth/web` |
+  | guard names `require-enrolment`, `require-pending-enrolment` (`AUTH_VIEW_GUARDS`) | `require-enrollment`, `require-pending-enrollment` | `auth/web` |
+  | `data-ref` hooks `passkey-enrol`, `passkey-backup-enrol`, `passkey-enrol-empty` | `passkey-enroll`, `passkey-backup-enroll`, `passkey-enroll-empty` | `auth/web` |
+  | `TotpAppEnrolment` | `TotpAppEnrollment` | `auth` |
+  | `FactorStore.enrol` | `FactorStore.enroll` | `auth` |
+  | `listEnrolments` (every factor service) | `listEnrollments` | `auth` |
+  | `beginEnrolment`, `completeEnrolment` (`EnrollableFactorService`) | `beginEnrollment`, `completeEnrollment` | `auth` |
+  | `AuthFactorService`'s `enrolment` discriminant | `enrollment` | `auth` |
+  | reason `"unrecognised"` | `"unrecognized"` | `auth` |
+  | resolution `"enrolment-required"` | `"enrollment-required"` | `auth` |
+  | store operation `"factors.enrol"` | `"factors.enroll"` | `auth` |
+  | `CUSTOMISE_SCOPE` | `CUSTOMIZE_SCOPE` | `ui/contracts/theme` |
+  | scope values `"customise"`, `"customise-copy"` | `"customize"`, `"customize-copy"` | `ui/contracts/theme` |
+  | `licences` (`createCommentBudgetStep`'s option) | `licenses` | `tooling/gate` |
+  | lint rule `forge/sql-delete-authorised` | `forge/sql-delete-authorized` | `tooling/lint` |
+  | directive `// row-removal-authorised-by:` | `// row-removal-authorized-by:` | `tooling/lint` |
+
+  The URL paths `defineAuthRoutes` maps move with them, so a link, bookmark or redirect to an old path answers 404:
+
+  | Old path | New path |
+  | --- | --- |
+  | `/auth/enrol/passkey` | `/auth/enroll/passkey` |
+  | `/auth/enrol/totp` (`GET` and `POST`) | `/auth/enroll/totp` |
+  | `/auth/enrol/passkey/register/begin` | `/auth/enroll/passkey/register/begin` |
+  | `/auth/enrol/passkey/register/finish` | `/auth/enroll/passkey/register/finish` |
+
+- **A pending authenticator-app secret belongs to the session that began it.** `EnrollableFactorService.beginEnrollment` takes the acting
+  session's `AuthFactorCaller` as a third argument, as `completeEnrollment` does, and so does `TotpAppFactorService.peekEnrollment`.
+  `createTotpAppFactor` binds the pending enrollment to `caller.keep` in its `challenges` store. Only that session is shown the secret again
+  or may confirm it, and a begin from any other session starts a new secret in its place. A `null` `keep` is refused as `unavailable`.
+  `GET /account/totp` sends a session whose step-up is outside the fresh window to verify while an enrollment is pending
+  (`docs/AUTH_FLOWS.md` §4). Migration step 27.
+- **The account passkey enrollment page and its ceremony refuse a session with no step-up inside the fresh window, also where
+  `require-fresh-step-up` is not mounted.** `GET /account/passkeys/new` sends such a session to verify with `303`, where it answered `302`, and
+  where no window was set it now refuses instead of serving the page. `createPasskeyAccountEnrollActions`' `begin` and `finish` answer `403`
+  `{ "error": "This change needs a fresh verification." }` before any factor method runs. `createPasskeyEnrollActions`, the enrollment a
+  sign-in owes, is unchanged. A `groups` table that drops `require-fresh-step-up` from `account` has account passkey enrollment refused
+  (`docs/AUTH_FLOWS.md` §3a). Migration step 28.
+- **`AuthEmailChangeFlow.confirm` reports a store outage as `"unavailable"`, never as an `AuthStoreError`**, as `request` and `inspect`
+  already do; its error type drops `AuthStoreError`. A failed account read at either stage, and a failed `changeEmail` other than the address
+  conflict, answer `"unavailable"`; the conflict still answers `"unrecognized"`. Migration step 29.
+- **`AuthDecoyStores` is no longer exported from `@y-core/forge/auth`, and `AuthSigninOptions` drops `nonces`**, which only the decoy took
+  and nothing read. Passing `nonces` to `createSigninFlow` no longer compiles. Migration step 30.
+- **A `ring` or `kv` resolver written over the request context no longer throws a message naming the 0.8.0 rewrite.** The guard that answered
+  `(c) => c.env.X` with "this resolver is handed `env`, not the request context" is removed, as migration-only code. Such a resolver,
+  which `bun check` already refuses, now fails on its first request with the runtime's own `TypeError`, still before anything is signed,
+  stamped or served. Migration step 31.
+- **The passkey list's "requires a passkey" reason has an id per row**, `passkey-mandatory-{id}`, where every row shared `passkey-mandatory`,
+  so a list of several repeated an id. Each remove control's `aria-describedby` names its own row's reason. Migration step 32.
+- **`createCommentBudgetStep` refuses a TSDoc block that is not on an exported symbol**, in source and in tests alike. A top-level block
+  must sit on an exported declaration. A member's block needs a holder that is exported or that an export reaches, and a block on a local
+  declaration is refused. A `.d.ts`, a `declare global` and a `declare module` are exempt. Delete such a block, or keep a why the budget
+  permits as a one-line `//`. `forge cf gen env` now heads the schema module with a `// GENERATED` line, so rerun it once to clear the
+  drift.
+- **`forge db` refuses a `--db` that names a different `d1_databases` entry from `--target place:<database>`.** `--target remote:A --db B`
+  acted on `B`, with no prompt under `--yes`; it now refuses before anything is read, and neither name wins. Naming one entry by its binding in
+  one flag and by its `database_name` in the other is still accepted (`DATABASE_MANAGEMENT.md` §2). Migration step 33.
+- **`forge db seed apply`, `seed status`, `seed reset`, `standby reset` and `lint --seeds` take only a declared seeds directory as `--dir`.**
+  `--dir` is matched to the `config/db.config.ts` `seeds` entry it resolves to, so `./seeds` and `seeds/` reach the history `seeds` wrote: they
+  no longer re-run every seed, and `seed reset --dir seeds/` no longer deletes nothing and reports success. A directory no entry names is
+  refused, where it used to be read in place of the declared ones (`DATABASE_MANAGEMENT.md` §7). Migration step 34.
+- **`validate-ssr-boundary` and `checkSsrBoundary` follow every chain of value imports to the browser runtime.** A server file importing a
+  module that loads a client directory, such as `ui/core/client.ts`, now fails the step, reported with the chain it reaches the runtime
+  through, where only a direct import of a client directory did. A `client.ts` entry point may still load the runtime itself.
+  `SsrBoundaryCheckConfig.sources` takes `!` exclusions, and forge's own row scans all of `src` but `src/tooling`, where it scanned four
+  namespaces. Migration step 35.
+- **`createCsrfMintStage` throws on a mutation where no CSRF verify runs after it.** On a router built with `createRouter`, or in a forge
+  route's own `middleware`, the stage armed a check nothing ran, so a mutation reached its route unverified; it now throws on every request
+  it would arm, so a bare router's `fetch` rejects and the app answers `500`, and the handler never runs. A bare router that checks the token
+  itself passes the new `verifiedInRoute: true` (`CsrfMintStageOptions`), which a forge app refuses. `GET`, `HEAD` and a CORS preflight are
+  unchanged. Migration step 36.
+- **`createFakeKV` and `createFakeR2` refuse what KV and R2 refuse.** A KV key over 512 UTF-8 bytes, an empty key, `.` or `..`, metadata over
+  1,024 serialized bytes, and an absolute `expiration` less than 60 seconds ahead of the injected clock now throw. A `list` returns at most
+  1,000 keys or objects by default and throws on a `limit` outside 1 to 1,000. At v0.8.4 both fakes accepted all of these, and a `list` with no
+  `limit` returned every key (`git show v0.8.4:src/testing/fakes.ts`, lines 88 and 351), so a test that passed against the fake could fail on the
+  platform ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §7b). Migration step 37.
+- **`ui/client/htmx` sets up only the eager scopes a swap brings in; a lazy one waits for its first interaction, as on page load.** At v0.8.4
+  the swap listener ran `setup` for every scope in the swapped content, lazy ones included (`git show v0.8.4:src/ui/client/htmx.ts`, lines 25–26),
+  so a scope that was never marked `eager` but needed its `setup` without an interaction worked only when htmx delivered it
+  ([`UI_CLIENT_RUNTIME.md`](docs/UI_CLIENT_RUNTIME.md) §3c). Migration step 38.
+- **`bindAttrAttr` and `bindAttr` refuse `hx-boost`, in every spelling.** htmx merges an `hx-boost` value into the request it sends, as it does
+  `hx-config`, so a bound `confirm:` there ran as script. At v0.8.4 both accepted it (`git show v0.8.4:src/ui/contracts/bind-contract.ts`,
+  line 38). Migration step 39.
+- **`Navbar` refuses, as it renders, an entry labeled as its own `toggleLabel`; `createPrimaryNav` no longer checks entry labels.** At
+  v0.8.4 `createPrimaryNav` refused an entry named "Menu", the English default, whatever label the bar's toggle carried
+  (`git show v0.8.4:src/ui/chrome/primary-nav.ts`, lines 62–70 and 162). An entry "Menu" under `toggleLabel="Navigation"` now renders, and an
+  entry "Menú" under `toggleLabel="Menú"` now throws at render, where it used to compose and render. Migration step 47.
+- **A PDF `Link` whose `to.page` names no laid-out page refuses the render with kind `"link"`.** The index is 0-based and must be an integer
+  from 0 to the last page. At v0.8.4 an index past the last page, a negative one or a fraction rendered `ok`, with a `/Dest` pointing at no
+  object or at a font (`git show v0.8.4:src/render/pdf/prepare.ts`, line 57, which skipped every page target). Migration step 40.
+- **`PdfRenderError.kind` no longer lists `"compress"` or `"metadata"`**, which no render produced. Both were in the union at v0.8.4
+  (`git show v0.8.4:src/render/pdf/types.ts`, lines 107 and 110), so a `case` arm naming either no longer compiles. Migration step 46.
+- **A standby's dumps are kept under `standby:<name>`, not under the live database's id.** The standby's generated config carries the app's
+  binding and id, so at v0.8.4 both databases' dumps shared one key (`git show v0.8.4:src/tooling/db/backup/dumps.ts`, line 25), and
+  `forge db reset --target local` took a standby dump as proof that the live rows were recoverable. On `--target standby`, `backup`,
+  `backup list`, `reset`, `migrate --rehearse` and a restore's report now use the standby's own key, and a dump of one database is refused for
+  the other ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §1, §5). Migration step 41.
+- **`validate-consumer-css-sources` fails an assets config that declares no `css` entry while the app renders forge markup.** It skipped every
+  required namespace when there was no stylesheet to check, so an app with `export default {}` shipped forge's markup unstyled under a green gate.
+  The failure names the assets config and the `@import` line its new entry needs. Migration step 42.
+- **Gate checks fail shapes they used to pass.** Each was a blind spot, not a ruling:
+  - `validate-markdown` fails a code fence that is never closed, which silenced every rule for the rest of the file. It also fails CRLF line
+    endings, and reads a CRLF file's headings, which it used to miss. `bun run fix` rewrites the file as LF.
+  - `validate-config-files` fails a consumer `.oxlintrc.json` whose `overrides` entry names a rule the base sets. oxlint applies those entries
+    after the base's, so such an entry switched the base rule off. It also reads a single-quoted, side-effect or dynamic import in
+    `playwright.config.ts`.
+  - `validate-comment-budget` exempts a `/* <marker>: <rule> — <reason> */` directive only on one line, and a `global` directive only as a block
+    listing names, so prose that opens with the word `global` now counts.
+  - `validate-packaging` follows a side-effect `import "./x.fixture"`.
+  - `validate-dev-boundary` holds a dev twin's `export { name }` list to the `typeof` rule.
+  - `validate-css-sources` ignores an `@source` that a comment holds.
+  - `validate-cross-engine-tags` judges a block written `test.fixme(…)`, `test.only(…)` or `test.describe.skip(…)`. It fails each untagged block
+    under a top-level hook that reads what the engine computes.
+  - The markup scan reads `items-*`, `justify-*`, `font-*`, sizing, position and overflow utilities, a fraction (`w-1/2`), an opacity
+    (`bg-black/50`) and a decimal step (`py-0.5`) as classes.
+  - The export parsers read `abstract class`, `function*`, `let`, `var`, `enum`, `declare` and generic arrows.
+
+  Migration step 43.
+- **`forge/exact-markup-assertion` reports more substring assertions on markup, and the `sql` lint rules follow an aliased import.** The markup
+  rule now also reports `toInclude`, `toStartWith` and `toEndWith`, an `expect.stringContaining` or `expect.stringMatching` inside an
+  equality, and an `.indexOf` compared against `-1` or asserted `.not.toBe(-1)`. A prefix or suffix check is a partial assertion
+  `TESTING.md` §3b bars. `forge/sql-delete-authorized`, `forge/sql-explicit-transaction` and `forge/sql-tag-called-directly`
+  now also follow `import { sql as q }` and `db.sql` through a namespace import ([`TEST_RUNNERS.md`](docs/TEST_RUNNERS.md) §3e).
+  `forge/sql-explicit-transaction` reads every statement of a fragment, since D1 runs each one, so `UPDATE …; COMMIT` is reported where only a
+  leading `BEGIN` was. A `;` inside a string and a trigger's `BEGIN … END` body are not split. Migration step 44.
+- **`validate-stray-secret-files` fails when git cannot list the work tree, where it passed.** `git ls-files` failing inside a work tree, as
+  with a corrupt index, read as "outside a work tree", so the check found nothing tracked under `.forge/secrets`. Such a failure is now a
+  finding that names git's reason. `forge cf secret status` reports the same as a `git-failed` row, a new `SecretStatusState`, and
+  `forge cf secret set` and `forge cf dev` refuse to write a value while git cannot answer.
+- **A boolean flag's inline value is read strictly.** `--flag=no` and `--flag=off` now read as `false`, and `yes`, `on`, `true` and `1` as
+  `true`, in any letter case. Any other value fails with `invalid-args`. At v0.8.4 every inline value but `false` and `0` read as `true`
+  (`src/tooling/cli/README.md` line 120), so `--yes=no` skipped `confirm()`. Migration step 51.
+- **A site config's `origin` must be a bare origin.** `SiteConfigSchema` and `defineSiteConfig` refuse an `origin` with a path, query or
+  fragment, an uppercase host or a default port, so `https://example.com/blog` no longer parses. At v0.8.4 it was any URL without a trailing
+  slash (`git show v0.8.4:src/site/types.ts:57-61`), and the path rode into every sitemap `loc` and the `Sitemap:` line. Migration step 45.
+- **A method rewrite after the CSRF mint stage answers `500`.** The mint stage records `context.method`, and every CSRF verify stage throws when
+  `context.method` has since changed whether the request owes a token: a `GET` rewritten to `POST`, or a `POST` rewritten to `GET`. At v0.8.4 the
+  mint stage decided on the method it saw and armed nothing for a `GET` (`git show v0.8.4:src/form/csrf.ts:223`), so a later rewrite to `POST`
+  reached the `POST` handler with no token checked ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §3f). Migration step 48.
+- **`applyMiddlewareChain` with no `csrf` option refuses every mutation.** The router's final stage answers a request other than `GET`, `HEAD`
+  or a CORS preflight that no mint stage recorded with `403`, through the `onRefuse` hooks, as the new `Refusal`
+  `{ guard: "csrf", status: 403, reason: "no-policy" }`. `csrf: false` opts out, and a policy still leaves its excluded paths unchecked. At v0.8.4
+  an omitted policy minted and verified nothing, so every mutation went through unchecked
+  (`git show v0.8.4:src/app/middleware-chain.ts:322`, `git show v0.8.4:src/app/types.ts:360`). A forge app wired with `app.use` and no chain
+  is unchanged ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §3f). Migration step 50.
+
 ### Added
 
+- **`ui/contracts` publishes the `data-slot` names its client and server halves share:** `NUMBER_FIELD_STEPPER_SLOTS`, `TOAST_SLOTS`
+  (container, body, close) and `SLIDER_OUTPUT_SLOT`. `NumberField`, `Toast` and `Slider` render them, and their controllers find them, through these constants.
+- **`@y-core/forge/auth/issuer` and `@y-core/forge/auth/relying`, the two halves of central auth** (`docs/AUTH_CENTRAL.md` §1). The issuer
+  subpath ships the client, grant, one-time code, child-session and tombstone stores (`createAuthClientStore`, `createAuthClientGrantStore`,
+  `createAuthCodeStore`, `createAuthClientSessionStore`, `createAuthUserTombstoneStore`) and the client core they rest on: exact redirect-URI
+  matching, PKCE `S256` verification, two-slot client secrets and the `/authorize` query schema. A child session resolves only for its own
+  client, under a live parent session, an enabled client and a held grant. `createAuthClientSessionStore` requires the `AuthSessionStoreOptions`
+  the host's session store holds parents to, so a child never defaults to a looser idle bound. The relying subpath ships `generatePkceVerifier` and
+  `derivePkceChallenge`. Their routes follow; an embedded app imports neither.
+- **`@y-core/forge/auth/issuer` mounts the auth host's two channels.** `defineAuthIssuerRoutes`, `createAuthIssuerGuards` and
+  `registerAuthIssuer` serve `/authorize` behind `requireAuth`, `requireEnrollment` and a per-IP limit (`createAuthIssuerGuards` takes `auth`,
+  `enrollment` and `web` as `createAuthGuards` does), so an account owing a second-factor enrollment enrolls on the auth host and returns to the
+  same `/authorize` request before any code is issued. An exact registered `redirect_uri`, PKCE `S256` and a held grant earn a one-time
+  60 s code with `state` and `iss`, `max_age` asks for a step-up first, a missing grant gets an access-denied page, and a bad request renders locally without redirecting. `/signout` deletes the parent session and every app's child session, and
+  returns only to an exact registered post-logout URI. `createAuthBackChannelService` takes the resolver `createAuthRequestServices`
+  returns as `services`, so it holds a parent session to the auth host's own idle and absolute bounds, and serves `token`, `resolve`, `revoke`,
+  `deletions` and `userExists` over Workers RPC: the host's own `WorkerEntrypoint`, which declares no `fetch`, delegates each method to it, so nothing
+  reaches the back channel over HTTP. Each call carries the app's client id and secret, checked against the current slot then the
+  previous, has its input read through a schema, and answers a result with a stable error code rather than throwing. Authorization codes
+  are stored only as their SHA-256.
+- **`@y-core/forge/auth/relying` signs an app in through the auth host.** `createAuthRelyingServices` plugs into the embedded guards and
+  resolves each session over the `AUTH` service binding's RPC methods, typed as `AuthBackChannelBinding`: live by default, `cacheMs` up
+  to 30 s, and 503 when the auth host fails, refuses the client, answers a result that does not parse, or does not settle within
+  `timeoutMs` (5 s by default). An app's `isAdmin` is its grant's `admin` role, and `authGrantCtx` carries the role for
+  `requireClientRole`. `defineAuthRelyingRoutes`, `createAuthRelyingGuards` and `registerAuthRelying` mount sign-in (state and
+  PKCE in a `__Host-` cookie), the callback (checks `state` and `iss`, mints the app's own session token and redeems the code with its hash),
+  step-up (`max_age` from the app's window) and sign-out (revokes the app's session, optionally the whole browser at the auth host).
+  `registerAuthRelying` takes the `services` the guards read and nothing that repeats them: it calls the auth host over their `client`
+  (binding, client id and secret), and a sign-out or re-sign-in evicts the session it revoked from their cache.
+  `syncAuthDeletions` pages the auth host's deletion feed from a cron and advances its cursor only after the app's handler succeeds; a
+  cursor below the oldest tombstone the feed still holds fails at `gap`, carrying `oldest`, rather than report caught up past purged deletions,
+  and the app recovers with a full reconcile against `userExists` (`docs/AUTH_CENTRAL.md` §7). Central
+  mode is opt-in: an embedded app changes nothing, and an app adopting it follows `docs/AUTH_MOUNTING.md` §9b.
+- **Auth-host admin pages for apps and their access.** `defineAuthIssuerAdminRoutes`, `createAuthIssuerAdminGuards` and
+  `registerAuthIssuerAdmin` (from `@y-core/forge/auth/issuer`) mount, beside the embedded admin map and behind the same `requireAdmin` and
+  fresh step-up: register an app (its secret shown once), edit its return addresses, rotate and retire its secret (a new secret is refused while the previous one still works), disable
+  and enable it,
+  and grant a user access by email, change the role or revoke it.
+- **`forge auth client add|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
+  client secret through `forge cf secret set` without ever printing it; `rotate` keeps the previous secret valid until
+  `rotate --retire-previous`, and that and `disable` ask first. It and the admin pages check one set of registration rules: a slug of lowercase letters, digits and
+  inner hyphens up to 64 characters, a name up to 100, and at most 10 exact https URIs of up to 2048 characters per list.
+- **`forge db lint` refuses a foreign key to an `auth_` table in an app that composes `@y-core/forge/auth/relying/schema.sql`**
+  (`auth-key-without-auth-schema`): keep a plain `user_id` and remove a deleted user's rows in `syncAuthDeletions`.
+- **`serveWorker` starts companion Workers with `with`**, each with its own config, fixtures, `secrets` and `vars`, in the same harness, and
+  `ServedWorker.setVars` sets vars by Worker name, so a suite tests an app against a real auth host over a service binding. A fake that
+  builds a whole `ServedWorker` adds `setVars`.
+- **`serveWorker` serves https with `protocol: "https"`**, on miniflare's own certificate for `localhost` and `127.0.0.1`, so a browser
+  journey whose session rides a `Secure` or `__Host-` cookie runs on WebKit, which keeps no `Secure` cookie on `http://localhost`. `origin` and
+  `SITE_ORIGIN` are https. Node's `fetch` refuses the certificate: reach the Worker through `harness.fetch`, and set Playwright's
+  `ignoreHTTPSErrors: true`. Unset, the harness serves plain http as before.
+- **Every deleted account leaves a tombstone.** The table `auth_user_tombstones` and the trigger `auth_users_tombstone` in
+  `@y-core/forge/auth/schema.sql` record its `user_id` and the time in a feed ordered by `seq`. `purgeAuthEphemera` sweeps tombstones older than
+  90 days (`AUTH_USER_TOMBSTONE_TTL_MS`), but never the newest one, so a tombstone's `seq` is never reissued below a reader's cursor. The
+  back channel's `deletions` answer carries `oldest`, the lowest `seq` still held, and `AuthUserTombstoneStore` reads it with `oldestSeq()`.
+- **Central-auth schemas `@y-core/forge/auth/issuer/schema.sql` and `@y-core/forge/auth/relying/schema.sql`.** The auth host composes the
+  issuer schema after `@y-core/forge/auth/schema.sql` for its clients, grants and per-app child sessions; a central-mode app composes only the
+  relying schema, its deletion-feed cursor. `ForgeSchemaName` names both, as `"auth/issuer"` and `"auth/relying"`. An embedded app composes
+  neither.
 - **`deriveUuidv7Floor(ms)` from `@y-core/forge/storage/db`** answers the least UUIDv7, as raw bytes, minted at or after a Unix millisecond,
   so `id < deriveUuidv7Floor(ms)` selects the rows minted before it through the primary key.
-- **`forge cf secret status --env X` and `--remote` report a deployed Worker's secrets**, a named environment's or the top level's, with the
-  ordered commands that make it ready to deploy. It needs a Workers Scripts Read token, never prints a value, and exits `1` while a row other
+- **`forge cf secret status` reports each declared secret's state and next step, never a value.** Locally it lists each secret's local state,
+  with `--json`, and exits `1` while a step remains; its states include `tracked` and `unignored`, and a provided secret may declare `host`,
+  which it names in an egress step. With `--env X` or `--remote` it reports a deployed Worker's secrets, a named environment's or the top
+  level's, with the ordered commands that make it ready to deploy. It needs a Workers Scripts Read token, never prints a value, and exits `1` while a row other
   than `ok`, `unverified` or `stale` remains; under `--check` it exits `1` only on a missing or invalid provided value.
 - **`forge cf secret set NAME` sets a provided secret from stdin**, typed with no echo or piped, after checking it against its declaration and
   refusing its committed fixture. Without a target it writes `.forge/secrets/provided.json`, and refuses before it prompts while `.forge`,
   `.forge/secrets` or the file is a symbolic link, or while git could commit the file. With `--env X` or `--remote` it writes that deployed Worker alone, drafting it first when it does
-  not exist, and is refused under `IS_SANDBOX=1`.
+  not exist, and is refused under `IS_SANDBOX=1`. It refuses a Cloudflare Turnstile testing secret for a deployed Worker other than
+  `env.dev`'s.
 - **`forge cf secret set {ROOT}_A --adopt` carries one existing key into an absent root slot**, so values sealed, signed or pseudonymized under
   an old `*_KEY_RING` still open. It reads the key from stdin and writes `.forge/secrets/generated.json`, or the Worker `--env X` or `--remote`
   names. It refuses a slot the target holds, checking before the prompt and, on a Worker, again just before the write. It also refuses a key
@@ -686,23 +993,82 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`src/tooling/cf/README.md` "Rotating a key root", `CRYPTOGRAPHY.md` §7c).
 - **`readSecretInput` restores the terminal on `SIGTERM` and `SIGHUP`**, then re-raises the signal, and drops control bytes and escape
   sequences from the value.
-- **Exports:** `planSecrets`, `resolveSecretsTargets`, `assessRemoteSecrets` and the types `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
+- **Exports:** `loadFixtureEnv`, `loadSecretFixtures`, `assessLocalSecrets`, `renderSecretStatus`, `createSecretCommand`, `planSecrets`,
+  `resolveSecretsTargets`, `assessRemoteSecrets` and the types `StraySecretFile` (a union on `reason`), `SecretsPlan`, `SecretsPlanRow`, `SecretsTarget`,
   `SecretsHandlerOptions` and `SecretCommandDeps` (`tooling/cf`); `readSecretInput` and the types `SecretInputOptions` and `SecretInputSignals`
-  (`tooling/cli`); `readTestServer` and the type `TestServer` (`tooling/playwright`); `GuardAssertions` (`config`); `assessRootGuards`,
+  (`tooling/cli`); `readTestServer` and the type `TestServer` (`tooling/playwright`); `listSecretBindingNames`, `assessSecretValues` and `GuardAssertions` (`config`); `assessRootGuards`,
   `computeRootAge`, `findSelectorFlip` and the types `GuardVerdict`, `RootAge` and `SelectorFlip` (`tooling/cf`). `createSecretCommand` takes
   `SecretCommandDeps`, which takes an optional `now`; `SecretStatusReport` carries `target`, `steps` and `blocking`; and `SecretInputOptions`
   takes an optional `signals`.
-- **`.forge/settings.json` takes an `origin` per profile**, the public https origin `forge cf dev` passes as `SITE_ORIGIN` where a proxy or
-  tunnel serves the app, so links, the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip`
-  and `port`. It defaults to the served `https://ip:port`, and a value with another scheme, a path, a query, a fragment or userinfo is refused.
-  `readTestServer` returns the `tests` profile's origin as `baseURL` and the port served on as `port` (`src/tooling/cf/README.md` "Overriding a
-  profile in `.forge/settings.json`").
+- **An optional `.forge/settings.json` overrides either `forge cf dev` profile**, in the sections `dev` and `tests`, by `env`, `port`, `ip`,
+  `liveReload`, `persistTo`, `origin`, `with` (other Workers' configs, served unarmed) and `vars`. Forge refuses an unknown key, a value of the
+  wrong type, and a var that a declared secret, slot or selector, a served `secrets.required` entry or `SITE_ORIGIN` owns, naming the key and
+  never the value. `origin` is the public https origin `forge cf dev` passes as `SITE_ORIGIN` where a proxy or tunnel serves the app, so links,
+  the passkey rpId and `Origin` checks name the origin the browser uses while wrangler still listens on `ip` and `port`. It defaults to the
+  served `https://ip:port`, and a value with another scheme, a path, a query, a fragment or userinfo is refused. `readTestServer()` in
+  `@y-core/forge/tooling/playwright` returns the `tests` profile's `command`, its origin as `baseURL` and the port served on as `port`, from the
+  same defaults and settings (`src/tooling/cf/README.md` "Overriding a profile in `.forge/settings.json`").
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
   `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
   (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
+- **Administrators can clear an authenticator-app or email-code lock without the full reset.** `AdminUserStore.clearLocks(id, at, adminId)`
+  and `AdminUserService.clearLocks` clear `failed_total` and `locked_at` on the user's locked authenticator-app factor and locked emailed codes
+  in one batch, record one `locks-cleared` event naming the administrator only where something was locked, and answer `changed`, `unchanged`
+  or `not-found`. Every factor, passkey, recovery code and session is kept. `defineAdminRoutes` gains `users.clearLocks`
+  (`POST /users/:id/factors/unlock`) in `admin.users`, behind `require-fresh-step-up`, and `registerAdmin` mounts it. `createAdminUserActions`
+  gains `clearLocks`, which tells the account holder and refuses the administrator's own account with 409 `self`. The admin factors page of
+  another account renders the control (`AuthFactorsViewProps.clearLocks`) (`docs/AUTH_FLOWS.md` §9e).
+- **`defineSecrets` and `secret()` (`config`) declare an app's secrets and read them.** A key root's `secret("APP_KEY")` returns
+  `[active, inactive]`, the pair `importKeyRing` and `importAuthKeyRing` take, now typed `readonly [string, ...string[]]`. It refuses a missing
+  slot, a bad selector, equal slots, and a slot that is not one hex key of at least 64 characters carrying at least eight distinct byte values.
+  A root lists its rotation `guards`: `ttl`, `at-rest` with an optional `swept` map and `pseudonym` with an optional `reindexed` map, each map
+  keyed by a deployed Worker's script name with the ISO-8601 instant, with a zone, at which the app finished its sweep or re-index there
+  (`src/config/README.md` "Declaring your secrets").
+- **An authenticator app locks after `AUTH_FACTOR_GUESS_CEILING` (30) guesses without a success.** The count spans lockout windows. Only an
+  accepted code, a replacement, a step-up by passkey or recovery code, or the administrator's clear-lock or reset clears it. The first guess
+  refused at the ceiling locks the factor, records one `factor-locked` security event and sends the account holder a `security-event` notice.
+  While the factor is locked every code is refused, a correct one too. The verify page passes over a locked authenticator app for another held
+  second factor; asked for by `?factor=`, or held as the only one, it renders the `locked` notice on the `GET`, beside the other choices. A
+  submitted code answers 422 with the `AuthSigninNotice` `locked`, and no `Retry-After`, and a verify page whose factor read fails answers 503.
+  Recovery codes pass `ceiling: null` and never lock (`docs/AUTH_FLOWS.md` §9a).
+- **An account's emailed codes lock after `AUTH_OTP_GUESS_CEILING` (30) guesses without a correct one.** `auth_otp_budget` holds the count in
+  `failed_total` and the lock in `locked_at`. The count spans guess windows and new codes. Only a correct code, the unlock link or the
+  administrator's clear-lock or reset clears it; `discard` does not. The first guess refused at the ceiling locks the codes, records one
+  `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock`, whose single-use link lasts `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While
+  the codes are locked, every guess is refused, a correct one too, and a sign-in or step-up request mails the link again under the cooldown and
+  issues no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock/:token`) and `unlockSubmit`
+  (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs nobody in and lands on sign-in. On a
+  step-up, verify answers 422 with a notice specific to emailed codes.
+- **A code accepted after at least the factor's `maxAttempts` wrong ones since its last success records one `factor-guesses` security event,
+  and sends the account holder a `security-event` notice that counts them.** This covers an authenticator-app code, an emailed code, and a
+  passkey step-up or a spent recovery code that clears the authenticator app's count, which those two measure against its default
+  `maxAttempts` (`docs/AUTH_FLOWS.md` §7, §8). Fewer wrong codes record nothing, the count still resets on the success, and the event row holds
+  no count.
 
 ### Changed
 
+- **A refused admin reset or clear-locks answers with the factors panel, swapped over itself.** Both forms now target the panel's root,
+  `AUTH_FACTORS_ID` (exported from `@y-core/forge/auth/web`), with an `outerHTML` swap. A 404 for an account deleted since the panel loaded,
+  or a 409, re-renders the panel with the reason in its new `AuthFactorsViewProps.error`, where it answered a plain-text 404 or the account's
+  edit card. A view override of `adminUserFactors` keeps the id on its root.
+- **An emailed-code unlock link is sealed under an auth subkey of its own, `unlock`**, where it shared `identity` with the email-change link.
+  `encodeAuthToken` and `decodeAuthToken` refuse `unlock` as they refuse `totpWrap` and `nonce`. An unlock link mailed before the deploy that
+  carries this no longer opens: its holder asks for a code again once the cooldown passes, which mails a new one.
+- **The `last_verified_at` backfill moves here from the auth README.** A deployment whose `auth_factors` table predates the column (forge before
+  0.3.0) runs this once, in the migration that adds it, or the first `purgeStaleTotpSecrets` drops every standing enrollment:
+  `UPDATE auth_factors SET last_verified_at = <migration time> WHERE last_verified_at IS NULL AND confirmed_at IS NOT NULL;`. The
+  `confirmed_at` half keeps an abandoned, never-confirmed ceremony purgeable on `created_at`.
+- **Security: `createRateLimiter`'s default key groups an IPv6 client by its `/64` prefix**, so a single `/64` now shares one rate-limit
+  budget instead of rotating through fresh buckets. The key is the canonical prefix (`2001:db8:0:1::/64`), the same for every spelling of an
+  address in it; an IPv4-mapped address keys as its IPv4 address, and an IPv4 key is unchanged. `keySuffix` composes on top
+  (`2001:db8:0:1::/64:<suffix>`). A `CF-Connecting-IP` holding a colon that is not a well-formed IPv6 address fails closed with `503`,
+  reason `key-failed`, as a missing one does (`docs/SECURITY_HARDENING.md` §4d).
+- **A new account that must enroll returns to the page it asked for.** `requireEnrollment`, `requirePendingEnrollment`, the verify →
+  enrollment detour, the enrollment pages and the sign-in ↔ sign-up links carry the sanitized `next`, so a first sign-in from an app resumes
+  `/authorize`. `createAuthGuards` writes it under `AuthWebOptions.returnParam`, read from its `web` option, and a hand-wired enrollment guard takes
+  `AuthEnrollmentGuardOptions.returnParam`, new, itself.
+- **`requireAuth` returns a visitor who owes a step-up to the page they asked for.** The redirect to verify carries the page as `next`,
+  sanitized as the sign-in redirect is, so a central-mode `/authorize` resumes after the second factor; an off-origin `next` is still refused.
 - **`warden sync` renders `{{repo}}` as the name of the directory the repository is checked out in**, never its `package.json` name, so each
   synced agent names the repository's own `/src/` checkout and the Codex example its own ledger URL. Migration step 9.
 - **`forge db restore --target remote --into fresh` creates the restored database in the jurisdiction of the binding's database**, read from D1
@@ -720,6 +1086,188 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A `definePage` `cache` also marks the page `Vary: HX-Request, HX-Request-Type`**, `"no-store"` included, merged into the response's own
   `Vary`, since one URL answers both a page and a fragment. A response that sets its own `Cache-Control` gets neither. A test asserting a page's
   exact headers adds the `Vary`.
+
+### Fixed
+
+- **`purgeAuthEphemera` never deletes an administrator.** Its unverified-account step skips `is_admin = 1`, so promoting an account that had not
+  verified its address, then demoting every other admin, no longer ends with the purge leaving the deployment with none.
+- **An email-change link the notifier refused, rather than threw on, is logged.** `auth.email-change.deliver.failed` is now written for a
+  returned error as for a thrown one, so a confirmation or forward that never went out leaves a record.
+- **A deferred auth failure's log line survives an asynchronous log channel.** The promise each auth flow hands `defer` now flushes the flow's
+  logger before it settles, so `waitUntil` keeps the context alive until a `createKvLogChannel` write lands. This covers
+  `auth.signin.issue.failed`, `auth.signup.issue.failed`, `auth.email-change.deliver.failed`, `auth.security-notice.failed` and
+  `auth.email-otp.unlock.failed`. Before, the request logger had flushed by then, and the runtime could end the context with the write unfinished.
+- **The owed-enrollment pages admit only an owed kind, on a fresh proof.** Every `/auth/enroll/*` page and action, the passkey ceremony
+  included, refuses a kind the account does not owe, with a 404 or the ceremony's JSON refusal. A user holding a factor needs a step-up inside the
+  fresh window the account pages use, and a user holding none needs a sign-in inside it. A stale proof goes to verify or to sign in, and comes back
+  to the page. Before, a step-up anywhere inside `stepUpMaxAgeMs` (24 hours) let a stolen cookie enroll the thief's own passkey or app, of any
+  offered kind (`docs/AUTH_FLOWS.md` §9b).
+- **A PDF link to an address outside WinAnsi renders instead of throwing.** Each character past ASCII in a link's `uri` is written as its
+  UTF-8 percent-escapes, so `https://example.com/中` links to `https://example.com/%E4%B8%AD`. A `uri` holding a control character, DEL or
+  a lone surrogate returns `err({ kind: "link" })` where `render()` used to throw. A `lang` holding a character outside WinAnsi returns
+  `err({ kind: "tagged" })` where a tagged render used to throw.
+- **`createPaginatedTableLinkAttrs` edits only the query of `get`.** A relative `get` keeps its path and fragment, so `?q=1` becomes
+  `?q=1&page=2` rather than `/?q=1&page=2`, `../items` stays `../items?page=2`, `//host/items` stays on its host, and a `#fragment` follows the
+  query rather than being dropped.
+- **A disabled `Switch` dims its label as well as its track.** The root label carries `state-disabled`, in place of the track's
+  `peer-disabled:opacity-50`. The `state-disabled` recipe now also paints an element whose direct child carries `aria-disabled="true"`, so
+  a `Switch` or `Toggle` whose input is inert only by `aria-disabled` dims too; the old branch covered only a direct `select` child.
+- **`resolveButtonClasses` keeps no cache of its own**, so a module-level map no longer grows with each distinct prop combination; `cn`'s
+  bounded memo still serves repeats.
+- **`createHxHeaders` no longer emits a script URL in `HX-Redirect`, `HX-Push-Url` or `HX-Replace-Url`.** A `redirect`, `pushUrl` or
+  `replaceUrl` that `sanitizeUrl` refuses — `javascript:`, `data:`, `vbscript:`, any scheme but http, https, mailto and tel, or a
+  protocol-relative `//host` — is left out of the headers, as the JSX renderer drops a script-URL `hx-*` request attribute (`docs/HTMX.md` §7a).
+  The other directives are still sent.
+- **A recovery-codes page whose step-up went stale returns there with its own `next` after verify.** A `POST` that generates or confirms codes
+  on a stale step-up sent the visitor to verify with the codes page as the return path, but dropped the codes page's own `next`. The parameter
+  name follows `AuthWebOptions.returnParam`.
+- **A begin that replaces a pending authenticator-app setup no longer deletes a factor another session confirmed in the same instant**, or
+  every session of the account with it. The replacement deletes the pending row only while it is still unconfirmed, as the acting session;
+  where another session confirmed it first, the begin answers `already-enrolled`.
+- **`verifyPasskeyAuthentication` answers a registered and an unregistered credential id with the same reason**, so a caller that shows the
+  reason no longer tells which ids are registered. It checks the authenticator data before it looks the credential up, and the backup-eligible
+  flag after the signature. `unsupported-key` and `unsupported-algorithm` still need the stored row, and depend on nothing the request sent.
+  Forge's own passkey factor folds every reason together, so its routes were never affected.
+- **A recovery code spent again in the same millisecond changes nothing.** `createRecoveryCodeStore`'s `consume` ties its follow-on writes to
+  the `recovery-code-used` event its own batch recorded, where it matched the code's `used_at` stamp, so a second consume of the same code at
+  the same instant answers `{ consumed: false, guesses: null }`. It no longer re-runs the guess reset, and the `factor-guesses` event, the
+  authenticator-app lock clear and the access-token revocation run once.
+- **An empty `algorithms` throws where it is configured, naming the option.** `resolveAuthServices` rejects, `createPasskeyFactor` throws
+  at construction, and `createPasskeyRegistrationOptions`, `verifyPasskeyRegistration` and `verifyPasskeyAuthentication` reject before a
+  challenge is stored or taken. An empty list was accepted: the browser offered ES256 and RS256 in its place, and every enrollment then failed
+  at its last step as `unsupported-algorithm`. Omitting `algorithms` still means `AUTH_SUPPORTED_ALGORITHMS`.
+- **The sign-up page states the length of the code it emails**, read off the primary factor, where it always said six digits.
+  `SignupViewProps` gains an optional `codeDigits`; a `SignupView` given none still says six.
+- **`createSessionActions`' `sessionsRevokeOthers` sends a session holding no token to sign in**, as `passkeyRemove` does, where it
+  answered the sessions page having signed nothing out. `requireAuth` admits no such session, so a route behind it was never affected.
+- **The approval prompt refuses an empty code as a bad submission without comparing it.** `createApprovalSchema` rejects a `code` that is
+  empty or only spaces, so the prompt logs `auth.approval.refused` with `refusal: "submission"`, where it compared the empty code and logged
+  `"mismatch"`. The visitor gets the same 422, and no approval is stamped either way.
+- **`createSignedCookie` throws on a `sameSite` other than `"Strict"` or `"Lax"`, at construction and in `serialize`.** Only the type kept
+  `"None"` out, so a cast or a plain-JS call emitted `SameSite=None` despite `docs/SECURITY_HARDENING.md` §9a. A typed caller is unaffected.
+- **An `onError` page carries the baseline security headers on a throw outside the middleware chain.** With `onError: createErrorPage()`, a
+  failure before routing, such as a missing config variable, answered a `500` with no `nosniff`, CSP or `no-referrer`. Each of the three the
+  page does not set itself is now added, as the default fallback page always had them. `createErrorPage` sets its own CSP,
+  `default-src 'none'; style-src 'self'`, so its same-origin stylesheet still loads there.
+- **A deep health check started by a request that ended before it settled no longer fails every request for the rest of its window.**
+  workerd rejects such a promise in every other request, so `createHealthCheck` answered `500` for up to 30 s, and the schema read
+  `createSchemaHealthCheck` and `createSchemaHealthMonitor` share stayed failed for up to `recheckMs`. A request that finds the shared run
+  rejected now drops it and runs its own.
+- **Every log viewer answer is `Cache-Control: no-store`**, so log rows no longer come back off the back button or out of a shared cache after
+  the admin signs out.
+- **`verifyKeyRingValue` and `verifyCsrfToken` accept only the canonical base64url spelling.** A padded, whitespace-split or spare-bit
+  respelling of a valid signature or token verified; it now answers `"forged"` and `invalid-format`. Tokens and signatures forge mints are
+  already canonical.
+- **`verifyCsrfToken` checks the signature before the claims**, so a forged token reads `invalid-signature` where it could read `expired`,
+  `future-timestamp`, `path-mismatch` or `subject-mismatch`. Every one of those was already a refusal.
+- **`--reuse` and `--affected` rerun `validate-deploy-unarmed` and `validate-stray-secret-files` when the gitignored files they read change.**
+  Each row is stamped with the names of the `.env*`, `.dev.vars*` and `.secrets.local.json` files it reads, each `.env*` file's keys and the
+  `WRANGLER_BUILD_CONDITIONS` it or the shell sets, never another value. A stray `.dev.vars` no longer leaves a receipt for the same tree reused.
+- **A Cloudflare API refusal never carries `CLOUDFLARE_API_TOKEN`.** Where a transport's thrown text or Cloudflare's error text echoed the
+  token, every `forge cf` and `forge db` refusal printed it; the client now writes `[CLOUDFLARE_API_TOKEN withheld]` in its place.
+- **The `forge db` gate rows stamp a forge installed in an ancestor's `node_modules`**, as module resolution finds it, so a workspace that
+  hoists forge reruns them when the version changes.
+- **`validate-exports`, `validate-modern-css` and `validate-design` leave out the same test-only files**: every `*.test`, `*.browser` and
+  `*.fixture` `.ts` or `.tsx`. A `@public` symbol in a fixture or a browser spec no longer has to be on its barrel.
+- **`forge-ui-no-h-screen` reports `min-h-screen`, and `forge-ui-color-no-dark-utility` reports a `dark:` behind another variant**, such as
+  `md:dark:bg-muted`. Both missed these spellings; `max-h-screen` still passes.
+- **The design corpus states each rule as its detector and forge's components have it.** `forge-ui-spacing-scale-only` refuses only an
+  arbitrary length that a scale step states, as the lint always has: preflight item 13 counts only those, so `grid-cols-[1fr_auto]` and
+  `text-[0.6875rem]` no longer block, and `14-review` grades every Floor finding, a missing empty state included, at P0. A wireframe slot names
+  the value it awaits and holds no sample of it, so the wireframe clause of the fabricated-data tells no longer contradicts the Floor.
+  `forge-ui-color-scale-ramp-only` admits a hover shade mixed from its own token, as `forge-ui-platform-color-mix` asks and
+  `resolveToneClasses` does. `forge-ui-type-two-weights` counts a surface's text weights, `font-normal` and `font-semibold`, and leaves out the
+  control layer's `font-medium`. Preflight items 23 and 30 now count double-quoted tones and `ps-`/`pe-`/`gap-x-` steps.
+  `STATE_ATTRIBUTES.md` §1b states that the `state-*` recipes read `aria-invalid`, `aria-busy` and `aria-disabled` beside their `data-` hooks.
+  A `Spinner` that announces a `Skeleton` region's wait takes `class="sr-only"`: `forge-ui-state-one-indicator` and
+  `forge-ui-state-spinner-scope` count it as the region's announcer, not as a second indicator. `forge-ui-htmx-disable-inflight` names
+  `hx-sync="this:drop"` as what stops the second request, and `disable: "find [type=submit]"` as what marks a form's submit button busy.
+- **A CSRF token minted after the handler rotates the session id binds the new id.** The `subject` resolver runs at each mint instead of
+  once per request, so a sign-in that calls `regenerateId` and then renders a form no longer hands out a token its next submit refuses with
+  `subject-mismatch`. A resolver is now called once for the verify and once per token minted.
+- **`createKvLogChannel` purges at a `maxLogs` of 834 or more.** The purge listed one 1,000-key page, which can never pass a `highWater` of
+  1,000 or more, so the README's `maxLogs: 1000` never trimmed. It now pages, up to `maxLogs` plus 1,000 keys per sweep
+  ([`STRUCTURED_LOGGING.md`](docs/STRUCTURED_LOGGING.md) §2g).
+- **Log redaction reaches a `Map`'s string keys.** `new Map(request.headers)` logged `authorization` and `cookie` in clear; a string key is now
+  matched as a property name is, so the entry is masked or removed, and a key of another type is still walked as a value.
+- **A site `origin` carrying a control character is refused.** `v.url()` strips a newline, so an `origin` of `https://example.com/x\nAllow: /admin`
+  passed and `renderRobotsTxt` wrote a forged `Allow:` line after `Sitemap:`.
+- **`serveObject` sends no `Content-Range` on a `416` whose object size it never learned.** It sent `bytes */*`, which RFC 9110 §14.4 does
+  not allow; a `416` with a known size still carries `bytes */<size>`.
+- **A row that sets `disabled={false}` in a disabled `Menu.Group` activates, and the group's `Menu.LinkItem` rows are inert.** The group carried
+  `aria-disabled`, which the client's inert-click guard reads on every ancestor, so it swallowed the row that opted out; it is now set on each
+  row instead, a link row's as `aria-disabled="true"`.
+- **`Menu.Popup` merges its `labelledby` with a caller's own `aria-labelledby`**, as `Dialog` does, where the second replaced the first.
+- **One swapped-in scope whose `setup` throws no longer stops the rest of the swap.** `ui/client/htmx` reports it and goes on to the next scope,
+  then to the swap's field-error, failure and spinner announcements.
+- **A non-HTML 4xx swaps nothing even when it sends `HX-Reswap`, and an `application/problem+json` one is spoken as its `title`.** Before, the
+  header revived the swap, and `refuseAsProblem`'s raw JSON was read aloud.
+- **`loadSpriteGlyphs` answers after the request that started a shared read has ended.** workerd refuses that promise to every later request,
+  so each one threw until the isolate was replaced; a later request now reads the sprite afresh.
+- **`readThemeTokens`, and so a baked cursor, reads only the rules its theme selector heads unconditionally.** A `:root` under `@media`, a
+  compound `:root.dark`, a descendant `.dark .card` and a rule nested in the theme's block no longer leak into a theme's map, and a selector
+  inside `@layer` is still read.
+- **`convertSvgToSymbol` prefixes an id referenced as `URL(#id)` or as an `href` with space before the `#`**, both of which a browser resolves.
+- **`parseColor` reads `rgb()` percentage channels, OKLCh chroma percentages and hue units, and mixes an achromatic `color-mix` operand at the
+  other's hue.** `rgb(100% 0% 0%)` read as `#640000`, `oklch(60% 40% 250)` read 40% as a chroma of 40 rather than 0.16, and an unknown hue
+  unit now returns `null`.
+- **A markdown code fence writes only its language's first word as a class.** The default `code` handler cuts the language at the first ASCII
+  whitespace, so an info string such as ```` ```x&#10;fixed&#10;inset-0 ```` writes `class="language-x"` rather than three classes a browser
+  applies.
+- **Repeated footnote calls no longer multiply a render's output.** Footnote calls are held to the reference budget, each spending 256 plus
+  twice the length of its prefixed id; past it, a call renders as its source text with no back-reference (`src/render/markdown/README.md`).
+- **A `parseMarkdown` unit-cache hit gives the document a fresh parse gives.** A paragraph's remainder after its definitions is marked
+  `interrupting`, so it is not reused from a list item's entry for the same text. A GFM table cut from a paragraph starts at its header's first
+  character, whether the header opened the paragraph or continued it.
+- **`createFormSubmitAttrs` stops a double submit.** It writes `hx-sync="this:drop"`, so a second submit while the first is in flight is
+  dropped. Its `disable: "this"` default disabled nothing on a `<form>`; pass `disable: "find [type=submit]"` to show the busy state on the button.
+- **An embedded face maps a character above U+FFFF back to itself.** The ToUnicode CMap writes each destination as UTF-16BE, with a surrogate
+  pair above U+FFFF, so copying or extracting `𝐀` no longer yields U+1D40.
+- **A `PageNumber` set in a face that lacks one of its digits returns `err({ kind: "encoding" })`** where `render()` used to reject. The digits
+  each page will carry are checked, not only the reserved zeros.
+- **An Adobe CMYK JPEG keeps its colors in a PDF.** `createPdfImage` reads the APP14 Adobe marker and sets the new optional `PdfImage.decode`
+  to `[1 0 1 0 1 0 1 0]`, which the writer emits as `/Decode`, undoing the inverted inks Adobe stores. Such an image used to draw as its negative.
+- **`forge db seed apply` no longer prints a value it substituted into a seed.** A statement that fails on the scratch copy, or that a foreign
+  key stops on load, is quoted as the seed's author wrote it, `${VAR}` and all. A database message that repeats a substituted value is
+  withheld, and the scratch copy, which holds the substituted rows, is cleared once the check ends. At v0.8.4 the refusal quoted the expanded
+  statement (`git show v0.8.4:src/tooling/db/seed/effect.ts`, line 50), so a CI log could carry an `ADMIN_TOKEN`.
+- **The deploy-command judge reads `--dry-run` as wrangler does**, in `assessDeployCommand` and `validate-deploy-unarmed` alike.
+  `--dry-run=false`, `--dry-run false`, a later `--no-dry-run` and a flag value that only quotes `--dry-run` no longer pass a wrangler upload
+  as a dry run. `yarn <script>`, `pnpm <script>` and `bun <script>` are followed into the script `package.json` declares under that name.
+- **`forge cf gen env` types a JSON object or array var as the parsed value the Worker receives**, `v.record(v.string(), v.unknown())` or
+  `v.array(v.unknown())`, where `v.string()` refused every request; regenerate to pick it up. A binding name is written into its message as
+  a string literal.
+- **`forge db promote` prints a swap-back command naming `--root` and `--config`**, so it repoints the same config from any directory.
+- **`composeSeedFixture` resolves a relative `path` against the root**, as the README's example passes one, and refuses a `../` that carries
+  it out of the seeds directory. The outcome's `path` is the resolved one.
+- **`stripAnsi`, `measureStringWidth` and `truncate` treat every OSC, DCS, SOS, PM and APC string as drawing nothing**, an unterminated one
+  included, so `truncate` never cuts inside one. `forge release` prints a commit subject as text alone.
+- **`forge release` reads a `major:` or `minor:` subject under any `log.decorate` or `color.ui` setting.** It passes `--no-decorate` and
+  `--no-color`; a decorated or colored log read every commit as a patch.
+- **`forge release` records no gate run that passed under `--allow-dirty` with a change the release does not carry**, so a later clean run
+  gates again.
+- **`forge db backup` and `forge db restore --from` stop waiting on a deployed export or import after an hour** (`D1_TRANSFER_DEADLINE_MS`),
+  where they polled for as long as D1 answered `active`.
+- **An asset rebuild no longer deletes a sibling output whose name extends its own.** `buildCSS` and `buildSprites` cleaned every file that
+  started with their stem, so building `css/app.css` deleted `css/app.print.css`, and the manifest then mapped a file that was gone. Each now
+  removes only its own output and that output's 8-hex hashed form. `buildJS` did the same to any `<entry>-*` file, so building `app` deleted
+  `app-admin.js`; it now removes only `app.js` and esbuild's `app-<8-character hash>.js`.
+- **`_headers` marks only hashed outputs `immutable`.** Under `--minify`, the one `publicPrefix` rule served every file there for a year,
+  copied files, rasters, fonts and marks included. A changed logo then stayed stale in every browser that had fetched it. That rule now carries
+  only the security headers. Each hashed CSS, sprite and JS output, and each bundle's `chunks/` directory, gets its own `Cache-Control`
+  rule, and an unhashed file keeps the platform's revalidating default ([`ASSET_PIPELINE.md`](docs/ASSET_PIPELINE.md) §2b).
+- **A font subset's `from` resolves against the root**, as its TSDoc and `listAssetInputs` already said. The build read it against the working
+  directory.
+- **`verify --reuse` with a `--config` table runs the gate.** Such a table keeps no receipt, but `--reuse` answered from the default table's
+  receipt and skipped the stamp check.
+- **`validate-deploy-unarmed`'s stamp covers the build output it reads.** Arming a `dist/` with the `.forge-armed` marker or banner now
+  changes the stamp, so `--reuse` and `--affected` run the row again.
+- **A failed step's full log is owner-only, and never written through a symlink.** The log and its directories under the shared temp
+  directory are created `0700` and `0600`. A directory another user owns, or a symlink at the log's path, gets no log.
+- **The rule register's patterns catch the forms they missed.** These include an aliased `ForgeIcon<string>` prop, `from "bun"` and bare
+  `node:` builtins in Worker source, `issue?.message`, a scheme-less font host in the CSP and an array-form `use(["*"], …)`. Also a lowercase
+  `"sha-1"`, an `importKey` of a classical curve, a typed `createKVStore<T>(…)`, an upper-case `…_SECRET` literal, a JSX
+  `siteKey="…"` and a `[data-slot='…']` selector.
 
 ### Migration
 
@@ -752,8 +1300,7 @@ Take these steps in order.
    `env.dev` unless `.forge/settings.json` names another, and a local `forge cf secret rotate` flips only its selector.
 8. **Replace every `forge cf deploy|upload|preview|dev -- …` with the verb's own flags**, in scripts, workflows and Workers Builds commands.
    `deploy`, `upload` and `preview` take `--env`; `upload` takes `--config` and `--preview-alias`; `preview` takes `--preview-name`. `forge cf
-   dev` reads its settings from `.forge/settings.json`, and `--tests` replaces `--fixtures`; a Playwright config reads its server from
-   `readTestServer()`. Drop every `--secrets-file`, `--name`, `--worker-name` and direct `wrangler deploy`, `wrangler versions upload`,
+   dev` reads its settings from `.forge/settings.json`, and a Playwright config reads its server from `readTestServer()`. Drop every `--secrets-file`, `--name`, `--worker-name` and direct `wrangler deploy`, `wrangler versions upload`,
    `wrangler preview` or `cloudflare/wrangler-action`, and set each secret a `--secrets-file` supplied with `forge cf secret set NAME --env X`.
    End the Workers Builds build command with `forge verify`, after the install and the asset build, and set the deploy command to
    `forge cf secret status --env X --check && forge cf sync --env X --commit && forge cf deploy --env X`
@@ -771,7 +1318,7 @@ Take these steps in order.
     connected branch. Delete every GitHub Actions step and
     local script that deploys, and keep every token holding Workers Scripts Edit out of agent workspaces (`src/tooling/cf/README.md`
     "Deploying").
-13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrolment`, `requirePendingEnrolment` and `requireFreshStepUp`,
+13. **Put `requireAuth` in front of every hand-wired `requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp`,
     and in front of every route that embeds a guarded `resolveAuthView` or mounts an account, enrollment or admin action by hand.** A
     `resolveAuth` mounted globally no longer stands in for it.
 14. **Give every `turnstile` on a `definePage` or `defineAction` route an `action`**, and render the same value as the form's widget
@@ -787,8 +1334,8 @@ Take these steps in order.
     (`src/auth/README.md` "Completing an address change on your route"). A `UserStore` of your own takes `held` on `changeEmail` and adds
     `AND email_key = ? AND email_change_requested_at = ?` to its `UPDATE`. Every `AuthUser` your own code builds sets `emailChangeRequestedAt`.
 18. **Map the authenticator-app begin routes where you map the auth route maps yourself.** Hand `createTotpManageActions`' `totpBegin` and
-    `totpReplaceBegin` and `createTotpEnrolActions`' `totpBegin` to `app.map`; `registerAuth` and `registerAccount` already do. A `ChallengeStore`
-    of your own adds `peek(key)`, the `take` read without the delete. A replaced `enrolTotp`, `accountTotp` or `accountTotpReplace` view renders the
+    `totpReplaceBegin` and `createTotpEnrollActions`' `totpBegin` to `app.map`; `registerAuth` and `registerAccount` already do. A `ChallengeStore`
+    of your own adds `peek(key)`, the `take` read without the delete. A replaced `enrollTotp`, `accountTotp` or `accountTotpReplace` view renders the
     `unstarted` state as a form posting to `beginPath`.
 19. **Rename each import of a renamed factory** per the Breaking Changes table: `cors` to `createCors`, `authRoutes` to `defineAuthRoutes`,
     and so on. Keys, options and types are unchanged: a guard group's `rateLimit:`, the chain's `requestId` option and every `*Options` type
@@ -813,8 +1360,80 @@ Take these steps in order.
     only the import and its calls: a `bindings` option, a `headings` variable or the `warden show` command are other things that share a
     spelling.
 23. **Compose the auth migration** with `forge db migrate compose` and review it: it drops `auth_security_events_at`, recreates the
-    changed auth indexes, adds `auth_access_tokens_lapsed`, and rebuilds an existing `auth_sessions` in its new column order. A store written by
-    hand passes the confirmed hash to `RecoveryCodeStore.commit`; a caller of `AdminUserStore.search` pages with the last result's `emailKey`.
+    changed auth indexes, adds `auth_access_tokens_lapsed`, rebuilds an existing `auth_sessions` in its new column order with `UNIQUE (id)` in place of `auth_sessions_id`, adds
+    `auth_user_tombstones` with its trigger, adds `failed_total` and `locked_at` to `auth_factors`, rebuilds `auth_otp_state` on
+    `(user_id, binding)`, and creates `auth_otp_budget`. Apply it before the
+    new Worker deploys: without the columns every emailed code asked for or guessed, every authenticator-app or recovery-code guess and every
+    passkey step-up answers 503. Delete any `auth_otp_state` row whose `binding` is `NULL` before you apply it, or the rebuild fails on
+    `NOT NULL`; only a release older than `binding` wrote one, and its visitor asks for a new code. A code pending at deploy, bound or not,
+    reads as expired once the migration has run, because `auth_otp_budget` starts empty; its visitor asks for a new one. A store written by
+    hand passes the confirmed hash to `RecoveryCodeStore.commit`; a caller of `AdminUserStore.search` pages with the last result's `emailKey`;
+    a `FactorStore` written by hand implements the new `countAttempt` and clears `failed_total` and `locked_at` wherever it clears
+    `failed_attempts`. A `FactorStore`, `CredentialStore`, `RecoveryCodeStore` or `OtpStateStore` written by hand implements the new
+    `recordVerification`, `recordUse`, `consume` or `clear`, each recording `factor-guesses`, and a direct caller of
+    `verifyPasskeyAuthentication` passes `origin`. An `AdminUserStore` or `AdminUserService` written by hand implements `clearLocks`. A store written by hand also revokes the user's access tokens in `changeEmail`'s and `consume`'s batch. An
+    `OtpStateStore` written by hand implements the new `issue`, `countAttempt` and `unlock`, and `resetFactors` clears the email-code lock.
+    Pass `unlockUrl` to `createAuthRequestServices`, and handle `otp-unlock` in your `AuthNotifier`.
+    Where you map the auth route maps yourself, map `auth.unlock` to the `loadUnlock` page, `auth.unlockSubmit` to `createUnlockActions`'
+    `unlockSubmit`, and the admin `users.clearLocks` to `createAdminUserActions`' `clearLocks`; `registerAuth` and `registerAdmin` already do.
+24. **Pass `web: options` to `createAuthGuards`**, the `AuthWebOptions` you hand `registerAuth`, and delete `returnParam` from its `auth`
+    option. If you set one there, set it on `AuthWebOptions.returnParam` instead.
+25. **Import `validateBindings`, `validateEnv` and `ConfigKey` from `@y-core/forge/context`**, not from `@y-core/forge/app`.
+26. **Rename each British-spelled name to its US spelling** per the spelling rename table in Breaking Changes: `requireEnrolment` to
+    `requireEnrollment`, `createAuthGuards`' `enrolment` option to `enrollment`, `FactorStore.enrol` to `enroll`, and so on. Match the reason
+    `"unrecognized"` and the resolution `"enrollment-required"` where you matched the old values. Replace every link to `/auth/enrol/…` with
+    `/auth/enroll/…`, and rename the `enrol` key of an auth route map you hand-wire. In your own code, rewrite each
+    `// row-removal-authorised-by:` comment as `// row-removal-authorized-by:`, and `forge/sql-delete-authorised` in a lint config or disable
+    comment as `forge/sql-delete-authorized`. A test that selects `data-ref='passkey-enrol'` or asserts a message naming an old function
+    updates the name it quotes.
+27. **Pass the acting session's `AuthFactorCaller` to every `beginEnrollment` and `peekEnrollment` you call**, the same value you pass
+    `completeEnrollment`. A factor service you wrote yourself may ignore the argument.
+28. **Keep `require-fresh-step-up` on the `account` group** of a `groups` table you pass `createAuthGuards`, and mount `requireFreshStepUp`
+    in front of the account passkey page and `createPasskeyAccountEnrollActions` where you wire them by hand: without it account passkey
+    enrollment is refused. A test expecting the page's `302` to verify expects `303`.
+29. **Read `"unavailable"` where your email-change confirm route handled an `AuthStoreError`.**
+30. **Drop `nonces` from `createSigninFlow`'s options**, and any import of `AuthDecoyStores`.
+31. **Rewrite any `ring` or `kv` still written as `(c) => c.env.X` to `(env) => env.X`**, and drop a test asserting the "this resolver is handed
+    `env`" message.
+32. **Select the passkey list's mandatory reason by `data-ref="credential-mandatory"`**, not by `#passkey-mandatory`.
+33. **Name a database once in a `forge db` command**: drop `--db` where `--target` already carries `:<database>`, or make both name the same
+    entry.
+34. **Pass `--dir` only a directory `config/db.config.ts` lists under `seeds`**, and add to `seeds` any directory you seeded with `--dir` alone.
+35. **Move behind the client entry any server import that reaches the browser runtime indirectly**: `validate-ssr-boundary` now fails one.
+36. **Mount `createCsrfMintStage` with `app.use` on the forge app, or pass it `verifiedInRoute: true` on a router you build with
+    `createRouter` and call `verifyCsrfToken` in each mutating route.** Move one from a route's `middleware` array to `app.use`, or use the
+    chain's `csrf` policy. A test that ran the stage by hand on a `POST` context sends the request through the app instead.
+37. **Follow the cursor in a test that lists more than 1,000 keys from `createFakeKV` or objects from `createFakeR2`**, keep a `list` `limit`
+    within 1 to 1,000, and shorten any fake KV key, metadata or near `expiration` the fake now refuses: the platform refuses each too.
+38. **Mark `eager: true` on any scope whose `setup` must run when htmx swaps it in** without waiting for an interaction inside it.
+39. **Render an `hx-boost` from the server rather than binding it to a signal**: drop any `bindAttrAttr("hx-boost", …)` or `data-bind-attr`
+    naming it.
+40. **Index a PDF `Link`'s `to.page` from 0**: subtract one from any index counted from 1, and drop a link to a page the document does not lay out.
+41. **Take a fresh `forge db backup --target standby` before relying on a standby dump.** One taken before this release sits under the live
+    database's id, where `reset` and `--rehearse` on the standby no longer look, and for its 24 hours it still reads as the live database's.
+42. **Give an assets config that renders forge markup a `css` entry** whose input carries each `@import "@y-core/forge/<ns>/sources.css";` the
+    `validate-consumer-css-sources` failure names.
+43. **Run `bun run verify --tier static` and fix each newly failing row.** Close any open code fence. Run `bun run fix` to convert a CRLF
+    markdown file to LF. Move a base rule that an `.oxlintrc.json` `overrides` entry sets into the base, or drop the entry. Rewrite a
+    multi-line `<marker>: <rule> — <reason>` block or a `// global …` line as prose within the comment budget. Tag each untagged block that a
+    top-level hook's engine read reaches.
+44. **Run `bun run lint` and fix each new `forge/exact-markup-assertion` or `sql` finding**: assert the exact string in place of a `toInclude`,
+    `toStartWith`, `toEndWith`, `expect.stringContaining` or `indexOf` presence check. A tag check is `expect(findElement(html, "div")).toBe(html)`,
+    and a content check `readInnerMarkup`. Give an aliased `sql` `DELETE` its `row-removal-authorized-by` line.
+45. **Set `origin` in `config/site.config.ts` to the bare origin**, as `new URL(origin).origin` prints it: drop any path, query or fragment,
+    lowercase the host, and drop a `:443` or `:80`. A site served under a path lists that path in `pages` instead.
+46. **Drop the case arms for `"compress"` and `"metadata"`** from any `switch` or comparison on a `PdfRenderError`'s `kind`.
+47. **Rename any nav entry that shares your `Navbar`'s `toggleLabel`**, and move a test that expected `createPrimaryNav` to refuse an entry
+    named "Menu" to a render of the `Navbar`.
+48. **Mount a method override ahead of the chain's `csrf` policy**, or rewrite the method in the Worker's `fetch` export: one that runs after the
+    policy and turns a `GET` into a `POST`, or a `POST` into a `GET`, now answers `500`.
+49. **Pass `challenges` to every `createRecoveryCodeFactor` you build by hand**: the same `createChallengeStore(db)` your authenticator-app
+    factor takes. Tell users who generated a set and never confirmed it that they must generate it again.
+50. **Pass `applyMiddlewareChain` a `csrf` policy, or `csrf: false` for an app with no form posts.** A chain without either now answers every
+    `POST`, `PUT`, `PATCH` and `DELETE` with `403`. A `switch` over a CSRF `Refusal`'s `reason` that must be exhaustive takes a `"no-policy"`
+    case.
+51. **Spell a boolean flag's inline value as `true`, `1`, `yes` or `on`, or `false`, `0`, `no` or `off`**, in each script and CI line that
+    passes one: any other value now stops the command.
 
 ---
 

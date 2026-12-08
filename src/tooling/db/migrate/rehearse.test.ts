@@ -74,7 +74,6 @@ function dbConfig(place: Place): DbConfig {
   };
 }
 
-/** A run whose scratch answers `rows` per table once restored, over a BACKUPS bucket holding `dumps`. */
 async function context(
   dumps: readonly D1BackupSidecar[],
   options: { place?: Place; failApply?: boolean; rows?: Readonly<Record<string, number>> } = {},

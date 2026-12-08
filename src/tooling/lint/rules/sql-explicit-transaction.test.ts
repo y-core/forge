@@ -35,6 +35,17 @@ describe("sql-explicit-transaction", () => {
     expect(runRule(sqlExplicitTransaction, tagged("sql", "BEGIN; UPDATE t SET a = ", ""))).toEqual([message("BEGIN")]);
   });
 
+  it("reports a transaction keyword opening any later statement, since D1 runs every statement of a fragment", () => {
+    expect(runRule(sqlExplicitTransaction, tagged("sql", "UPDATE t SET a = ", "; COMMIT"))).toEqual([message("COMMIT")]);
+    expect(runRule(sqlExplicitTransaction, tagged("sql", "SELECT 1;\n-- then\nROLLBACK;"))).toEqual([message("ROLLBACK")]);
+  });
+
+  it("leaves a `;` inside a string, and a trigger's `BEGIN … END` body, alone", () => {
+    expect(runRule(sqlExplicitTransaction, tagged("sql", "INSERT INTO log (line) VALUES ('done; commit')"))).toEqual([]);
+    const trigger = "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET n = n + 1; DELETE FROM c; END; SELECT 1";
+    expect(runRule(sqlExplicitTransaction, tagged("sql", trigger))).toEqual([]);
+  });
+
   it("accepts an ordinary statement", () => {
     expect(runRule(sqlExplicitTransaction, tagged("sql", "SELECT 1"))).toEqual([]);
     expect(runRule(sqlExplicitTransaction, tagged("sql", "UPDATE t SET a = ", " WHERE id = ", ""))).toEqual([]);

@@ -2,7 +2,7 @@ import type { KeyRing, KeyRingResolver } from "../../crypto/keyring/types";
 import type { AuthAlgorithm } from "../types";
 
 /** What an auth subkey is derived for. Two purposes never share key material. @internal */
-export type AuthKeyPurpose = "identity" | "nonce" | "totpWrap" | "verify";
+export type AuthKeyPurpose = "identity" | "nonce" | "totpWrap" | "unlock" | "verify";
 
 /** The purposes a caller may seal or open a token under; the rest of `AuthKeyPurpose` is forge's own. @public */
 export type AuthTokenPurpose = Extract<AuthKeyPurpose, "identity" | "verify">;
@@ -22,7 +22,7 @@ export interface AuthTokenOptions {
   now?: number;
 }
 
-/** Behaviour configuration for the auth namespace. @public */
+/** Behavior configuration for the auth namespace. @public */
 export interface AuthOptions<Bindings = Record<string, unknown>> {
   ring: KeyRingResolver<Bindings>;
   algorithms?: readonly AuthAlgorithm[];

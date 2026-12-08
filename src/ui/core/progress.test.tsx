@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Progress } from "./progress";
 
@@ -13,7 +13,8 @@ describe("Progress", () => {
   });
 
   it("is a native progress element that names its orientation, and stays nameless when nobody named it", async () => {
-    expect(await render(<Progress />)).toStartWith("<progress ");
+    const bar = await render(<Progress />);
+    expect(findElement(bar, "progress")).toBe(bar);
     expect(readAttributes(await render(<Progress />))).toEqual({ "data-slot": "progress", "data-orientation": "horizontal" });
   });
 

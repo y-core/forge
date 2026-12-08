@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 
 const FORGE_UI = readFileSync(resolve(import.meta.dir, "forge-ui.css"), "utf-8");
 
-/** The declarations of every rule whose selector is exactly `selector`, as one property-to-value map per rule. */
 function rulesFor(css: string, selector: string): Map<string, string>[] {
   const escaped = selector.replaceAll(/[[\]]/g, String.raw`\$&`);
   return [...css.matchAll(new RegExp(String.raw`(?:^|[}\s])${escaped}\s*\{([^}]*)\}`, "g"))].map((match) => {
@@ -21,7 +20,7 @@ describe("forge-ui.css's coordinate placement rule", () => {
     expect(placement).toHaveLength(1);
   });
 
-  it("resets the UA popover's inset and margin, which would otherwise centre the panel", () => {
+  it("resets the UA popover's inset and margin, which would otherwise center the panel", () => {
     const [rule] = placement;
 
     expect({ inset: rule?.get("inset"), margin: rule?.get("margin") }).toEqual({ inset: "auto", margin: "0" });

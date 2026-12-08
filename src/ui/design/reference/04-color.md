@@ -56,6 +56,10 @@ mapping — is [`04-color-authoring.md`][color-authoring]'s, which also carries 
 few enough that two designers reaching for "a light gray" land on the same value. Forge ships twelve, and each carries a published meaning, so a
 step is looked up rather than eyeballed.
 
+A hover shade mixed from its own token is built on a step, not generated beside one: `resolveToneClasses` mixes each tone's hover from that
+tone's own color, which is `forge-ui-platform-color-mix` in [`16-platform.md`][platform]. What the rule refuses is the intermediate grey that no
+token names.
+
 <!-- rule:forge-ui-color-scale-adjacent-stops -->
 
 ### 1b. Decorative lines against affordances
@@ -108,9 +112,9 @@ The `--cast-*` and `--rim-*` families in `theme-colors.css` are the sanctioned m
 
 | Token pair | Use for |
 | --- | --- |
-| `--background` / `--foreground` | The page itself, and its default text |
+| `--background` / `--foreground` | The page itself, and its default text; `Tooltip` inverts the pair, on `bg-foreground` with `text-background` |
 | `--card` / `--card-foreground` | A raised object — `Card` sets both |
-| `--popover` / `--popover-foreground` | Layered surfaces: `Menu`, `Popover`, `Tooltip` |
+| `--popover` / `--popover-foreground` | Layered surfaces: `Menu`, `Popover` |
 | `--primary` / `--primary-foreground` | The one primary action; see `01-hierarchy.md` |
 | `--secondary` / `--secondary-foreground` | A filled but subordinate surface |
 | `--muted` / `--muted-foreground` | A recessed panel, and every line of supporting text |
@@ -307,6 +311,7 @@ markup is a value that will not move when the theme does.
 
 [color-authoring]: ./04-color-authoring.md
 [floor]: ../floor.md
+[platform]: ./16-platform.md#3f-the-one-modern-answer-forge-refuses
 [readme-tone]: ../../README.md#choose-tone-appearance-and-size
 [tg-4]: ../../../../docs/THEME_GENERATION.md#4-a-status-hue-holds-its-fill
 [ucc-2d]: ../../../../docs/UI_CLASS_COMPOSITION.md#2d-the-dark-variant-follows-the-theme-class

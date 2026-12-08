@@ -38,7 +38,9 @@ export default defineSiteConfig({
 });
 ```
 
-`pages` is a plain `string[]` ([`ROUTING_AND_MIDDLEWARE.md`][ram-7a] §7a). `resolveSiteConfig` fills in the
+**`origin` is a bare origin**: a scheme, a lowercase host and a non-default port, spelled as `new URL(origin).origin` spells it. A path, a
+query, a fragment, a trailing slash or a control character is refused, because every sitemap `loc` and the `Sitemap:` line are `origin` plus a
+path. `pages` is a plain `string[]` ([`ROUTING_AND_MIDDLEWARE.md`][ram-7a] §7a). `resolveSiteConfig` fills in the
 `robots.sitemap` and `sitemap` defaults and `zone.apex`; an absent `zone` block resolves to `null`, not to defaults. `SiteConfigSchema` validates a
 config that did not come through `defineSiteConfig`.
 

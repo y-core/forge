@@ -40,22 +40,33 @@ export const SCHEMA_RECHECK_MS = 60_000;
 /** Creates the schema read a binding's monitor and health check share. @internal */
 export function createSchemaHealthMemo(recheckMs: number): SchemaHealthMemo {
   let held: { env: unknown; at: number; health: Promise<SchemaHealth>; state?: SchemaHealthState } | undefined;
+
+  function readAfresh(db: D1DatabaseLike, env: unknown, at: number): Promise<SchemaHealth> {
+    const entry: NonNullable<typeof held> = { env, at, health: checkSchemaHealth(db) };
+    held = entry;
+    entry.health.then(
+      (health) => {
+        entry.state = health.state;
+      },
+      () => {
+        if (held === entry) held = undefined;
+      },
+    );
+    return entry.health;
+  }
+
   return {
     read(db, env, at, reuseMismatch) {
-      if (held !== undefined && held.env === env && at - held.at < recheckMs && (reuseMismatch || held.state !== "mismatch")) {
-        return held.health;
+      const shared = held;
+      if (shared === undefined || shared.env !== env || at - shared.at >= recheckMs || (!reuseMismatch && shared.state === "mismatch")) {
+        return readAfresh(db, env, at);
       }
-      const entry: NonNullable<typeof held> = { env, at, health: checkSchemaHealth(db) };
-      held = entry;
-      entry.health.then(
-        (health) => {
-          entry.state = health.state;
-        },
-        () => {
-          if (held === entry) held = undefined;
-        },
-      );
-      return entry.health;
+      // The request that started this read may have ended, which workerd answers by rejecting it here for
+      // good; the clean-up above was that request's, so it never runs, and this reader drops the entry itself.
+      return shared.health.catch(() => {
+        if (held === shared) held = undefined;
+        return readAfresh(db, env, at);
+      });
     },
   };
 }

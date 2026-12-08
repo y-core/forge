@@ -4,7 +4,7 @@ import type { FC, JSX } from "../../render/jsx/types";
 import { ISLAND_STATE_ATTR } from "../contracts/island-contract";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { createScopeAttrs } from "../contracts/scope-attrs";
-import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
+import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE, TOAST_SLOT, TOAST_SLOTS } from "../contracts/toast-contract";
 import type { Tone } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { PanelAppearance } from "./types";
@@ -46,7 +46,7 @@ const ToastContainer: FC<ToastContainerProps> = ({
   ...rest
 }) => (
   <section
-    data-slot={slotToken("toast-container", inherited)}
+    data-slot={slotToken(TOAST_SLOTS.container, inherited)}
     data-scope={TOAST_CONTAINER_SCOPE}
     data-position={position}
     aria-label={label}
@@ -70,7 +70,7 @@ const ToastRoot: FC<ToastProps> = ({
   const interactive = dismissible || (duration !== undefined && duration > 0);
   return (
     <div
-      data-slot={slotToken("toast", inherited)}
+      data-slot={slotToken(TOAST_SLOT, inherited)}
       {...createPresentationAttrs({ tone, appearance })}
       {...(interactive ? { "data-scope": TOAST_SCOPE, [ISLAND_STATE_ATTR]: JSON.stringify({ [TOAST_DURATION_KEY]: duration }) } : {})}
       class={cn(
@@ -80,13 +80,13 @@ const ToastRoot: FC<ToastProps> = ({
         cls,
       )}
       {...rest}>
-      <div data-slot='toast-body' class='flex-1 space-y-1'>
+      <div data-slot={TOAST_SLOTS.body} class='flex-1 space-y-1'>
         {children}
       </div>
       {dismissible ? (
         <button
           type='button'
-          data-slot='toast-close'
+          data-slot={TOAST_SLOTS.close}
           aria-label={dismissLabel}
           {...createScopeAttrs<"dismiss">({ onClick: "dismiss" })}
           class='absolute end-2 top-2 inline-flex size-8 items-center justify-center rounded-sm focus-ring hover:outline-1 hover:-outline-offset-1 hover:outline-current hover:outline-solid'>

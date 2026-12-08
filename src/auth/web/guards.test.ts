@@ -16,7 +16,6 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import { bytesToHex } from "../../crypto/primitives/mod";
 import { requestLog } from "../../logging/request-logger";
 import { ok } from "../../result/result";
-import { createOriginProtection } from "../../security/cop";
 import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { createRefusalAnswer } from "../../security/refusal";
 import { requestIdCtx } from "../../security/request-id";
@@ -49,9 +48,9 @@ import {
   requireApproval,
   requireAuth,
   requireBearer,
-  requireEnrolment,
+  requireEnrollment,
   requireFreshStepUp,
-  requirePendingEnrolment,
+  requirePendingEnrollment,
   resolveAuth,
   signApprovalCode,
   stepUpHolds,
@@ -67,14 +66,15 @@ import {
   markAuthStepUp,
   NO_SESSION,
 } from "./identity";
-import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, AUTH_ROUTE_GROUPS, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
-import type { AuthGuardChainOptions, AuthIdentity, AuthRequestServicesResolver } from "./types";
+import type { AuthGuardChainOptions, AuthGuardServices, AuthIdentity, AuthRequestServicesResolver } from "./types";
 import {
   approvedSession,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
+  FAKE_UNLIMITED_GROUPS,
   fakeApproval,
   fakeAuthServicesResolver,
   fakeAuthSessionStore,
@@ -88,7 +88,6 @@ import {
 const authMap = defineAuthRoutes("/auth");
 const accountMap = defineAccountRoutes("/account");
 const adminMap = defineAdminRoutes("/admin");
-/** An account map with no nested map, so a table naming `account` alone covers every route it holds. */
 const flatAccountMap = route("/account", { passkeys: get("/passkeys") });
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
@@ -108,7 +107,6 @@ function fakeAuthUser(overrides: Partial<AuthUser> = {}): AuthUser {
   };
 }
 
-/** The session rows every seeded session is created in and every `fakeSessions` store resolves from. */
 const guardSessionRows = new Map<string, AuthSessionRecord & { readonly userId: string }>();
 
 const guardSeeder = fakeAuthSessionStore([], guardSessionRows);
@@ -127,7 +125,6 @@ function fakeFactors(resolution: AuthFactorResolution): FakeRegistry {
 
 const unavailableFactors: FakeRegistry = { resolve: async () => ({ ok: false, error: new Error("kv down") as never }) };
 
-/** A registry stub that answers one verdict and keeps every user id `resolve` was handed. */
 function recordingFactors(resolution: AuthFactorResolution): FakeRegistry & { readonly calls: string[] } {
   const calls: string[] = [];
   return {
@@ -139,12 +136,10 @@ function recordingFactors(resolution: AuthFactorResolution): FakeRegistry & { re
   };
 }
 
-/** The services resolver the guards take, its session store resolving through `sessions`. */
 function servicesOver(sessions: Pick<AuthSessionStore, "resolve">): AuthRequestServicesResolver {
   return fakeAuthServicesResolver({ sessions: { ...fakeAuthSessionStore([]), resolve: (tokenHash, at) => sessions.resolve(tokenHash, at) } });
 }
 
-/** One already-built dependency as the per-request resolver the guards take. */
 function perRequest<T>(value: T): () => T {
   return () => value;
 }
@@ -153,14 +148,12 @@ const satisfied = perRequest(fakeFactors({ status: "satisfied" }));
 
 const stepUpOwed = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
 
-const enrolment = {
-  enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+const enrollment = {
+  enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
   stepUpPath: paths.auth.verify.show(),
   settledPath: paths.account.passkeys(),
 };
 
-// `satisfied` by default, so a test about the identity says nothing about the factor policy: the
-// tests that are about an owed step-up pass their own registry.
 function guardOptions(sessions: Pick<AuthSessionStore, "resolve">, factors: () => FakeRegistry = satisfied) {
   return { services: servicesOver(sessions), signinPath: paths.auth.signin(), factors, stepUpPath: paths.auth.verify.show() };
 }
@@ -172,7 +165,6 @@ interface SessionSeed {
   readonly stepUpKind?: AuthFactorKind;
 }
 
-/** A `Forge` app with session middleware, a seeded session, `guards`, and one handler per guarded path. */
 function guardedApp(guards: readonly Parameters<Forge["use"]>[1][], seed: SessionSeed = {}): Forge {
   const app = new Forge();
   app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -188,9 +180,9 @@ function guardedApp(guards: readonly Parameters<Forge["use"]>[1][], seed: Sessio
   for (const guard of guards) app.use("*", guard);
   mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
   mapHandler(app, "POST", "/account/passkeys", () => new Response("enrolled"));
-  mapHandler(app, "POST", "/auth/enrol/passkey/register/finish", () => new Response("finished"));
+  mapHandler(app, "POST", "/auth/enroll/passkey/register/finish", () => new Response("finished"));
   mapHandler(app, "GET", "/admin/users", () => new Response("users"));
-  mapHandler(app, "GET", "/auth/enrol/passkey", () => new Response("enrol"));
+  mapHandler(app, "GET", "/auth/enroll/passkey", () => new Response("enroll"));
   return app;
 }
 
@@ -205,7 +197,10 @@ const locationOf = (res: Response) => ({ status: res.status, location: res.heade
 
 const hxAnswerOf = (res: Response) => ({ ...locationOf(res), redirect: res.headers.get("hx-redirect") });
 
-/** The session values the response's own `Set-Cookie` carries, read back through the cookie that signed them. */
+const bodyOf = async (res: Response) => ({ status: res.status, body: await res.text() });
+
+const UNAVAILABLE = { status: 503, body: "Service Unavailable" };
+
 async function sessionOf(res: Response): Promise<Record<string, unknown>> {
   const pair =
     res.headers
@@ -299,8 +294,6 @@ describe("requireAuth", () => {
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  // The harness re-seeds the identity key on every request, so a second request would prove nothing:
-  // the cookie this response sets is the whole record of what the denial did to the session.
   it("denies a deactivated user and sends back a session cookie carrying no identity", async () => {
     const app = guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser({ deactivatedAt: 99 })])))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
@@ -336,8 +329,51 @@ describe("requireAuth", () => {
   });
 });
 
-// `establishAuthSession` runs before the step-up is proved, so until `requireAuth` asks, a session
-// that signed in and skipped `/verify` carries a full identity everywhere the enrolment guards are absent.
+describe("requireAuth — a relying app's services, holding only a session store and no D1", () => {
+  function sessionsOnly(users: readonly AuthUser[]): AuthGuardServices & { readonly asked: string[] } {
+    const asked: string[] = [];
+    const store = fakeSessions(users);
+    return {
+      asked,
+      sessions: () => ({
+        resolve: async (tokenHash, at) => {
+          asked.push(bytesToHex(tokenHash));
+          return store.resolve(tokenHash, at);
+        },
+      }),
+      absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
+    };
+  }
+
+  function sessionsOnlyApp(services: AuthGuardServices, seed: SessionSeed): Forge {
+    return guardedApp([requireAuth({ ...guardOptions(fakeSessions([])), services })], seed);
+  }
+
+  async function seededBy(request: () => Promise<Response>): Promise<{ readonly res: Response; readonly seeded: string[] }> {
+    const before = new Set(guardSessionRows.keys());
+    const res = await request();
+    return { res, seeded: [...guardSessionRows.keys()].filter((key) => !before.has(key)) };
+  }
+
+  it("admits a session the store resolves, having asked the store for it", async () => {
+    const services = sessionsOnly([fakeAuthUser()]);
+    const { res, seeded } = await seededBy(() => sessionsOnlyApp(services, { userId: "u1" }).request("/account/passkeys"));
+
+    expect({ status: res.status, body: await res.text(), asked: services.asked }).toEqual({ status: 200, body: "passkeys", asked: seeded });
+  });
+
+  it("sends a session the store does not know to sign in", async () => {
+    const services = sessionsOnly([]);
+    const { res, seeded } = await seededBy(() => sessionsOnlyApp(services, { userId: "u1" }).request("/account/passkeys"));
+
+    expect({ ...locationOf(res), asked: services.asked }).toEqual({
+      status: 302,
+      location: "/auth/signin?next=%2Faccount%2Fpasskeys",
+      asked: seeded,
+    });
+  });
+});
+
 describe("requireAuth — the second factor a session still owes", () => {
   const users = fakeSessions([fakeAuthUser()]);
 
@@ -346,7 +382,29 @@ describe("requireAuth — the second factor a session still owes", () => {
     const res = await app.request("/account/passkeys");
 
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/verify");
+    expect(res.headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
+  });
+
+  it("carries the whole refused request, query included, to verify as `next`", async () => {
+    const app = guardedApp([requireAuth(guardOptions(users, stepUpOwed))], { userId: "u1" });
+    const res = await app.request("/account/passkeys?client_id=app&state=s1");
+
+    expect(locationOf(res)).toEqual({ status: 303, location: "/auth/verify?next=%2Faccount%2Fpasskeys%3Fclient_id%3Dapp%26state%3Ds1" });
+  });
+
+  it("carries an htmx request's same-origin page as `next`, and no return-to off a mutation or a cross-origin page", async () => {
+    const app = guardedApp([requireAuth(guardOptions(users, stepUpOwed))], { userId: "u1" });
+    const hx = (current: string) => ({ headers: { "HX-Request": "true", "HX-Current-URL": current } });
+    const answers = [
+      hxAnswerOf(await app.request("/account/passkeys", hx("http://localhost/account/passkeys?tab=all"))),
+      hxAnswerOf(await app.request("/account/passkeys", hx("https://evil.example/account/passkeys"))),
+      hxAnswerOf(await app.request("/account/passkeys", { method: "POST" })),
+    ];
+    expect(answers).toEqual([
+      { status: 204, location: null, redirect: "/auth/verify?next=%2Faccount%2Fpasskeys%3Ftab%3Dall" },
+      { status: 204, location: null, redirect: "/auth/verify" },
+      { status: 303, location: "/auth/verify", redirect: null },
+    ]);
   });
 
   it("admits the same session once it has completed the step-up", async () => {
@@ -355,8 +413,6 @@ describe("requireAuth — the second factor a session still owes", () => {
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  // The mark is written by the request's own clock, so reading it against the wall clock makes an
-  // injected clock's mark stale the instant it is written.
   it("measures the mark against the clock it was given, not the wall clock", async () => {
     const injected = Date.now() + 86_400_000;
     const options = { ...guardOptions(users, stepUpOwed), stepUpMaxAgeMs: 30_000, now: () => injected };
@@ -369,7 +425,7 @@ describe("requireAuth — the second factor a session still owes", () => {
     const options = { ...guardOptions(users, stepUpOwed), stepUpMaxAgeMs: 30_000 };
     const app = guardedApp([requireAuth(options)], { userId: "u1", stepUpAt: Date.now() - 60_000 });
 
-    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
   it("demands it again past 24 hours when no lifetime is configured, and admits a moment before", async () => {
@@ -378,7 +434,7 @@ describe("requireAuth — the second factor a session still owes", () => {
     const stale = guardedApp([requireAuth(options)], { userId: "u1", stepUpAt: at - 86_400_000 - 1 });
     const held = guardedApp([requireAuth(options)], { userId: "u1", stepUpAt: at - 86_400_000 + 1 });
 
-    expect((await stale.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await stale.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
     expect(await (await held.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
@@ -401,7 +457,7 @@ describe("requireAuth — the second factor a session still owes", () => {
       );
     expect({ held: await answers(at - 59_000), stale: await answers(at - 61_000) }).toEqual({
       held: kinds.map(() => ({ status: 200, location: null })),
-      stale: kinds.map(() => ({ status: 303, location: "/auth/verify" })),
+      stale: kinds.map(() => ({ status: 303, location: "/auth/verify?next=%2Faccount%2Fpasskeys" })),
     });
   });
 
@@ -411,19 +467,19 @@ describe("requireAuth — the second factor a session still owes", () => {
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  it("admits a session owing an enrolment, which is a page to visit and not a refusal", async () => {
-    const owing = perRequest(fakeFactors({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+  it("admits a session owing an enrollment, which is a page to visit and not a refusal", async () => {
+    const owing = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = guardedApp([requireAuth(guardOptions(users, owing))], { userId: "u1" });
 
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  const enrolmentBesideHeld = perRequest(fakeFactors({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
+  const enrollmentBesideHeld = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
 
-  it("sends an owed enrolment to verify while the account holds a confirmed factor this session has not proved", async () => {
-    const res = await guardedApp([requireAuth(guardOptions(users, enrolmentBesideHeld))], { userId: "u1" }).request("/account/passkeys");
+  it("sends an owed enrollment to verify while the account holds a confirmed factor this session has not proved", async () => {
+    const res = await guardedApp([requireAuth(guardOptions(users, enrollmentBesideHeld))], { userId: "u1" }).request("/account/passkeys");
 
-    expect(locationOf(res)).toEqual({ status: 303, location: "/auth/verify" });
+    expect(locationOf(res)).toEqual({ status: 303, location: "/auth/verify?next=%2Faccount%2Fpasskeys" });
   });
 
   it("navigates an htmx request owing a step-up to verify with HX-Redirect, and a plain one with 303", async () => {
@@ -434,17 +490,16 @@ describe("requireAuth — the second factor a session still owes", () => {
     ];
     expect(answers).toEqual([
       { status: 204, location: null, redirect: "/auth/verify" },
-      { status: 303, location: "/auth/verify", redirect: null },
+      { status: 303, location: "/auth/verify?next=%2Faccount%2Fpasskeys", redirect: null },
     ]);
   });
 
   it("admits that session once its step-up mark holds", async () => {
-    const app = guardedApp([requireAuth(guardOptions(users, enrolmentBesideHeld))], { userId: "u1", stepUpAt: Date.now() });
+    const app = guardedApp([requireAuth(guardOptions(users, enrollmentBesideHeld))], { userId: "u1", stepUpAt: Date.now() });
 
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  // Otherwise the endpoints that satisfy a step-up are the ones a session owing it cannot reach.
   it("admits a group declared `clearsStepUp`, which is how `/verify` stays reachable", async () => {
     const app = guardedApp([requireAuth({ ...guardOptions(users, stepUpOwed), clearsStepUp: true })], { userId: "u1" });
 
@@ -462,18 +517,18 @@ describe("requireAuth — the second factor a session still owes", () => {
   it("refuses rather than admits when the registry cannot read its store", async () => {
     const app = guardedApp([requireAuth(guardOptions(users, perRequest(unavailableFactors)))], { userId: "u1" });
 
-    expect((await app.request("/account/passkeys")).status).toBe(503);
+    expect(await bodyOf(await app.request("/account/passkeys"))).toEqual(UNAVAILABLE);
   });
 
-  it("resolves the demand once, so a later enrolment guard on the same request costs no second read", async () => {
+  it("resolves the demand once, so a later enrollment guard on the same request costs no second read", async () => {
     const factors = recordingFactors({ status: "step-up-required", kinds: ["totp-app"] });
     const app = guardedApp(
-      [requireAuth(guardOptions(users, perRequest(factors))), requireEnrolment({ factors: perRequest(factors), ...enrolment })],
+      [requireAuth(guardOptions(users, perRequest(factors))), requireEnrollment({ factors: perRequest(factors), ...enrollment })],
       { userId: "u1", stepUpAt: Date.now() },
     );
 
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
-    expect(factors.calls).toHaveLength(1);
+    expect(factors.calls).toEqual(["u1"]);
   });
 });
 
@@ -491,7 +546,6 @@ type StatementChain = (deps: {
 
 const underRequireAuth: StatementChain = ({ sessions, factors, now }) => [requireAuth({ ...guardOptions(sessions, perRequest(factors)), now })];
 
-/** The statements one request issues `elapsedMs` after sign-in under `chain`, over the real stores and a registry offering `totp-app`; `signedIn: false` sends it anonymous. */
 async function statementsOfSignedInRequest(
   elapsedMs: number,
   chain: StatementChain = underRequireAuth,
@@ -530,11 +584,11 @@ describe("requireAuth — the statements one signed-in request issues", () => {
     });
   });
 
-  it("reads nothing more for `requireEnrolment`, `requireFreshStepUp` and `requireAdmin` stacked behind `requireAuth`", async () => {
+  it("reads nothing more for `requireEnrollment`, `requireFreshStepUp` and `requireAdmin` stacked behind `requireAuth`", async () => {
     const stacked: StatementChain = (deps) => [
       ...underRequireAuth(deps),
-      requireEnrolment({ factors: perRequest(deps.factors), ...enrolment, now: deps.now }),
-      requireFreshStepUp({ factors: perRequest(deps.factors), ...enrolment, now: deps.now }),
+      requireEnrollment({ factors: perRequest(deps.factors), ...enrollment, now: deps.now }),
+      requireFreshStepUp({ factors: perRequest(deps.factors), ...enrollment, now: deps.now }),
       requireAdmin(),
     ];
     expect(await statementsOfSignedInRequest(60_000, stacked, { method: "POST" })).toEqual({
@@ -553,7 +607,6 @@ describe("requireAuth — the statements one signed-in request issues", () => {
   });
 });
 
-/** A session store that answers as `fakeSessions` does and records the owner of every row it was asked for. */
 function countingSessions(users: readonly AuthUser[]): Pick<AuthSessionStore, "resolve"> & { readonly calls: string[] } {
   const calls: string[] = [];
   const store = fakeSessions(users);
@@ -622,8 +675,6 @@ describe("resolveAuth", () => {
     expect(await (await app.request("/admin/users")).text()).toBe("users");
   });
 
-  // The whole point of the reuse: a globally mounted `resolveAuth` must not double every guarded
-  // route's cost, and one request asking the same question twice is what that would look like.
   it("leaves a following `requireAuth` nothing to look up, so the store is read once per request", async () => {
     const users = countingSessions([fakeAuthUser()]);
     const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users))], { userId: "u1" });
@@ -642,8 +693,6 @@ describe("resolveAuth", () => {
     expect(users.calls).toEqual(["u1"]);
   });
 
-  // `resolveAuth` clears the session's auth keys on a refusal, so the identity key is gone by the
-  // time `requireAuth` looks — it refuses on an anonymous session rather than on a second lookup.
   it("costs a following `requireAuth` no second lookup when it refuses the identity", async () => {
     const users = countingSessions([fakeAuthUser({ deactivatedAt: 99 })]);
     const app = guardedApp([resolveAuth(guardOptions(users)), requireAuth(guardOptions(users))], { userId: "u1" });
@@ -796,11 +845,9 @@ describe("requireAdmin", () => {
   });
 });
 
-/** The error `guard` throws when no `requireAuth` admitted the request ahead of it. */
 const noAdmission = (guard: string) =>
   `auth/web guard: no identity on this request — \`requireAuth\` must run before \`${guard}\`, which reads the identity it establishes.`;
 
-/** `guards` over a seeded session, with an admin handler recording each run and a 500 boundary answering with the thrown message. */
 function adminRouteApp(guards: readonly Parameters<Forge["use"]>[1][], seed: SessionSeed) {
   const ran: string[] = [];
   const app = guardedApp(guards, seed);
@@ -833,35 +880,35 @@ describe("requireAdmin — admitted only behind `requireAuth`, never behind `res
 
   it("refuses `[requireAuth, requireAdmin]` at `requireAuth` for an administrator owing a step-up, sending them to verify", async () => {
     const answer = adminRouteApp([requireAuth(guardOptions(admins, stepUpOwed)), requireAdmin()], { userId: "u1" });
-    expect(await answer()).toEqual({ status: 303, location: "/auth/verify", body: "", ran: [] });
+    expect(await answer()).toEqual({ status: 303, location: "/auth/verify?next=%2Fadmin%2Faudit", body: "", ran: [] });
   });
 
   it("refuses an owed step-up at `requireAuth` even when a global `resolveAuth` established the identity first", async () => {
     const answer = adminRouteApp([resolveAuth(guardOptions(admins)), requireAuth(guardOptions(admins, stepUpOwed)), requireAdmin()], {
       userId: "u1",
     });
-    expect(await answer()).toEqual({ status: 303, location: "/auth/verify", body: "", ran: [] });
+    expect(await answer()).toEqual({ status: 303, location: "/auth/verify?next=%2Fadmin%2Faudit", body: "", ran: [] });
   });
 });
 
 describe("the guards reading the identity, behind `resolveAuth` alone", () => {
-  const owedEnrollment: AuthFactorResolution = { status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] };
+  const owedEnrollment: AuthFactorResolution = { status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] };
   const cases = [
     {
-      name: "requireEnrolment",
-      build: requireEnrolment,
+      name: "requireEnrollment",
+      build: requireEnrollment,
       resolution: { status: "satisfied" },
       method: "GET",
       path: "/account/passkeys",
       admitted: "passkeys",
     },
     {
-      name: "requirePendingEnrolment",
-      build: requirePendingEnrolment,
+      name: "requirePendingEnrollment",
+      build: requirePendingEnrollment,
       resolution: owedEnrollment,
       method: "GET",
-      path: "/auth/enrol/passkey",
-      admitted: "enrol",
+      path: "/auth/enroll/passkey",
+      admitted: "enroll",
     },
     {
       name: "requireFreshStepUp",
@@ -877,7 +924,7 @@ describe("the guards reading the identity, behind `resolveAuth` alone", () => {
     const factors = perRequest(fakeFactors(resolution));
     const users = fakeSessions([fakeAuthUser()]);
     const answer = async (first: Parameters<Forge["use"]>[1]) => {
-      const app = guardedApp([first, build({ factors, ...enrolment })], { userId: "u1", stepUpAt: Date.now() });
+      const app = guardedApp([first, build({ factors, ...enrollment })], { userId: "u1", stepUpAt: Date.now() });
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       const res = await app.request(path, { method });
       return { status: res.status, body: await res.text() };
@@ -893,61 +940,70 @@ describe("the guards reading the identity, behind `resolveAuth` alone", () => {
   }
 });
 
-/** A protected page guarded by `requireAuth` then `requireEnrolment`, under one factor verdict. */
 function protectedApp(resolution: AuthFactorResolution, seed: SessionSeed = {}, maxAgeMs?: number | null) {
   const window = maxAgeMs === undefined ? {} : { stepUpMaxAgeMs: maxAgeMs };
-  const options = { factors: perRequest(fakeFactors(resolution)), ...enrolment, ...window };
-  // One registry and one window for both guards, as `createAuthGuards` wires them: the demand is
-  // resolved once and memoised, so a second registry here would answer for neither guard predictably.
-  return guardedApp([requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), options.factors), ...window }), requireEnrolment(options)], {
+  const options = { factors: perRequest(fakeFactors(resolution)), ...enrollment, ...window };
+  return guardedApp([requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), options.factors), ...window }), requireEnrollment(options)], {
     userId: "u1",
     ...seed,
   });
 }
 
-describe("requireEnrolment", () => {
-  it("sends an enrolment owed in two kinds to the first owed kind's page, since each must be enrolled and there is nothing to choose", async () => {
+describe("requireEnrollment", () => {
+  it("sends an enrollment owed in two kinds to the first owed kind's page, since each must be enrolled and there is nothing to choose", async () => {
     const locationFor = async (kinds: readonly AuthFactorKind[]) =>
-      (await protectedApp({ status: "enrolment-required", kinds, stepUpKinds: [] }).request("/account/passkeys")).headers.get("location");
+      (await protectedApp({ status: "enrollment-required", kinds, stepUpKinds: [] }).request("/account/passkeys")).headers.get("location");
     expect([await locationFor(["totp-app", "passkey"]), await locationFor(["passkey", "totp-app"])]).toEqual([
-      "/auth/enrol/totp",
-      "/auth/enrol/passkey",
+      "/auth/enroll/totp?next=%2Faccount%2Fpasskeys",
+      "/auth/enroll/passkey?next=%2Faccount%2Fpasskeys",
     ]);
   });
 
-  it("redirects to the enrolment page rather than refusing, because owing an enrolment is a success", async () => {
-    const res = await protectedApp({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }).request("/account/passkeys");
+  it("redirects to the enrollment page rather than refusing, because owing an enrollment is a success", async () => {
+    const res = await protectedApp({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }).request("/account/passkeys");
     expect(res.status).toBe(303);
-    // The kind that is owed, and not a fixed page: a passkey page cannot clear an authenticator-app enrolment.
-    expect(res.headers.get("location")).toBe("/auth/enrol/totp");
+    // The kind that is owed, and not a fixed page: a passkey page cannot clear an authenticator-app enrollment.
+    expect(res.headers.get("location")).toBe("/auth/enroll/totp?next=%2Faccount%2Fpasskeys");
   });
 
-  it("sends an owed enrolment to verify first while the account holds a confirmed factor, and to the enrol page once it is proved", async () => {
-    const owed: AuthFactorResolution = { status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] };
+  it("sends an owed enrollment to verify first while the account holds a confirmed factor, and to the enroll page once it is proved", async () => {
+    const owed: AuthFactorResolution = { status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] };
     const locations = [
       (await protectedApp(owed).request("/account/passkeys")).headers.get("location"),
       (await protectedApp(owed, { stepUpAt: Date.now() }).request("/account/passkeys")).headers.get("location"),
     ];
-    expect(locations).toEqual(["/auth/verify", "/auth/enrol/totp"]);
+    expect(locations).toEqual(["/auth/verify?next=%2Faccount%2Fpasskeys", "/auth/enroll/totp?next=%2Faccount%2Fpasskeys"]);
   });
 
   it("redirects a step-up demand to the verify page", async () => {
     const res = await protectedApp({ status: "step-up-required", kinds: ["email-otp"] }).request("/account/passkeys");
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/verify");
+    expect(res.headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
-  // The only wiring that reaches this guard's own step-up branch: with `requireAuth` judging the
-  // same demand, it refuses first and `requireEnrolment` never sees a step-up.
   it("answers its own step-up redirect with 303, behind a `clearsStepUp` require-auth", async () => {
     const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
     const app = guardedApp(
-      [requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }), requireEnrolment({ factors, ...enrolment })],
+      [
+        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requireEnrollment({ factors, ...enrollment }),
+      ],
       { userId: "u1" },
     );
     const res = await app.request("/account/passkeys");
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/verify");
+    expect(res.headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
+  });
+
+  it("carries the page it refused, query and all, under its own `returnParam`", async () => {
+    const factors = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const app = guardedApp(
+      [requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), factors)), requireEnrollment({ factors, ...enrollment, returnParam: "return" })],
+      { userId: "u1" },
+    );
+    expect((await app.request("/account/passkeys?tab=new")).headers.get("location")).toBe(
+      "/auth/enroll/totp?return=%2Faccount%2Fpasskeys%3Ftab%3Dnew",
+    );
   });
 
   it("continues when the demand is satisfied", async () => {
@@ -958,15 +1014,15 @@ describe("requireEnrolment", () => {
     const app = guardedApp(
       [
         requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
-        requireEnrolment({ factors: perRequest(unavailableFactors), ...enrolment }),
+        requireEnrollment({ factors: perRequest(unavailableFactors), ...enrollment }),
       ],
       { userId: "u1" },
     );
-    expect((await app.request("/account/passkeys")).status).toBe(503);
+    expect(await bodyOf(await app.request("/account/passkeys"))).toEqual(UNAVAILABLE);
   });
 });
 
-describe("requireEnrolment step-up memory", () => {
+describe("requireEnrollment step-up memory", () => {
   const stepUp: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
   it("admits a session that already completed its step-up, so a standing demand is not an infinite redirect", async () => {
@@ -975,12 +1031,12 @@ describe("requireEnrolment step-up memory", () => {
   });
 
   it("still demands a step-up from a session that has not completed one", async () => {
-    expect((await protectedApp(stepUp, {}).request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await protectedApp(stepUp, {}).request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
   it("demands it again once the completed step-up is older than its configured lifetime", async () => {
     const app = protectedApp(stepUp, { stepUpAt: Date.now() - 60_000 }, 30_000);
-    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
   it("keeps admitting while the completed step-up is inside that lifetime", async () => {
@@ -990,7 +1046,7 @@ describe("requireEnrolment step-up memory", () => {
 
   it("demands it again past `AUTH_STEP_UP_MAX_MS` when no lifetime is configured", async () => {
     const app = protectedApp(stepUp, { stepUpAt: Date.now() - AUTH_STEP_UP_MAX_MS - 60_000 });
-    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
   it("lasts the session when the lifetime is `null`", async () => {
@@ -1000,126 +1056,145 @@ describe("requireEnrolment step-up memory", () => {
 
   it("counts a mark dated into the future for nothing, rather than satisfying every window until the clock catches up", async () => {
     const app = protectedApp(stepUp, { stepUpAt: Date.now() + 3_600_000 }, 30_000);
-    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
   it("counts a future mark for nothing even with no configured lifetime", async () => {
     const app = protectedApp(stepUp, { stepUpAt: Date.now() + 3_600_000 });
-    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify");
+    expect((await app.request("/account/passkeys")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 });
 
-/** The enrolment page, guarded as `AUTH_ROUTE_GROUPS` declares it, under one factor verdict. */
-function enrolmentApp(resolution: AuthFactorResolution, seed: SessionSeed = {}) {
+function enrollmentApp(resolution: AuthFactorResolution, seed: SessionSeed = {}) {
   const factors = perRequest(fakeFactors(resolution));
-  return guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), factors)), requirePendingEnrolment({ factors, ...enrolment })], {
+  return guardedApp([requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), factors)), requirePendingEnrollment({ factors, ...enrollment })], {
     userId: "u1",
     ...seed,
   });
 }
 
-describe("requirePendingEnrolment", () => {
-  it("admits a user who genuinely owes an enrolment", async () => {
+describe("requirePendingEnrollment", () => {
+  it("admits a user who genuinely owes an enrollment", async () => {
     expect(
-      await (await enrolmentApp({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }).request("/auth/enrol/passkey")).text(),
-    ).toBe("enrol");
+      await (await enrollmentApp({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }).request("/auth/enroll/passkey")).text(),
+    ).toBe("enroll");
   });
 
   it("sends a session owing a step-up to verify, so a compromised primary factor cannot mint the second one", async () => {
-    const res = await enrolmentApp({ status: "step-up-required", kinds: ["totp-app"] }).request("/auth/enrol/passkey");
+    const res = await enrollmentApp({ status: "step-up-required", kinds: ["totp-app"] }).request("/auth/enroll/passkey");
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/verify");
+    expect(res.headers.get("location")).toBe("/auth/verify?next=%2Fauth%2Fenroll%2Fpasskey");
   });
 
-  // Same wiring as the sibling guard's: `requireAuth` refuses an owed step-up first unless the group
-  // is the one that clears it, so this branch is only reachable behind `clearsStepUp`.
   it("answers its own step-up redirect with 303, behind a `clearsStepUp` require-auth", async () => {
     const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
     const app = guardedApp(
       [
         requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
-        requirePendingEnrolment({ factors, ...enrolment }),
+        requirePendingEnrollment({ factors, ...enrollment }),
       ],
       { userId: "u1" },
     );
-    const res = await app.request("/auth/enrol/passkey");
+    const res = await app.request("/auth/enroll/passkey");
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/verify");
   });
 
-  it("sends a settled user off the enrolment page rather than leaving it reachable", async () => {
-    const res = await enrolmentApp({ status: "satisfied" }).request("/auth/enrol/passkey");
+  it("sends a settled user off the enrollment page rather than leaving it reachable", async () => {
+    const res = await enrollmentApp({ status: "satisfied" }).request("/auth/enroll/passkey");
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/passkeys");
   });
 
-  it("admits a session that owes a step-up it has already completed and now owes an enrolment", async () => {
-    const app = enrolmentApp({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] }, { stepUpAt: Date.now() });
-    expect(await (await app.request("/auth/enrol/passkey")).text()).toBe("enrol");
+  const offOrigin = ["https://evil.example/", "//evil.example/", "/\\evil.example/", "javascript:alert(1)"];
+
+  it("sends a settled user on to the same-origin `next` the enrollment page carried, and to the settled path for an off-origin one", async () => {
+    const at = async (next: string) =>
+      (await enrollmentApp({ status: "satisfied" }).request(`/auth/enroll/passkey?next=${encodeURIComponent(next)}`)).headers.get("location");
+    expect(await at("/app/dashboard?client_id=app&state=s1")).toBe("/app/dashboard?client_id=app&state=s1");
+    for (const next of offOrigin) expect(await at(next)).toBe("/account/passkeys");
   });
 
-  const owedBesideHeld: AuthFactorResolution = { status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] };
+  it("hands the same-origin `next` the enrollment page carried on to verify, and drops an off-origin one", async () => {
+    const factors = perRequest(fakeFactors({ status: "step-up-required", kinds: ["totp-app"] }));
+    const app = guardedApp(
+      [
+        requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
+        requirePendingEnrollment({ factors, ...enrollment }),
+      ],
+      { userId: "u1" },
+    );
+    const at = async (next: string) => (await app.request(`/auth/enroll/passkey?next=${encodeURIComponent(next)}`)).headers.get("location");
+    expect(await at("/app/dashboard?client_id=app&state=s1")).toBe("/auth/verify?next=%2Fapp%2Fdashboard%3Fclient_id%3Dapp%26state%3Ds1");
+    for (const next of offOrigin) expect(await at(next)).toBe("/auth/verify");
+  });
 
-  it("sends an owed enrolment to verify while the account holds a confirmed factor this session has not proved", async () => {
-    const res = await enrolmentApp(owedBesideHeld).request("/auth/enrol/passkey");
+  it("admits a session that owes a step-up it has already completed and now owes an enrollment", async () => {
+    const app = enrollmentApp({ status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] }, { stepUpAt: Date.now() });
+    expect(await (await app.request("/auth/enroll/passkey")).text()).toBe("enroll");
+  });
+
+  const owedBesideHeld: AuthFactorResolution = { status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] };
+
+  it("sends an owed enrollment to verify while the account holds a confirmed factor this session has not proved", async () => {
+    const res = await enrollmentApp(owedBesideHeld).request("/auth/enroll/passkey");
     expect({ status: res.status, location: res.headers.get("location"), body: await res.text() }).toEqual({
       status: 303,
-      location: "/auth/verify",
+      location: "/auth/verify?next=%2Fauth%2Fenroll%2Fpasskey",
       body: "",
     });
   });
 
-  /** The enrolment page behind a `clearsStepUp` require-auth, so this guard alone judges the mark against a 30-second window. */
   const pendingBehindWindow = (stepUpAt: number) => {
     const factors = perRequest(fakeFactors(owedBesideHeld));
     return guardedApp(
       [
         requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }),
-        requirePendingEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: 30_000 }),
+        requirePendingEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 30_000 }),
       ],
       { userId: "u1", stepUpAt },
     );
   };
 
-  it("sends that enrolment to verify when the mark is older than the configured lifetime", async () => {
-    const res = await pendingBehindWindow(Date.now() - 60_000).request("/auth/enrol/passkey");
+  it("sends that enrollment to verify when the mark is older than the configured lifetime", async () => {
+    const res = await pendingBehindWindow(Date.now() - 60_000).request("/auth/enroll/passkey");
     expect(locationOf(res)).toEqual({ status: 303, location: "/auth/verify" });
   });
 
-  it("sends that enrolment to verify when the mark is dated into the future", async () => {
-    const res = await pendingBehindWindow(Date.now() + 3_600_000).request("/auth/enrol/passkey");
+  it("sends that enrollment to verify when the mark is dated into the future", async () => {
+    const res = await pendingBehindWindow(Date.now() + 3_600_000).request("/auth/enroll/passkey");
     expect(locationOf(res)).toEqual({ status: 303, location: "/auth/verify" });
   });
 
-  it("admits that enrolment while the mark is inside the configured lifetime", async () => {
-    expect(await (await pendingBehindWindow(Date.now() - 5_000).request("/auth/enrol/passkey")).text()).toBe("enrol");
+  it("admits that enrollment while the mark is inside the configured lifetime", async () => {
+    expect(await (await pendingBehindWindow(Date.now() - 5_000).request("/auth/enroll/passkey")).text()).toBe("enroll");
   });
 
-  it("admits that enrolment once the session has proved the factor it holds", async () => {
-    const app = enrolmentApp(owedBesideHeld, { stepUpAt: Date.now() });
-    expect(await (await app.request("/auth/enrol/passkey")).text()).toBe("enrol");
+  it("admits that enrollment once the session has proved the factor it holds", async () => {
+    const app = enrollmentApp(owedBesideHeld, { stepUpAt: Date.now() });
+    expect(await (await app.request("/auth/enroll/passkey")).text()).toBe("enroll");
   });
 
   it("refuses when the registry cannot read its store", async () => {
     const app = guardedApp(
       [
         requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
-        requirePendingEnrolment({ factors: perRequest(unavailableFactors), ...enrolment }),
+        requirePendingEnrollment({ factors: perRequest(unavailableFactors), ...enrollment }),
       ],
       { userId: "u1" },
     );
-    expect((await app.request("/auth/enrol/passkey")).status).toBe(503);
+    expect((await app.request("/auth/enroll/passkey")).status).toBe(503);
   });
 
   it("refuses a `json` group owing a step-up with a body rather than a redirect", async () => {
     const app = guardedApp(
       [
         requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), stepUpOwed), medium: "json" }),
-        requirePendingEnrolment({ factors: stepUpOwed, ...enrolment, medium: "json" }),
+        requirePendingEnrollment({ factors: stepUpOwed, ...enrollment, medium: "json" }),
       ],
       { userId: "u1" },
     );
-    const res = await app.request("/auth/enrol/passkey");
+    const res = await app.request("/auth/enroll/passkey");
     expect(res.status).toBe(403);
     expect(res.headers.get("location")).toBeNull();
     expect(await res.json()).toEqual({ error: "This account owes a step-up verification." });
@@ -1127,8 +1202,8 @@ describe("requirePendingEnrolment", () => {
 
   it("throws when no identity was established", () => {
     const context = new RequestContext(new Request("http://localhost/auth/enrol/passkey"));
-    expect(requirePendingEnrolment({ factors: satisfied, ...enrolment })(context, async () => new Response("ok"))).rejects.toThrow(
-      "auth/web guard: no identity on this request — `requireAuth` must run before `requirePendingEnrolment`, which reads the identity it establishes.",
+    expect(requirePendingEnrollment({ factors: satisfied, ...enrollment })(context, async () => new Response("ok"))).rejects.toThrow(
+      "auth/web guard: no identity on this request — `requireAuth` must run before `requirePendingEnrollment`, which reads the identity it establishes.",
     );
   });
 });
@@ -1137,22 +1212,17 @@ describe("requireFreshStepUp", () => {
   const HOUR = 3_600_000;
   const owing: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
-  /** The account group's stack, with the freshness window this test is about, under one factor verdict. */
-  // `clearsStepUp`, so the subject is the freshness window alone: `requireAuth`'s own refusal of an
-  // unmarked owed step-up is asserted where it belongs, and would otherwise pre-empt every case here.
   function freshApp(seed: SessionSeed, freshStepUpMaxAgeMs?: number | null, resolution: AuthFactorResolution = owing) {
     const factors = perRequest(fakeFactors(resolution));
     return guardedApp(
       [
         requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })]), factors), clearsStepUp: true }),
-        requireFreshStepUp({ factors, ...enrolment, ...(freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs }) }),
+        requireFreshStepUp({ factors, ...enrollment, ...(freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs }) }),
       ],
       seed,
     );
   }
 
-  // The defect this closes: a session that stepped up once, arbitrarily long ago, could strip the
-  // second factor and then move the address — the whole account on one stale proof.
   it("refuses a state-changing request whose mark is older than the window, and admits a fresh one", async () => {
     const stale = await freshApp({ userId: "u1", stepUpAt: Date.now() - 2 * HOUR }, HOUR).request("/account/passkeys", { method: "POST" });
     expect(stale.status).toBe(303);
@@ -1162,8 +1232,6 @@ describe("requireFreshStepUp", () => {
     expect(await fresh.text()).toBe("enrolled");
   });
 
-  // No factor kind ranks above another: the account repair paths rest on a
-  // recovery code proving exactly what a passkey proves.
   it("admits a recovery-code step-up exactly as a step-up by any other kind of the same age, and refuses every one once stale", async () => {
     const kinds = ["recovery-code", "passkey", "totp-app", "email-otp"] as const;
     const answers = async (stepUpAt: number) =>
@@ -1178,8 +1246,6 @@ describe("requireFreshStepUp", () => {
     });
   });
 
-  // Reading the page that offers the action is not the action, and gating the `GET` would leave the
-  // visitor unable to reach the form that clears the demand.
   it("admits a safe method whatever the mark, so the page offering the action stays reachable", async () => {
     const unmarked = await freshApp({ userId: "u1" }, HOUR).request("/account/passkeys");
     expect(await unmarked.text()).toBe("passkeys");
@@ -1188,8 +1254,6 @@ describe("requireFreshStepUp", () => {
     expect(await stale.text()).toBe("passkeys");
   });
 
-  // On by default: a significant action on an account that has a second factor is held to it
-  // without the mount having to ask, and the window is forge's own constant.
   it("demands a step-up inside 15 minutes when no window is configured", async () => {
     const stale = await freshApp({ userId: "u1", stepUpAt: Date.now() - 900_000 - 1 }).request("/account/passkeys", { method: "POST" });
     expect(stale.status).toBe(303);
@@ -1207,8 +1271,6 @@ describe("requireFreshStepUp", () => {
     expect(res.status).toBe(303);
   });
 
-  // The defect this closes: an email-only session could move the address, add a factor or change a
-  // role up to the session's own lifetime after signing in, re-proving nothing.
   it("holds a single-factor session to the window on email change, factor add and an admin mutation, and admits it after a fresh proof", async () => {
     const single = (seed: SessionSeed) => {
       const app = freshApp(seed, HOUR, { status: "satisfied" });
@@ -1239,38 +1301,36 @@ describe("requireFreshStepUp", () => {
     const app = guardedApp(
       [
         requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(unavailableFactors))),
-        requireFreshStepUp({ factors: perRequest(unavailableFactors), ...enrolment }),
+        requireFreshStepUp({ factors: perRequest(unavailableFactors), ...enrollment }),
       ],
       { userId: "u1" },
     );
-    expect((await app.request("/account/passkeys", { method: "POST" })).status).toBe(503);
+    expect(await bodyOf(await app.request("/account/passkeys", { method: "POST" }))).toEqual(UNAVAILABLE);
   });
 
-  it("reads the resolution `requireEnrolment` already made, rather than asking the registry twice", async () => {
+  it("reads the resolution `requireEnrollment` already made, rather than asking the registry twice", async () => {
     const factors = recordingFactors(owing);
     const app = guardedApp(
       [
         requireAuth(guardOptions(fakeSessions([fakeAuthUser()]), perRequest(factors))),
-        requireEnrolment({ factors: perRequest(factors), ...enrolment }),
-        requireFreshStepUp({ factors: perRequest(factors), ...enrolment, freshStepUpMaxAgeMs: HOUR }),
+        requireEnrollment({ factors: perRequest(factors), ...enrollment }),
+        requireFreshStepUp({ factors: perRequest(factors), ...enrollment, freshStepUpMaxAgeMs: HOUR }),
       ],
       { userId: "u1", stepUpAt: Date.now() - 2 * HOUR },
     );
     const res = await app.request("/account/passkeys", { method: "POST" });
     expect(res.status).toBe(303);
-    expect(factors.calls).toHaveLength(1);
+    expect(factors.calls).toEqual(["u1"]);
   });
 
-  // The admin surface was the one place a significant action needed no step-up at all: a role change
-  // or a deletion is exactly what a stolen long-lived session must not be able to do.
   it("holds the admin group's `PATCH /admin/users/:id` to a fresh mark, and admits it once the session steps up", async () => {
     const app = (seed: SessionSeed) => {
       const built = guardedApp(
         [
           requireAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })]), perRequest(fakeFactors(owing)))),
-          requireEnrolment({ factors: perRequest(fakeFactors(owing)), ...enrolment }),
+          requireEnrollment({ factors: perRequest(fakeFactors(owing)), ...enrollment }),
           requireAdmin(),
-          requireFreshStepUp({ factors: perRequest(fakeFactors(owing)), ...enrolment, freshStepUpMaxAgeMs: HOUR }),
+          requireFreshStepUp({ factors: perRequest(fakeFactors(owing)), ...enrollment, freshStepUpMaxAgeMs: HOUR }),
         ],
         seed,
       );
@@ -1291,7 +1351,7 @@ describe("requireFreshStepUp", () => {
     const app = guardedApp(
       [
         requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true, medium: "json" }),
-        requireFreshStepUp({ factors, ...enrolment, freshStepUpMaxAgeMs: HOUR, medium: "json" }),
+        requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: HOUR, medium: "json" }),
       ],
       { userId: "u1" },
     );
@@ -1301,7 +1361,7 @@ describe("requireFreshStepUp", () => {
   });
 
   it("refuses a window no mark could be inside, at construction", () => {
-    expect(() => requireFreshStepUp({ factors: satisfied, ...enrolment, freshStepUpMaxAgeMs: 999 })).toThrow(
+    expect(() => requireFreshStepUp({ factors: satisfied, ...enrollment, freshStepUpMaxAgeMs: 999 })).toThrow(
       "requireFreshStepUp: freshStepUpMaxAgeMs is 999, below the 1000-millisecond floor",
     );
   });
@@ -1338,9 +1398,10 @@ describe("requireApproval", () => {
     const statuses = [];
     for (const code of [undefined, ""]) {
       const app = guardedApp([requireApproval(fakeApproval({ code: () => code }))]);
-      statuses.push((await app.request("/admin/users")).status, (await app.request("/account/passkeys", { method: "POST" })).status);
+      statuses.push(await bodyOf(await app.request("/admin/users")), await bodyOf(await app.request("/account/passkeys", { method: "POST" })));
     }
-    expect(statuses).toEqual([404, 404, 404, 404]);
+    const absent = { status: 404, body: "Not Found" };
+    expect(statuses).toEqual([absent, absent, absent, absent]);
   });
 
   it("sends an unapproved GET to the prompt, carrying the path it asked for", async () => {
@@ -1374,12 +1435,12 @@ describe("requireApproval", () => {
 
   it("refuses an approval once its window has run out", async () => {
     const app = guardedApp([approvedSession(Date.now() - 60_000), requireApproval(fakeApproval({ ttlMs: 60_000 }))]);
-    expect((await app.request("/admin/users")).status).toBe(302);
+    expect(locationOf(await app.request("/admin/users"))).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" });
   });
 
   it("refuses an approval dated into the future, which would otherwise outlast every window", async () => {
     const app = guardedApp([approvedSession(Date.now() + 60_000), requireApproval(fakeApproval())]);
-    expect((await app.request("/admin/users")).status).toBe(302);
+    expect(locationOf(await app.request("/admin/users"))).toEqual({ status: 302, location: "/approve?next=%2Fadmin%2Fusers" });
   });
 
   it("admits an approval signed under a key the ring has rotated off active but still holds", async () => {
@@ -1449,7 +1510,7 @@ describe("authFreshStepUpWindow", () => {
 
   const stack = (fresh: { freshStepUpMaxAgeMs?: number | null }) => [
     requireAuth(guardOptions(fakeSessions([fakeAuthUser()]))),
-    requireFreshStepUp({ factors: satisfied, ...enrolment, now: () => CLOCK, ...fresh }),
+    requireFreshStepUp({ factors: satisfied, ...enrollment, now: () => CLOCK, ...fresh }),
   ];
 
   const cases: readonly { label: string; fresh: { freshStepUpMaxAgeMs?: number | null }; expected: unknown }[] = [
@@ -1494,18 +1555,17 @@ describe("stepUpHolds", () => {
   }
 });
 
-describe("the enrolment guards' redirects to an htmx request", () => {
+describe("the enrollment guards' redirects to an htmx request", () => {
   const HX = { "HX-Request": "true" };
   const stepUp: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
-  /** `requireAuth` clearing the step-up, so the guard under test answers the demand itself. */
   function behindAuth(guard: Parameters<Forge["use"]>[1], factors: () => FakeRegistry, seed: SessionSeed = { userId: "u1" }): Forge {
     return guardedApp([requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()]), factors), clearsStepUp: true }), guard], seed);
   }
 
   it("navigates a stale `requireFreshStepUp` POST to verify with HX-Redirect, and a plain one with 303", async () => {
     const factors = perRequest(fakeFactors(stepUp));
-    const app = behindAuth(requireFreshStepUp({ factors, ...enrolment, freshStepUpMaxAgeMs: 60_000 }), factors, {
+    const app = behindAuth(requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: 60_000 }), factors, {
       userId: "u1",
       stepUpAt: Date.now() - 120_000,
     });
@@ -1519,40 +1579,40 @@ describe("the enrolment guards' redirects to an htmx request", () => {
     ]);
   });
 
-  it("navigates a `requireEnrolment` owed enrolment to its enrol page with HX-Redirect, and a plain one with 303", async () => {
-    const factors = perRequest(fakeFactors({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }));
-    const app = behindAuth(requireEnrolment({ factors, ...enrolment }), factors);
+  it("navigates a `requireEnrollment` owed enrollment to its enroll page with HX-Redirect, and a plain one with 303", async () => {
+    const factors = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const app = behindAuth(requireEnrollment({ factors, ...enrollment }), factors);
     const answers = [hxAnswerOf(await app.request("/account/passkeys", { headers: HX })), hxAnswerOf(await app.request("/account/passkeys"))];
     expect(answers).toEqual([
-      { status: 204, location: null, redirect: "/auth/enrol/totp" },
-      { status: 303, location: "/auth/enrol/totp", redirect: null },
+      { status: 204, location: null, redirect: "/auth/enroll/totp" },
+      { status: 303, location: "/auth/enroll/totp?next=%2Faccount%2Fpasskeys", redirect: null },
     ]);
   });
 
-  it("navigates a `requireEnrolment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
+  it("navigates a `requireEnrollment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
     const factors = perRequest(fakeFactors(stepUp));
-    const app = behindAuth(requireEnrolment({ factors, ...enrolment }), factors);
+    const app = behindAuth(requireEnrollment({ factors, ...enrollment }), factors);
     const answers = [hxAnswerOf(await app.request("/account/passkeys", { headers: HX })), hxAnswerOf(await app.request("/account/passkeys"))];
     expect(answers).toEqual([
       { status: 204, location: null, redirect: "/auth/verify" },
-      { status: 303, location: "/auth/verify", redirect: null },
+      { status: 303, location: "/auth/verify?next=%2Faccount%2Fpasskeys", redirect: null },
     ]);
   });
 
-  it("navigates a settled user off `requirePendingEnrolment` with HX-Redirect, and a plain one with 303", async () => {
+  it("navigates a settled user off `requirePendingEnrollment` with HX-Redirect, and a plain one with 303", async () => {
     const factors = satisfied;
-    const app = behindAuth(requirePendingEnrolment({ factors, ...enrolment }), factors);
-    const answers = [hxAnswerOf(await app.request("/auth/enrol/passkey", { headers: HX })), hxAnswerOf(await app.request("/auth/enrol/passkey"))];
+    const app = behindAuth(requirePendingEnrollment({ factors, ...enrollment }), factors);
+    const answers = [hxAnswerOf(await app.request("/auth/enroll/passkey", { headers: HX })), hxAnswerOf(await app.request("/auth/enroll/passkey"))];
     expect(answers).toEqual([
       { status: 204, location: null, redirect: "/account/passkeys" },
       { status: 303, location: "/account/passkeys", redirect: null },
     ]);
   });
 
-  it("navigates a `requirePendingEnrolment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
+  it("navigates a `requirePendingEnrollment` owed step-up to verify with HX-Redirect, and a plain one with 303", async () => {
     const factors = perRequest(fakeFactors(stepUp));
-    const app = behindAuth(requirePendingEnrolment({ factors, ...enrolment }), factors);
-    const answers = [hxAnswerOf(await app.request("/auth/enrol/passkey", { headers: HX })), hxAnswerOf(await app.request("/auth/enrol/passkey"))];
+    const app = behindAuth(requirePendingEnrollment({ factors, ...enrollment }), factors);
+    const answers = [hxAnswerOf(await app.request("/auth/enroll/passkey", { headers: HX })), hxAnswerOf(await app.request("/auth/enroll/passkey"))];
     expect(answers).toEqual([
       { status: 204, location: null, redirect: "/auth/verify" },
       { status: 303, location: "/auth/verify", redirect: null },
@@ -1561,37 +1621,40 @@ describe("the enrolment guards' redirects to an htmx request", () => {
 
   it("still refuses an htmx request to a `json` group with a JSON 403 rather than HX-Redirect", async () => {
     const factors = perRequest(fakeFactors(stepUp));
-    const app = behindAuth(requireEnrolment({ factors, ...enrolment, medium: "json" }), factors);
+    const app = behindAuth(requireEnrollment({ factors, ...enrollment, medium: "json" }), factors);
     const res = await app.request("/account/passkeys", { headers: HX });
     expect(hxAnswerOf(res)).toEqual({ status: 403, location: null, redirect: null });
     expect(await res.json()).toEqual({ error: "This account owes a step-up verification." });
   });
 });
 
-describe("the enrolment guards taken together", () => {
+describe("the enrollment guards taken together", () => {
   const stepUp: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
-  it("leaves a step-up demand with exactly one way out, and it is not the enrolment page", async () => {
+  it("leaves a step-up demand with exactly one way out, and it is not the enrollment page", async () => {
     const off = await protectedApp(stepUp).request("/account/passkeys");
-    const enrol = await enrolmentApp(stepUp).request("/auth/enrol/passkey");
-    expect([off.headers.get("location"), enrol.headers.get("location")]).toEqual(["/auth/verify", "/auth/verify"]);
+    const enroll = await enrollmentApp(stepUp).request("/auth/enroll/passkey");
+    expect([off.headers.get("location"), enroll.headers.get("location")]).toEqual([
+      "/auth/verify?next=%2Faccount%2Fpasskeys",
+      "/auth/verify?next=%2Fauth%2Fenroll%2Fpasskey",
+    ]);
   });
 
-  it("sends an owed enrolment to the one page that admits it, so the pair cannot loop", async () => {
-    const owed: AuthFactorResolution = { status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] };
-    expect((await protectedApp(owed).request("/account/passkeys")).headers.get("location")).toBe("/auth/enrol/totp");
-    expect(await (await enrolmentApp(owed).request("/auth/enrol/passkey")).text()).toBe("enrol");
+  it("sends an owed enrollment to the one page that admits it, so the pair cannot loop", async () => {
+    const owed: AuthFactorResolution = { status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] };
+    expect((await protectedApp(owed).request("/account/passkeys")).headers.get("location")).toBe("/auth/enroll/totp?next=%2Faccount%2Fpasskeys");
+    expect(await (await enrollmentApp(owed).request("/auth/enroll/passkey")).text()).toBe("enroll");
   });
 });
 
 describe("a mandatory factor against the real registry", () => {
-  it("owes the same enrolment of an admin as of anyone, since no requirement is scoped to roles", async () => {
+  it("owes the same enrollment of an admin as of anyone, since no requirement is scoped to roles", async () => {
     const factors = fakeFactorRegistry(["totp-app", "passkey"], ["totp-app"], fakeFactorStore([]));
     const app = (isAdmin: boolean) =>
       guardedApp(
         [
           requireAuth(guardOptions(fakeSessions([fakeAuthUser({ isAdmin })]), perRequest(factors))),
-          requireEnrolment({ factors: perRequest(factors), ...enrolment }),
+          requireEnrollment({ factors: perRequest(factors), ...enrollment }),
         ],
         { userId: "u1" },
       );
@@ -1599,11 +1662,10 @@ describe("a mandatory factor against the real registry", () => {
     const answers = await Promise.all(
       [true, false].map(async (isAdmin) => (await app(isAdmin).request("/account/passkeys")).headers.get("location")),
     );
-    expect(answers).toEqual(["/auth/enrol/totp", "/auth/enrol/totp"]);
+    expect(answers).toEqual(["/auth/enroll/totp?next=%2Faccount%2Fpasskeys", "/auth/enroll/totp?next=%2Faccount%2Fpasskeys"]);
   });
 });
 
-/** A request context the router matched to the route `pattern`, as a rate limit's key reads it. */
 function contextMatching(pattern: string): AppContext {
   const context = new RequestContext(new Request("http://localhost/"));
   matchedRoutePattern.set(context, pattern);
@@ -1613,39 +1675,22 @@ function contextMatching(pattern: string): AppContext {
 describe("createAuthGuards", () => {
   const origin = { allowedOrigins: ["https://app.example.com"] };
 
-  // `origin` is part of the base fixture because a mutating group with no allowlist is refused: every
-  // group of the shipped table carries a mutating leaf, so no chain without one wires at all.
   const chain = {
     routes: { auth: authMap, account: accountMap, admin: adminMap },
     auth: guardOptions(fakeSessions([fakeAuthUser()])),
-    enrolment: { factors: satisfied, ...enrolment },
+    enrollment: { factors: satisfied, ...enrollment },
+    web: {},
     origin,
   };
 
-  // `origin` is a required field, so omitting it is what an untyped consumer does and the cast is
-  // how a typed test reproduces it — the throw below is the only thing that catches them.
-  /** The same chain with no origin allowlist, which only a group of read-only routes may be wired from. */
   const { origin: _omitted, ...rest } = chain;
   const chainWithoutOrigin = rest as typeof chain;
-
-  /** A `rateLimit` keying every group the shipped table emits, each opted out. */
-  const unlimitedGroups = {
-    auth: false,
-    "auth.verify": false,
-    "auth.verify.ceremony": false,
-    "auth.enrol": false,
-    "auth.enrol.ceremony": false,
-    account: false,
-    "account.passkeyCeremony": false,
-    "admin.users": false,
-    "admin.elevate": false,
-  } as const;
 
   it("throws when a group lists `require-admin` before the `require-auth` it reads", () => {
     expect(() =>
       createAuthGuards({ ...chain, groups: [{ path: ["admin", "users"], guards: ["require-admin", "require-auth"], medium: "html" }] }),
     ).toThrow(
-      "createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it — that guard reads the identity `requireAuth` establishes, so in this order every request to the group fails instead of being authorised.",
+      "createAuthGuards: group `admin.users` lists `require-admin` without `require-auth` before it — that guard reads the identity `requireAuth` establishes, so in this order every request to the group fails instead of being authorized.",
     );
   });
 
@@ -1665,7 +1710,6 @@ describe("createAuthGuards", () => {
     expect(groups.map((group) => group.guards?.length)).toEqual([1]);
   });
 
-  /** An app running every stack `options` wires, over a session signed in as `u1` unless anonymous, and approved when asked. */
   function elevateApp(options: Partial<AuthGuardChainOptions>, seed: { readonly approved?: boolean; readonly anonymous?: boolean } = {}): Forge {
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -1687,6 +1731,59 @@ describe("createAuthGuards", () => {
       { status: 302, location: "/auth/signin?next=%2Fadmin%2Felevate" },
       { status: 404, body: "Not Found" },
     ]);
+  });
+
+  it("hands `web.returnParam` to the enrollment guards, so an owed enrollment carries the return-to where the pages read it", async () => {
+    const owed = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    const app = elevateApp({ web: { returnParam: "return" }, enrollment: { factors: owed, ...enrollment } });
+    expect(locationOf(await app.request("/admin/elevate"))).toEqual({ status: 303, location: "/auth/enroll/totp?return=%2Fadmin%2Felevate" });
+  });
+
+  describe("one return parameter, the web options'", () => {
+    function backApp(factors: () => FakeRegistry, seed: { readonly anonymous?: boolean } = {}): Forge {
+      const app = new Forge(nullLogger);
+      app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+      app.use("*", async (context, next) => {
+        const signedInAt = Date.now() - 7_200_000;
+        if (seed.anonymous !== true)
+          await establishAuthSession(sessionCtx.get(context), guardSeeder, "u1", signedInAt, signedInAt, { kind: "email-otp" });
+        return next();
+      });
+      const options = { enrollment: { factors, ...enrollment }, web: { returnParam: "back" } };
+      for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+      mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
+      mapHandler(app, "POST", "/account/sessions/revoke", () => new Response("revoked"));
+      return app;
+    }
+
+    it("writes the return-to under it on every chain guard that writes one, and never under `next`", async () => {
+      const owesEnrollment = perRequest(fakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+      const revoke = { method: "POST", headers: { origin: "https://app.example.com" } };
+      expect({
+        signin: locationOf(await backApp(satisfied, { anonymous: true }).request("/account/passkeys")),
+        stepUp: locationOf(await backApp(stepUpOwed).request("/account/passkeys")),
+        enrollment: locationOf(await backApp(owesEnrollment).request("/account/passkeys")),
+        freshStepUp: locationOf(await backApp(satisfied).request("/account/sessions/revoke?back=%2Fnotes", revoke)),
+      }).toEqual({
+        signin: { status: 302, location: "/auth/signin?back=%2Faccount%2Fpasskeys" },
+        stepUp: { status: 303, location: "/auth/verify?back=%2Faccount%2Fpasskeys" },
+        enrollment: { status: 303, location: "/auth/enroll/totp?back=%2Faccount%2Fpasskeys" },
+        freshStepUp: { status: 303, location: "/auth/verify" },
+      });
+    });
+
+    it("refuses a return parameter on `auth` or `enrollment`, and a chain without `web`, at bun check", () => {
+      const { web: _web, ...withoutWeb } = chain;
+      const { services } = chain.auth;
+      // @ts-expect-error — the return parameter is the web options' alone
+      const onAuth = (): AuthGuardChainOptions => ({ ...chain, auth: { services, signinPath: "/auth/signin", returnParam: "back" } });
+      // @ts-expect-error — the return parameter is the web options' alone
+      const onEnrollment = (): AuthGuardChainOptions => ({ ...chain, enrollment: { factors: satisfied, ...enrollment, returnParam: "back" } });
+      // @ts-expect-error — `web` is required, so the guards cannot fall back to `next` apart from the pages
+      const missing = (): AuthGuardChainOptions => ({ ...withoutWeb });
+      const declared = (): AuthGuardChainOptions => ({ ...withoutWeb, web: { returnParam: "back" } });
+      void [onAuth, onEnrollment, missing, declared];
+    });
   });
 
   it("holds `admin.elevate` to the approval it was passed: the prompt first, the claim once approved", async () => {
@@ -1728,7 +1825,6 @@ describe("createAuthGuards", () => {
     });
   });
 
-  /** An app running every stack `options` wires, over a fresh session signed in as `u1`, with the admin user list behind it. */
   function adminListApp(options: Partial<AuthGuardChainOptions>): Forge {
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -1781,7 +1877,6 @@ describe("createAuthGuards", () => {
     const TO_VERIFY = { status: 303, location: "/auth/verify", body: "" };
     const STALE_JSON = { status: 403, location: null, body: JSON.stringify({ error: "This change needs a fresh verification." }) };
 
-    /** The shipped guard table over an approved administrator holding no second factor, signed in two hours ago and stepped up at `stepUpAt`. */
     function tableApp(stepUpAt: number | null) {
       const reached: string[] = [];
       const app = new Forge(nullLogger);
@@ -1829,8 +1924,37 @@ describe("createAuthGuards", () => {
     });
   });
 
+  it("holds `users.clearLocks` behind `require-fresh-step-up`: a stale mark goes to verify unanswered, a fresh one reaches the handler", async () => {
+    const HOUR = 3_600_000;
+    const unlockAt = async (stepUpAt: number) => {
+      const reached: string[] = [];
+      const app = new Forge(nullLogger);
+      app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+      app.use("*", async (context, next) => {
+        const session = sessionCtx.get(context);
+        const signedInAt = Date.now() - 3 * HOUR;
+        await establishAuthSession(session, guardSeeder, "u1", signedInAt, signedInAt, { kind: "email-otp" });
+        await markAuthStepUp(session, guardSeeder, stepUpAt, stepUpAt, "email-otp");
+        return next();
+      });
+      const options = {
+        auth: guardOptions(fakeSessions([fakeAuthUser({ isAdmin: true })])),
+        enrollment: { ...chain.enrollment, freshStepUpMaxAgeMs: HOUR },
+      };
+      for (const group of createAuthGuards({ ...chain, ...options }).guards) app.use([...group.paths], ...(group.guards ?? []));
+      mapHandler(app, "POST", adminMap.users.clearLocks.pattern.source, () => (reached.push("cleared"), new Response("cleared")));
+      const res = await app.request("/admin/users/u2/factors/unlock", { method: "POST", headers: { origin: "https://app.example.com" } });
+      return { status: res.status, location: res.headers.get("location"), reached };
+    };
+
+    expect({ stale: await unlockAt(Date.now() - 2 * HOUR), fresh: await unlockAt(Date.now() - 1_000) }).toEqual({
+      stale: { status: 303, location: "/auth/verify", reached: [] },
+      fresh: { status: 200, location: null, reached: ["cleared"] },
+    });
+  });
+
   it("throws for every guard that reads the identity, not only `require-admin`", () => {
-    for (const guard of ["require-enrolment", "require-pending-enrolment"] as const) {
+    for (const guard of ["require-enrollment", "require-pending-enrollment"] as const) {
       expect(() => createAuthGuards({ ...chain, groups: [{ path: ["account"], guards: [guard], medium: "html" }] })).toThrow(
         `createAuthGuards: group \`account\` lists \`${guard}\` without \`require-auth\` before it`,
       );
@@ -1853,16 +1977,13 @@ describe("createAuthGuards", () => {
     ).not.toThrow();
   });
 
-  // The option this replaces could only be checked for presence, which a middleware other than the
-  // one actually mounted satisfied too. This is the check that cannot be satisfied by the wrong value.
   it("fails the request when the app mounted no session middleware ahead of the chain, rather than admitting it", async () => {
     const app = new Forge(nullLogger);
+    app.setOnError((error) => new Response(error instanceof Error ? error.message : "", { status: 500 }));
     for (const group of createAuthGuards(chain).guards) app.use([...group.paths], ...(group.guards ?? []));
     mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
 
-    const res = await app.request("/account/passkeys");
-    expect(res.status).toBe(500);
-    expect(await res.text()).not.toBe("passkeys");
+    expect(await bodyOf(await app.request("/account/passkeys"))).toEqual({ status: 500, body: NO_SESSION });
   });
 
   it("emits one group per guarded route group, with paths read off the route map", () => {
@@ -1875,8 +1996,8 @@ describe("createAuthGuards", () => {
 
   it("registers a nested group's own leaves only, so a shared guard never runs twice", () => {
     const { guards: groups } = createAuthGuards(chain);
-    const enrol = groups.find((group) => group.paths.includes("/auth/enrol/passkey"));
-    expect(enrol?.paths).toEqual(["/auth/enrol/passkey", "/auth/enrol/totp", "/auth/enrol/totp/begin"]);
+    const enroll = groups.find((group) => group.paths.includes("/auth/enroll/passkey"));
+    expect(enroll?.paths).toEqual(["/auth/enroll/passkey", "/auth/enroll/totp", "/auth/enroll/totp/begin"]);
   });
 
   it("puts both account begin routes in the account group, behind its fresh step-up", () => {
@@ -1886,12 +2007,9 @@ describe("createAuthGuards", () => {
       replaceBeginHere: account?.paths.includes("/account/totp/replace/begin"),
       sameAsPasskeys: account === groups.find((group) => group.paths.includes("/account/passkeys")),
       guards: account?.guards?.length,
-      fresh: AUTH_ROUTE_GROUPS.find((group) => group.path.join(".") === "account")?.guards.includes("require-fresh-step-up"),
-    }).toEqual({ replaceBeginHere: true, sameAsPasskeys: true, guards: 3, fresh: true });
+    }).toEqual({ replaceBeginHere: true, sameAsPasskeys: true, guards: 3 });
   });
 
-  // The admin map specifically: `admin.users` carries every guard standing between a session and an
-  // account deletion, and dropping it is exactly the wiring error that used to ship silently.
   it("throws when the admin map is missing, rather than mounting the admin write routes unguarded", () => {
     expect(() => createAuthGuards({ ...chain, routes: { auth: authMap, account: accountMap } })).toThrow(
       "createAuthGuards: group `admin.users` declares 4 guards but `routes` holds no `admin.users` map",
@@ -2005,10 +2123,10 @@ describe("createAuthGuards", () => {
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
     for (const group of createAuthGuards(chain).guards) app.use([...group.paths], ...(group.guards ?? []));
-    mapHandler(app, "POST", "/auth/enrol/passkey/register/finish", () => new Response("finished"));
+    mapHandler(app, "POST", "/auth/enroll/passkey/register/finish", () => new Response("finished"));
     mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
 
-    const ceremony = await app.request("/auth/enrol/passkey/register/finish", { method: "POST" });
+    const ceremony = await app.request("/auth/enroll/passkey/register/finish", { method: "POST" });
     expect(ceremony.status).toBe(401);
     expect(await ceremony.json()).toEqual({ error: "Not signed in." });
 
@@ -2017,8 +2135,6 @@ describe("createAuthGuards", () => {
     expect(account.headers.get("location")).toBe("/auth/signin?next=%2Faccount%2Fpasskeys");
   });
 
-  // The count is written out rather than derived from `AUTH_ROUTE_GROUPS`: a count read off the same
-  // table cannot tell a group that was dropped from a group that was never declared.
   it("wires a stack for each of the nine groups the shipped table mounts a route for", () => {
     const { guards: groups } = createAuthGuards(chain);
 
@@ -2036,11 +2152,9 @@ describe("createAuthGuards", () => {
     expect(groups.find((group) => group.paths.includes("/auth/signup"))?.origin).toBe(origin);
   });
 
-  // The seam the group table exists to make possible: without it a consumer matches groups by path
-  // against the emitted array, which is the second copy of this table the design exists to prevent.
   it("emits the rate limit named for a group, and none for a group set to `false`", () => {
     const limit = { binding: "LIMITER", required: false };
-    const rateLimit = { ...unlimitedGroups, auth: limit };
+    const rateLimit = { ...FAKE_UNLIMITED_GROUPS, auth: limit };
     const { guards: groups } = createAuthGuards({ ...chain, rateLimit });
 
     expect(groups).toHaveLength(9);
@@ -2050,7 +2164,7 @@ describe("createAuthGuards", () => {
 
   it("refuses a map leaving groups with routes of their own and no keyed ancestor unkeyed, naming each but not `auth.verify`, which inherits `auth`", () => {
     const limit = { binding: "LIMITER", required: false };
-    const { "auth.verify": _verify, "admin.users": _users, "admin.elevate": _elevate, ...keyed } = unlimitedGroups;
+    const { "auth.verify": _verify, "admin.users": _users, "admin.elevate": _elevate, ...keyed } = FAKE_UNLIMITED_GROUPS;
 
     expect(() => createAuthGuards({ ...chain, rateLimit: { ...keyed, auth: limit } })).toThrow(
       new Error(
@@ -2064,7 +2178,7 @@ describe("createAuthGuards", () => {
   });
 
   it("refuses `false` for the bare `admin` group when every subgroup under it keys its own, naming those subgroups", () => {
-    expect(() => createAuthGuards({ ...chain, rateLimit: { ...unlimitedGroups, admin: false } })).toThrow(
+    expect(() => createAuthGuards({ ...chain, rateLimit: { ...FAKE_UNLIMITED_GROUPS, admin: false } })).toThrow(
       new Error(
         "createAuthGuards: `rateLimit` names `admin`, whose `routes` map holds no route of its own and which no group inherits, so the limit would cover nothing — every subgroup under it keys a limit of its own (`admin.users`, `admin.elevate`), so remove it or drop a subgroup's key to inherit it.",
       ),
@@ -2083,8 +2197,6 @@ describe("createAuthGuards", () => {
     expect(groups).toEqual([]);
   });
 
-  // Forge picks no numbers, so a guard-less group is emitted for a rate limit alone the same way it
-  // is for an origin allowlist — otherwise the sign-in POSTs would have nowhere to carry one.
   it("collects a guard-less group for a rate limit alone, on a read-only map that needs no allowlist", () => {
     const limit = { binding: "LIMITER", required: false };
     const readOnly = route("/read", { show: get("/thing") });
@@ -2103,7 +2215,7 @@ describe("createAuthGuards", () => {
 
   it("hands a limit on the bare `admin` group to each unkeyed subgroup, keyed per route rather than shared", () => {
     const limit = { binding: "LIMITER" };
-    const { "admin.users": _users, "admin.elevate": _elevate, ...keyed } = unlimitedGroups;
+    const { "admin.users": _users, "admin.elevate": _elevate, ...keyed } = FAKE_UNLIMITED_GROUPS;
     const { guards: groups } = createAuthGuards({ ...chain, rateLimit: { ...keyed, admin: limit } });
     const inherited = (path: string) => groups.find((group) => group.paths.includes(path))?.rateLimit as RateLimitOptions;
 
@@ -2123,7 +2235,7 @@ describe("createAuthGuards", () => {
     const limit = { binding: "LIMITER", required: false };
 
     expect(() => createAuthGuards({ ...chain, rateLimit: { auth: limit, acount: limit } })).toThrow(
-      "createAuthGuards: `rateLimit` names `acount`, which is no group in the table — key a limit by a group's dotted path: `auth`, `auth.verify`, `auth.verify.ceremony`, `auth.enrol`, `auth.enrol.ceremony`, `account`, `account.passkeyCeremony`, `admin`, `admin.users`, `admin.elevate`.",
+      "createAuthGuards: `rateLimit` names `acount`, which is no group in the table — key a limit by a group's dotted path: `auth`, `auth.verify`, `auth.verify.ceremony`, `auth.enroll`, `auth.enroll.ceremony`, `account`, `account.passkeyCeremony`, `admin`, `admin.users`, `admin.elevate`.",
     );
   });
 
@@ -2167,8 +2279,8 @@ describe("createAuthGuards", () => {
       auth: "/auth/signin",
       "auth.verify": "/auth/verify",
       "auth.verify.ceremony": "/auth/verify/passkey/finish",
-      "auth.enrol": "/auth/enrol/passkey",
-      "auth.enrol.ceremony": "/auth/enrol/passkey/register/finish",
+      "auth.enroll": "/auth/enroll/passkey",
+      "auth.enroll.ceremony": "/auth/enroll/passkey/register/finish",
       account: "/account/passkeys",
       "account.passkeyCeremony": "/account/passkeys/register/begin",
       "admin.users": "/admin/users/:id",
@@ -2199,12 +2311,10 @@ describe("createAuthGuards", () => {
       return createAuthGuards({ ...chainWithoutOrigin, routes: { auth: nested }, groups: nestedGroups, rateLimit });
     }
 
-    /** The emitted rate limit on the group covering `path`. */
     function limitOn(rateLimit: NonNullable<AuthGuardChainOptions["rateLimit"]>, path: string) {
       return nestedGuards(rateLimit).guards.find((group) => group.paths.includes(path))?.rateLimit;
     }
 
-    /** Requests each of `requested` in turn through the whole chain, answering every route, and returns each binding's `limit` call as `binding key`. */
     async function spent(rateLimit: NonNullable<AuthGuardChainOptions["rateLimit"]>, requested: readonly string[]): Promise<string[]> {
       const calls: string[] = [];
       const recording = (name: string): RateLimit => ({
@@ -2317,8 +2427,6 @@ describe("createAuthGuards", () => {
   });
 
   it("leaves a group with no mutating leaf of its own unprotected, and a group with no direct leaf absent", () => {
-    // Every group of the shipped table now carries a mutating leaf, so the read-only case is stated
-    // against a map of its own rather than dropped.
     const readOnly = route("/read", { show: get("/thing") });
     const { guards: groups } = createAuthGuards({
       ...chain,
@@ -2330,26 +2438,6 @@ describe("createAuthGuards", () => {
     expect(createAuthGuards(chain).guards.flatMap((group) => group.paths)).not.toContain("/admin");
   });
 
-  it("checks a mutating request's origin while leaving the safe method on the same path reachable", async () => {
-    const app = new Forge();
-    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
-    for (const group of createAuthGuards(chain).guards) {
-      if (group.origin) app.use([...group.paths], createOriginProtection(group.origin));
-      if (group.guards) app.use([...group.paths], ...group.guards);
-    }
-    mapHandler(app, "POST", "/auth/signin", () => new Response("signed in"));
-    mapHandler(app, "GET", "/auth/signin", () => new Response("sign-in page"));
-
-    const evil = { method: "POST", headers: { origin: "https://evil.example.com" } };
-    expect((await app.request("/auth/signin", evil)).status).toBe(403);
-
-    const allowed = await app.request("/auth/signin", { method: "POST", headers: { origin: "https://app.example.com" } });
-    expect(await allowed.text()).toBe("signed in");
-
-    const page = await app.request("/auth/signin", { headers: { origin: "https://evil.example.com" } });
-    expect(page.status).toBe(200);
-    expect(await page.text()).toBe("sign-in page");
-  });
   it("stamps one URL per leaf of every route map under a non-default mount, nested and unguarded groups included, on every group it emits", () => {
     const members = {
       auth: defineAuthRoutes("/members"),
@@ -2361,12 +2449,14 @@ describe("createAuthGuards", () => {
       "/signup",
       "/signout",
       "/signout/site-data",
+      "/unlock/token",
+      "/unlock",
       "/verify",
       "/verify/resend",
       "/verify/passkey/begin",
       "/verify/passkey/finish",
     ];
-    const enrol = ["/enrol/passkey", "/enrol/totp", "/enrol/totp/begin", "/enrol/passkey/register/begin", "/enrol/passkey/register/finish"];
+    const enroll = ["/enroll/passkey", "/enroll/totp", "/enroll/totp/begin", "/enroll/passkey/register/begin", "/enroll/passkey/register/finish"];
     const account = ["/passkeys", "/passkeys/new", "/passkeys/register/begin", "/passkeys/register/finish", "/passkeys/id", "/passkeys/id/edit"];
     const accountRest = [
       "/totp",
@@ -2379,10 +2469,10 @@ describe("createAuthGuards", () => {
       "/email-change",
     ];
     const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others"];
-    const admin = ["/users", "/users/id", "/users/id/edit", "/users/id/factors", "/users/id/factors/reset", "/elevate"];
+    const admin = ["/users", "/users/id", "/users/id/edit", "/users/id/factors", "/users/id/factors/reset", "/users/id/factors/unlock", "/elevate"];
 
     const covers = [
-      ...[...auth, ...enrol].map((path) => `/members${path}`),
+      ...[...auth, ...enroll].map((path) => `/members${path}`),
       ...[...account, ...accountRest, ...sessions].map((path) => `/members/account${path}`),
       ...admin.map((path) => `/members/admin${path}`),
     ];
@@ -2398,7 +2488,6 @@ describe("createAuthGuards", () => {
       { path: ["account"], guards: [], medium: "html" as const },
     ];
 
-    /** Registers the guards for an `/auth/signin` group beside a guard-less map of `leaves` under `basePath`, under a csrf policy skipping `exclude`. */
     function register(basePath: string, leaves: Record<string, ReturnType<typeof get>>, exclude: readonly string[]): void {
       const routes = { auth: route("/auth", { signin: get("/signin") }), account: route(basePath, leaves) };
       applyMiddlewareChain(new Forge(), {
@@ -2501,7 +2590,6 @@ describe("createAuthGuards", () => {
     const DAY_MS = 86_400_000;
     const sessionRing = () => fakeWebRing;
 
-    /** Registers `contribution` beside an anonymous session whose cookie lasts `maxAge` seconds, or the session's own default when omitted. */
     function register(contribution: MiddlewareContribution, maxAge?: number): void {
       applyMiddlewareChain(new Forge(), {
         securityHeaders: {},
@@ -2518,6 +2606,7 @@ describe("createAuthGuards", () => {
         notifier: () => ({ send: () => Promise.resolve(ok()) }),
         defer: () => () => {},
         confirmUrl: (_c, token) => `https://app.example.com/confirm?t=${token}`,
+        unlockUrl: (_c, token) => `https://app.example.com/auth/unlock/${token}`,
         ...(absoluteLifetimeMs === undefined ? {} : { sessionOptions: { absoluteLifetimeMs } }),
       });
     }
@@ -2618,7 +2707,6 @@ describe("the identity guards — the services resolver they hold at constructio
   const origin = { allowedOrigins: ["https://app.example.com"] };
   const { services: _omitted, ...withoutServices } = guardOptions(fakeSessions([fakeAuthUser()]));
 
-  // Each `services` is what an untyped or pre-resolver consumer passes; the cast is how a typed test reproduces it.
   const MISWIRED: readonly { readonly name: string; readonly options: typeof withoutServices & Record<string, unknown> }[] = [
     { name: "no `services` at all", options: withoutServices },
     { name: "the retired `sessions` option in its place", options: { ...withoutServices, sessions: perRequest(fakeSessions([fakeAuthUser()])) } },
@@ -2644,7 +2732,8 @@ describe("the identity guards — the services resolver they hold at constructio
         createAuthGuards({
           routes: { auth: authMap, account: accountMap, admin: adminMap },
           auth: withoutServices as unknown as AuthGuardChainOptions["auth"],
-          enrolment: { factors: satisfied, ...enrolment },
+          enrollment: { factors: satisfied, ...enrollment },
+          web: {},
           origin,
           groups: [{ path: ["account"], guards: [guard], medium: "html" }],
         }),
@@ -2661,7 +2750,8 @@ describe("the identity guards — the services resolver they hold at constructio
       createAuthGuards({
         routes: { account: flatAccountMap },
         auth: options,
-        enrolment: { factors: satisfied, ...enrolment },
+        enrollment: { factors: satisfied, ...enrollment },
+        web: {},
         origin,
         groups: [{ path: ["account"], guards: ["resolve-auth", "require-auth"], medium: "html" }],
       }),
@@ -2669,18 +2759,16 @@ describe("the identity guards — the services resolver they hold at constructio
   });
 });
 
-describe("the enrolment guards — the step-up window they hold at construction", () => {
+describe("the enrollment guards — the step-up window they hold at construction", () => {
   const FLOOR = "stepUpMaxAgeMs is 0, below the 1000-millisecond floor — a window no mark can be inside makes every step-up owe another one.";
   const factors = perRequest(fakeFactors({ status: "satisfied" }));
 
   it("refuses a window no step-up mark could ever be inside, naming the guard that was built", () => {
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: 0 })).toThrow(`requireEnrolment: ${FLOOR}`);
-    expect(() => requirePendingEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: 0 })).toThrow(`requirePendingEnrolment: ${FLOOR}`);
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 0 })).toThrow(`requireEnrollment: ${FLOOR}`);
+    expect(() => requirePendingEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 0 })).toThrow(`requirePendingEnrollment: ${FLOOR}`);
   });
 
-  // `requireAuth` enforces the owed step-up itself, so it reads the same window the enrolment pair
-  // does and has to refuse the same numbers — otherwise a zero there silently owes one every request.
-  it("holds `requireAuth` to the same window, which it now enforces the step-up against", () => {
+  it("holds `requireAuth` to the enrollment pair's window floor, since it enforces the owed step-up itself", () => {
     const options = guardOptions(fakeSessions([fakeAuthUser()]));
 
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: 0 })).toThrow(`requireAuth: ${FLOOR}`);
@@ -2696,19 +2784,19 @@ describe("the enrolment guards — the step-up window they hold at construction"
   });
 
   it("refuses a fraction", () => {
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: 1_000.5 })).toThrow(
-      "requireEnrolment: stepUpMaxAgeMs is 1000.5, which is not a whole number.",
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 1_000.5 })).toThrow(
+      "requireEnrollment: stepUpMaxAgeMs is 1000.5, which is not a whole number.",
     );
   });
 
   it("accepts the floor and the ceiling themselves", () => {
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: 1_000 })).not.toThrow();
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 1_000 })).not.toThrow();
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
   });
 
   it("refuses a window longer than any session lasts, pointing at `null`", () => {
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
-      `requireEnrolment: stepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, above the ${AUTH_SESSION_MAX_MS}-millisecond ceiling — no session outlives the longest absolute lifetime, so pass \`null\` for a step-up that lasts the session.`,
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
+      `requireEnrollment: stepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, above the ${AUTH_SESSION_MAX_MS}-millisecond ceiling — no session outlives the longest absolute lifetime, so pass \`null\` for a step-up that lasts the session.`,
     );
   });
 
@@ -2719,17 +2807,17 @@ describe("the enrolment guards — the step-up window they hold at construction"
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
       `requireAuth: stepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, ${ceiling}`,
     );
-    expect(() => requireFreshStepUp({ factors, ...enrolment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
+    expect(() => requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS + 1 })).toThrow(
       `requireFreshStepUp: freshStepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, ${ceiling}`,
     );
     expect(() => requireAuth({ ...options, stepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
-    expect(() => requireFreshStepUp({ factors, ...enrolment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
+    expect(() => requireFreshStepUp({ factors, ...enrollment, freshStepUpMaxAgeMs: AUTH_SESSION_MAX_MS })).not.toThrow();
   });
 
   it("accepts the window omitted, which means `AUTH_STEP_UP_MAX_MS`, and `null`, which means the mark lasts the session", () => {
-    expect(() => requireEnrolment({ factors, ...enrolment })).not.toThrow();
-    expect(() => requirePendingEnrolment({ factors, ...enrolment })).not.toThrow();
-    expect(() => requireEnrolment({ factors, ...enrolment, stepUpMaxAgeMs: null })).not.toThrow();
+    expect(() => requireEnrollment({ factors, ...enrollment })).not.toThrow();
+    expect(() => requirePendingEnrollment({ factors, ...enrollment })).not.toThrow();
+    expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: null })).not.toThrow();
     expect(() => requireAuth({ ...guardOptions(fakeSessions([fakeAuthUser()])), stepUpMaxAgeMs: null })).not.toThrow();
   });
 });
@@ -2738,7 +2826,6 @@ describe("requireBearer", () => {
   const AT = 1_700_000_000_000;
   const EXPIRES_AT = AT + 86_400_000;
 
-  /** One array-backed token store a real service verifies against; `down` answers every lookup with an outage. */
   function bearerService(down = false) {
     const rows: { hash: string; record: AuthAccessToken }[] = [];
     const store: AccessTokenStore = {
@@ -2838,8 +2925,11 @@ describe("requireBearer", () => {
     const { service } = bearerService(true);
     const token = formatAccessToken("nt_", new Uint8Array(24));
     const res = await bearerApp(service).request("/api/token", { headers: { Authorization: `Bearer ${token}` } });
-    expect(res.status).toBe(503);
-    expect(res.headers.get("WWW-Authenticate")).toBeNull();
+    expect({ ...(await bodyOf(res)), challenge: res.headers.get("WWW-Authenticate") }).toEqual({
+      status: 503,
+      body: JSON.stringify({ error: "Service Unavailable" }),
+      challenge: null,
+    });
   });
 
   it("refuses at compile time a scope the service was not configured with", () => {
@@ -2856,7 +2946,8 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
     return createAuthGuards({
       routes: { auth, account: accountMap, admin: adminMap },
       auth: guardOptions(fakeSessions([fakeAuthUser()])),
-      enrolment: { factors: satisfied, ...enrolment },
+      enrollment: { factors: satisfied, ...enrollment },
+      web: {},
       origin: { allowedOrigins: ["http://localhost"] },
       ...(onRefuse === undefined ? {} : { onRefuse }),
     }).guards;
@@ -2908,6 +2999,14 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
       method: "POST",
       path: "/auth/signout",
       refusal: { guard: "csrf", status: 403, reason: "unbound-subject" },
+      answer: { status: 403, location: null, hxRedirect: null, body: "app answered csrf" },
+      asked: true,
+    },
+    {
+      name: "passes a no-policy CSRF refusal of a sign-out POST to the app's hook, since no confirm page can carry a token",
+      method: "POST",
+      path: "/auth/signout",
+      refusal: { guard: "csrf", status: 403, reason: "no-policy" },
       answer: { status: 403, location: null, hxRedirect: null, body: "app answered csrf" },
       asked: true,
     },

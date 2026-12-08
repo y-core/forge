@@ -20,10 +20,8 @@ import {
 import type { AstNode, RuleContext, RuleScope, ScopeVariable } from "../types.ts";
 import { exactMarkupAssertion } from "./exact-markup-assertion.ts";
 
-/** The node types that open a lexical scope in this fake. */
 const SCOPE_NODES = new Set(["Program", "BlockStatement", "ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
 
-/** Links every node's `parent`, including the callees and ids `traverse` never visits. */
 function linkParents(node: AstNode): AstNode {
   for (const child of childrenOf(node)) {
     child.parent = node;
@@ -32,7 +30,6 @@ function linkParents(node: AstNode): AstNode {
   return node;
 }
 
-/** The bindings `scope` declares, stopping at any nested scope. */
 function declaredIn(scope: AstNode, node: AstNode = scope, set = new Map<string, ScopeVariable>()): Map<string, ScopeVariable> {
   for (const child of childrenOf(node)) {
     const name = (child as unknown as { id?: { name?: unknown } }).id?.name;
@@ -44,14 +41,12 @@ function declaredIn(scope: AstNode, node: AstNode = scope, set = new Map<string,
   return set;
 }
 
-/** The scope `node` is read in, modelled on oxlint's scope manager. */
 function scopeOf(node: AstNode | null | undefined): RuleScope | null {
   if (node == null) return null;
   if (!SCOPE_NODES.has(node.type)) return scopeOf(node.parent);
   return { upper: scopeOf(node.parent), set: declaredIn(node) };
 }
 
-/** Every report the rule makes over `root`, with the line it was made at. */
 function lint(root: AstNode, options?: readonly unknown[]): { message: string; line: number | undefined }[] {
   const found: { message: string; line: number | undefined }[] = [];
   const context: RuleContext = {
@@ -63,71 +58,52 @@ function lint(root: AstNode, options?: readonly unknown[]): { message: string; l
   return found;
 }
 
-/** `it("case", () => { …statements })`, whose body is a scope of its own. */
 const testCase = (...statements: AstNode[]): AstNode =>
   callOn(identifier("it"), literal("case"), other("ArrowFunctionExpression", other("BlockStatement", ...statements)));
 
-/** `expect(subject).<matcher>(…)`, or `expect(subject).not.<matcher>(…)`. */
 function assertion(subject: AstNode, matcher: string, negated = false): AstNode {
   const asserted = callOn(identifier("expect"), subject);
   return callOn(member(negated ? member(asserted, "not") : asserted, matcher), literal("x"));
 }
 
-/** A `receiver.includes(…)`, whose result a test may assert with `toBe(false)`. */
 const includes = (receiver: AstNode): AstNode => callOn(member(receiver, "includes"), literal("x"));
 
-/** A module whose statements the rule walks in order, ending at `Program:exit`. */
 const program = (...statements: AstNode[]): AstNode => other("Program", ...statements);
 
-/** `{ key: value }`'s one property, written `{ key }` when `shorthand`. */
 const property = (key: AstNode, value: AstNode, shorthand = false): AstNode =>
   ({ type: "Property", loc: key.loc, key, value, computed: false, shorthand, children: [value] }) as unknown as AstNode;
 
-/** `const out = render("<b />")` — the seed every trace starts from. */
 const rendered = (): AstNode => declaration(declarator("out", call("render", literal("<b />"))));
 
-/** `out.split(" ")` — a list, whose `toContain` is exact membership rather than a substring. */
 const split = (): AstNode => callOn(member(identifier("out"), "split"), literal(" "));
 
-/** `[…items]`, whose slots the real AST names `elements`. */
 const tuple = (...items: AstNode[]): AstNode =>
   ({ type: "ArrayExpression", loc: items[0]?.loc, elements: items, children: items }) as unknown as AstNode;
 
-/** `{ …properties }`, whose entries the real AST names `properties`. */
 const record = (...properties: AstNode[]): AstNode =>
   ({ type: "ObjectExpression", loc: properties[0]?.loc, properties, children: properties }) as unknown as AstNode;
 
-/** `expect(subject).<matcher>(expected)`. */
 const equals = (subject: AstNode, expected: AstNode, matcher = "toEqual"): AstNode =>
   callOn(member(callOn(identifier("expect"), subject), matcher), expected);
 
-/** `await argument`, which the real AST names `argument`. */
 const awaited = (argument: AstNode): AstNode =>
   ({ type: "AwaitExpression", loc: argument.loc, argument, children: [argument] }) as unknown as AstNode;
 
-/** `const html = await res.text()` — markup read off a response rather than rendered in the test. */
 const fetched = (): AstNode => declaration(declarator("html", awaited(callOn(member(identifier("res"), "text")))));
 
-/** An arrow function, whose returned expression or block the real AST names `body`. */
 const arrow = (body: AstNode): AstNode => ({ type: "ArrowFunctionExpression", loc: body.loc, body, children: [body] }) as unknown as AstNode;
 
-/** `(…expressions)`, which evaluates every element and yields the last. */
 const sequence = (...expressions: AstNode[]): AstNode =>
   ({ type: "SequenceExpression", loc: expressions[0]?.loc, expressions, children: expressions }) as unknown as AstNode;
 
-/** `await res.text()`, the read that makes a response body markup. */
 const readBody = (): AstNode => awaited(callOn(member(identifier("res"), "text")));
 
-/** `app.fetch(path)`, the response a seam spec reads its markup off. */
 const fetchPage = (): AstNode => callOn(member(identifier("app"), "fetch"), identifier("path"));
 
-/** `<receiver>.text()`, un-awaited — a promise of the markup. */
 const text = (receiver: AstNode): AstNode => callOn(member(receiver, "text"));
 
-/** `app.fetch(path).then(<callback>)`. */
 const thenOnFetch = (callback: AstNode): AstNode => callOn(member(fetchPage(), "then"), callback);
 
-/** `expect(await <helper>()).toContain(…)` on what a local helper hands back. */
 const helperAssertion = (helper: string): AstNode => assertion(awaited(call(helper)), "toContain");
 
 describe("exact-markup-assertion", () => {
@@ -174,6 +150,51 @@ describe("exact-markup-assertion", () => {
     const presence = callOn(member(callOn(identifier("expect"), includes(identifier("out"))), "toBe"), literal(true));
 
     expect(lint(program(rendered(), presence))).toHaveLength(1);
+  });
+
+  it("reports Bun's `toInclude`, `toStartWith` and `toEndWith` on markup, and leaves their `.not` alone", () => {
+    const matchers = ["toInclude", "toStartWith", "toEndWith"];
+    expect(matchers.map((matcher) => lint(program(rendered(), assertion(identifier("out"), matcher)))[0]?.message.split(" on ")[0])).toEqual([
+      "[libs-testing-exact-match] `toInclude`",
+      "[libs-testing-exact-match] `toStartWith`",
+      "[libs-testing-exact-match] `toEndWith`",
+    ]);
+    expect(matchers.flatMap((matcher) => lint(program(rendered(), assertion(identifier("out"), matcher, true))))).toEqual([]);
+  });
+
+  it("reports `expect.stringContaining` and `expect.stringMatching` inside an equality on markup, but not under `.not`", () => {
+    const asymmetric = (matcher: string): AstNode => callOn(member(identifier("expect"), matcher), literal("x"));
+    const inside = (matcher: string, negated = false): AstNode => {
+      const asserted = callOn(identifier("expect"), identifier("out"));
+      return callOn(member(negated ? member(asserted, "not") : asserted, "toEqual"), asymmetric(matcher));
+    };
+
+    expect(lint(program(rendered(), inside("stringContaining")))[0]?.message).toContain("`expect.stringContaining` on rendered markup");
+    expect(lint(program(rendered(), inside("stringMatching"))).length).toBe(1);
+    expect(lint(program(rendered(), inside("stringContaining", true)))).toEqual([]);
+  });
+
+  it("reports an `.indexOf` compared against -1 or asserted `.not.toBe(-1)`, and leaves a position or an absence claim alone", () => {
+    const minusOne = (): AstNode =>
+      ({ type: "UnaryExpression", loc: undefined, operator: "-", argument: literal(1), children: [literal(1)] }) as unknown as AstNode;
+    const indexOf = (): AstNode => callOn(member(identifier("out"), "indexOf"), literal("x"));
+    const compared = (operator: string): AstNode => {
+      const left = indexOf();
+      const right = minusOne();
+      return { type: "BinaryExpression", loc: left.loc, operator, left, right, children: [left, right] } as unknown as AstNode;
+    };
+    const toBeMinusOne = (negated: boolean): AstNode => {
+      const asserted = callOn(identifier("expect"), indexOf());
+      return callOn(member(negated ? member(asserted, "not") : asserted, "toBe"), minusOne());
+    };
+
+    expect(lint(program(rendered(), compared("!==")))[0]?.message).toContain("`.indexOf` on rendered markup");
+    expect(lint(program(rendered(), toBeMinusOne(true))).length).toBe(1);
+    expect([
+      lint(program(rendered(), compared("==="))),
+      lint(program(rendered(), toBeMinusOne(false))),
+      lint(program(rendered(), indexOf())),
+    ]).toEqual([[], [], []]);
   });
 
   it("reports a render called inline, with no binding to trace", () => {

@@ -103,6 +103,8 @@
       // The Worker-globals ban `src/tooling/config/oxlint.base.json` ships; build-time code and the specs keep only the `Bun` ban.
       "files": ["src/**"],
       "rules": {
+        // A Worker has no Node module either; the last override names the code that never runs in one.
+        "import/no-nodejs-modules": "error",
         "eslint/no-restricted-globals": [
           "error",
           {
@@ -145,6 +147,10 @@
               }
             ],
             "patterns": [
+              {
+                "regex": "^bun$",
+                "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
+              },
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
@@ -192,6 +198,10 @@
               }
             ],
             "patterns": [
+              {
+                "regex": "^bun$",
+                "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
+              },
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
@@ -383,20 +393,17 @@
       "rules": { "forge/suite-nesting": "off" }
     },
     {
-      // The rule's subject is a rendered-markup assertion, which only a test file makes; scoped to
-      // the tree `validate-exact-assertions` walks, so no corpus is widened.
-      // `auth/web` is the second tree that renders markup, and its view specs are the bulk of the
-      // layer's assertion surface — unscanned, most of it would go unchecked.
-      "files": [
-        "src/ui/**/*.test.ts",
-        "src/ui/**/*.test.tsx",
-        "src/ui/**/*.browser.ts",
-        "src/ui/**/*.browser.tsx",
-        "src/auth/web/**/*.test.ts",
-        "src/auth/web/**/*.test.tsx",
-        "src/auth/client/**/*.browser.ts"
-      ],
+      // The rule's subject is a rendered-markup assertion, which only a spec makes, and markup is
+      // rendered across `src` — a page, a sitemap, an XMP packet, a baked cursor — so it reads every spec.
+      "files": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.browser.ts", "src/**/*.browser.tsx"],
       "rules": { "forge/exact-markup-assertion": "error" }
+    },
+    {
+      // Out of scope because what these specs assert is not markup, and the rule seeds on any `render*`
+      // name: `tooling`'s renderers emit TypeScript modules and terminal tables, and `embedded.test.ts`
+      // reads a PDF content stream. Substring matching on a non-markup string is legitimate (TESTING.md §3b).
+      "files": ["src/tooling/**", "src/render/pdf/embedded.test.ts"],
+      "rules": { "forge/exact-markup-assertion": "off" }
     },
     {
       // The convention is about types a consumer constructs a value of (UI_SSR_COMPONENTS.md §1n);
@@ -440,6 +447,10 @@
               }
             ],
             "patterns": [
+              {
+                "regex": "^bun$",
+                "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
+              },
               {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
@@ -489,6 +500,10 @@
             ],
             "patterns": [
               {
+                "regex": "^bun$",
+                "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
+              },
+              {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
@@ -509,20 +524,6 @@
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       // a test's job is to feed adversarial markup — see warden/canon/libs/TESTING.md
       "rules": {
-        // A test imports a barrel on purpose: nothing imports a test, so no cycle is reachable, and
-        // travelling the consumer's path is what proves the barrel exports what the docs promise.
-        // `FORGE_REVIEW.md`'s own detection for this rule already excludes test files.
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "group": ["valibot"],
-                "message": "[forge-valibot-facade] Import `v` from the validation facade (@y-core/forge/validation, or ../validation/mod inside forge source) — never valibot directly."
-              }
-            ]
-          }
-        ],
         "typescript/no-non-null-assertion": "off",
         "forge/optional-prop-undefined": "off",
         // A probe that hands a component a caller `data-slot` and then a per-case override is
@@ -575,6 +576,10 @@
             ],
             "patterns": [
               {
+                "regex": "^bun$",
+                "message": "[forge-runtime-web-apis-only] A Worker has no Bun runtime: use the Web API, and import \"bun\" only in build-time code or a spec."
+              },
+              {
                 "group": ["../**/mod", "!../**/validation/mod", "!../**/primitives/mod"],
                 "message": "[forge-sibling-barrel-import] Import the concrete source file, not a sibling module's mod.ts barrel — barrel imports risk circular dependencies. the validation and crypto/primitives facades are exempt."
               },
@@ -586,6 +591,26 @@
           }
         ]
       }
+    },
+    {
+      // Code that never runs in a Worker may reach Node: build-time code and the specs, the node-only testing modules, the
+      // cursor and glyph builders, test fixtures, and declaration shims, which carry no runtime.
+      "files": [
+        "src/tooling/**",
+        "src/testing/harness.ts",
+        "src/testing/d1/**",
+        "src/testing/snapshot.ts",
+        "src/ui/assets/build/**",
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+        "src/**/*.browser.ts",
+        "src/**/*.browser.tsx",
+        "src/**/*.workerd.ts",
+        "src/**/*.fixture.ts",
+        "src/**/*.fixture.tsx",
+        "src/**/*.d.ts"
+      ],
+      "rules": { "import/no-nodejs-modules": "off" }
     }
   ]
 }

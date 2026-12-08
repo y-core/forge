@@ -285,7 +285,6 @@ describe("readLocalStorage", () => {
   });
 });
 
-/** A light tree of `[data-x]` rows, one of which hosts a shadow tree holding another. */
 function shadowTree() {
   const { el } = fakeTree();
   const root = el("DIV", { "data-x": "" });
@@ -299,7 +298,6 @@ function shadowTree() {
   return { root, a, b, s1 };
 }
 
-/** `queryAcross` constrains its type parameter to `Element`, which the fake cannot satisfy. */
 const across = (root: FakeElement, selector: string) => queryAcross(asRoot(root), selector) as unknown as FakeElement[];
 
 const ids = (found: FakeElement[]) => found.map((el) => el.id);

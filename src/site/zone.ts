@@ -39,23 +39,19 @@ const STATIC_FIRST_SEGMENT = /^\/[^/]+\//;
 
 const BROWSER_ENCODED = /[^\x21-\x7e]|["#<>?`{}]/u;
 
-/** @internal */
 function assertVerbatimPath(path: string): string {
   if (BROWSER_ENCODED.test(path)) throw new ZonePatternError(path, "encoding");
   return path;
 }
 
-/** @internal */
 function isWildcardToken(token: RouteToken | undefined): token is "segment" | "splat" {
   return token === "segment" || token === "splat";
 }
 
-/** Mirrors remix route-pattern's `invalid param delimiter` rule: a `:param` ends the route or is followed by an unescaped `/`, a `*` or a `.`. @internal */
 function delimitsParam(token: RouteToken): boolean {
   return token === "splat" || (typeof token === "object" && (token.text === "." || (token.text === "/" && token.escaped !== true)));
 }
 
-/** @internal */
 function appendRouteToken(source: string, variant: readonly RouteToken[], token: RouteToken): RouteToken[] {
   const last = variant.at(-1);
   if (last === "segment" && !delimitsParam(token)) throw new ZonePatternError(source, "malformed");
@@ -63,12 +59,10 @@ function appendRouteToken(source: string, variant: readonly RouteToken[], token:
   return [...variant.slice(0, -1), token === "splat" || last === "splat" ? "splat" : "segment"];
 }
 
-/** @internal */
 function joinRouteVariants(source: string, head: readonly RouteToken[], tail: readonly RouteToken[]): RouteToken[] {
   return tail.reduce<RouteToken[]>((variant, token) => appendRouteToken(source, variant, token), [...head]);
 }
 
-/** Expands one route source, up to its closing `)` when nested, into every token sequence its optionals allow. @internal */
 function expandRouteSource(source: string, start: number, nested: boolean): { variants: RouteToken[][]; next: number } {
   let variants: RouteToken[][] = [[]];
   const append = (token: RouteToken): void => {
@@ -108,23 +102,19 @@ function expandRouteSource(source: string, start: number, nested: boolean): { va
   return { variants, next: i };
 }
 
-/** @internal */
 function routeLiteralText(variant: readonly RouteToken[]): string {
   return variant.map((token) => (isWildcardToken(token) ? "" : token.text)).join("");
 }
 
-/** @internal */
 function renderStrictWildcard(variant: readonly RouteToken[]): string {
   return variant.map((token) => (isWildcardToken(token) ? "*" : token.text.replace(/[\\*]/g, "\\$&"))).join("");
 }
 
-/** @internal */
 function endsWithWholeSegmentParam(variant: readonly RouteToken[]): boolean {
   const before = variant.at(-2);
   return variant.at(-1) === "segment" && typeof before === "object" && before.text === "/";
 }
 
-/** Matches the variant; without a splat, also refuses any path with more `/` than it, so each `*` stays within one segment, and an empty trailing param. @internal */
 function renderWildcardClause(variant: readonly RouteToken[]): string {
   const clause = `http.request.uri.path strict wildcard ${quote(renderStrictWildcard(variant))}`;
   if (variant.includes("splat")) return clause;
@@ -133,7 +123,6 @@ function renderWildcardClause(variant: readonly RouteToken[]): string {
   return `(${endsWithWholeSegmentParam(variant) ? `${bounded} and not ends_with(http.request.uri.path, "/")` : bounded})`;
 }
 
-/** Splits a dynamic route source into the exact paths and the `strict wildcard` clauses that match it. @internal */
 function routeWildcards(source: string): { exact: string[]; wildcards: string[] } {
   if (source.includes("://")) throw new ZonePatternError(source, "host");
   if (source.includes("?")) throw new ZonePatternError(source, "search");
@@ -155,17 +144,14 @@ function routeWildcards(source: string): { exact: string[]; wildcards: string[] 
   return { exact, wildcards };
 }
 
-/** @internal */
 function quote(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/** @internal */
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
 }
 
-/** @internal */
 function assertWithinLimit(
   expression: string,
   what: string,
@@ -178,7 +164,6 @@ function assertWithinLimit(
   }
 }
 
-/** @internal */
 function allowLimitAdvice(surface: ZoneSurface): string {
   const dynamicRoutes = surface.paths.filter(isDynamicRoute).length;
   const split = "Collapse exact paths into a prefix, or split the surface across rules that each scope to one path prefix.";

@@ -11,7 +11,7 @@ const securityHeaders: SecurityHeadersOptions = { scriptSrc: ["'self'"] };
 export function createWorker(security: SecurityHeadersOptions) {
   return createApp<Bindings>({
     config: appConfig,
-    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema }),
+    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: false }),
     routes: registerRoutes,
   });
 }

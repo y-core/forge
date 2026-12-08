@@ -11,7 +11,6 @@ import { lintSeed } from "./lint";
 const FIXTURE = "/app/tests/fixtures/seeds/0001_ledger.sql";
 const SCHEMA = "/app/config/schema.sql";
 
-/** The columns the declared schema is faked as having, in `cid` order. */
 const COLUMNS: Record<string, string[]> = { projects: ["uuid", "name"], tasks: ["uuid", "project_uuid", "summary"] };
 
 const ROWS = {
@@ -33,7 +32,6 @@ function dbConfig(): DbConfig {
   };
 }
 
-/** The scratch database as it would answer for itself. */
 function wire(io: FakeDbIo, over: { foreignKeys?: number; columns?: Record<string, string[]>; counts?: Record<string, number> } = {}): void {
   const columns = over.columns ?? COLUMNS;
   io.d1Rules.push(
@@ -129,6 +127,26 @@ describe("await composeSeedFixture()", () => {
       "/app/tmp/0001_ledger.sql is outside every seeds directory `config/db.config.ts` names (tests/fixtures/seeds)",
     );
     await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tests/fixtures/seeds/ledger.txt" })).rejects.toThrow("is not a .sql file");
+  });
+
+  it("resolves a relative path against the root, as the README's example passes one, and answers where it wrote", async () => {
+    const { run, io } = context();
+    wire(io);
+
+    const outcome = await composeSeedFixture(run, { ...OPTIONS, path: "tests/fixtures/seeds/0001_ledger.sql" });
+
+    expect(outcome.path).toBe(FIXTURE);
+    expect(io.readText(FIXTURE)).toBe(EXPECTED);
+  });
+
+  it("refuses a path a `../` carries out of the seeds directory, writing nothing", async () => {
+    const { run, io } = context();
+    wire(io);
+
+    await expect(composeSeedFixture(run, { ...OPTIONS, path: "/app/tests/fixtures/seeds/../../../tmp/0001_ledger.sql" })).rejects.toThrow(
+      "is outside every seeds directory",
+    );
+    expect(io.files.has("/tmp/0001_ledger.sql")).toBe(false);
   });
 
   it("refuses a table the declared schema does not create", async () => {

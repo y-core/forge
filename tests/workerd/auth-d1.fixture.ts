@@ -9,11 +9,14 @@ import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import { openTestD1, type TestD1 } from "../../src/testing/d1/mod";
 
-/** A private real D1 holding `src/auth/schema.sql`, its temporary root removed on dispose. */
-export async function openAuthD1(): Promise<TestD1> {
+/** A private real D1 holding `src/auth/schema.sql`, and `src/auth/issuer/schema.sql` after it where `schemas.issuer` is set, its temporary root removed on dispose. */
+export async function openAuthD1(schemas: { readonly issuer?: boolean } = {}): Promise<TestD1> {
   const root = mkdtempSync(join(tmpdir(), "forge-auth-d1-"));
   mkdirSync(join(root, "migrations"));
   copyFileSync(new URL("../../src/auth/schema.sql", import.meta.url).pathname, join(root, "migrations", "0001_auth.sql"));
+  if (schemas.issuer) {
+    copyFileSync(new URL("../../src/auth/issuer/schema.sql", import.meta.url).pathname, join(root, "migrations", "0002_auth_issuer.sql"));
+  }
   const db = await openTestD1({ root, migrations: "migrations" }).catch((error: unknown) => {
     rmSync(root, { recursive: true, force: true });
     throw error;

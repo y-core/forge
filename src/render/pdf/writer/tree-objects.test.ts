@@ -39,7 +39,7 @@ describe("a link annotation", () => {
   });
 
   // `/Border [0 0 0]` is what stops a viewer drawing its own rectangle over a run already set to
-  // read as a link: the annotation is the behaviour, not the appearance.
+  // read as a link: the annotation is the behavior, not the appearance.
   test("declares no border of its own, and the flags a reachable annotation needs", () => {
     expect(annotObject(EXTERNAL, HEIGHT, pageId)).toContain("/Border [0 0 0] /F 4");
   });
@@ -47,6 +47,13 @@ describe("a link annotation", () => {
   test("writes an address as a URI action and a page target as a destination", () => {
     expect(annotObject(EXTERNAL, HEIGHT, pageId)).toContain("/A << /S /URI /URI (https://example.org/terms) >>");
     expect(annotObject({ ...EXTERNAL, target: { page: 2 } }, HEIGHT, pageId)).toContain(`/Dest [${pageId(2)} 0 R /Fit]`);
+  });
+
+  test("writes an address past ASCII as its UTF-8 percent-escapes, since a URI action is 7-bit ASCII", () => {
+    const linked = (uri: string): string => annotObject({ ...EXTERNAL, target: { uri } }, HEIGHT, pageId);
+    expect(linked("https://example.com/中")).toContain("/URI (https://example.com/%E4%B8%AD)");
+    expect(linked("https://example.com/café?q=ü")).toContain("/URI (https://example.com/caf%C3%A9?q=%C3%BC)");
+    expect(linked("https://example.com/a%20b (c)")).toContain("/URI (https://example.com/a%20b \\(c\\))");
   });
 
   // An `/OBJR` is a forward edge only, so the annotation names its own key — it is how a reader who

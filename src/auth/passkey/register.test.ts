@@ -78,7 +78,7 @@ function fakeCredentials(options: { conflict?: boolean } = {}) {
       created.push(input);
       return Promise.resolve(ok(credentialRow(input, at)));
     },
-    recordUse: () => Promise.resolve(ok(true)),
+    recordUse: () => Promise.resolve(ok({ used: true, guesses: null })),
     relabel: () => Promise.resolve(ok(true)),
     removeForUser: () => Promise.resolve(ok("changed" as const)),
   };
@@ -155,7 +155,7 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
     expect(credentials.created).toEqual([]);
   });
 
-  it("enrols the attested credential id when the client reports the same one", async () => {
+  it("enrolls the attested credential id when the client reports the same one", async () => {
     const credentials = fakeCredentials();
     const credential = await fakePasskeyRegistration({ ...base(), key: ES256 });
     const outcome = await verifyPasskeyRegistration(
@@ -267,6 +267,19 @@ describe("verifyPasskeyRegistration — the algorithm list", () => {
     );
     expect(outcome).toEqual({ ok: false, error: "unsupported-algorithm" });
   });
+
+  it("throws on an empty `algorithms`, naming the option, before the challenge is taken", async () => {
+    const challenges = fakeChallenges();
+    const credential = await fakePasskeyRegistration({ ...base(), key: RS256 });
+    await expect(
+      verifyPasskeyRegistration(
+        verifyOptions(challenges.store, fakeCredentials().store, { algorithms: [] }),
+        { sessionId: SESSION_ID, userId: USER_ID, origin: ORIGIN_OF_TEST, credential },
+        AT,
+      ),
+    ).rejects.toThrow("verifyPasskeyRegistration: `algorithms` is empty");
+    expect(challenges.entries.size).toBe(1);
+  });
 });
 
 describe("verifyPasskeyRegistration — the ceremony bindings", () => {
@@ -343,8 +356,7 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
   });
 
-  // The default posture, not a configured one: a deployment that says nothing gets the safe answer.
-  it("refuses a presence-only enrolment when the deployment configured nothing", async () => {
+  it("refuses a presence-only enrollment when the deployment configured nothing", async () => {
     const credential = await fakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
     const outcome = await verifyPasskeyRegistration(
       verifyOptions(fakeChallenges().store, fakeCredentials().store),
@@ -354,7 +366,7 @@ describe("verifyPasskeyRegistration — the ceremony bindings", () => {
     expect(outcome).toEqual({ ok: false, error: "user-not-verified" });
   });
 
-  it("admits a presence-only enrolment only where verification is explicitly waived", async () => {
+  it("admits a presence-only enrollment only where verification is explicitly waived", async () => {
     const credential = await fakePasskeyRegistration({ ...base(), key: ES256, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.at });
     const outcome = await verifyPasskeyRegistration(
       verifyOptions(fakeChallenges().store, fakeCredentials().store, { requireUserVerification: false }),
@@ -380,8 +392,6 @@ describe("verifyPasskeyRegistration — a credential id already registered", () 
 });
 
 describe("verifyPasskeyRegistration — the challenge on the failure path", () => {
-  // The whole point of `take` being read-and-delete: a verifier that consumed the challenge only on
-  // success would leave one challenge open to unlimited attempts.
   it("drops the challenge when the ceremony fails, so an immediate retry with it cannot pass", async () => {
     const challenges = fakeChallenges();
     const credentials = fakeCredentials();
@@ -417,7 +427,6 @@ describe("verifyPasskeyRegistration — the challenge on the failure path", () =
 });
 
 describe("verifyPasskeyRegistration — a key no sign-in could ever use", () => {
-  /** A ceremony fixture whose attested key is these bytes, since only the public half is read at registration. */
   function keyed(cosePublicKey: Uint8Array<ArrayBuffer>): PasskeyKeyPair {
     return { algorithm: -7, cosePublicKey, sign: () => Promise.reject(new Error("not used")) };
   }
@@ -482,7 +491,6 @@ describe("verifyPasskeyRegistration — ML-DSA", () => {
     return { outcome, created: credentials.created };
   }
 
-  /** An attested AKP key of these bytes under -49, since only the public half is read at registration. */
   function akp(pub: Uint8Array<ArrayBuffer>, kty = 7): PasskeyKeyPair {
     const cosePublicKey = ceremonyCborEncode(
       new Map<CeremonyCborValue, CeremonyCborValue>([

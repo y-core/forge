@@ -12,7 +12,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway root holding exactly the files given — a bare path is written empty. */
 function fixtureRoot(...files: (string | Record<string, string>)[]): string {
   const root = mkdtempSync(join(tmpdir(), "forge-co-location-"));
   roots.push(root);

@@ -2,7 +2,6 @@ import type { SqlStatementSpan } from "./types";
 
 const WORD = /[A-Za-z_][A-Za-z0-9_$]*/y;
 
-/** The index just past the quoted run opening at `index`, a doubled quote read as an escaped one. */
 function pastQuoted(sql: string, index: number, quote: string): number {
   let at = index;
   do {

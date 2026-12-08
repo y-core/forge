@@ -172,7 +172,6 @@ export function ceremonyReason(error: unknown): PasskeyFailureReason {
   return "ceremony-failed";
 }
 
-/** The status a guard refused a step with in `application/problem+json`, or `undefined` for any other failure. */
 async function refusalStatus(response: Response): Promise<number | undefined> {
   if (!GUARD_REFUSAL_STATUSES.has(response.status)) return undefined;
   if (!response.headers.get("content-type")?.toLowerCase().startsWith("application/problem+json")) return undefined;

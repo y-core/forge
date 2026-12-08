@@ -1,32 +1,34 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import type { KeyRing } from "../../crypto/keyring/types";
 import { base64urlDecode } from "../../crypto/primitives/mod";
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
+import { AUTH_FACTOR_GUESS_CEILING } from "../config";
 import type { AuthSecondFactorKind } from "../factors/types";
-import type { AuthFactor, AuthStoreResult } from "../types";
+import type { AuthFactorKind, AuthGuessBudget, AuthGuessSpent, AuthStoreResult } from "../types";
+import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
 import { createFactorStore, purgeStaleTotpSecrets } from "./factors";
+import { openAuthSqlite } from "./schema.fixture";
+import type { AuthSqlite } from "./schema.fixture";
+import { createAuthSessionStore } from "./sessions";
 import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
 import type { TotpSecretPurgeOptions } from "./types";
 
 const DAY = 86_400_000;
 
-/** The purge takes the ring, so the key it keeps is the one the deployment actually seals under. */
 const RING: KeyRing = { activeKeyId: "AAAAAAAA", keys: {} };
 
-/** A deployment making the authenticator app mandatory, the only one the purge runs under, with an optional passkey beside it. */
 const REQUIRED_TOTP: TotpSecretPurgeOptions["factors"] = { offered: ["totp-app", "passkey"], mandatory: ["totp-app"] };
 
 const USER_ID = generateUuidv7();
 const OTHER_ID = generateUuidv7();
 const KEEP = new Uint8Array(32).fill(7);
-/** The sealed secret a verification opened, which its write requires the row still to hold. */
 const FRAME = new Uint8Array([9, 8, 7]);
 const KIND_OF = "(SELECT kind FROM auth_factors WHERE id = ? AND user_id = ?)";
 
@@ -34,7 +36,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(
@@ -68,7 +70,7 @@ describe("createFactorStore", () => {
   it("returns the enrolled factor it wrote, sealed secret included", async () => {
     const [client] = clientOf();
     const secret = new Uint8Array([1, 2, 3]);
-    const enrolled = await createFactorStore(client).enrol({ userId: USER_ID, kind: "totp-app", secret }, 5_000);
+    const enrolled = await createFactorStore(client).enroll({ userId: USER_ID, kind: "totp-app", secret }, 5_000);
     expect(enrolled.ok && enrolled.data).toEqual({
       id: enrolled.ok ? enrolled.data.id : "",
       userId: USER_ID,
@@ -76,6 +78,8 @@ describe("createFactorStore", () => {
       secret,
       lastCounter: null,
       failedAttempts: 0,
+      failedTotal: 0,
+      lockedAt: null,
       lastVerifiedAt: null,
       confirmedAt: null,
       createdAt: 5_000,
@@ -147,7 +151,7 @@ describe("createFactorStore", () => {
     }
   });
 
-  // Dropping the row of a user with nothing else to step up with would let them re-enrol on their
+  // Dropping the row of a user with nothing else to step up with would let them re-enroll on their
   // mailbox alone, so the delete is gated per owner and the count is its exact complement.
   it("keeps a TOTP row whose owner holds no other confirmed offered second factor and no unused recovery code", async () => {
     const [client, db] = writerOf(() => 0);
@@ -168,7 +172,6 @@ describe("createFactorStore", () => {
     expect(db.calls[1]?.params.slice(4)).toEqual(["[]"]);
   });
 
-  // The window is measured back from the caller's own instant, so a scheduled run names the clock.
   it("measures the window back from the caller's own instant", async () => {
     const [client, db] = writerOf(() => 0);
     await purgeStaleTotpSecrets(client, 5 * DAY, { keys: RING, idleForMs: 2 * DAY, factors: REQUIRED_TOTP });
@@ -195,14 +198,12 @@ describe("createFactorStore", () => {
   it("stamps that clock only on the statement that accepts a code, never on the one that spends a guess", async () => {
     const [client, db] = writerOf(() => 1);
     const factors = createFactorStore(client);
-    await factors.recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME);
-    await factors.countAttempt(USER_ID, "totp-app", 5, 9, 60_000);
+    await factors.recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, null, NO_ORIGIN);
+    await factors.countAttempt(USER_ID, "totp-app", 9, { maxAttempts: 5, lockoutMs: 60_000, ceiling: null }, NO_ORIGIN);
     expect(db.calls[0]?.sql).toContain("last_verified_at = ?");
     expect(db.calls[1]?.sql).not.toContain("last_verified_at");
   });
 
-  // The kid is the complement of what the DELETE keeps, so a malformed one matches no row's prefix
-  // and the statement would take every idle enrolment in the deployment.
   it("refuses a ring whose active key id is not the shape importAuthKeyRing derives, before any statement runs", async () => {
     const [client, db] = writerOf(() => 0);
     for (const activeKeyId of ["", "AAAA", "AAAAAAAAA", "AAAA/AAA"]) {
@@ -219,7 +220,7 @@ describe("createFactorStore", () => {
     expect(() => purge(366 * DAY)).toThrow("above the 31536000000-millisecond ceiling");
   });
 
-  // Dropping the row is graceful only because the user is then routed to re-enrol, and only a
+  // Dropping the row is graceful only because the user is then routed to re-enroll, and only a
   // mandatory authenticator app routes anyone back to it. Optional, it is a silent downgrade.
   it("refuses a deployment that does not make the authenticator app mandatory, or does not offer it", async () => {
     const [client, db] = writerOf(() => 0);
@@ -248,7 +249,7 @@ describe("createFactorStore", () => {
   it("re-seals on the same statement that advances the counter, so the replay guard covers both", async () => {
     const [client, db] = writerOf(() => 1);
     const secret = new Uint8Array([7, 7, 7]) as Uint8Array<ArrayBuffer>;
-    await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, secret);
+    await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, null, NO_ORIGIN, secret);
     expect(db.calls).toHaveLength(1);
     expect(db.calls[0]?.sql).toContain(", secret = ?");
     expect(db.calls[0]?.sql).toContain("last_counter < ?");
@@ -262,18 +263,43 @@ describe("createFactorStore", () => {
     const [client, db] = writerOf((_sql, params) => (params.some((param) => sameBytes(param, held)) ? 1 : 0));
     const factors = createFactorStore(client);
     const resealed = new Uint8Array([7, 7, 7]) as Uint8Array<ArrayBuffer>;
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, resealed)).toEqual({ ok: true, data: true });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, null, NO_ORIGIN, resealed)).toEqual({ ok: true, data: true });
     held = new Uint8Array([4, 4, 4]);
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 58, 2, FRAME, resealed)).toEqual({ ok: true, data: false });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 58, 2, FRAME, null, NO_ORIGIN, resealed)).toEqual({ ok: true, data: false });
     expect(squashSql(db.calls[0]?.sql ?? "")).toEndWith(
       "WHERE id = ? AND user_id = ? AND secret = ? AND (last_counter IS NULL OR last_counter < ?)",
     );
     expect(db.calls[0]?.params.slice(-4)).toEqual([convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID), FRAME, 57]);
   });
 
+  it("records a guess count as one factor-guesses insert from the acting session behind the advance, guarded on that advance", async () => {
+    const [client, db] = writerOf(() => 1);
+    expect(await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, 6, { keep: KEEP })).toEqual({
+      ok: true,
+      data: true,
+    });
+    const [key, owner] = [convertUuidToBytes(OTHER_ID), convertUuidToBytes(USER_ID)];
+    expect({ sql: db.calls.map((call) => squashSql(call.sql)), params: eventParams(db.calls[1]?.params) }).toEqual({
+      sql: [
+        "UPDATE auth_factors SET last_counter = ?, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ?, updated_at = ? " +
+          "WHERE id = ? AND user_id = ? AND secret = ? AND (last_counter IS NULL OR last_counter < ?)",
+        securityEventText({ kind: KIND_OF, session: true, guard: "changes() > 0" }),
+      ],
+      params: ["event-id", owner, "factor-guesses", key, owner, KEEP, null, 4],
+    });
+  });
+
+  it("answers false from a counted verification whose advance wrote no row", async () => {
+    const [client] = writerOf((sql) => (sql.includes("SET last_counter") ? 0 : 1));
+    expect(await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, 6, { keep: KEEP })).toEqual({
+      ok: true,
+      data: false,
+    });
+  });
+
   it("writes no secret at all when none is handed to it, rather than writing null over one", async () => {
     const [client, db] = writerOf(() => 1);
-    await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME);
+    await createFactorStore(client).recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, null, NO_ORIGIN);
     expect(db.calls[0]?.sql).not.toContain(", secret = ?");
   });
 
@@ -294,40 +320,36 @@ describe("createFactorStore", () => {
       return 1;
     });
     const factors = createFactorStore(client);
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME)).toEqual({ ok: true, data: true });
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 2, FRAME)).toEqual({ ok: true, data: false });
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 56, 3, FRAME)).toEqual({ ok: true, data: false });
-    expect(await factors.recordVerification(OTHER_ID, USER_ID, 58, 4, FRAME)).toEqual({ ok: true, data: true });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, null, NO_ORIGIN)).toEqual({ ok: true, data: true });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 57, 2, FRAME, null, NO_ORIGIN)).toEqual({ ok: true, data: false });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 56, 3, FRAME, null, NO_ORIGIN)).toEqual({ ok: true, data: false });
+    expect(await factors.recordVerification(OTHER_ID, USER_ID, 58, 4, FRAME, null, NO_ORIGIN)).toEqual({ ok: true, data: true });
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain(
       "WHERE id = ? AND user_id = ? AND secret = ? AND (last_counter IS NULL OR last_counter < ?)",
     );
   });
 
-  // The budget is spent by the statement that admits the guess, so N parallel guesses spend N of it
-  // rather than each comparing against a count none of them has written.
   it("spends a guess and admits it in one statement, and clears the count on an accepted step", async () => {
     const [client, db] = writerOf(...spendingRow());
     const factors = createFactorStore(client);
 
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 1, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 2, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 3, LOCKOUT))).toBe(false);
-    await factors.recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 5, LOCKOUT))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 1, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 3, WINDOW_ONLY, NO_ORIGIN))).toBe(false);
+    await factors.recordVerification(OTHER_ID, USER_ID, 57, 4, FRAME, null, NO_ORIGIN);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 5, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
 
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain("WHERE user_id = ? AND kind = ? AND (failed_attempts < ? OR updated_at <= ?)");
     expect(db.calls[0]?.params).toEqual([2, 1 - LOCKOUT, 1, convertUuidToBytes(USER_ID), "totp-app", 2, 1 - LOCKOUT]);
     expect(db.calls[3]?.sql.replace(/\s+/g, " ")).toContain("SET last_counter = ?, failed_attempts = 0");
   });
 
-  // One statement, not a `find` and then a spend: the row the guess was compared against is the row
-  // the guess was spent on, and the sealed secret rides out of the same write.
   it("returns the factor the guess was spent against, through RETURNING", async () => {
     const [client, db] = writerOf(...spendingRow());
-    const spent = await createFactorStore(client).countAttempt(USER_ID, "totp-app", 2, 1, LOCKOUT);
+    const spent = await createFactorStore(client).countAttempt(USER_ID, "totp-app", 1, WINDOW_ONLY, NO_ORIGIN);
     expect(db.calls).toHaveLength(1);
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toContain("RETURNING *");
-    expect(spent.ok && spent.data).toEqual({
+    expect(spent.ok && spent.data.factor).toEqual({
       id: OTHER_ID,
       userId: USER_ID,
       kind: "totp-app",
@@ -340,18 +362,16 @@ describe("createFactorStore", () => {
     });
   });
 
-  // The defect this closes: a spent budget stayed spent until a correct code, and a user who could
-  // not produce one was locked out of the factor for good.
   it("refuses a guess inside the lockout window and admits one after it, with the count reset to 1", async () => {
     const [client] = writerOf(...spendingRow());
     const factors = createFactorStore(client);
 
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 1, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 2, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 2 + LOCKOUT - 1, LOCKOUT))).toBe(false);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 2 + LOCKOUT, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 3 + LOCKOUT, LOCKOUT))).toBe(true);
-    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, 4 + LOCKOUT, LOCKOUT))).toBe(false);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 1, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2 + LOCKOUT - 1, WINDOW_ONLY, NO_ORIGIN))).toBe(false);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 2 + LOCKOUT, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 3 + LOCKOUT, WINDOW_ONLY, NO_ORIGIN))).toBe(true);
+    expect(await admits(factors.countAttempt(USER_ID, "totp-app", 4 + LOCKOUT, WINDOW_ONLY, NO_ORIGIN))).toBe(false);
   });
 });
 
@@ -388,7 +408,6 @@ describe("createFactorStore — confirm", () => {
     ]);
   });
 
-  /** Evaluates the confirm batch against one row of `kind` and two other sessions, answering `changes()` from the write before it, as SQLite does. */
   async function landedOnConfirm(kind: string, unconfirmed: boolean): Promise<{ recorded: number; revoked: number }> {
     let changed = 0;
     const landed = { recorded: 0, revoked: 0 };
@@ -455,7 +474,6 @@ describe("createFactorStore — remove", () => {
   const TARGET = "id = ? AND user_id = ?";
   const PROBE = "SELECT (SELECT COUNT(*) FROM auth_factors WHERE id = ? AND user_id = ?) AS present";
 
-  /** A store whose probe answers `present` and `removable`, and whose factor delete writes a row only where both hold. */
   function probed(present: number, removable: number): [D1Client, FakeDb] {
     return clientOf((sql) => (flat(sql).startsWith(PROBE) ? [{ present, removable }] : []), {
       rowsWritten: (sql) => (flat(sql).startsWith("DELETE FROM auth_factors WHERE id = ?") ? present * removable : 0),
@@ -560,7 +578,7 @@ describe("createFactorStore — replaceSecret", () => {
     const factor = convertUuidToBytes(OTHER_ID);
     expect(db.calls.map((call, index) => ({ sql: squashSql(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       {
-        sql: `UPDATE auth_factors SET secret = ?, last_counter = ?, failed_attempts = 0, last_verified_at = ?, updated_at = ? WHERE ${TARGET}`,
+        sql: `UPDATE auth_factors SET secret = ?, last_counter = ?, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ?, updated_at = ? WHERE ${TARGET}`,
         params: [SECRET, 61, 9_000, 9_000, factor, owner, "totp-app"],
       },
       {
@@ -571,7 +589,6 @@ describe("createFactorStore — replaceSecret", () => {
     ]);
   });
 
-  /** Evaluates the replace batch against one row and two other sessions, answering `changes()` from the write before it, as SQLite does. */
   async function landedOnReplace(row: { readonly owner: string; readonly confirmed: boolean } | null, userId = USER_ID) {
     let changed = 0;
     const landed = { replaced: false, recorded: 0, revoked: 0 };
@@ -642,19 +659,18 @@ describe("createFactorStore — replaceSecret", () => {
 });
 
 const LOCKOUT = 900_000;
+const WINDOW_ONLY: AuthGuessBudget = { maxAttempts: 2, lockoutMs: LOCKOUT, ceiling: null };
+const NO_ORIGIN = { keep: null };
 
-/** Whether `value` is a byte array holding exactly `bytes`, as SQLite compares two blobs. */
 function sameBytes(value: unknown, bytes: Uint8Array): boolean {
   return value instanceof Uint8Array && value.length === bytes.length && value.every((byte, index) => byte === bytes[index]);
 }
 
-/** Whether the budget admitted the guess — the row is what a spend now answers, `null` the refusal. */
-async function admits(spent: Promise<AuthStoreResult<AuthFactor | null>>): Promise<boolean> {
+async function admits(spent: Promise<AuthStoreResult<AuthGuessSpent>>): Promise<boolean> {
   const outcome = await spent;
-  return outcome.ok && outcome.data !== null;
+  return outcome.ok && outcome.data.factor !== null;
 }
 
-/** A row double that evaluates the adapter's own statement: the budget, the window and the reset it writes. */
 function spendingRow(): [(sql: string, params: unknown[]) => number, (sql: string, params: unknown[]) => unknown[]] {
   let failed = 0;
   let updatedAt = 0;
@@ -685,3 +701,245 @@ function spendingRow(): [(sql: string, params: unknown[]) => number, (sql: strin
     },
   ];
 }
+
+describe("createFactorStore — the guess ceiling, against SQLite", () => {
+  const CEILING = AUTH_FACTOR_GUESS_CEILING;
+  const BUDGET: AuthGuessBudget = { maxAttempts: 5, lockoutMs: LOCKOUT, ceiling: CEILING };
+  const SECRET = new Uint8Array([4, 5, 6]);
+  const SECOND_USER = generateUuidv7();
+  const ADMIN_ID = generateUuidv7();
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(SECOND_USER);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const guessAt = (index: number, budget: AuthGuessBudget = BUDGET) =>
+    1_000 + Math.floor(index / budget.maxAttempts) * 2 * budget.lockoutMs + (index % budget.maxAttempts);
+  const windowsAfterCeiling = (windows: number) => guessAt(CEILING - 1) + windows * LOCKOUT;
+
+  async function enrolled(userId: string, kind: "totp-app" | "recovery-code" = "totp-app", confirmedAt: number | null = 500) {
+    const factor = await createFactorStore(sqlite.client).enroll({ userId, kind, secret: SECRET, confirmedAt }, 500);
+    if (!factor.ok) throw new Error("enroll failed");
+    return factor.data.id;
+  }
+
+  async function spendGuesses(userId: string, count: number, from = 0, budget: AuthGuessBudget = BUDGET, kind: AuthFactorKind = "totp-app") {
+    const store = createFactorStore(sqlite.client);
+    const totals: (number | null)[] = [];
+    for (let index = from; index < from + count; index++) {
+      const spent = await store.countAttempt(userId, kind, guessAt(index, budget), budget, NO_ORIGIN);
+      if (!spent.ok) throw new Error("countAttempt failed");
+      totals.push(spent.data.factor?.failedTotal ?? null);
+    }
+    return totals;
+  }
+
+  const counting = (from: number, count: number) => Array.from({ length: count }, (_, index) => from + index);
+
+  async function lockOf(userId: string) {
+    return sqlite.d1.binding
+      .prepare("SELECT failed_total, locked_at FROM auth_factors WHERE user_id = ? AND kind = 'totp-app'")
+      .bind(convertUuidToBytes(userId))
+      .first<Record<string, unknown>>();
+  }
+
+  async function lockEvents() {
+    const rows = await sqlite.d1.binding
+      .prepare("SELECT user_id, factor_kind, session_id, admin_id, at FROM auth_security_events WHERE type = 'factor-locked'")
+      .all<Record<string, unknown>>();
+    return rows.results;
+  }
+
+  it("admits every guess up to the ceiling across windows, locks on the first refused one and holds the lock through later windows, recording one event", async () => {
+    await enrolled(USER_ID);
+    expect(await spendGuesses(USER_ID, CEILING)).toEqual(counting(1, CEILING));
+
+    const store = createFactorStore(sqlite.client);
+    const lockedAt = windowsAfterCeiling(1);
+    expect(await store.countAttempt(USER_ID, "totp-app", lockedAt, BUDGET, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { factor: null, lockStarted: true },
+    });
+    for (const windows of [2, 11, 101]) {
+      expect(await store.countAttempt(USER_ID, "totp-app", windowsAfterCeiling(windows), BUDGET, NO_ORIGIN)).toEqual({
+        ok: true,
+        data: { factor: null, lockStarted: false },
+      });
+    }
+    expect(await lockOf(USER_ID)).toEqual({ failed_total: CEILING, locked_at: lockedAt });
+    expect(await lockEvents()).toEqual([
+      { user_id: [...convertUuidToBytes(USER_ID)], factor_kind: "totp-app", session_id: null, admin_id: null, at: lockedAt },
+    ]);
+  });
+
+  it("admits the guess that reaches the ceiling and refuses the next, even with the window's own budget unspent", async () => {
+    const wide: AuthGuessBudget = { maxAttempts: 20, lockoutMs: LOCKOUT, ceiling: CEILING };
+    await enrolled(USER_ID);
+    expect(await spendGuesses(USER_ID, CEILING, 0, wide)).toEqual(counting(1, CEILING));
+    expect(await spendGuesses(USER_ID, 1, CEILING, wide)).toEqual([null]);
+    expect(await lockOf(USER_ID)).toEqual({ failed_total: CEILING, locked_at: guessAt(CEILING, wide) });
+  });
+
+  it("names the acting session on the lock's event, and no session when none acted", async () => {
+    await createAuthSessionStore(sqlite.client).create(
+      { tokenHash: ACTING_SESSION, userId: USER_ID, signedInAt: 1, signedInWith: "email-otp" },
+      null,
+    );
+    const session = await sqlite.d1.binding
+      .prepare("SELECT id FROM auth_sessions WHERE token_hash = ?")
+      .bind(ACTING_SESSION)
+      .first<Uint8Array>("id");
+    expect(session).toHaveLength(16);
+    const cases = [
+      { keep: ACTING_SESSION, sessionId: session },
+      { keep: null, sessionId: null },
+    ];
+    const named: unknown[] = [];
+    for (const { keep } of cases) {
+      await sqlite.d1.binding.prepare("DELETE FROM auth_factors").run();
+      await sqlite.d1.binding.prepare("DELETE FROM auth_security_events").run();
+      await enrolled(USER_ID);
+      await spendGuesses(USER_ID, CEILING);
+      await createFactorStore(sqlite.client).countAttempt(USER_ID, "totp-app", windowsAfterCeiling(1), BUDGET, { keep });
+      named.push(...(await lockEvents()).map((event) => event.session_id));
+    }
+    expect(named).toEqual(cases.map((entry) => entry.sessionId));
+  });
+
+  it("starts the lock once when guesses at a full count race, writing one event", async () => {
+    await enrolled(USER_ID);
+    await spendGuesses(USER_ID, CEILING);
+    const store = createFactorStore(sqlite.client);
+    const racing = await Promise.all(
+      counting(1, 5).map((offset) => store.countAttempt(USER_ID, "totp-app", windowsAfterCeiling(1) + offset, BUDGET, NO_ORIGIN)),
+    );
+    expect(racing.map((spent) => spent.ok && spent.data.lockStarted)).toEqual([true, false, false, false, false]);
+    expect(await lockEvents()).toHaveLength(1);
+  });
+
+  it("caps an unconfirmed row at the ceiling without locking it or recording an event", async () => {
+    await enrolled(USER_ID, "totp-app", null);
+    expect(await spendGuesses(USER_ID, CEILING)).toEqual(counting(1, CEILING));
+    expect(await createFactorStore(sqlite.client).countAttempt(USER_ID, "totp-app", windowsAfterCeiling(1), BUDGET, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { factor: null, lockStarted: false },
+    });
+    expect(await lockOf(USER_ID)).toEqual({ failed_total: CEILING, locked_at: null });
+    expect(await lockEvents()).toEqual([]);
+  });
+
+  async function guessEvents() {
+    const listed = await sqlite.d1.binding
+      .prepare(
+        `SELECT user_id = ? AS owned, factor_kind, session_id IS NOT NULL AND session_id = (SELECT id FROM auth_sessions WHERE token_hash = ?) AS acting, at
+         FROM auth_security_events WHERE type = 'factor-guesses'`,
+      )
+      .bind(convertUuidToBytes(USER_ID), ACTING_SESSION)
+      .all<Record<string, unknown>>();
+    return listed.results;
+  }
+
+  it("records one factor-guesses row from the acting session for an accepted code passed a count, none for its replay, and still clears the count", async () => {
+    const id = await enrolled(USER_ID);
+    await spendGuesses(USER_ID, 7);
+    await createAuthSessionStore(sqlite.client).create(
+      { tokenHash: ACTING_SESSION, userId: USER_ID, signedInAt: 1, signedInWith: "email-otp" },
+      null,
+    );
+    const store = createFactorStore(sqlite.client);
+    const at = guessAt(7);
+    const accepted = await store.recordVerification(id, USER_ID, 1, at, SECRET, 6, { keep: ACTING_SESSION });
+    const replayed = await store.recordVerification(id, USER_ID, 1, at + 1, SECRET, 6, { keep: ACTING_SESSION });
+    const row = await sqlite.d1.binding
+      .prepare("SELECT failed_total, failed_attempts, locked_at FROM auth_factors WHERE id = ?")
+      .bind(convertUuidToBytes(id))
+      .first<Record<string, unknown>>();
+    expect({ accepted, replayed, events: await guessEvents(), row }).toEqual({
+      accepted: { ok: true, data: true },
+      replayed: { ok: true, data: false },
+      events: [{ owned: 1, factor_kind: "totp-app", acting: 1, at }],
+      row: { failed_total: 0, failed_attempts: 0, locked_at: null },
+    });
+  });
+
+  it("records nothing for an accepted code passed no count", async () => {
+    const id = await enrolled(USER_ID);
+    await spendGuesses(USER_ID, 7);
+    expect(await createFactorStore(sqlite.client).recordVerification(id, USER_ID, 1, guessAt(7), SECRET, null, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: true,
+    });
+    expect(await guessEvents()).toEqual([]);
+  });
+
+  it("clears the count on an accepted code, so a further ceiling of guesses is admitted", async () => {
+    const id = await enrolled(USER_ID);
+    await spendGuesses(USER_ID, CEILING - 1);
+    const at = windowsAfterCeiling(1);
+    expect(await createFactorStore(sqlite.client).recordVerification(id, USER_ID, 1, at, SECRET, null, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: true,
+    });
+    expect(await lockOf(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    expect(await spendGuesses(USER_ID, CEILING, CEILING + BUDGET.maxAttempts)).toEqual(counting(1, CEILING));
+  });
+
+  it("clears a lock when the secret is replaced, admitting the next guess", async () => {
+    const id = await enrolled(USER_ID);
+    await spendGuesses(USER_ID, CEILING + 1);
+    const at = windowsAfterCeiling(2);
+    const store = createFactorStore(sqlite.client);
+    expect(await store.replaceSecret(id, USER_ID, new Uint8Array([7, 7, 7]), 1, at, NO_ORIGIN)).toEqual({ ok: true, data: true });
+    expect(await lockOf(USER_ID)).toEqual({ failed_total: 0, locked_at: null });
+    const next = await store.countAttempt(USER_ID, "totp-app", at + 1, BUDGET, NO_ORIGIN);
+    expect(next.ok && [next.data.factor?.failedTotal, next.data.lockStarted]).toEqual([1, false]);
+  });
+
+  it("never locks under no ceiling, admitting every window's budget however many windows pass", async () => {
+    const open: AuthGuessBudget = { maxAttempts: 5, lockoutMs: LOCKOUT, ceiling: null };
+    await enrolled(USER_ID, "recovery-code");
+    const totals = await spendGuesses(USER_ID, 3 * CEILING, 0, open, "recovery-code");
+    expect(totals.every((total) => total !== null)).toBe(true);
+    const row = await sqlite.d1.binding
+      .prepare("SELECT locked_at FROM auth_factors WHERE kind = 'recovery-code'")
+      .first<number | null>("locked_at");
+    expect(row).toBeNull();
+    expect(await lockEvents()).toEqual([]);
+  });
+
+  it("locks only the user whose guesses reached the ceiling", async () => {
+    await enrolled(USER_ID);
+    await enrolled(SECOND_USER);
+    await spendGuesses(USER_ID, CEILING + 1);
+    expect(await spendGuesses(SECOND_USER, 1, CEILING + 1)).toEqual([1]);
+    expect(await lockOf(SECOND_USER)).toEqual({ failed_total: 1, locked_at: null });
+  });
+
+  it("leaves nothing to guess against after an administrator reset, and a fresh enrollment starts unlocked", async () => {
+    await enrolled(USER_ID);
+    await spendGuesses(USER_ID, CEILING + 1);
+    expect(await createAdminUserStore(sqlite.client).resetFactors(USER_ID, windowsAfterCeiling(2), ADMIN_ID)).toEqual({
+      ok: true,
+      data: "changed",
+    });
+    const store = createFactorStore(sqlite.client);
+    expect(await store.countAttempt(USER_ID, "totp-app", windowsAfterCeiling(3), BUDGET, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { factor: null, lockStarted: false },
+    });
+    await enrolled(USER_ID);
+    const fresh = await store.countAttempt(USER_ID, "totp-app", windowsAfterCeiling(4), BUDGET, NO_ORIGIN);
+    expect(fresh.ok && [fresh.data.factor?.failedTotal, fresh.data.factor?.lockedAt]).toEqual([1, null]);
+  });
+});

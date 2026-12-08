@@ -1,5 +1,5 @@
 import { applyStateToElement } from "../contracts/state-attrs";
-import { TAB_SELECTOR, TABLIST_SELECTOR, TABS_MOUNTED_ATTR, TABS_SCOPE } from "../contracts/tabs-contract";
+import { TAB_SELECTOR, TABLIST_SELECTOR, TABS_ACTIVATION_ATTR, TABS_MOUNTED_ATTR, TABS_SCOPE } from "../contracts/tabs-contract";
 import { isDisabled, mountRovingFocus } from "./composite";
 import { findClosestAcross, findElementInTree, readEventTarget } from "./dom";
 import type { TabsOptions } from "./types";
@@ -46,7 +46,7 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   const list =
     [...root.querySelectorAll<HTMLElement>(TABLIST_SELECTOR)].find((l) => (findClosestAcross(l, TABS_ROOT_SELECTOR) ?? root) === root) ?? root;
   const vertical = list.getAttribute("aria-orientation") === "vertical";
-  const activation = options.activation ?? (root.getAttribute("data-activation") === "manual" ? "manual" : "automatic");
+  const activation = options.activation ?? (root.getAttribute(TABS_ACTIVATION_ATTR) === "manual" ? "manual" : "automatic");
 
   const disposeFocus = mountRovingFocus(list, { items: TAB_SELECTOR, orientation: vertical ? "vertical" : "horizontal", loop: true });
 
@@ -65,7 +65,7 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   };
 
   // Under manual activation the keyboard has to say so, and a tab is an `<a href>`: the platform
-  // synthesises a click for Enter but never for Space, which would scroll the page instead.
+  // synthesizes a click for Enter but never for Space, which would scroll the page instead.
   const onKeyDown = (event: Event) => {
     const keyEvent = event as KeyboardEvent;
     if (keyEvent.defaultPrevented || keyEvent.key !== " ") return;

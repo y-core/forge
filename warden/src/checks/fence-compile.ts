@@ -48,10 +48,8 @@ const STATIC_IMPORT = /\b(?:import|export)\s+(?:type\s+)?([\w$*{},\s]*?)\s*from\
 const AUGMENTATION = /\bdeclare\s+module\s+(["'])([^"']+)\1\s*\{/g;
 const DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'])([^"']+)\1/g;
 
-/** What the fences take from one untyped module: the names they import, or `undefined` once one reads the module whole. */
 type ModuleUse = Set<string> | undefined;
 
-/** The step tsconfig's own `include` entries that are ambient declarations, resolved against its directory. */
 function ambientIncludes(tsconfig: string): Result<string[], string> {
   try {
     const parsed = JSON.parse(stripJsonc(readFileSync(tsconfig, "utf-8"))) as { include?: unknown };
@@ -67,7 +65,6 @@ function ambientIncludes(tsconfig: string): Result<string[], string> {
   }
 }
 
-/** The nearest `node_modules` at or above `dir`, which is what a module in `dir` resolves bare specifiers against. */
 function nearestNodeModules(dir: string): string | undefined {
   for (let current = resolve(dir); ; current = dirname(current)) {
     const candidate = join(current, "node_modules");
@@ -76,7 +73,6 @@ function nearestNodeModules(dir: string): string | undefined {
   }
 }
 
-/** The fence's body with a `types` reference to a mapped specifier pointed at its file, which a `types` lookup would seek under `node_modules`. */
 function mappedReferences(body: string, paths: FenceProject["paths"]): string {
   return body.replace(TYPES_REFERENCE, (whole, head: string, quote: string, name: string) => {
     const target = paths[name]?.[0];
@@ -90,7 +86,6 @@ function augmentedFiles(fences: readonly FenceSource[], paths: FenceProject["pat
   return [...new Set(files.filter((path): path is string => path !== undefined))];
 }
 
-/** The names an import or re-export clause takes, or `undefined` for a namespace import, which reads the module whole. */
 function clauseNames(clause: string): string[] | undefined {
   if (clause.includes("*")) return undefined;
   const braced = /\{([^}]*)\}/.exec(clause)?.[1] ?? "";
@@ -112,7 +107,6 @@ function clauseNames(clause: string): string[] | undefined {
   return bare.length > 0 ? [...named, "default"] : named;
 }
 
-/** What every fence takes from each untyped module. */
 function moduleUses(fences: readonly FenceSource[], modules: readonly string[]): Map<string, ModuleUse> {
   const uses = new Map<string, ModuleUse>(modules.map((name) => [name, new Set<string>()]));
   const take = (name: string, names: string[] | undefined): void => {

@@ -15,7 +15,6 @@ import type { PageShell, ShellDocument, ShellSlot } from "./types";
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are the app's, not this slot's
 export const shellCtx = createContextVar<PageShell<any>>("pageShell");
 
-/** One entry of a `string | readonly string[]` option as a list, so a single value needs no array. */
 function hrefs(value: string | readonly string[] | undefined): readonly string[] {
   if (value === undefined) return [];
   return typeof value === "string" ? [value] : value;
@@ -43,7 +42,6 @@ export function createPageShell<Bindings = Record<string, unknown>>(document: Sh
 
 // The floor, not a placeholder: content handed straight to `renderPage` puts a doctype in front of a
 // `<div>`, leaving an unregistered app no `<head>`, and so no title and no stylesheet.
-/** The document an app that registered no shell renders. */
 const BARE_SHELL = createPageShell();
 
 /** Renders content as a full document through the app's shell — the one place `<html>` is written. @public */

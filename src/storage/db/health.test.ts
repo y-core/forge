@@ -271,13 +271,13 @@ describe("createSchemaHealthMemo()", () => {
 
     const mismatch = memo.read(database, env, 0, true);
     expect((await mismatch).state).toBe("mismatch");
-    expect(memo.read(database, env, 1, true)).toBe(mismatch);
+    expect((await memo.read(database, env, 1, true)).state).toBe("mismatch");
     expect(fingerprintReads(reads)).toBe(1);
 
     recorded = USERS_FINGERPRINT;
     const reread = memo.read(database, env, 2, false);
     expect([reread === mismatch, (await reread).state, fingerprintReads(reads)]).toEqual([false, "match", 2]);
-    expect([memo.read(database, env, 3, true), memo.read(database, env, 3, false)]).toEqual([reread, reread]);
+    expect(await Promise.all([memo.read(database, env, 3, true), memo.read(database, env, 3, false)])).toEqual([await reread, await reread]);
     expect(fingerprintReads(reads)).toBe(2);
   });
 
@@ -288,9 +288,13 @@ describe("createSchemaHealthMemo()", () => {
 
     const tolerant = memo.read(pending.db, env, 0, true);
     const strict = memo.read(pending.db, env, 0, false);
-    expect([strict === tolerant, pending.prepared]).toEqual([true, [RECORDED_FINGERPRINT_SELECT]]);
+    expect(pending.prepared).toEqual([RECORDED_FINGERPRINT_SELECT]);
     pending.release();
-    expect((await strict).state).toBe("mismatch");
+    expect([(await tolerant).state, (await strict).state, pending.prepared]).toEqual([
+      "mismatch",
+      "mismatch",
+      [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT],
+    ]);
   });
 
   it("keeps a newer read when an older one under another env rejects after it started", async () => {
@@ -304,9 +308,13 @@ describe("createSchemaHealthMemo()", () => {
     older.release();
     await expect(first).rejects.toThrow("D1_ERROR: database is locked");
 
-    expect(memo.read(newer.db, newerEnv, 1, false)).toBe(second);
+    const third = memo.read(newer.db, newerEnv, 1, false);
     newer.release();
-    expect([(await second).state, newer.prepared]).toEqual(["match", [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT]]);
+    expect([(await second).state, (await third).state, newer.prepared]).toEqual([
+      "match",
+      "match",
+      [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT],
+    ]);
   });
 
   it("keeps a newer read reusable when an older one under another env settles on a mismatch after it started", async () => {
@@ -320,9 +328,13 @@ describe("createSchemaHealthMemo()", () => {
     older.release();
     expect((await first).state).toBe("mismatch");
 
-    expect(memo.read(newer.db, newerEnv, 1, false)).toBe(second);
+    const third = memo.read(newer.db, newerEnv, 1, false);
     newer.release();
-    expect([(await second).state, newer.prepared]).toEqual(["match", [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT]]);
+    expect([(await second).state, (await third).state, newer.prepared]).toEqual([
+      "match",
+      "match",
+      [RECORDED_FINGERPRINT_SELECT, INVENTORY_SELECT],
+    ]);
   });
 
   it("forgets a lone rejected read, so the next one under the same env reads again", async () => {

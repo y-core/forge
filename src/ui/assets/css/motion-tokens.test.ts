@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 
 const forgeUi = readFileSync(resolve(import.meta.dir, "forge-ui.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** Every innermost rule that sets an opacity other than 1, as `[selector, opacity]`, in source order. */
 function hidingRules(css: string): [string, string][] {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selector = "", body = ""]) => {
     const opacity = /(?:^|;)\s*opacity:\s*([^;]+);/.exec(body)?.[1]?.trim();
@@ -43,7 +42,6 @@ describe("--forge-motion-opacity in forge-ui.css", () => {
   });
 });
 
-/** Every innermost rule that sets `transition` or `transition-duration`, as `[selector, durations]`, in source order. */
 function timingRules(css: string): [string, string[]][] {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selector = "", body = ""]) => {
     const declared = [...body.matchAll(/(?:^|;)\s*transition(?:-duration)?:\s*([^;]+);/g)].map(([, value = ""]) => value);

@@ -1,12 +1,9 @@
-// The second file that reaches Node rather than Web APIs. Why that is legal, and what it costs the
-// barrel and a consumer's type program: `docs/TEST_RUNNERS.md` §7f.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { err, ok, convertToError } from "../result/result";
 import type { Result } from "../result/types";
 
-/** How many differing lines a report renders before it truncates; `diff` is never truncated. */
 const DEFAULT_LIMIT = 20;
 
 /** What a comparison is allowed to do about a fixture that is absent or out of date. @public */
@@ -46,8 +43,6 @@ export interface SnapshotMismatch {
 /** What a comparison answers: never a throw, so a broken checkout is data like anything else. @public */
 export type SnapshotOutcome = Result<SnapshotMatch, SnapshotMismatch>;
 
-// A raw positional compare cascades — one line inserted at the top reports every following line as
-// changed — and first-divergence-only turns one fix into five runs. This is the cheap 80% of an LCS.
 function diffLines(expected: readonly string[], actual: readonly string[]): SnapshotDiffLine[] {
   let head = 0;
   while (head < expected.length && head < actual.length && expected[head] === actual[head]) head += 1;
@@ -98,8 +93,6 @@ function write(actual: string, path: string, state: SnapshotMatch["state"]): Sna
 
 /** Compares text against a committed fixture, writing it where there is none to compare with. @public */
 export async function matchTextSnapshot(actual: string, path: string, options: SnapshotOptions = {}): Promise<SnapshotOutcome> {
-  // Async from the front door rather than from the day something needs it, for the reason the render
-  // path is: adding work that has to await here later is then not a signature break on a consumer.
   await Promise.resolve();
   // `ci` overrides `update`, so a CI run carrying `update` from a stale script rewrites nothing.
   const writing = options.ci !== true && options.update === true;

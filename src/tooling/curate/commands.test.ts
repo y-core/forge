@@ -35,7 +35,6 @@ function repo(manifest?: string): string {
   return root;
 }
 
-/** A path in a fresh parent that does not exist yet. */
 function freshTarget(): string {
   return join(tracked(mkdtempSync(join(tmpdir(), "forge-curate-out-"))), "skeleton");
 }
@@ -60,7 +59,6 @@ function read(root: string, path: string): string {
   return readFileSync(join(root, path), "utf-8");
 }
 
-/** Curates into a fresh target that must stay unwritten, and answers the refusal's message once its kind is `invalid-args`. */
 function refused(request: Omit<CurateRequest, "target">): string {
   const target = freshTarget();
   const error = refusal(() => copyCuratedTree({ ...request, target }));
@@ -69,12 +67,10 @@ function refused(request: Omit<CurateRequest, "target">): string {
   return error.message;
 }
 
-/** The fixture manifest with one feature's entry replaced. */
 function withFeature(name: string, feature: FeatureManifest["features"][string]): FeatureManifest {
   return { features: { ...CURATE_FIXTURE_FEATURES.features, [name]: feature } };
 }
 
-/** The fixture manifest with `file` added to the seams of each feature `names` lists. */
 function withSeam(file: string, names: readonly string[] = ["showcase", "contact"]): FeatureManifest {
   const features = Object.entries(CURATE_FIXTURE_FEATURES.features).map(([name, { directories, seams }]) => [
     name,
@@ -474,7 +470,7 @@ describe("copyCuratedTree() — the manifest", () => {
     expect(read(root, "config/features.config.ts")).toBe(CURATE_FIXTURE_MANIFEST);
   });
 
-  it("recognises the manifest by an absolute path inside the root", () => {
+  it("recognizes the manifest by an absolute path inside the root", () => {
     const root = repo(CURATE_FIXTURE_MANIFEST);
     const target = freshTarget();
     const report = copyCuratedTree({
@@ -631,7 +627,6 @@ describe("copyCuratedTree() — refusals, each before anything is written", () =
     });
   }
 
-  /** A root whose `src` is a link to its sibling `real`, listed as a stale index lists it: the link and a file beneath it. */
   function linkedParent(): { base: string; root: string } {
     const base = tracked(mkdtempSync(join(tmpdir(), "forge-curate-linked-")));
     const root = join(base, "repo");
@@ -783,7 +778,6 @@ describe("copyCuratedTree() — refusals, each before anything is written", () =
 });
 
 describe("copyCuratedTree() — a copy failing partway", () => {
-  /** The working tree's listing with a FIFO, which cannot be copied, placed between its real files. */
   function withPipe(root: string): (from: string) => string[] {
     spawnSync("mkfifo", [join(root, "pipe")]);
     return (from) => {
@@ -834,7 +828,6 @@ describe("copyCuratedTree() — the feature graph", () => {
   const CONTACT = CURATE_FIXTURE_FEATURES.features.contact!;
   const BLOG = { directories: ["src/blog"], seams: [] };
 
-  /** The fixture repository with a third feature's directory, `src/blog`, beside the other two. */
   function blogRepo(manifest?: string): string {
     const root = repo(manifest);
     mkdirSync(join(root, "src/blog"));
@@ -933,7 +926,6 @@ describe("copyCuratedTree() — regeneration", () => {
   const COMPOSE: [string, ...string[]] = ["forge", "db", "migrate", "compose"];
   const REGENERATING = withFeature("showcase", { ...SHOWCASE, regenerate: { remove: ["config/migrations/"], run: COMPOSE } });
 
-  /** The fixture repository holding a migration history the regeneration replaces. */
   function migrationRepo(): string {
     const root = repo();
     mkdirSync(join(root, "config/migrations"));
@@ -951,7 +943,6 @@ describe("copyCuratedTree() — regeneration", () => {
     linked: boolean;
   }
 
-  /** A runner that records what each call saw of the tree, writes a fresh migration into it, and answers with `result`. */
   function composer(result: CaptureResult = { code: 0, output: "", ms: 0 }): { run: CurateRunner; calls: Regeneration[] } {
     const calls: Regeneration[] = [];
     const run: CurateRunner = (argv, cwd, env) => {
@@ -1113,7 +1104,6 @@ describe("copyCuratedTree() — regeneration", () => {
 });
 
 describe("createCurateCommand()", () => {
-  /** A report row, its term padded to the longest term the report prints, as `renderDefinitionList` aligns them. */
   function row(term: string, description: string): string {
     return `  ${term.padEnd("regenerated:".length)} ${description}`;
   }
@@ -1272,7 +1262,6 @@ describe("createCurateCommand()", () => {
     });
   }
 
-  /** A manifest module in which contact requires showcase and showcase regenerates. */
   function graphRepo(): string {
     const root = repo();
     const config: FeatureManifest = {

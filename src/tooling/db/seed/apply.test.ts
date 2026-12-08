@@ -40,7 +40,6 @@ function appRoot(): string {
   return root;
 }
 
-/** The deployed home `minimalWranglerConfig` resolves to, which the fake REST API answers through the rule table by its id. */
 const REMOTE_HOME: Home = {
   label: "remote",
   database: "app-db",
@@ -55,7 +54,6 @@ const REMOTE_HOME: Home = {
   synthesized: false,
 };
 
-/** The scratch file each deployed load sent, found while it still exists: a seed's file is removed once it is loaded. */
 const remoteLoads = new WeakMap<FakeDbIo, Map<FakeRestCall, string>>();
 
 const sentSql = (call: FakeRestCall) => JSON.parse(call.body ?? "{}") as { sql?: string; batch?: { sql: string }[] };
@@ -81,14 +79,12 @@ function seedIo(root: string, history: SeedRecord[], files: Record<string, strin
   return io;
 }
 
-/** One history row for the one seeds directory `config/db.config.ts` declares. */
 function record(name: string, hash: string): SeedRecord {
   return { source: "seeds", name, sha256: hash, appliedAt: 1 };
 }
 
 const SECRET_SEED = "INSERT OR IGNORE INTO users (email) VALUES ('${SECRET}');";
 
-/** What each load read from the scratch file at the moment it ran, since the file is gone afterwards. */
 function recordLoads(io: FakeDbIo): (string | undefined)[] {
   const loaded: (string | undefined)[] = [];
   io.d1Rules.unshift({
@@ -104,7 +100,6 @@ function recordLoads(io: FakeDbIo): (string | undefined)[] {
 
 // A deployed run reaches the database only over REST and a local one only in process, so the two
 // recorders never interleave and concatenating them is the order the run made them in.
-/** The statements the run put to the database, and the files it loaded, leaving out the seed check's scratch copy. */
 function sent(io: FakeDbIo, flag: "--command" | "--file"): string[] {
   const loads = remoteLoads.get(io) ?? new Map<FakeRestCall, string>();
   const queries = io.restCalls.filter((call) => call.url.endsWith("/query"));
@@ -455,7 +450,6 @@ describe("db seed apply — a seed that changes the schema", () => {
   const INDEX_SEED = "-- forge:places local,remote\nCREATE INDEX users_email ON users (email);";
   const selects: string[] = Object.values(schemaModelSelects());
 
-  /** Answers the seed check's copy from a model that gains an index once the copy runs the seed's `CREATE INDEX`. */
   function indexOnCopy(io: FakeDbIo): void {
     const inventory: Record<string, unknown>[] = [];
     io.d1Rules.unshift({
@@ -519,7 +513,6 @@ describe("db seed apply against a schema nothing certified", () => {
   const USERS_SQL = "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT";
   const CERTIFIED = "f".repeat(64);
 
-  /** Puts a certified fingerprint on the history and an inventory that does not hash to it. */
   function drifted(io: FakeDbIo): void {
     io.d1Rules.unshift(
       {
@@ -688,5 +681,45 @@ describe("db seed reset", () => {
 
     expect(sent(io, "--command").filter((command) => command.startsWith("DELETE"))).toEqual(["DELETE FROM _forge_seed_history"]);
     expect(cli.out).toEqual(["seed history cleared — the rows the seeds wrote are untouched"]);
+  });
+
+  it("forgets the declared directory's records when --dir spells it `seeds/`, rather than deleting none", async () => {
+    const root = appRoot();
+    const io = seedIo(root, []);
+    await run(io, ["seed", "reset", "--root", root, "--yes", "--dir", "seeds/"]);
+
+    expect(sent(io, "--command").filter((command) => command.startsWith("DELETE"))).toEqual([
+      "DELETE FROM _forge_seed_history WHERE source = 'seeds'",
+    ]);
+  });
+
+  it("refuses a --dir naming no declared directory, clearing nothing", async () => {
+    const root = appRoot();
+    const io = seedIo(root, []);
+    const cli = await run(io, ["seed", "reset", "--root", root, "--yes", "--dir", "fixtures"]);
+
+    expect([cli.code, cli.err, sent(io, "--command").filter((command) => command.startsWith("DELETE"))]).toEqual([
+      1,
+      ["Error: --dir fixtures names no seeds directory config/db.config.ts declares — name one of seeds"],
+      [],
+    ]);
+  });
+});
+
+describe("db seed --dir", () => {
+  it("reads the history of the declared directory when --dir spells it `./seeds`, so nothing applied runs again", async () => {
+    const root = appRoot();
+    const io = seedIo(root, [record("001_users", sha256(USERS)), record("002_posts", sha256(POSTS))]);
+    const cli = await run(io, ["seed", "apply", "--root", root, "--dir", "./seeds"]);
+
+    expect([sent(io, "--file"), cli.out]).toEqual([[], ["0 applied, 2 already in"]]);
+  });
+
+  it("refuses a --dir naming no declared directory before reading any seed", async () => {
+    const root = appRoot();
+    const io = seedIo(root, []);
+    const cli = await run(io, ["seed", "status", "--root", root, "--dir", "other"]);
+
+    expect([cli.code, cli.err]).toEqual([1, ["Error: --dir other names no seeds directory config/db.config.ts declares — name one of seeds"]]);
   });
 });

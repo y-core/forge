@@ -4,7 +4,6 @@ import { FakeEvent, fakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
 import { mountNumberField } from "./number-field";
 
-/** A number field whose input records each native step and refuses `step="any"` as the platform does. */
 function field(inputAttrs: Record<string, string> = {}) {
   const { doc, el } = fakeTree();
   const root = el("DIV", { "data-slot": "number-field" });

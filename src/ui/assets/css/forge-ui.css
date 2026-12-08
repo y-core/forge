@@ -34,11 +34,11 @@
 }
 
 @utility state-disabled {
-  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [data-slot~="select"][aria-disabled="true"])),
+  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [aria-disabled="true"])),
   fieldset:disabled & {
     @apply opacity-50;
   }
-  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [data-slot~="select"][aria-disabled="true"])):not([data-slot~="tooltip-trigger"]),
+  &:is(:disabled, [aria-disabled="true"], :has(:disabled), :has(> [aria-disabled="true"])):not([data-slot~="tooltip-trigger"]),
   fieldset:disabled &:not([data-slot~="tooltip-trigger"]) {
     @apply pointer-events-none;
   }
@@ -393,7 +393,7 @@
     scale: 1;
   }
 
-  /* With no invoker, `anchor()` resolves to nothing and the UA's `inset: 0; margin: auto` would centre
+  /* With no invoker, `anchor()` resolves to nothing and the UA's `inset: 0; margin: auto` would center
      the menu, so both are reset; `openPopoverAt` already clamps the coordinates. */
   [popover][data-coords] {
     position: fixed;
@@ -414,9 +414,9 @@
     }
   }
 
-  /* `scale`, not a slide: centred placement spends `translate`. A `position-try` flip cannot move
+  /* `scale`, not a slide: centered placement spends `translate`. A `position-try` flip cannot move
      `transform-origin` (csswg #12169), an accepted error of about 3%. */
-  /* Not inherited: a centre-aligned popup nested in another must fall back to `center`, not take its ancestor's axis. */
+  /* Not inherited: a center-aligned popup nested in another must fall back to `center`, not take its ancestor's axis. */
   @property --forge-origin-x {
     syntax: "*";
     inherits: false;
@@ -732,7 +732,7 @@
   }
 
   /* Placement holds on `step-end` until the exit ends, so a closing `<Dialog open>` fades where it sat
-     instead of jumping to the modal centre. */
+     instead of jumping to the modal center. */
   [data-slot~="dialog"]:not([open]),
   [data-slot~="dialog"]:modal {
     transition:
@@ -830,7 +830,7 @@
     border-radius: 9999px;
     background-color: var(--primary);
     box-shadow: 0 0 0 2px var(--background);
-    /* WebKit lays the thumb out from the track's block-start edge; Gecko centres it for you. */
+    /* WebKit lays the thumb out from the track's block-start edge; Gecko centers it for you. */
     margin-block-start: -0.25rem;
   }
   [data-slot~="slider"]::-moz-range-thumb {
@@ -893,7 +893,7 @@
   }
 
   /* Chromium gates closed-`<details>` content behind `::details-content`; `Navbar` drives the content's
-     own `display`, so the gate is neutralised. */
+     own `display`, so the gate is neutralized. */
   [data-slot~="navbar"]::details-content {
     content-visibility: visible;
   }

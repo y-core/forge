@@ -30,7 +30,7 @@ none of them related to any other.
 
 <!-- rule:forge-ui-layout-scale-step --> Tailwind v4 builds every spacing utility from one base unit of `0.25rem` (4px), so `p-4` is 16px and
 `gap-6` is 24px. Anything expressible as a multiple of that unit is a legal utility, which is why a rule is needed: the constraint is restraint, not
-legality. `forge-ui-spacing-scale-only` is the Floor — no arbitrary values, no hand-typed pixel offsets.
+legality. Which arbitrary lengths the Floor refuses is `forge-ui-spacing-scale-only`'s, in [`../floor.md`][floor] §2c.
 
 <!-- rule:forge-ui-layout-step-distance -->
 
@@ -198,8 +198,8 @@ import { ScrollArea } from "@y-core/forge/ui/core";
 ```
 
 `ScrollArea.Viewport` keeps the platform's own scrolling and its own scrollbar, so the bound costs nothing in behavior. Height comes from the scale
-like every other distance — `forge-ui-spacing-scale-only` applies to `h-*` as much as to `gap-*`, and [`../floor.md`][floor] states when a
-viewport-relative height is legitimate instead.
+like every other distance — `h-*` is a spacing utility as much as `gap-*` is, and [`../floor.md`][floor] §2c states both what it refuses there and
+when a viewport-relative height is legitimate instead.
 
 [card]: ../../core/card.tsx
 [field-layout]: ../../core/field-layout.tsx

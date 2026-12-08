@@ -43,12 +43,12 @@ export function createD1Handler(): ResourceHandler<D1DatabaseConfig> {
     extract: (config) => config.d1_databases ?? [],
     list: async (_client, _accountId, ctx) => {
       const res = await inventoryFor(ctx).list();
-      return res.ok ? { ok: true, data: res.data.map((db) => ({ id: db.uuid, name: db.name })) } : res;
+      return res.ok ? ok(res.data.map((db) => ({ id: db.uuid, name: db.name }))) : res;
     },
     create: async (client, accountId, name, ctx) => {
       const res = await client.post(d1Path(accountId), { name }, CF_OPERATIONS.createD1Database);
       inventoryFor(ctx).record(res);
-      return res.ok ? { ok: true, data: { id: res.data.uuid, name: res.data.name } } : res;
+      return res.ok ? ok({ id: res.data.uuid, name: res.data.name }) : res;
     },
     naming: derivePrefixedName,
     hasWritableId: true,

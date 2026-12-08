@@ -10,7 +10,6 @@ declare global {
 
 const EXPOSE = { expose: { forgeDom: "./ui/client/dom" } };
 
-/** A host element with an open shadow root containing a focusable button and a nested div. */
 const SHADOW_FIXTURE = `
   <div id="host"></div>
   <script>
@@ -84,7 +83,6 @@ test.describe("readEventTarget", () => {
   });
 });
 
-/** A shadow root holding a button and an `<a href>` whose `host` is a URL component, not a shadow host. */
 const ANCHOR_SHADOW_FIXTURE = `
   <div data-scope="demo" id="scope"><div id="widget"></div></div>
   <script>

@@ -576,7 +576,7 @@ describe("checkDocs() — inventory counts", () => {
     "Take one of exactly four things.",
     "The roster names `five agents` in one place.",
     "A tree cannot hold two commands answering to one word.",
-    "It pins agreement between two files rather than behaviour.",
+    "It pins agreement between two files rather than behavior.",
     "Nothing separates them, so the two cases read alike.",
     'Delete a count standing in for what it counts — "five agents", "three runners".',
     'There are two flag types — `"boolean"` and `"string"`.',
@@ -1011,7 +1011,7 @@ describe("checkDocs() — Quick Reference agreement", () => {
     expect(messages(at(drifted("Expected Errors — User Input", "Expected Errors: user input, not exceptions")))).toEqual([]);
   });
 
-  it("accepts a Quick Reference that abbreviates the heading it summarises", () => {
+  it("accepts a Quick Reference that abbreviates the heading it summarizes", () => {
     expect(messages(at(drifted("`createHtmlResponse` Pattern", "createHtmlResponse: full-page render")))).toEqual([]);
   });
 

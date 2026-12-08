@@ -163,9 +163,9 @@ async function checkReturned() {
 ```
 
 A signature is one string, `<kid>.<mac>`: the signing key's id, a dot, and HMAC-SHA-256 of the value in base64url. Store or send it whole —
-`verifyKeyRingValue` parses it and compares in constant time. It answers `"forged"` for a signature with no key id or a MAC that does not
-decode, and `"no-key"` for one naming a key that is not on the ring. A string value is signed as its
-UTF-8 bytes, and a `Uint8Array` as given.
+`verifyKeyRingValue` parses it and compares in constant time. It answers `"forged"` for a signature with no key id or a MAC that does not decode as
+unpadded base64url in its one canonical spelling — padding, whitespace or spare low bits included — and `"no-key"` for one naming a key that is not
+on the ring. A string value is signed as its UTF-8 bytes, and a `Uint8Array` as given.
 
 **A signature keeps verifying across a rotation** until the next rotation overwrites its key, because it names the key that made it. Then it answers
 `"no-key"`. **Refuse `"no-key"` exactly as you refuse `"forged"`**, and never re-sign the bytes that came back with it; to carry a signature

@@ -385,14 +385,12 @@ const CHILD: DeclaredTable = {
 };
 const FAMILY = introspected([CHILD, PARENT]);
 
-/** What each table holds, one record per row as `quote()` reads every column; an absent table holds no row. */
 type Stored = Record<string, Record<string, string>[]>;
 
 const SEEDED_FAMILY: Stored = { parent: [{ id: "1", a: "'forge-seed'" }], child: [{ id: "1", parent_id: "1", note: "'forge-seed'" }] };
 
 const unquoteIdentifier = (text: string) => text.replaceAll('""', '"');
 
-/** Answers a survival read the way SQLite would over `stored`: each row of the named table, under each alias. */
 function survivalAnswer(statement: string, stored: Stored): Record<string, unknown>[] {
   const from = /FROM "((?:[^"]|"")+)"$/.exec(statement)?.[1];
   const rows = from === undefined ? [] : (stored[unquoteIdentifier(from)] ?? []);
@@ -408,11 +406,9 @@ interface Fake {
   readonly run: DbRunContext;
   readonly io: FakeDbIo;
   readonly timeline: string[];
-  /** Every survival read sent, by the state the replay was in when it was sent. */
   readonly reads: { empty: string[]; seeded: string[]; migrated: string[] };
 }
 
-/** A replay that is empty until `seed.sql` commits, holds `seeded` until `proof.sql` runs, and holds `stored` after it. */
 function proving(sides: {
   after: Introspected;
   seeded?: Stored;

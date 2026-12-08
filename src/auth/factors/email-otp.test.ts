@@ -2,28 +2,38 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { bytesToHex, sha256 } from "../../crypto/primitives/mod";
 import { createLogger } from "../../logging/logger";
-import type { LogRecord } from "../../logging/types";
+import type { Logger, LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import { redactSigninReason } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
 import { createOtpStateStore } from "../stores/otp-state";
-import { openAuthSqlite } from "../stores/otp-state.fixture";
-import type { AuthSqlite } from "../stores/otp-state.fixture";
+import { openAuthSqlite } from "../stores/schema.fixture";
+import type { AuthSqlite } from "../stores/schema.fixture";
 import type { AuthMessage, AuthNotifier, NonceStore, OtpState, OtpStateStore } from "../types";
 import { createEmailOtpFactor } from "./email-otp";
-import { fakeFactorCaller, installTimingProbe } from "./factors.fixture";
+import { decodeAuthOtpUnlockToken } from "./email-otp-unlock";
+import { fakeFactorCaller, installTimingProbe, lateLandingLogger } from "./factors.fixture";
 import type { TimingProbeHandle } from "./types";
 
 const SECRET = "17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162";
 const USER_ID = generateUuidv7();
 const NOW = 1_760_000_000_000;
-import { AUTH_OTP_COOLDOWN_MS, AUTH_OTP_GUESS_WINDOW_MS, AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_MAX_PENDING, AUTH_OTP_TTL_MS } from "../config";
+import {
+  AUTH_OTP_COOLDOWN_MS,
+  AUTH_OTP_GUESS_CEILING,
+  AUTH_OTP_GUESS_WINDOW_MS,
+  AUTH_OTP_MAX_ATTEMPTS,
+  AUTH_OTP_MAX_PENDING,
+  AUTH_OTP_TTL_MS,
+  AUTH_OTP_UNLOCK_TTL_MS,
+} from "../config";
 
 const TTL_MS = AUTH_OTP_TTL_MS;
 const COOLDOWN_MS = 60_000;
 const BINDING_A = await sha256("browser-a");
+const UNLOCK_URL = "https://app.test/auth/unlock/";
 
 function recordingNotifier(): AuthNotifier & { sent: AuthMessage[] } {
   const sent: AuthMessage[] = [];
@@ -41,10 +51,12 @@ function memoryNonces(): NonceStore {
   };
 }
 
-/** Decides as the SQL adapter does: one code per browser, and one budget per identity holding the cooldown and a guess window that opens at the first guess after the last one lapsed. */
 function memoryOtpState(): OtpStateStore {
   const codes = new Map<string, Map<string, OtpState>>();
-  const budgets = new Map<string, { lastIssuedAt: number; attempts: number; windowStartedAt: number | null }>();
+  const budgets = new Map<
+    string,
+    { lastIssuedAt: number; attempts: number; windowStartedAt: number | null; failedTotal: number; lockedAt: number | null }
+  >();
   const codesOf = (userId: string) => codes.get(userId) ?? codes.set(userId, new Map()).get(userId) ?? new Map<string, OtpState>();
   const live = (userId: string, at: number, binding: Uint8Array) => {
     const code = codes.get(userId)?.get(bytesToHex(binding));
@@ -57,20 +69,34 @@ function memoryOtpState(): OtpStateStore {
       for (const [key, code] of held) if (code.expiresAt <= state.issuedAt) held.delete(key);
       const others = [...held.keys()].filter((key) => key !== bytesToHex(binding)).length;
       const budget = budgets.get(userId);
-      if (others >= maxPending || (budget && budget.lastIssuedAt > state.issuedAt - cooldownMs)) return Promise.resolve(ok(false));
-      budgets.set(userId, { lastIssuedAt: state.issuedAt, attempts: budget?.attempts ?? 0, windowStartedAt: budget?.windowStartedAt ?? null });
+      if (others >= maxPending || (budget && budget.lastIssuedAt > state.issuedAt - cooldownMs))
+        return Promise.resolve(ok({ status: "refused" as const }));
+      budgets.set(userId, {
+        lastIssuedAt: state.issuedAt,
+        attempts: budget?.attempts ?? 0,
+        windowStartedAt: budget?.windowStartedAt ?? null,
+        failedTotal: budget?.failedTotal ?? 0,
+        lockedAt: budget?.lockedAt ?? null,
+      });
+      if (budget?.lockedAt != null) return Promise.resolve(ok({ status: "locked" as const, lockedAt: budget.lockedAt }));
       held.set(bytesToHex(binding), { ...state, attempts: 0 });
-      return Promise.resolve(ok(true));
+      return Promise.resolve(ok({ status: "issued" as const }));
     },
-    countAttempt(userId, maxAttempts, at, windowMs, binding) {
+    countAttempt(userId, at, { maxAttempts, windowMs, ceiling }, binding) {
+      const held = budgets.get(userId);
+      const lockStarted = held !== undefined && held.lockedAt === null && held.failedTotal >= ceiling;
+      if (lockStarted) budgets.set(userId, { ...held, lockedAt: at });
+      const lockedAt = budgets.get(userId)?.lockedAt ?? null;
+      const refused = { state: null, lockStarted, lockedAt };
       const found = live(userId, at, binding);
-      if (!found) return Promise.resolve(ok(null));
+      if (!found || lockedAt !== null || found.budget.failedTotal >= ceiling) return Promise.resolve(ok(refused));
       const { code, budget } = found;
       const open = budget.windowStartedAt !== null && budget.windowStartedAt > at - windowMs;
-      if (open && budget.attempts >= maxAttempts) return Promise.resolve(ok(null));
-      const spent = open ? { ...budget, attempts: budget.attempts + 1 } : { ...budget, attempts: 1, windowStartedAt: at };
+      if (open && budget.attempts >= maxAttempts) return Promise.resolve(ok(refused));
+      const counted = { ...budget, failedTotal: budget.failedTotal + 1 };
+      const spent = open ? { ...counted, attempts: budget.attempts + 1 } : { ...counted, attempts: 1, windowStartedAt: at };
       budgets.set(userId, spent);
-      return Promise.resolve(ok({ ...code, attempts: spent.attempts }));
+      return Promise.resolve(ok({ state: { ...code, attempts: spent.attempts }, lockStarted: false, lockedAt: null }));
     },
     read(userId, at, binding) {
       const found = live(userId, at, binding);
@@ -86,10 +112,17 @@ function memoryOtpState(): OtpStateStore {
       }
       return Promise.resolve(ok());
     },
-    clear(userId) {
+    clear(userId, _at, guessFloor) {
+      const wrong = (budgets.get(userId)?.failedTotal ?? 0) - 1;
       codes.delete(userId);
       budgets.delete(userId);
-      return Promise.resolve(ok());
+      return Promise.resolve(ok(wrong >= guessFloor ? wrong : null));
+    },
+    unlock(userId, lockedAt) {
+      const budget = budgets.get(userId);
+      if (budget?.lockedAt !== lockedAt) return Promise.resolve(ok(false));
+      budgets.set(userId, { ...budget, failedTotal: 0, lockedAt: null });
+      return Promise.resolve(ok(true));
     },
   };
 }
@@ -108,8 +141,19 @@ async function harness(overrides: Partial<Parameters<typeof createEmailOtpFactor
   const nonces = memoryNonces();
   const notifier = recordingNotifier();
   const { logger, records } = capturingLogger();
-  const factor = createEmailOtpFactor({ keys, state, nonces, notifier, address: () => ok("aurora@example.test"), logger, ...overrides });
-  return { factor, keys, state, nonces, notifier, records };
+  const deferred: Promise<unknown>[] = [];
+  const factor = createEmailOtpFactor({
+    keys,
+    state,
+    nonces,
+    notifier,
+    address: () => ok("aurora@example.test"),
+    logger,
+    defer: (work) => void deferred.push(work),
+    unlockUrl: (token) => `${UNLOCK_URL}${token}`,
+    ...overrides,
+  });
+  return { factor, keys, state, nonces, notifier, records, deferred };
 }
 
 function lastCode(notifier: { sent: AuthMessage[] }): string {
@@ -122,13 +166,13 @@ describe("createEmailOtpFactor — the contract", () => {
   it("declares itself implicit and step-up capable", async () => {
     const { factor } = await harness();
     expect(factor.kind).toBe("email-otp");
-    expect(factor.enrolment).toBe("implicit");
+    expect(factor.enrollment).toBe("implicit");
     expect(factor.capabilities).toEqual({ stepUp: true });
   });
 
-  it("lists no enrolments, because a verified address is the enrolment", async () => {
+  it("lists no enrollments, because a verified address is the enrollment", async () => {
     const { factor } = await harness();
-    expect(await factor.listEnrolments(USER_ID)).toEqual({ ok: true, data: [] });
+    expect(await factor.listEnrollments(USER_ID)).toEqual({ ok: true, data: [] });
   });
 });
 
@@ -233,9 +277,9 @@ describe("createEmailOtpFactor — issuing", () => {
         calls.push(`discard:${token}`);
         return inner.discard(userId, token);
       },
-      clear: (userId) => {
+      clear: (userId, at, guessFloor, origin) => {
         calls.push("clear");
-        return inner.clear(userId);
+        return inner.clear(userId, at, guessFloor, origin);
       },
     };
     const failing: AuthNotifier = { send: () => Promise.resolve({ ok: false, error: new AuthStoreError("unavailable", "notify.send") }) };
@@ -276,7 +320,7 @@ describe("createEmailOtpFactor — verifying", () => {
     const other = generateUuidv7();
     if (!stolen.ok || !stolen.data) throw new Error("no state");
     await state.issue(other, stolen.data, 0, BINDING_A, AUTH_OTP_MAX_PENDING);
-    expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognised" });
+    expect(await factor.verifyChallenge(other, lastCode(notifier), NOW, fakeFactorCaller())).toEqual({ ok: false, error: "unrecognized" });
   });
 
   it("refuses once the code's own lifetime has passed, and not the instant before", async () => {
@@ -303,7 +347,7 @@ describe("createEmailOtpFactor — verifying", () => {
       const attempt = await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
       outcomes.push(`${ordinal}: ${attempt.ok ? "accepted" : attempt.error}`);
     }
-    expect(outcomes).toEqual(["1: unrecognised", "2: unrecognised", "3: unrecognised", "4: too-many-attempts"]);
+    expect(outcomes).toEqual(["1: unrecognized", "2: unrecognized", "3: unrecognized", "4: too-many-attempts"]);
   });
 
   it("spends exactly the attempt budget under parallel guesses, however many arrive at once", async () => {
@@ -313,7 +357,7 @@ describe("createEmailOtpFactor — verifying", () => {
 
     const outcomes = await Promise.all(Array.from({ length: 12 }, () => factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller())));
     const reasons = outcomes.map((outcome) => (outcome.ok ? "accepted" : outcome.error));
-    expect(reasons.filter((reason) => reason === "unrecognised")).toHaveLength(3);
+    expect(reasons.filter((reason) => reason === "unrecognized")).toHaveLength(3);
     expect(reasons.filter((reason) => reason === "too-many-attempts")).toHaveLength(9);
   });
 
@@ -356,7 +400,10 @@ describe("createEmailOtpFactor — verifying", () => {
     const lapsed = await factor.verifyChallenge(USER_ID, code, NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
     expect({ before, lapsed }).toEqual({
       before: { ok: false, error: "too-many-attempts" },
-      lapsed: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + AUTH_OTP_GUESS_WINDOW_MS } },
+      lapsed: {
+        ok: true,
+        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + AUTH_OTP_GUESS_WINDOW_MS, guessed: { factorKind: "email-otp", guesses: 3 } },
+      },
     });
   });
 
@@ -373,7 +420,10 @@ describe("createEmailOtpFactor — verifying", () => {
     expect({ stated: factor.attemptWindowMs, before, lapsed }).toEqual({
       stated: 900_000,
       before: { ok: false, error: "too-many-attempts" },
-      lapsed: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 900_000 } },
+      lapsed: {
+        ok: true,
+        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 900_000, guessed: { factorKind: "email-otp", guesses: 3 } },
+      },
     });
   });
 
@@ -390,7 +440,10 @@ describe("createEmailOtpFactor — verifying", () => {
     expect({ stated, before, lapsed }).toEqual({
       stated: 120_000,
       before: { ok: false, error: "too-many-attempts" },
-      lapsed: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 120_000 } },
+      lapsed: {
+        ok: true,
+        data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 120_000, guessed: { factorKind: "email-otp", guesses: 3 } },
+      },
     });
   });
 
@@ -408,7 +461,7 @@ describe("createEmailOtpFactor — verifying", () => {
       const outcome = await factor.verifyChallenge(USER_ID, presented, NOW + COOLDOWN_MS, fakeFactorCaller());
       outcomes.push(outcome.ok ? "accepted" : outcome.error);
     }
-    expect(outcomes).toEqual(["unrecognised", "unrecognised", "too-many-attempts"]);
+    expect(outcomes).toEqual(["unrecognized", "unrecognized", "too-many-attempts"]);
   });
 
   it("keeps a spent budget through an undelivered reissue and the redelivery after it", async () => {
@@ -483,7 +536,7 @@ describe("createEmailOtpFactor — verifying", () => {
     await second.createChallenge(USER_ID, NOW, fakeFactorCaller());
     const incorrect = await second.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
     expect(expired.ok === false && expired.error).toBe("expired");
-    expect(incorrect.ok === false && incorrect.error).toBe("unrecognised");
+    expect(incorrect.ok === false && incorrect.error).toBe("unrecognized");
     expect(expired).not.toEqual(incorrect);
   });
 });
@@ -511,8 +564,8 @@ describe("createEmailOtpFactor — the requesting browser", () => {
     const right = await factor.verifyChallenge(USER_ID, code, NOW, ISSUER);
 
     expect({ foreign, own, right }).toEqual({
-      foreign: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS + 1 }, () => "unrecognised"),
-      own: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS - 1 }, () => "unrecognised"),
+      foreign: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS + 1 }, () => "unrecognized"),
+      own: Array.from({ length: AUTH_OTP_MAX_ATTEMPTS - 1 }, () => "unrecognized"),
       right: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW } },
     });
   });
@@ -611,7 +664,6 @@ describe("createEmailOtpFactor — the guess budget across browsers, against SQL
     await sqlite.dispose();
   });
 
-  /** Issues one code to each browser a cooldown apart, then guesses a code none was sent round-robin across them, and returns each refusal. */
   async function guessAcross(browsers: number): Promise<string[]> {
     await sqlite.d1.reset();
     await sqlite.signUp(USER_ID);
@@ -632,13 +684,208 @@ describe("createEmailOtpFactor — the guess budget across browsers, against SQL
   it("admits no more guesses per guess window across every browser holding a code than one browser gets", async () => {
     const across = await guessAcross(AUTH_OTP_MAX_PENDING);
     const alone = await guessAcross(1);
-    const unrecognised = (outcomes: string[]) => outcomes.filter((outcome) => outcome === "unrecognised").length;
-    expect({ across, alone: unrecognised(alone) }).toEqual({
+    const unrecognized = (outcomes: string[]) => outcomes.filter((outcome) => outcome === "unrecognized").length;
+    expect({ across, alone: unrecognized(alone) }).toEqual({
       across: Array.from({ length: 2 * AUTH_OTP_MAX_PENDING }, (_, index) =>
-        index < AUTH_OTP_MAX_ATTEMPTS ? "unrecognised" : "too-many-attempts",
+        index < AUTH_OTP_MAX_ATTEMPTS ? "unrecognized" : "too-many-attempts",
       ),
-      alone: unrecognised(across),
+      alone: unrecognized(across),
     });
+  });
+});
+
+describe("createEmailOtpFactor — the guess ceiling and the unlock link, against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const wrongFor = (code: string) => (code === "000000" ? "111111" : "000000");
+
+  async function wrongCodes(count: number, notifier: AuthNotifier & { sent: AuthMessage[] } = recordingNotifier(), logger?: Logger) {
+    const scene = {
+      ...(await harness({ state: createOtpStateStore(sqlite.client), notifier, ...(logger === undefined ? {} : { logger }) })),
+      notifier,
+    };
+    let spent = 0;
+    let opened = NOW;
+    while (spent < count) {
+      await scene.factor.createChallenge(USER_ID, opened, fakeFactorCaller());
+      for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS && spent < count; guess++, spent++) {
+        await scene.factor.verifyChallenge(USER_ID, wrongFor(lastCode(scene.notifier)), opened + guess + 1, fakeFactorCaller());
+      }
+      opened += AUTH_OTP_GUESS_WINDOW_MS;
+    }
+    return { ...scene, next: opened };
+  }
+
+  const budgetRow = () =>
+    sqlite.d1.binding.prepare("SELECT failed_total, locked_at FROM auth_otp_budget").first<{ failed_total: number; locked_at: number | null }>();
+
+  it("accepts the right code after twenty-nine wrong ones and drops the count with the budget row", async () => {
+    const { factor, notifier, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING - 1);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    const accepted = await factor.verifyChallenge(USER_ID, lastCode(notifier), next + 1, fakeFactorCaller());
+    expect({ accepted: accepted.ok, budget: await budgetRow() }).toEqual({ accepted: true, budget: null });
+  });
+
+  it("refuses the right code after thirty wrong ones as the lock's start, then as locked, and defers one unlock mail without awaiting it", async () => {
+    const { factor, notifier, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    const code = lastCode(notifier);
+    const mailedBefore = notifier.sent.length;
+    const deferredBefore = deferred.length;
+    const started = await factor.verifyChallenge(USER_ID, code, next + 1, fakeFactorCaller());
+    const mailedOnAnswer = notifier.sent.length - mailedBefore;
+    const handed = deferred.length - deferredBefore;
+    const locked = await factor.verifyChallenge(USER_ID, code, next + 2, fakeFactorCaller());
+    await Promise.all(deferred);
+    const mail = notifier.sent.at(-1);
+    expect({ started, mailedOnAnswer, handed, locked, budget: await budgetRow(), mail: mail?.kind === "otp-unlock" && mail }).toEqual({
+      started: { ok: false, error: "lock-started" },
+      mailedOnAnswer: 0,
+      handed: 1,
+      locked: { ok: false, error: "locked" },
+      budget: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: next + 1 },
+      mail: {
+        to: "aurora@example.test",
+        kind: "otp-unlock",
+        url: expect.stringMatching(/^https:\/\/app\.test\/auth\/unlock\/[\w-]+$/),
+        expiresAt: next + 1 + AUTH_OTP_UNLOCK_TTL_MS,
+      },
+    });
+  });
+
+  it("mints the unlock link for the account and the lock's own stamp", async () => {
+    const { factor, notifier, deferred, keys, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await Promise.all(deferred);
+    const mail = notifier.sent.at(-1);
+    const token = mail?.kind === "otp-unlock" ? mail.url.slice(UNLOCK_URL.length) : "";
+    expect(await decodeAuthOtpUnlockToken(keys, token, next + 1)).toEqual({ ok: true, data: { userId: USER_ID, lockedAt: next + 1 } });
+  });
+
+  it("answers a locked account's request with the unlock link in place of a code, once per cooldown, writing no code", async () => {
+    const { factor, notifier, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await Promise.all(deferred);
+    const before = notifier.sent.length;
+    const later = next + AUTH_OTP_COOLDOWN_MS;
+    const outcomes = [
+      await factor.createChallenge(USER_ID, later, fakeFactorCaller()),
+      await factor.createChallenge(USER_ID, later + 1, fakeFactorCaller()),
+      await factor.createChallenge(USER_ID, later + AUTH_OTP_COOLDOWN_MS, fakeFactorCaller()),
+    ];
+    const codes = await sqlite.d1.binding
+      .prepare("SELECT COUNT(*) AS held FROM auth_otp_state WHERE issued_at >= ?")
+      .bind(later)
+      .first<{ held: number }>();
+    expect({ outcomes, kinds: notifier.sent.slice(before).map((message) => message.kind), codes: codes?.held }).toEqual({
+      outcomes: [
+        { ok: false, error: "locked" },
+        { ok: false, error: "too-soon" },
+        { ok: false, error: "locked" },
+      ],
+      kinds: ["otp-unlock", "otp-unlock"],
+      codes: 0,
+    });
+  });
+
+  it("logs an unlock mail that could not be sent, on the lock's start and on a locked request alike", async () => {
+    const recorder = recordingNotifier();
+    const refusing = {
+      sent: recorder.sent,
+      send: (message: AuthMessage, signal: AbortSignal) =>
+        message.kind === "otp-unlock" ? Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) : recorder.send(message, signal),
+    };
+    const { factor, deferred, records, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING, refusing);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await Promise.all(deferred);
+    const locked = await factor.createChallenge(USER_ID, next + AUTH_OTP_COOLDOWN_MS, fakeFactorCaller());
+    expect({ locked, logged: records.map((record) => record.message) }).toEqual({
+      locked: { ok: false, error: "locked" },
+      logged: ["auth.email-otp.unlock.failed", "auth.email-otp.unlock.failed"],
+    });
+  });
+
+  it("settles the deferred unlock mail only once its failure's log write has landed on an asynchronous channel", async () => {
+    const late = lateLandingLogger();
+    const recorder = recordingNotifier();
+    const refusing = {
+      sent: recorder.sent,
+      send: (message: AuthMessage, signal: AbortSignal) =>
+        message.kind === "otp-unlock" ? Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) : recorder.send(message, signal),
+    };
+    const { factor, deferred, next } = await wrongCodes(AUTH_OTP_GUESS_CEILING, refusing, late.logger);
+    await factor.createChallenge(USER_ID, next, fakeFactorCaller());
+    await factor.verifyChallenge(USER_ID, "000000", next + 1, fakeFactorCaller());
+    await Promise.all(deferred);
+    expect(late.landed.filter((message) => message === "auth.email-otp.unlock.failed")).toEqual(["auth.email-otp.unlock.failed"]);
+  });
+});
+
+describe("createEmailOtpFactor — the wrong codes before a correct one", () => {
+  const KEEP = new Uint8Array(32).fill(4);
+
+  async function recordingClear(answer?: number | null) {
+    const inner = memoryOtpState();
+    const cleared: [string, number, number, Uint8Array | null][] = [];
+    const state: OtpStateStore = {
+      ...inner,
+      clear: async (userId, at, guessFloor, origin) => {
+        cleared.push([userId, at, guessFloor, origin.keep]);
+        const outcome = await inner.clear(userId, at, guessFloor, origin);
+        return answer === undefined ? outcome : ok(answer);
+      },
+    };
+    return { state, cleared };
+  }
+
+  it("clears with the factor's maxAttempts and the caller's session, and answers the count clear recorded", async () => {
+    const { state, cleared } = await recordingClear(7);
+    const { factor, notifier } = await harness({ state, maxAttempts: 4 });
+    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + 1, fakeFactorCaller("browser-a", KEEP));
+    expect({ verified, cleared }).toEqual({
+      verified: { ok: true, data: { kind: "email-otp", userId: USER_ID, verifiedAt: NOW + 1, guessed: { factorKind: "email-otp", guesses: 7 } } },
+      cleared: [[USER_ID, NOW + 1, 4, KEEP]],
+    });
+  });
+
+  it("answers no count, and no key for one, where clear recorded none", async () => {
+    const { state } = await recordingClear(null);
+    const { factor, notifier } = await harness({ state });
+    await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+    const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + 1, fakeFactorCaller());
+    expect(verified.ok && "guessed" in verified.data).toBe(false);
+  });
+
+  it("answers no count after fewer wrong codes than maxAttempts, and the count after exactly that many", async () => {
+    const outcomes = [];
+    for (const wrongs of [2, 3]) {
+      const { factor, notifier } = await harness({ maxAttempts: 3 });
+      await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
+      const code = lastCode(notifier);
+      const wrong = code === "000000" ? "111111" : "000000";
+      for (let ordinal = 0; ordinal < wrongs; ordinal++) await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
+      await factor.createChallenge(USER_ID, NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
+      const verified = await factor.verifyChallenge(USER_ID, lastCode(notifier), NOW + AUTH_OTP_GUESS_WINDOW_MS, fakeFactorCaller());
+      outcomes.push(verified.ok ? (verified.data.guessed ?? "none") : verified.error);
+    }
+    expect(outcomes).toEqual(["none", { factorKind: "email-otp", guesses: 3 }]);
   });
 });
 
@@ -863,11 +1110,13 @@ describe("createEmailOtpFactor — the ranges it holds at construction", () => {
         nonces: memoryNonces(),
         notifier: recordingNotifier(),
         address: () => ok("aurora@example.test"),
+        defer: () => undefined,
+        unlockUrl: (token) => token,
         ...overrides,
       });
   }
 
-  it("refuses ten digits at construction, which `randomCode` would otherwise loop on for ever", async () => {
+  it("refuses a code wider than eight digits at construction", async () => {
     expect(await factory({ digits: 9 })).toThrow(
       "createEmailOtpFactor: digits is 9, above the 8-digit ceiling — the widest code the one-time-code field renders, which is also where the authenticator app's own range ends.",
     );
@@ -977,7 +1226,7 @@ describe("createEmailOtpFactor — the code comparison is constant-time", () => 
     await factor.createChallenge(USER_ID, NOW, fakeFactorCaller());
     const wrong = lastCode(notifier) === "000000" ? "111111" : "000000";
     const outcome = await factor.verifyChallenge(USER_ID, wrong, NOW, fakeFactorCaller());
-    expect({ compared: handle.probe.compared, outcome }).toEqual({ compared: [false], outcome: { ok: false, error: "unrecognised" } });
+    expect({ compared: handle.probe.compared, outcome }).toEqual({ compared: [false], outcome: { ok: false, error: "unrecognized" } });
   });
 
   it("asks the constant-time primitive, and is told yes, for the right code", async () => {

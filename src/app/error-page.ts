@@ -10,6 +10,9 @@ import type { ErrorPageOptions, RelaxErrorDisclosure } from "./types";
 
 const FIXED_MESSAGE = "An unexpected error occurred.";
 
+// The baseline's `default-src 'none'` would block the page's own stylesheet; this admits that and nothing more.
+const ERROR_PAGE_CSP = "default-src 'none'; style-src 'self'";
+
 /** Builds a styled full-page 500 handler for `createApp`'s or a page's `onError`; only a development build discloses the thrown message. @public */
 export function createErrorPage<Bindings = Record<string, unknown>>(
   options: ErrorPageOptions<Bindings> = {},
@@ -52,7 +55,7 @@ export function createErrorPageWith<Bindings = Record<string, unknown>>(
         </main>
       </body>
     </html>`;
-    return createHtmlResponse(doc, 500);
+    return createHtmlResponse(doc, 500, { "content-security-policy": ERROR_PAGE_CSP });
   };
 }
 

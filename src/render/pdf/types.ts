@@ -104,10 +104,8 @@ export interface PdfRenderError {
     | "max-pages"
     | "color-name"
     | "color-notation"
-    | "compress"
     | "image"
     | "link"
-    | "metadata"
     | "tagged"
     | "encoding"
     | "font"
@@ -301,8 +299,10 @@ export interface PdfImage {
   /** `/DeviceGray`, `/DeviceRGB`, `/DeviceCMYK`, or an `/Indexed` array carrying its own palette. */
   colorSpace: string;
   filter: "DCTDecode" | "FlateDecode";
-  /** What the filter is parameterised by, as PNG's own filtering is by a predictor. */
+  /** What the filter is parameterized by, as PNG's own filtering is by a predictor. */
   decodeParms?: string | undefined;
+  /** How samples map to color, as the `/Decode` array that undoes an Adobe CMYK JPEG's inverted inks. */
+  decode?: string | undefined;
   /** The alpha channel as a separate image, which is the only form PDF carries transparency in. */
   mask?: PdfImage | undefined;
 }
@@ -374,7 +374,7 @@ export interface PdfStructureNode {
   link?: number | undefined;
 }
 
-/** Where a link goes: a page of this document, or an address outside it. @public */
+/** Where a link goes: a page of this document by its 0-based index, or an address outside it. @public */
 export type PdfDestination = { page: number } | { uri: string };
 
 /** One link annotation: the rectangle a reader activates, and where it takes them. @internal */

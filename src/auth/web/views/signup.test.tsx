@@ -38,10 +38,16 @@ describe("SignupView", () => {
     );
   });
 
-  // The visitor is about to search an inbox: the sign-up flow mails a six-digit code and no link,
+  // The visitor is about to search an inbox: the sign-up flow mails a code and no link,
   // so naming a link sends them looking for the wrong thing.
-  it("tells the visitor a six-digit code is coming, which is what the flow sends", async () => {
+  it("tells the visitor a six-digit code is coming where no length is given, which is forge's own OTP length", async () => {
     expect(textOf(await signup(), "div", 'data-slot="card-description"')).toBe("We email you a six-digit code to confirm the address.");
+  });
+
+  it("states the length of the code the deployment emails", async () => {
+    expect(textOf(await signup({ codeDigits: 8 }), "div", 'data-slot="card-description"')).toBe(
+      "We email you an eight-digit code to confirm the address.",
+    );
   });
 
   // A deployment with no mandatory second factor must not promise a step its visitor is never shown.

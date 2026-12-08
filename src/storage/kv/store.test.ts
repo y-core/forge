@@ -8,7 +8,6 @@ import { createBytesCodec, createTextCodec } from "./codec";
 import { createKVStore } from "./store";
 import type { KVListResult, KVNamespace, KVStore, KvCodec } from "./types";
 
-/** Hands out a copy of a stored `ArrayBuffer` so a caller mutating what it read cannot reach back into the store. */
 function copyOut(value: string | ArrayBuffer): string | ArrayBuffer {
   return typeof value === "string" ? value : value.slice(0);
 }

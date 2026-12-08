@@ -399,7 +399,7 @@ describe("authStandInToken", () => {
 });
 
 describe("encodeAuthToken and decodeAuthToken — purposes reserved to forge", () => {
-  const RESERVED = ["totpWrap", "nonce"] as const;
+  const RESERVED = ["totpWrap", "nonce", "unlock"] as const;
 
   it("seals and opens under each token purpose", async () => {
     const ring = await ringOf(SECRET_A);
@@ -461,6 +461,7 @@ const SUBKEYS_A: Readonly<Record<AuthKeyPurpose, string>> = {
   identity: "252a77c8f2383fcab260416e90ede3462e4cbe5f93bd60f9f9e642bb6c82d02d",
   nonce: "f9b12d2a6ef956e924764cdded32f8387829b83384587c5e8634185dee1d34b7",
   totpWrap: "5d5d5f0ff8c24dcb4835f034d87f46ba6fe9e1cba9fa437e80e0ff6f1fd2bde3",
+  unlock: "8b41b4b34bbf93c6d5812d545c97d4573ec4cc8563cac4b6e29374d63478fc93",
   verify: "6741a8b05d8f8257353ba287ee68d23e5ceb5c87fd3b433d9a61df9b76b271d0",
 };
 
@@ -482,7 +483,7 @@ async function openFrameUnder(keyHex: string, aadPurpose: AuthKeyPurpose, token:
 }
 
 describe("auth subkeys — unchanged derivation for every purpose", () => {
-  it("derives the known-answer subkey for each of the four purposes", async () => {
+  it("derives the known-answer subkey for each of the five purposes", async () => {
     const ring = await ringOf(SECRET_A);
     const derived: Record<string, string> = {};
     for (const purpose of KEY_PURPOSES) {
@@ -500,7 +501,7 @@ describe("auth subkeys — unchanged derivation for every purpose", () => {
       // The stand-in payload is 24 random bytes, base64url-encoded.
       payloads[purpose] = opened !== null && /^[A-Za-z0-9_-]{32}$/.test(opened) ? "opened" : `refused: ${String(opened)}`;
     }
-    expect(payloads).toEqual({ identity: "opened", nonce: "opened", totpWrap: "opened", verify: "opened" });
+    expect(payloads).toEqual({ identity: "opened", nonce: "opened", totpWrap: "opened", unlock: "opened", verify: "opened" });
   });
 
   it("keys the nonce store with an HMAC under the known-answer nonce subkey", async () => {

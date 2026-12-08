@@ -18,41 +18,29 @@ import { createFieldAttr } from "./server/field-attr";
 
 const icon = createIcon("/sprite.svg", { "icon-chevron-down": "0 0 16 16", "icon-spinner": "0 0 16 16" });
 
-/** Deliberately ugly: every character in TESTING.md §3a's encoding map that is legal in an attribute value. */
+// Deliberately ugly: every character in TESTING.md §3a's encoding map that is legal in an attribute value.
 const PROBE_RAW = `R&D's "n" <x>`;
 const PROBE_ESCAPED = "R&amp;D&#39;s &quot;n&quot; &lt;x&gt;";
 const LABEL_RAW = `R&D's`;
 const LABEL_ESCAPED = "R&amp;D&#39;s";
 
-/** A padding utility no component uses, in a conflict group several components do use. */
 const CALLER_CLASS = "p-99";
 
-/** A state-attribute value no component can compute. */
 const STATE_OVERRIDE = "caller-wins";
 
-/** The stateful probe's invalid state for a group, which takes an error message and has no `invalid` prop. */
 const MESSAGE_INVALID = { invalid: undefined, error: "x" };
 
-/** The field name every bound control's probe binds to. */
 const BIND_FIELD = "b";
 
-/** The attribute a bound control stamps. */
 const FIELD_ATTR = Object.keys(createFieldAttr(BIND_FIELD))[0] as string;
 
 interface Participant {
-  /** Fixture props for a component that cannot render without them. */
   readonly props?: Record<string, unknown>;
-  /** Overrides on the stateful probe for a component whose invalid state is driven by a message rather than a boolean. */
   readonly stateProps?: Record<string, unknown>;
-  /** The first `data-slot` token on the element that receives forwarded props. */
   readonly slot: string;
-  /** The first `data-slot` token on the element that receives the caller's `class`, when it is not the forwarding element. */
   readonly classSlot?: string;
-  /** Why this component's class target and prop target are two different elements. */
   readonly split?: string;
-  /** The state attribute this component stamps onto the element that receives caller props. */
   readonly stateAttr?: string;
-  /** The reason this component is excluded from the forwarding and `data-slot` contracts. */
   readonly noForward?: string;
 }
 
@@ -131,7 +119,6 @@ const CORE_PARTICIPANTS: Record<string, Participant> = {
   Turnstile: { props: { siteKey: "sk" }, slot: "turnstile" },
 };
 
-/** The bound tier's entries: each `ui/core` twin's targets, plus the props its wrapper requires. */
 const CONTROL_PARTICIPANTS: Record<string, Participant> = {
   CheckboxGroup: { props: { name: "cg" }, stateProps: MESSAGE_INVALID, slot: "checkbox-group", stateAttr: "data-orientation" },
   FileInput: { props: { bind: BIND_FIELD }, slot: "file-input" },
@@ -170,7 +157,6 @@ const CONTROL_PARTICIPANTS: Record<string, Participant> = {
 interface Tier {
   readonly barrel: Record<string, unknown>;
   readonly participants: Record<string, Participant>;
-  /** The floor this tier's published component count must stay above. */
   readonly floor: number;
 }
 
@@ -183,7 +169,6 @@ const TIER_NAMES = Object.keys(TIERS).sort();
 
 const COMPONENTS = barrelComponents({ controls, core });
 
-/** A tier-qualified component key. */
 const KEYS: string[] = COMPONENTS.map((entry) => entry.key);
 
 function componentNames(tier: string): string[] {
@@ -198,7 +183,6 @@ function participantOf(key: string): Participant | undefined {
   return tierOf(key).participants[key.slice(key.indexOf("/") + 1)];
 }
 
-/** An open tag's attributes, by name. */
 function openTags(html: string): { readonly tag: string; readonly attrs: Record<string, string> }[] {
   return [...html.matchAll(/<([a-z][a-z0-9-]*)((?:\s[^<>]*)?)\/?>/g)].map((match) => {
     const attrs: Record<string, string> = {};
@@ -209,7 +193,6 @@ function openTags(html: string): { readonly tag: string; readonly attrs: Record<
   });
 }
 
-/** The element whose first `data-slot` token is `slot` — the component's own token. */
 function elementBySlot(html: string, slot: string): Record<string, string> | undefined {
   return openTags(html).find((el) => (el.attrs["data-slot"] ?? "").split(" ")[0] === slot)?.attrs;
 }
@@ -230,19 +213,16 @@ async function renderProbe(key: string, participant: Participant, extra: Record<
   );
 }
 
-/** Every boolean state prop, set true, so every presence hook is reached. */
 const STATEFUL_PROPS = { pressed: true, checked: true, selected: true, disabled: true, invalid: true, busy: true };
 
 const FORWARDING = KEYS.filter((key) => !participantOf(key)?.noForward);
 
-/** One rendered probe per component, reused by every contract below. */
 const RENDERED: Record<string, string> = {};
 for (const key of KEYS) {
   const participant = participantOf(key);
   if (participant) RENDERED[key] = await renderProbe(key, participant);
 }
 
-/** A second probe per component with every boolean state prop set, so the presence hooks are reached. */
 const RENDERED_STATEFUL: Record<string, string> = {};
 for (const key of KEYS) {
   const participant = participantOf(key);
@@ -251,7 +231,6 @@ for (const key of KEYS) {
 
 const STATE_ATTR_NAMES = new Set<string>(Object.values(STATE_ATTRS));
 
-/** Which state attribute each component computes on the element that receives caller props, read off the baseline probe. */
 function computedStateAttrs(key: string): string {
   const el = elementBySlot(RENDERED[key] ?? "", participantOf(key)?.slot ?? "");
   return Object.keys(el ?? {})
@@ -264,18 +243,15 @@ const COMPUTED_STATE: Record<string, string> = Object.fromEntries(
   KEYS.map((key) => [key, computedStateAttrs(key)] as const).filter(([, attrs]) => attrs !== ""),
 );
 
-/** What the participant tables claim, in the shape `COMPUTED_STATE` is derived in. */
 const STATE_PARTICIPANTS: Record<string, string> = Object.fromEntries(
   KEYS.map((key) => [key, participantOf(key)?.stateAttr] as const).filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
 );
 
-/** A second probe per stateful component, this one also passing the component's own state attribute explicitly. */
 const OVERRIDDEN: Record<string, string> = {};
 for (const [key, attr] of Object.entries(STATE_PARTICIPANTS)) {
   OVERRIDDEN[key] = await renderProbe(key, participantOf(key) as Participant, { [attr]: STATE_OVERRIDE });
 }
 
-/** The table every contract is compared against, so a diff names the offending component. */
 function expected(keys: string[], value: string): Record<string, string> {
   return Object.fromEntries(keys.map((key) => [key, value]));
 }
@@ -337,7 +313,6 @@ describe("ui conformance — the sweep is derived from the barrels", () => {
   });
 });
 
-/** Every component source under `ui/core`, `ui/chrome` and `ui/controls`, keyed by its repo-relative path. */
 function componentSources(): Record<string, string> {
   const root = import.meta.dir;
   const out: Record<string, string> = {};
@@ -350,17 +325,14 @@ function componentSources(): Record<string, string> {
   return out;
 }
 
-/** A `size` whose values are a third party's, not forge's — with its reason. */
 const FOREIGN_SIZE: Record<string, string> = {
   "core/turnstile.tsx": "Cloudflare's widget sizes (`compact` / `flexible` / `normal`) pass through verbatim",
 };
 
-/** Likewise `appearance`: Turnstile's is Cloudflare's render mode, not forge's emphasis level. */
 const FOREIGN_APPEARANCE: Record<string, string> = {
   "core/turnstile.tsx": "Cloudflare's widget render modes (`always` / `execute` / `interaction-only`) pass through verbatim",
 };
 
-/** The ratified presentational prop names, and the type each must resolve to. */
 const RATIFIED: Record<string, RegExp> = {
   tone: /Tone\b|ButtonProps\["tone"\]/,
   appearance: /Appearance\b|ButtonProps\["appearance"\]/,
@@ -371,7 +343,6 @@ const RATIFIED: Record<string, RegExp> = {
   busy: /\bboolean\b/,
 };
 
-/** Presentational-sounding prop names that are not the ratified axes and never may be. */
 const BANNED_PROP_NAMES = ["variant", "intent", "color", "emphasis", "look"];
 
 describe("ui conformance — the prop vocabulary (UI_SSR_COMPONENTS.md §1m)", () => {
@@ -540,14 +511,12 @@ describe("ui conformance — forge's default English has one home, never a liter
   });
 });
 
-/** Every quoted-literal `aria-label` or `aria-roledescription` in `source`, as a JSX attribute or an object-spread key. */
 function literalNames(source: string): string[] {
   return [...source.matchAll(/(?:aria-(?:label|roledescription)=|["']aria-(?:label|roledescription)["']\s*:\s*)['"][^'"]+['"]/g)].map(
     (match) => match[0],
   );
 }
 
-/** Every template-literal `aria-label` or `aria-roledescription`, as a JSX attribute or an object-spread key, holding a word outside its interpolations. */
 function templateNames(source: string): string[] {
   return [...source.matchAll(/(?:aria-(?:label|roledescription)=\{|["']aria-(?:label|roledescription)["']\s*:\s*)`([^`]*)`\}?/g)]
     .filter((match) => /[A-Za-z]/.test((match[1] ?? "").replaceAll(/\$\{[^}]*\}/g, "")))

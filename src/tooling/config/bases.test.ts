@@ -208,6 +208,59 @@ describe("forge's own Worker-source ban", () => {
   );
 });
 
+describe("forge's own ban on Node and Bun modules in Worker source", () => {
+  const BANS = new Set(["eslint/no-restricted-imports", "import/no-nodejs-modules"]);
+  const own = JSON.parse(stripJsonc(readFileSync(join(ROOT, ".oxlintrc.json"), "utf-8"))) as {
+    plugins: string[];
+    overrides: { files: string[]; rules: Record<string, unknown> }[];
+  };
+  const overrides = own.overrides
+    .map((override) => ({ files: override.files, rules: Object.fromEntries(Object.entries(override.rules).filter(([rule]) => BANS.has(rule))) }))
+    .filter((override) => Object.keys(override.rules).length > 0);
+  const app = mkdtempSync(join(tmpdir(), "forge-oxlint-node-"));
+  afterAll(() => rmSync(app, { recursive: true, force: true }));
+  const NODE_AND_BUN =
+    'import { readFileSync } from "node:fs";\nimport { join } from "path";\nimport { file } from "bun";\n\nexport const used = [readFileSync, join, file];\n';
+  const files: Record<string, string> = {
+    ".oxlintrc.json": JSON.stringify({ plugins: own.plugins, overrides }),
+    "src/storage/kv/store.ts": NODE_AND_BUN,
+    "src/auth/web/page.ts": NODE_AND_BUN,
+    "src/storage/kv/store.test.ts": NODE_AND_BUN,
+    "src/storage/kv/store.fixture.ts": NODE_AND_BUN,
+    "src/ui/assets/build/cursors.ts": NODE_AND_BUN,
+    "src/testing/snapshot.ts": NODE_AND_BUN,
+    "src/tooling/cli/proc.ts": NODE_AND_BUN,
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(app, path, ".."), { recursive: true });
+    writeFileSync(join(app, path), text);
+  }
+
+  it("refuses a node module, bare or `node:`, and `bun` in Worker source; a fixture or build module may import node, and only a spec or tooling `bun`", () => {
+    const run = spawnSync(join(ROOT, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "src"], {
+      cwd: app,
+      encoding: "utf8",
+    });
+    const flagged = run.stdout
+      .split("\n")
+      .filter((line) => line.includes("no-nodejs-modules") || line.includes("'bun' import is restricted"))
+      .map((line) => line.split(":").slice(0, 2).join(":"))
+      .sort();
+
+    expect(flagged).toEqual([
+      "src/auth/web/page.ts:1",
+      "src/auth/web/page.ts:2",
+      "src/auth/web/page.ts:3",
+      "src/storage/kv/store.fixture.ts:3",
+      "src/storage/kv/store.ts:1",
+      "src/storage/kv/store.ts:2",
+      "src/storage/kv/store.ts:3",
+      "src/testing/snapshot.ts:3",
+      "src/ui/assets/build/cursors.ts:3",
+    ]);
+  });
+});
+
 describe("the shipped lint base's layer rules, over the workers-consumer app", () => {
   const app = join(ROOT, "tests/fixtures/workers-consumer/app");
 

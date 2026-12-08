@@ -1,5 +1,5 @@
 // A context menu has no invoker to anchor against, so every `anchor()` in the placement rules
-// resolves to nothing and the UA's `[popover]` default centres it in the viewport.
+// resolves to nothing and the UA's `[popover]` default centers it in the viewport.
 import type { PopupKind } from "./types";
 
 /** Marks a popup placed at a coordinate rather than against an invoker. @public */

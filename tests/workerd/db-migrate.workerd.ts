@@ -35,7 +35,6 @@ async function withD1<T>(use: (db: D1Handle) => Promise<T>): Promise<T> {
   }
 }
 
-/** Writes a dump of the local database and its sidecar into the local R2 bucket, as `forge db backup` leaves them for a local target. */
 async function seedLocalDump(): Promise<void> {
   const proxy = await getPlatformProxy<{ DB: WorkerdD1; BACKUPS: R2Bucket }>({
     configPath: join(root, "wrangler.jsonc"),

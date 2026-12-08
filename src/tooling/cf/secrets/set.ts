@@ -27,10 +27,8 @@ import {
 import { LOCAL_ENVIRONMENT, describeSecretsWriteFailure, readRemoteSecretNames, resolveSecretsTargets, writeSecrets } from "./remote";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
-/** Where `secret set` writes: `provided.json` beside the config, or one deployed Worker with the credentials that reach it. */
 type SetTarget = { readonly kind: "local" } | { readonly kind: "remote"; readonly target: SecretsTarget; readonly auth: CfAuth };
 
-/** The root slot `--adopt` fills, its root's definition, and the other slot of that root. */
 interface AdoptSlot {
   readonly slot: string;
   readonly root: string;
@@ -59,7 +57,6 @@ async function loadDefinitions(configPath: string, module: string | undefined): 
   );
 }
 
-/** The root a name belongs to: the root itself, or the root one of whose `_A`/`_B` slots it is. */
 function rootOf(name: string, definitions: SecretDefinitions): string | undefined {
   if (definitions[name]?.kind === "root") return name;
   const base = /^(.+)_[AB]$/.exec(name)?.[1];
@@ -93,6 +90,8 @@ export function describeLocalSecretsProblem(problem: LocalSecretsProblem, appDir
       return `${file} is tracked by git, so its values would be committed: \`git rm --cached ${file}\`, then add \`.forge/\` to .gitignore`;
     case "unignored":
       return `${file} is not ignored by git, so \`git add -A\` would commit it: add \`.forge/\` to .gitignore`;
+    case "git-failed":
+      return `git could not say whether it would commit ${file} (${problem.reason}): repair the repository, then run again`;
   }
 }
 
@@ -141,12 +140,10 @@ async function refuseUnusable(
   );
 }
 
-/** Whether the target runs a build that accepts a Turnstile testing secret: `provided.json`, or `dev`'s deployed Worker. */
 function toleratesTestingSecret(target: SetTarget): boolean {
   return target.kind === "local" || target.target.env === LOCAL_ENVIRONMENT;
 }
 
-/** Refuses a Cloudflare Turnstile testing secret bound for a deployed Worker other than `dev`'s, which runs the strict build that throws on one. */
 function refuseTestingSecret(name: string, value: string, target: SetTarget): void {
   if (target.kind === "local" || toleratesTestingSecret(target) || !isTurnstileTestingSecret(value)) return;
   refuse(
@@ -238,7 +235,6 @@ function adoptLocal(adopt: AdoptSlot, key: string, configPath: string): string {
   }
 }
 
-/** Refuses before any prompt when the target already holds the slot or a local file cannot take it. */
 async function refuseUnadoptable(adopt: AdoptSlot, target: SetTarget, configPath: string, fetch: SecretCommandDeps["fetch"]): Promise<void> {
   if (target.kind === "local") {
     const appDir = dirname(configPath);
@@ -255,7 +251,6 @@ async function refuseUnadoptable(adopt: AdoptSlot, target: SetTarget, configPath
   await refuseRemotePresent(adopt, target.target, target.auth, fetch);
 }
 
-/** Refuses when the deployed Worker already holds the slot, or when its secret names cannot be read. */
 async function refuseRemotePresent(adopt: AdoptSlot, target: SecretsTarget, auth: CfAuth, fetch: SecretCommandDeps["fetch"]): Promise<void> {
   const { scriptName } = target;
   const names = await readRemoteSecretNames(createCfClient(auth, fetch), auth.accountId, scriptName);
@@ -268,7 +263,7 @@ async function refuseRemotePresent(adopt: AdoptSlot, target: SecretsTarget, auth
   if (names.data?.includes(adopt.slot)) refusePresent(adopt.slot, `exists on ${scriptName}`);
 }
 
-/** Writes the key to the absent slot, re-reading the Worker's names first: a slot generated while the prompt waited is never overwritten. */
+// Re-reads first, so a slot generated while the prompt waited is never overwritten.
 async function adoptRemote(adopt: AdoptSlot, key: string, target: SecretsTarget, auth: CfAuth, fetch: SecretCommandDeps["fetch"]): Promise<string> {
   await refuseRemotePresent(adopt, target, auth, fetch);
   const written = await writeSecrets(createCfClient(auth, fetch), auth.accountId, target, { [adopt.slot]: key });
@@ -277,7 +272,6 @@ async function adoptRemote(adopt: AdoptSlot, key: string, target: SecretsTarget,
   return `adopted ${adopt.slot} on ${target.scriptName}${written.data.drafted ? DRAFTED : ""}`;
 }
 
-/** `--adopt`: fills one absent root slot with an existing key read from stdin, checking absence before the prompt and writing nothing on any refusal. */
 async function runAdopt(
   name: string,
   definitions: SecretDefinitions,

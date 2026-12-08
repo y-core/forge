@@ -9,6 +9,7 @@ import {
   resolveConfigPaths,
   withDevConditions,
   withSiteOrigin,
+  withWorkerVars,
 } from "./harness";
 
 const RAW = {
@@ -35,6 +36,21 @@ describe("deriveHarnessConfig", () => {
 
   it("drops a dev block that held only local_protocol", () => {
     expect("dev" in deriveHarnessConfig({ ...RAW, dev: { local_protocol: "https" } })).toBe(false);
+  });
+
+  it("sets local_protocol https under protocol https, over the config's own, and keeps every other dev key", () => {
+    expect(deriveHarnessConfig({ ...RAW, dev: { local_protocol: "http", port: 8787 } }, { protocol: "https" }).dev).toEqual({
+      port: 8787,
+      local_protocol: "https",
+    });
+  });
+
+  it("adds a dev block holding only local_protocol https under protocol https", () => {
+    expect(deriveHarnessConfig(RAW, { protocol: "https" }).dev).toEqual({ local_protocol: "https" });
+  });
+
+  it("drops local_protocol under protocol http", () => {
+    expect("dev" in deriveHarnessConfig({ ...RAW, dev: { local_protocol: "https" } }, { protocol: "http" })).toBe(false);
   });
 
   it("defines __FORGE_DEV__ as true for an armed Worker, as `forge cf dev` does", () => {
@@ -181,6 +197,62 @@ describe("createHarnessInput", () => {
       { workers: [{ configPath: "/app/.derived.json", vars: { MODE: "test" }, secrets: { KEY: "k" } }] },
       { workers: [{ configPath: "/app/.derived.json", vars: { MODE: "test" }, secrets: { KEY: "k" } }] },
     ]);
+  });
+});
+
+describe("createHarnessInput with companions", () => {
+  it("serves each companion after the primary, in the order given, its own vars and secrets bound on it alone", () => {
+    const options = {
+      config: "/app/wrangler.jsonc",
+      vars: { MODE: "test" },
+      with: [{ config: "/tmp/1.wrangler.json", secrets: { AUTH_KEY_A: "a" }, vars: { AUTH_KEY_ACTIVE: "A" } }, { config: "/tmp/2.wrangler.json" }],
+    };
+
+    expect(createHarnessInput(options, "/tmp/wrangler.json")).toEqual({
+      workers: [
+        { configPath: "/tmp/wrangler.json", vars: { MODE: "test" } },
+        { configPath: "/tmp/1.wrangler.json", vars: { AUTH_KEY_ACTIVE: "A" }, secrets: { AUTH_KEY_A: "a" } },
+        { configPath: "/tmp/2.wrangler.json" },
+      ],
+    });
+  });
+
+  it("sets SITE_ORIGIN on the primary alone", () => {
+    const input = createHarnessInput({ config: "/app/wrangler.jsonc", with: [{ config: "/tmp/1.wrangler.json" }] }, "/tmp/wrangler.json");
+
+    expect(withSiteOrigin(input, "http://127.0.0.1:8787").workers).toEqual([
+      { configPath: "/tmp/wrangler.json", vars: { SITE_ORIGIN: "http://127.0.0.1:8787" } },
+      { configPath: "/tmp/1.wrangler.json" },
+    ]);
+  });
+});
+
+describe("withWorkerVars", () => {
+  const INPUT = {
+    workers: [
+      { configPath: "/tmp/wrangler.json", vars: { SITE_ORIGIN: "http://127.0.0.1:1" } },
+      { configPath: "/tmp/1.wrangler.json", vars: { MODE: "test", CLIENT_ID: "stale" } },
+      { configPath: "/tmp/2.wrangler.json" },
+    ],
+  };
+  const NAMES = ["issuer", "notes", "books"];
+
+  it("binds each named Worker's vars over its current ones, matching names to Workers in input order", () => {
+    expect(withWorkerVars(INPUT, NAMES, { notes: { CLIENT_ID: "n" }, books: { CLIENT_ID: "b" } }).workers).toEqual([
+      INPUT.workers[0],
+      { configPath: "/tmp/1.wrangler.json", vars: { MODE: "test", CLIENT_ID: "n" } },
+      { configPath: "/tmp/2.wrangler.json", vars: { CLIENT_ID: "b" } },
+    ]);
+  });
+
+  it("leaves a Worker no name in vars reaches as it was", () => {
+    expect(withWorkerVars(INPUT, NAMES, { notes: { CLIENT_ID: "n" } }).workers[2]).toBe(INPUT.workers[2]);
+  });
+
+  it("throws naming a Worker the harness does not serve", () => {
+    expect(() => withWorkerVars(INPUT, NAMES, { notes: { CLIENT_ID: "n" }, ledger: { CLIENT_ID: "l" } })).toThrow(
+      "serveWorker: `setVars` names `ledger`, which is not a Worker this harness serves",
+    );
   });
 });
 

@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { dismissAlert } from "./alert";
 import { fakeTree } from "./dom.fixture";
 
-/** A dismissible alert inside a region, with the dismiss button that holds focus. */
 function alert() {
   const { doc, el } = fakeTree();
   const region = el("SECTION", { id: "region" });

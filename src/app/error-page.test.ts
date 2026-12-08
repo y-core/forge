@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
+import { createConfig, createEnvRef } from "../config/config";
 import { requestIdCtx } from "../security/request-id";
 import { createTestContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
+import { v } from "../validation/validation";
 import { createApp } from "./app";
 import { createErrorPage, createErrorPageWith, fallbackErrorDocument } from "./error-page";
 import { discloseThrownMessage } from "./error-page.dev";
@@ -14,7 +16,6 @@ import type { ErrorPageOptions } from "./types";
 const ERROR_CLASSES =
   "rounded-2xl border border-status-danger-border bg-status-danger-subtle px-4 py-3 text-sm text-status-danger-subtle-foreground";
 
-/** The one complete element between `open` and the first `close` after it, or `""` when absent. */
 function fragment(body: string, open: string, close: string): string {
   const start = body.indexOf(open);
   if (start < 0) return "";
@@ -143,6 +144,31 @@ describe("createErrorPage — integration via createApp onError", () => {
       `<div class="${ERROR_CLASSES}" data-announce-failure="An unexpected error occurred."><p>An unexpected error occurred.</p></div>`,
     );
     expect(body).not.toContain("kaboom");
+  });
+
+  it("carries the baseline headers on a throw outside the middleware chain", async () => {
+    const config = createConfig({ x: createEnvRef("X") }, v.object({ x: v.string() }));
+    const res = await createApp({ config, onError: createErrorPage() }).request("/");
+    expect(res.status).toBe(500);
+    expect([res.headers.get("x-content-type-options"), res.headers.get("content-security-policy"), res.headers.get("referrer-policy")]).toEqual([
+      "nosniff",
+      "default-src 'none'; style-src 'self'",
+      "no-referrer",
+    ]);
+  });
+
+  it("lets the page load its same-origin stylesheet on a throw outside the middleware chain", async () => {
+    const config = createConfig({ x: createEnvRef("X") }, v.object({ x: v.string() }));
+    const res = await createApp({ config, onError: createErrorPage({ stylesheetHref: "/assets/css/main.css" }) }).request("/");
+    expect((await res.text()).match(/<link rel="stylesheet"[^>]*>/g)).toEqual(['<link rel="stylesheet" href="/assets/css/main.css" />']);
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'self'");
+  });
+
+  it("keeps a baseline header the onError page set itself", async () => {
+    const config = createConfig({ x: createEnvRef("X") }, v.object({ x: v.string() }));
+    const onError = () => new Response("down", { status: 500, headers: { "content-security-policy": "style-src 'self'" } });
+    const res = await createApp({ config, onError }).request("/");
+    expect([res.headers.get("content-security-policy"), res.headers.get("x-content-type-options")]).toEqual(["style-src 'self'", "nosniff"]);
   });
 });
 

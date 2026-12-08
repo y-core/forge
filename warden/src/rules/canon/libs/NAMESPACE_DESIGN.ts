@@ -42,7 +42,7 @@ export default defineRules([
   {
     id: "namespace-design-behaviour-suffix",
     statement:
-      "A type of behaviour knobs shall take the `Options` suffix, not `Config` or `Definition`, and a declarative shape shall not take `Config`.",
+      "A type of behavior knobs shall take the `Options` suffix, not `Config` or `Definition`, and a declarative shape shall not take `Config`.",
     detectors: [
       {
         kind: "rg",
@@ -51,7 +51,7 @@ export default defineRules([
         include: ["*.ts", "*.tsx"],
         level: "warn",
         triage:
-          "A factory whose parameter is validated data, such as a resolved env shape, is correctly `Config`; one taking behaviour knobs so named is the defect.",
+          "A factory whose parameter is validated data, such as a resolved env shape, is correctly `Config`; one taking behavior knobs so named is the defect.",
       },
     ],
   },

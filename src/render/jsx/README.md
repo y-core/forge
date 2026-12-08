@@ -191,15 +191,17 @@ Nothing else imports it, and a project whose `jsxImportSource` is configured nev
 
 **A number renders, so `{items.length && <List />}` emits `0` for an empty list.** Compare explicitly — `{items.length > 0 && <List />}`.
 
-**An inline `style` attribute type-checks and is then dropped from the output.** Style with classes; the ruling is
-[`UI_SSR_COMPONENTS.md`][usc-1a] §1a's.
+**An inline `style` attribute does not type-check, and one that reaches the renderer through an untyped props bag is dropped from the output.**
+Style with classes; the ruling is [`UI_SSR_COMPONENTS.md`][usc-1a] §1a's.
 
 **URL-bearing attributes are sanitized for you, and `hx-*` attributes are not.** `href`, `src`, `action` and their kin go through `sanitizeUrl` at
 render time, as do the values of an SVG `<set>` or `<animate>` that targets `href` ([`SECURITY_HARDENING.md`][sh-2d] §2d). An htmx request verb
 whose value begins `js:` or `javascript:` is dropped instead; why no htmx attribute is collapsed to `"#"` is [`HTMX.md`][h-7a] §7a's.
 
-**Spreading a props bag cannot inject an attribute.** A key that is not a well-formed attribute name is dropped rather than emitted, so an untrusted
-key like `" onmouseover"` never reaches the output. The values under trusted keys are still yours to vet.
+**Spreading an untrusted props bag renders every well-formed key in it.** A key that is not a well-formed attribute name is dropped rather than
+emitted, so `" onmouseover"` never reaches the output, and an event-handler key is dropped as the next gotcha says. Any other well-formed key
+renders as written, `hx-trigger` and `hx-vals` included, and htmx evaluates a `js:` value or a trigger filter as script ([`HTMX.md`][h-7b] §7b).
+Spread only the keys you chose, and vet their values.
 
 **An event-handler attribute never renders.** An attribute whose name starts with `on`, and every `hx-on` spelling — `hx-on:click`, `hx-on-click`,
 `hx-on::load`, `hx-on_click`, `data-hx-on:click` — is dropped in any case, and no prop brings one back. A handler you wrote yourself reaches the

@@ -9,7 +9,6 @@ function sample(): string {
   return formatAccessToken(PREFIX, randomBytes(24));
 }
 
-/** `token` with the character at `index` swapped for another from the alphabet. */
 function flipped(token: string, index: number): string {
   const replacement = token[index] === "A" ? "B" : "A";
   return `${token.slice(0, index)}${replacement}${token.slice(index + 1)}`;

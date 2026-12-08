@@ -460,7 +460,7 @@ export function renderClassGroups(table: ClassGroupTable, module: Pick<ClassGrou
   const overrides = [...table.overrides].map(([group, covered]) => `  [${quote(group)}, [${covered.map(quote).join(", ")}]]`).join(",\n");
 
   return [
-    `/** ${module.table.slice(module.table.lastIndexOf("/") + 1)} — GENERATED — do not edit; run \`${module.fixer}\`. */`,
+    `// ${module.table.slice(module.table.lastIndexOf("/") + 1)} — GENERATED — do not edit; run \`${module.fixer}\`.`,
     "",
     "const STATIC_GROUPS: ReadonlyMap<string, string> = new Map<string, string>([",
     `${statics},`,

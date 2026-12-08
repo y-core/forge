@@ -18,7 +18,7 @@ function byStretch(faces: readonly PdfFace[], wanted: PdfFontStretch): PdfFace[]
   return best === undefined ? [] : sorted.filter((face) => face.stretch === best.stretch);
 }
 
-// A requested italic is matched or refused, never synthesised: shearing a roman produces a face the
+// A requested italic is matched or refused, never synthesized: shearing a roman produces a face the
 // document did not ask for, and in a legal document that is a different typeface, not a near miss.
 function byStyle(faces: readonly PdfFace[], wanted: PdfFontStyle): PdfFace[] {
   const order: PdfFontStyle[] = wanted === "italic" ? ["italic", "oblique"] : wanted === "oblique" ? ["oblique", "italic"] : ["normal"];

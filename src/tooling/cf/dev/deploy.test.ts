@@ -26,7 +26,6 @@ function write(files: Record<string, string>): void {
   }
 }
 
-/** What the faked dry run writes: the modules into `--outdir`, and the metafile's inputs with their bytes. */
 interface FakeBundle {
   modules: Record<string, string>;
   inputs: Record<string, number> | null;
@@ -35,7 +34,6 @@ interface FakeBundle {
 
 let bundle: FakeBundle;
 
-/** What wrangler writes for a `deploy --dry-run`, faked: the probe that would run it here is denied. */
 function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome {
   if (!args.includes("--dry-run")) return { status: 0 };
   const outdir = args[args.indexOf("--outdir") + 1] ?? "";
@@ -564,7 +562,6 @@ const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-tok
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 
 describe("forge cf deploy — the deployed secrets pre-check", () => {
-  /** Declares one root and one provided secret at `module` beside a config whose top level and `staging` blocks are settled. */
   function declare(module = "src/app/secrets.ts"): void {
     write({
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
@@ -578,7 +575,6 @@ export default defineSecrets({
     });
   }
 
-  /** A Cloudflare holding `names` on every Worker, recording each request. */
   function cloudflare(names: readonly string[]): { fetch: typeof globalThis.fetch; sent: string[] } {
     const sent: string[] = [];
     const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -680,7 +676,6 @@ export default defineSecrets({
     const API = "https://api.cloudflare.com/client/v4";
     const READY = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
 
-    /** A Cloudflare where the token reaches one account, holding `names` on every Worker, recording each request. */
     function oneAccount(names: readonly string[]): { fetch: typeof globalThis.fetch; sent: string[] } {
       const sent: string[] = [];
       const built = { id: "acct-built", name: "Built" };
@@ -775,7 +770,6 @@ describe("forge cf upload and forge cf preview — the same secrets pre-check", 
   const TOKEN = "read-token-never-printed";
   const PROVIDED_VALUE = "sk-live-never-printed";
 
-  /** Declares one root and one provided secret at `module`, with a local value for the provided one, beside a config every verb accepts. */
   function declare(module = "src/app/secrets.ts"): void {
     write({
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
@@ -874,7 +868,6 @@ export default defineSecrets({
   }
 });
 
-/** A config every verb accepts, declaring one root and one provided secret beside it, so a run that got as far as the pre-check would read Cloudflare. */
 function declareForEveryVerb(): void {
   write({
     "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", previews: {}, ...SECRETS_BLOCK, env: { staging: SECRETS_BLOCK } }),
@@ -888,7 +881,6 @@ export default defineSecrets({
   });
 }
 
-/** A Cloudflare holding every declared secret on every Worker, recording each request. */
 function readyCloudflare(): { fetch: typeof globalThis.fetch; sent: string[] } {
   const sent: string[] = [];
   const fetch = (async (input: string | URL | Request) => {

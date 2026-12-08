@@ -13,8 +13,6 @@ const TAKEN_ID = "admin-elevate-reason";
 
 const TAKEN_REASON = "This deployment already has an administrator, so the first-admin claim is closed. Ask one of them to grant you the role.";
 
-// Design Read: a signed-in visitor bootstrapping a deployment with no administrator; the one action
-// is claiming the role; failure is one that already has it — a `warning` Alert over a disabled confirm.
 /** The first-admin claim: one explicit confirmation, disabled with its reason once an admin exists. @public */
 export const AdminElevateView: FC<AdminElevateViewProps> = ({ adminCount, paths, csrfToken, csrfHeader, icon: AppIcon, class: cls, level }) => {
   const taken = adminCount > 0;

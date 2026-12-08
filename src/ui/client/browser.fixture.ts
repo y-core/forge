@@ -6,10 +6,18 @@ import type { Page } from "@playwright/test";
 import { build } from "esbuild";
 
 import { stylesheetPath } from "../../tooling/assets/css-declaration";
-import type { MountOptions } from "./types";
 
-/** The root every bundled specifier resolves from, so a spec in any directory names a module the same way. */
 const SRC_ROOT = new URL("../../", import.meta.url).pathname;
+
+/** What {@link mount} loads into the page beside the markup. */
+export interface MountOptions {
+  /** Modules to publish on `window`, keyed by global name; values are specifiers resolved from `src/`. */
+  expose?: Record<string, string>;
+  /** Stylesheets to load into the page, as paths resolved from `src/`, served raw with no Tailwind build. */
+  css?: string[];
+  /** The origin the fixture is served from. Pass `SECURE_ORIGIN` where Chromium gates an API on a secure context; defaults to `ORIGIN`. */
+  origin?: string;
+}
 
 /** `@playwright/test`'s `test`, re-exported so a spec takes its harness and its runner from one module. */
 export { test };
@@ -60,7 +68,6 @@ export async function pasteText(page: Page, text: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+V");
 }
 
-/** Undoes `escapeHtml`, so a class carrying `>` or `'` reaches the compiler as the utility the source wrote. */
 function unescapeAttribute(value: string): string {
   return value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
 }
@@ -113,13 +120,11 @@ export function escapeClass(cls: string): string {
   return cls.replace(/[[\]:&~=.*>+,()#%'"^$|{}/\\?!@`\s]/g, (ch) => `\\${ch}`);
 }
 
-/** A URL no request ever leaves the browser for — the route below answers it. */
 const ORIGIN = "http://forge.test/";
 
 /** The same host over https, which is what makes the page a secure context. @internal */
 export const SECURE_ORIGIN = "https://forge.test/";
 
-/** Puts the page on a real origin before any markup lands. */
 // `setContent` alone leaves the document on `about:blank`, whose opaque origin makes any
 // `localStorage` read throw `SecurityError`.
 async function givePageAnOrigin(page: Page, origin: string): Promise<void> {

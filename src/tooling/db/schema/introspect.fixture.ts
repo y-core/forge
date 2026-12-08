@@ -1,5 +1,3 @@
-/** The catalog rows a two-table schema reads back, shared by the schema tests without importing a test file, which would register its tests again. */
-
 const USERS = "CREATE TABLE users (\n  id INTEGER PRIMARY KEY,\n  -- the address\n  email TEXT NOT NULL,\n  CHECK (length(email) < 254)\n) STRICT";
 const POSTS = "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, body TEXT)";
 

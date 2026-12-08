@@ -1,7 +1,7 @@
 import { openAtRestUnder, sealAtRestUnder } from "../../crypto/keyring/seal";
-import type { AtRestBinding, AtRestRefusal, KeyRing } from "../../crypto/keyring/types";
+import type { AtRestBinding, KeyRing } from "../../crypto/keyring/types";
 import { utf8Encode } from "../../crypto/primitives/mod";
-import { ok } from "../../result/result";
+import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_KEY_DOMAIN } from "../keys/ring";
 import type { AuthKeyPurpose } from "../keys/types";
@@ -18,12 +18,12 @@ export function sealTotpSecret(ring: KeyRing, userId: string, secret: Uint8Array
   return sealAtRestUnder(ring, AUTH_KEY_DOMAIN, sealBinding(userId), secret);
 }
 
-/** Opens a sealed TOTP secret, carrying through why the ring refused when it did. @internal */
+/** Opens a sealed TOTP secret, refusing as `unopenable` whatever the ring's reason, a key off the ring included. @internal */
 export async function openTotpSecret(
   ring: KeyRing,
   userId: string,
   frame: Uint8Array<ArrayBuffer>,
-): Promise<Result<TotpSecretOpened, AtRestRefusal>> {
+): Promise<Result<TotpSecretOpened, "unopenable">> {
   const opened = await openAtRestUnder(ring, AUTH_KEY_DOMAIN, sealBinding(userId), frame);
-  return opened.ok ? ok({ secret: opened.data.plaintext, stale: opened.data.kid !== ring.activeKeyId }) : opened;
+  return opened.ok ? ok({ secret: opened.data.plaintext, stale: opened.data.kid !== ring.activeKeyId }) : err("unopenable");
 }

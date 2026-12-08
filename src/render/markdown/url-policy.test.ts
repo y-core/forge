@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { parseMarkdown, renderMarkdownHtml } from "./mod";
-import type { HtmlSchema } from "./mod";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
+import type { HtmlSchema } from "./types";
 import { createUrlPolicy, isSafeUrl } from "./url-policy";
 
 describe("isSafeUrl", () => {

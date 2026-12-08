@@ -8,9 +8,9 @@ import { AUTH_SECOND_FACTORS } from "../config";
 import type { AuthSecondFactorKind } from "../factors/types";
 import { assertAuthKeyId } from "../keys/token";
 import { authLimit } from "../limits";
-import type { AuthFactorKind, AuthFactorRemoval, AuthStoreResult, FactorStore } from "../types";
+import type { AuthFactorKind, AuthStoreResult, AuthWriteOrigin, FactorStore } from "../types";
 import { authSecurityEventStatement } from "./events";
-import { readFactor, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
+import { authGuardedDeleteOutcome, readFactor, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import { authSessionRevocation } from "./sessions";
 import type { AuthSecondFactorFloor, FactorRow, TotpSecretPurgeOptions, TotpSecretPurgeReport } from "./types";
 
@@ -41,17 +41,27 @@ export function authSecondFactorRemains(
     AND kind IN (SELECT value FROM json_each(${JSON.stringify(floor)})) AND (${dropped}))`;
 }
 
-/** Names what a guarded removal batch did from its probe row and the rows its delete wrote. @internal */
-export function authFactorRemovalOutcome(
-  operation: string,
-  probe: { readonly present: number; readonly removable: number } | undefined,
-  removed: number,
-): AuthStoreResult<AuthFactorRemoval> {
-  if (probe === undefined || probe.present === 0) return ok("not-found");
-  if (probe.removable === 0) return ok("second-factor-required");
-  // The probe only names the refusal; the DELETE is what decides. Disagreeing with it inside one
-  // transaction is a backend the caller cannot reason about, so it is reported as such.
-  return removed > 0 ? ok("changed") : err(storeError(operation, "the guarded delete matched the probe but removed no row"));
+/** A probe answering the wrong codes on `ownerKey`'s confirmed authenticator app, then the insert recording `factor-guesses` from `origin` where they reach `floor` and `guard` holds — both to run ahead of the write that clears them. @internal */
+export function authFactorGuessStatements(
+  ownerKey: Uint8Array<ArrayBuffer> | SqlFragment,
+  floor: number,
+  origin: AuthWriteOrigin,
+  at: number,
+  guard: SqlFragment,
+): [SqlFragment, SqlFragment] {
+  const row = sql`user_id = ${ownerKey} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL`;
+  return [
+    sql`SELECT failed_total AS guesses FROM auth_factors WHERE ${row}`,
+    authSecurityEventStatement(
+      { userKey: ownerKey, type: "factor-guesses", factorKind: "totp-app", keep: origin.keep, adminKey: null, at },
+      sql`${guard} AND EXISTS (SELECT 1 FROM auth_factors WHERE ${row} AND failed_total >= ${floor})`,
+    ),
+  ];
+}
+
+/** The count an `authFactorGuessStatements` pair answered, or `null` where its insert wrote no row. @internal */
+export function authFactorGuessesRecorded(probe: { readonly guesses: number } | undefined, inserted: number): number | null {
+  return inserted > 0 && typeof probe?.guesses === "number" ? probe.guesses : null;
 }
 
 function refuseOfferedKinds(kinds: readonly AuthSecondFactorKind[]): void {
@@ -66,20 +76,19 @@ function refuseOfferedKinds(kinds: readonly AuthSecondFactorKind[]): void {
   }
 }
 
-/** Why a purge is refused where the deployment does not make the second factor it would drop mandatory, or `null` where it does. */
 function unpromptedRefusal(factors: TotpSecretPurgeOptions["factors"]): string | null {
   if (!factors.offered.includes("totp-app")) {
     return 'purgeStaleTotpSecrets: this deployment does not offer "totp-app" as a second factor, so it has no authenticator-app secret to purge.';
   }
   if (factors.mandatory.includes("totp-app")) return null;
   return (
-    'purgeStaleTotpSecrets: this deployment offers "totp-app" as optional, and dropping a row only routes its owner to re-enrol where the factor is mandatory — ' +
+    'purgeStaleTotpSecrets: this deployment offers "totp-app" as optional, and dropping a row only routes its owner to re-enroll where the factor is mandatory — ' +
     'otherwise they lose it with nothing asking them to replace it. Make "totp-app" mandatory, or leave the retiring key on the ring.'
   );
 }
 
-// A dropped row resolves `enrolment-required`, so the drop is safe only for a user who can step up with
-// another second factor or a recovery code; anyone else would re-enrol on their mailbox alone.
+// A dropped row resolves `enrollment-required`, so the drop is safe only for a user who can step up with
+// another second factor or a recovery code; anyone else would re-enroll on their mailbox alone.
 /** Drops `totp-app` rows sealed under a key other than `activeKeyId` and unverified for `idleForMs`, keeping each one its owner could not step up without. @public */
 export async function purgeStaleTotpSecrets(
   db: D1Client,
@@ -90,7 +99,7 @@ export async function purgeStaleTotpSecrets(
   const refusal = unpromptedRefusal(options.factors);
   if (refusal !== null) throw new Error(refusal);
   // The statement deletes the complement of this id, so a malformed one matches no row's prefix and
-  // would delete every idle enrolment. Refused before any statement runs, never narrowed after.
+  // would delete every idle enrollment. Refused before any statement runs, never narrowed after.
   const activeKeyId = options.keys.activeKeyId;
   assertAuthKeyId("purgeStaleTotpSecrets", activeKeyId);
   const idleForMs = authLimit("purgeStaleTotpSecrets", "idleForMs", options.idleForMs, {
@@ -136,7 +145,7 @@ export function createFactorStore(db: D1Client): FactorStore {
 
     async listConfirmedKinds(userId, kinds) {
       // One statement whatever the offered-factor count is: the registry resolves every offered
-      // factor against enrolments in this single query.
+      // factor against enrollments in this single query.
       const key = uuidKey(userId);
       if (kinds.length === 0 || !key) return ok([]);
       const kindsIn = sql`SELECT value FROM json_each(${JSON.stringify([...new Set(kinds)])})`;
@@ -146,16 +155,16 @@ export function createFactorStore(db: D1Client): FactorStore {
       return outcome.ok ? ok(outcome.data.map((row) => row.kind as AuthFactorKind)) : err(storeError("factors.listConfirmedKinds", outcome.error));
     },
 
-    async enrol(input, at) {
+    async enroll(input, at) {
       const owner = uuidKey(input.userId);
-      if (!owner) return err(unknownOwner("factors.enrol"));
+      if (!owner) return err(unknownOwner("factors.enroll"));
       const idBytes = generateUuidv7Bytes();
       const secret = input.secret ?? null;
       const outcome = await db.execute(
         sql`INSERT INTO auth_factors (id, user_id, kind, secret, confirmed_at, created_at, updated_at)
             VALUES (${idBytes}, ${owner}, ${input.kind}, ${secret}, ${input.confirmedAt ?? null}, ${at}, ${at})`,
       );
-      if (!outcome.ok) return err(storeError("factors.enrol", outcome.error));
+      if (!outcome.ok) return err(storeError("factors.enroll", outcome.error));
       return ok({
         id: convertBytesToUuid(idBytes),
         userId: input.userId,
@@ -163,6 +172,8 @@ export function createFactorStore(db: D1Client): FactorStore {
         secret,
         lastCounter: null,
         failedAttempts: 0,
+        failedTotal: 0,
+        lockedAt: null,
         lastVerifiedAt: null,
         confirmedAt: input.confirmedAt ?? null,
         createdAt: at,
@@ -177,7 +188,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
       const kind = sql`(SELECT kind FROM auth_factors WHERE id = ${key} AND user_id = ${owner})`;
-      // A passkey's enrolment is the credential it registers, which records the event; confirming its row is bookkeeping.
+      // A passkey's enrollment is the credential it registers, which records the event; confirming its row is bookkeeping.
       const outcome = await db.batch([
         sql`UPDATE auth_factors SET confirmed_at = ${at}, updated_at = ${at} WHERE id = ${key} AND user_id = ${owner} AND confirmed_at IS NULL`,
         authSecurityEventStatement(
@@ -189,34 +200,67 @@ export function createFactorStore(db: D1Client): FactorStore {
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("factors.confirm", outcome.error));
     },
 
-    async countAttempt(userId, kind, maxAttempts, at, lockoutMs) {
+    async countAttempt(userId, kind, at, budget, origin) {
       const owner = uuidKey(userId);
-      if (!owner) return ok(null);
+      if (!owner) return ok({ factor: null, lockStarted: false });
       // The guess is spent by the same statement that locates the row, so no read sits between the
       // two and N parallel guesses spend N of the budget rather than one apiece.
-      const lockedUntil = at - lockoutMs;
-      const outcome = await db.queryOne<FactorRow>(
-        sql`UPDATE auth_factors
-            SET failed_attempts = CASE WHEN failed_attempts >= ${maxAttempts} AND updated_at <= ${lockedUntil} THEN 1 ELSE failed_attempts + 1 END,
-                updated_at = ${at}
-            WHERE user_id = ${owner} AND kind = ${kind} AND (failed_attempts < ${maxAttempts} OR updated_at <= ${lockedUntil})
-            RETURNING *`,
-      );
-      return outcome.ok ? readMaybe("factors.countAttempt", outcome.data, readFactor) : err(storeError("factors.countAttempt", outcome.error));
+      const lapsed = at - budget.lockoutMs;
+      const row = sql`user_id = ${owner} AND kind = ${kind}`;
+      const capped = budget.ceiling === null ? sql`` : sql` AND locked_at IS NULL AND failed_total < ${budget.ceiling}`;
+      const spend = sql`UPDATE auth_factors
+          SET failed_attempts = CASE WHEN failed_attempts >= ${budget.maxAttempts} AND updated_at <= ${lapsed} THEN 1 ELSE failed_attempts + 1 END,
+              failed_total = failed_total + 1,
+              updated_at = ${at}
+          WHERE ${row}${capped} AND (failed_attempts < ${budget.maxAttempts} OR updated_at <= ${lapsed})
+          RETURNING *`;
+      const lock =
+        budget.ceiling === null
+          ? []
+          : [
+              sql`UPDATE auth_factors SET locked_at = ${at}
+                  WHERE ${row} AND confirmed_at IS NOT NULL AND locked_at IS NULL AND failed_total >= ${budget.ceiling}`,
+              authSecurityEventStatement(
+                { userKey: owner, type: "factor-locked", factorKind: kind, keep: origin.keep, adminKey: null, at },
+                sql`changes() > 0`,
+              ),
+            ];
+      const outcome = await db.batch<FactorRow>([...lock, spend]);
+      if (!outcome.ok) return err(storeError("factors.countAttempt", outcome.error));
+      const lockStarted = lock.length > 0 && (outcome.data[0]?.rowsWritten ?? 0) > 0;
+      const factor = readMaybe("factors.countAttempt", outcome.data[lock.length]?.results[0], readFactor);
+      return factor.ok ? ok({ factor: factor.data, lockStarted }) : factor;
     },
 
     // The re-seal rides the replay guard, so a code presented twice re-seals nothing. The frame guard
     // makes a code checked against a since-replaced secret match no row, rather than write it back.
-    async recordVerification(id, userId, counter, at, frame, resealed) {
+    async recordVerification(id, userId, counter, at, frame, guesses, origin, resealed) {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
       const reseal = resealed === undefined ? sql`` : sql`, secret = ${resealed}`;
-      const outcome = await db.execute(
-        sql`UPDATE auth_factors SET last_counter = ${counter}, failed_attempts = 0, last_verified_at = ${at}, updated_at = ${at}${reseal}
-            WHERE id = ${key} AND user_id = ${owner} AND secret = ${frame} AND (last_counter IS NULL OR last_counter < ${counter})`,
-      );
-      return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("factors.recordVerification", outcome.error));
+      const advance = sql`UPDATE auth_factors SET last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}${reseal}
+            WHERE id = ${key} AND user_id = ${owner} AND secret = ${frame} AND (last_counter IS NULL OR last_counter < ${counter})`;
+      if (guesses === null) {
+        const outcome = await db.execute(advance);
+        return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("factors.recordVerification", outcome.error));
+      }
+      // The event rides the advance's `changes()`, so a replayed or raced code that advances nothing records nothing.
+      const outcome = await db.batch([
+        advance,
+        authSecurityEventStatement(
+          {
+            userKey: owner,
+            type: "factor-guesses",
+            factorKind: sql`(SELECT kind FROM auth_factors WHERE id = ${key} AND user_id = ${owner})`,
+            keep: origin.keep,
+            adminKey: null,
+            at,
+          },
+          sql`changes() > 0`,
+        ),
+      ]);
+      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("factors.recordVerification", outcome.error));
     },
 
     // Updated in place rather than deleted and re-enrolled, so no instant leaves the user without a
@@ -226,7 +270,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
       const outcome = await db.batch([
-        sql`UPDATE auth_factors SET secret = ${secret}, last_counter = ${counter}, failed_attempts = 0, last_verified_at = ${at}, updated_at = ${at}
+        sql`UPDATE auth_factors SET secret = ${secret}, last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}
             WHERE id = ${key} AND user_id = ${owner} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL`,
         authSecurityEventStatement(
           { userKey: owner, type: "factor-replaced", factorKind: "totp-app", keep: origin.keep, adminKey: null, at },
@@ -271,7 +315,7 @@ export function createFactorStore(db: D1Client): FactorStore {
         ...authRecoveryCascade(owner),
       ]);
       if (!outcome.ok) return err(storeError("factors.remove", outcome.error));
-      return authFactorRemovalOutcome("factors.remove", outcome.data[0]?.results[0], outcome.data[3]?.rowsWritten ?? 0);
+      return authGuardedDeleteOutcome("factors.remove", outcome.data[0]?.results[0], outcome.data[3]?.rowsWritten ?? 0, "second-factor-required");
     },
   };
 }

@@ -7,7 +7,6 @@ const PASS_THROUGH = new Set(["JSXExpressionContainer", "LogicalExpression", "Co
 
 type ElementNode = AstNode & { openingElement?: AstNode; children?: readonly AstNode[] };
 
-/** Whether a class list carries a `peer-*` variant — `peer-checked:bg-primary`, `peer-[:checked]/name:ring`. */
 const usesPeerVariant = (text: string): boolean =>
   text.split(/\s+/).some((token) =>
     token
@@ -16,10 +15,8 @@ const usesPeerVariant = (text: string): boolean =>
       .some((variant) => variant.startsWith("peer-")),
   );
 
-/** Whether a class list marks its element as a peer — `peer`, or a named `peer/name`. */
 const marksPeer = (text: string): boolean => text.split(/\s+/).some((token) => token === "peer" || token.startsWith("peer/"));
 
-/** The opening elements a sibling contributes at its own level: itself, or what an expression container renders directly. */
 function siblingOpenings(node: AstNode, out: AstNode[] = []): AstNode[] {
   if (node.type === "JSXElement") {
     const opening = (node as ElementNode).openingElement;
@@ -31,7 +28,6 @@ function siblingOpenings(node: AstNode, out: AstNode[] = []): AstNode[] {
   return out;
 }
 
-/** The node standing in its JSX parent's child list for `element`, and that parent, or `undefined` when it is a component's root. */
 function placeInParent(element: AstNode): { self: AstNode; parent: ElementNode } | undefined {
   let self = element;
   let parent = element.parent ?? undefined;

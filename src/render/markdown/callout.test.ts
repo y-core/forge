@@ -127,7 +127,7 @@ describe("callouts", () => {
     ]);
   });
 
-  it("recognises a callout when the page starts with a BOM", () => {
+  it("recognizes a callout when the page starts with a BOM", () => {
     expect(children("\uFEFF> [!note] T")).toEqual([{ type: "callout", kind: "note", title: [{ type: "text", value: "T" }], children: [] }]);
   });
 
@@ -141,7 +141,7 @@ describe("callouts", () => {
     ]);
   });
 
-  it("recognises an untitled callout written with CRLF line endings", () => {
+  it("recognizes an untitled callout written with CRLF line endings", () => {
     expect(children("> [!note]\r\n> body")).toEqual([{ type: "callout", kind: "note", title: [], children: BODY }]);
   });
 

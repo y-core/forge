@@ -12,7 +12,7 @@ describe("the default label tables", () => {
     }
   });
 
-  it("keys alphabetically, so a new site inserts without a judgement call", () => {
+  it("keys alphabetically, so a new site inserts without a judgment call", () => {
     expect(Object.keys(LABEL_DEFAULTS)).toEqual([...Object.keys(LABEL_DEFAULTS)].sort());
   });
 

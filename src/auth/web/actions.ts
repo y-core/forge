@@ -18,7 +18,7 @@ import { redactSigninReason } from "../flows/signin";
 import type { AuthSigninNotice, AuthSigninReason } from "../flows/types";
 import type { AdminUserOutcome, AuthFactorKind } from "../types";
 import { authDeviceLabel } from "./device";
-import { approvalCtx, signoutCsrfRecovery } from "./guards";
+import { AUTH_STEP_UP_STALE, approvalCtx, signoutCsrfRecovery } from "./guards";
 import {
   AUTH_SITE_DATA_OWED_SESSION_KEY,
   authFactorCaller,
@@ -37,15 +37,17 @@ import {
   loadAccountSessions,
   loadAdminElevate,
   loadAdminUserEdit,
+  loadAdminUserFactors,
   loadEmailChange,
-  loadEnrolTotp,
+  loadEnrollTotp,
   loadPasskeyEdit,
   loadPasskeyList,
   loadRecoveryCodes,
   loadSignin,
   loadSignup,
-  loadTotpEnrol,
+  loadTotpEnroll,
   loadTotpReplace,
+  loadUnlock,
   loadVerify,
 } from "./loaders";
 import {
@@ -60,12 +62,15 @@ import {
   authTurnstileCheck,
   requireAuthTurnstile,
 } from "./options";
-import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, authEnrolTarget, listAuthEnrolmentPaths, authWithQuery } from "./paths";
+import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, AUTH_UNLOCKED_PARAM, authEnrollTarget, listAuthEnrollmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import {
-  authAfterEnrolTarget,
+  AUTH_FACTOR_LOCKED_NOTICE,
   authAfterStepUpTarget,
+  authOnboardingDetour,
+  authOnboardingRefusal,
   authStaleStepUpDetour,
+  authStepUpStale,
   authVerifyDetour,
   forbidden,
   resolveAdmittedViewer,
@@ -81,7 +86,8 @@ import {
   createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
-  createAuthTotpEnrolSchema,
+  createAuthTotpEnrollSchema,
+  createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
 import { clearSiteDataOwedCookie, hasSiteDataOwedCookie, markSiteDataOwedCookie } from "./site-data";
@@ -89,10 +95,14 @@ import type { AuthEntryPaths, AuthIdentity } from "./types";
 import type { AuthTurnstileCheck } from "./types";
 import type { AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
 
-const SIGNIN_NOTICE: Readonly<Record<Exclude<AuthSigninNotice, "throttled" | "unrecognised">, string>> = {
+const SIGNIN_NOTICE: Readonly<Record<Exclude<AuthSigninNotice, "throttled" | "unrecognized">, string>> = {
+  locked: AUTH_FACTOR_LOCKED_NOTICE,
   unavailable: "We could not reach the sign-in service. Please try again in a moment.",
   unusable: "This sign-in method can't be checked right now. Choose another method below.",
 };
+
+const OTP_LOCKED_NOTICE =
+  "Too many wrong codes, so sign-in codes are locked. Open the unlock link we emailed you, or ask for a new code to have it sent again.";
 
 const THROTTLED_RESEND_NOTICE = "Too many attempts. Wait a while before asking for another code.";
 
@@ -114,16 +124,15 @@ const TOO_LARGE_REFUSAL = "That form was too large to read. Please try again.";
 
 const RECOVERY_CODE_REFUSAL = "That is not one of the new codes. Enter one exactly as it is shown.";
 
-const TOTP_ENROL_REFUSAL = "That code did not match. Enter the code your app shows now.";
+const TOTP_ENROLL_REFUSAL = "That code did not match. Enter the code your app shows now.";
 
-const UNRECOGNISED_NOTICE: Readonly<Record<AuthFactorKind, string>> = {
+const UNRECOGNIZED_NOTICE: Readonly<Record<AuthFactorKind, string>> = {
   "email-otp": "That did not match. Ask for a new code and try again.",
-  "totp-app": TOTP_ENROL_REFUSAL,
+  "totp-app": TOTP_ENROLL_REFUSAL,
   "recovery-code": "That recovery code did not match. Check it and try again.",
   passkey: "That did not match. Please try again.",
 };
 
-/** `page` with `Retry-After` set to `windowMs` in whole seconds, or unchanged where the window is unknown. */
 function withRetryAfter(page: Response, windowMs: number | null): Response {
   if (windowMs !== null) page.headers.set("Retry-After", String(Math.ceil(windowMs / 1000)));
   return page;
@@ -131,8 +140,9 @@ function withRetryAfter(page: Response, windowMs: number | null): Response {
 
 function verifyNoticeFor(factor: AuthFactorKind, reason: AuthSigninReason): string {
   const notice = redactSigninReason(reason);
-  if (notice === "unrecognised") return UNRECOGNISED_NOTICE[factor];
+  if (notice === "unrecognized") return UNRECOGNIZED_NOTICE[factor];
   if (notice === "throttled") return factor === "email-otp" ? THROTTLED_RESEND_NOTICE : THROTTLED_RETRY_NOTICE;
+  if (notice === "locked" && factor === "email-otp") return OTP_LOCKED_NOTICE;
   return SIGNIN_NOTICE[notice];
 }
 
@@ -219,7 +229,7 @@ function refusalFor(schema: v.GenericSchema, field: string): string {
   return declared && Object.hasOwn(FIELD_REFUSAL, field) ? (FIELD_REFUSAL[field] ?? FIELD_REFUSAL_DEFAULT) : FIELD_REFUSAL_DEFAULT;
 }
 
-function readEnrolmentNickname(presented: unknown): Result<string | null, undefined> {
+function readEnrollmentNickname(presented: unknown): Result<string | null, undefined> {
   if (presented === undefined || presented === null) return ok(null);
   if (typeof presented !== "string") return err(undefined);
   const parsed = v.safeParse(createAuthPasskeyLabelSchema(), { label: presented }, { abortEarly: true });
@@ -231,20 +241,18 @@ function readEnrolmentNickname(presented: unknown): Result<string | null, undefi
 /** The largest ceremony envelope a JSON endpoint reads before it answers 413. @internal */
 export const AUTH_CEREMONY_MAX_BYTES = 65_536;
 
-type CeremonyBody = { readonly ok: true; readonly body: unknown } | { readonly ok: false; readonly response: Response };
-
 // The stream is metered as well as the `Content-Length`, because a chunked body's header may be absent or lying.
-async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<CeremonyBody> {
+async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Result<unknown, Response>> {
   // `text/plain` is a form's `enctype` and needs no preflight, so a cross-site form can post a
   // JSON-shaped body. Parsing on shape alone would read it; only the declared type refuses it.
   const type = c.request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (type !== "application/json") return { ok: false, response: createJsonResponse({ error: CEREMONY_REFUSED }, 415) };
+  if (type !== "application/json") return err(createJsonResponse({ error: CEREMONY_REFUSED }, 415));
 
   const declared = c.request.headers.get("content-length");
   if (declared !== null && Number.isFinite(Number(declared)) && Number(declared) > AUTH_CEREMONY_MAX_BYTES) {
-    return { ok: false, response: createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
+    return err(createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413));
   }
-  if (!c.request.body) return { ok: true, body: null };
+  if (!c.request.body) return ok(null);
 
   let seen = 0;
   let overflowed = false;
@@ -263,15 +271,15 @@ async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Cere
   try {
     // A `Response`, not a `Request`, wraps the metered stream: no `duplex` option is needed.
     const body: unknown = await new Response(c.request.body.pipeThrough(counter), { headers: c.request.headers }).json();
-    return { ok: true, body };
+    return ok(body);
   } catch {
-    if (overflowed) return { ok: false, response: createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413) };
-    return { ok: false, response: createJsonResponse({ error: CEREMONY_REFUSED }, 400) };
+    if (overflowed) return err(createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413));
+    return err(createJsonResponse({ error: CEREMONY_REFUSED }, 400));
   }
 }
 
-function enrolTarget<Bindings>(options: AuthWebOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
-  return authEnrolTarget(listAuthEnrolmentPaths(options.paths.auth), kinds) ?? authSettledPath(options);
+function enrollTarget<Bindings>(options: AuthWebOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
+  return authEnrollTarget(listAuthEnrollmentPaths(options.paths.auth), kinds) ?? authSettledPath(options);
 }
 
 async function signedInTarget<Bindings>(
@@ -282,8 +290,9 @@ async function signedInTarget<Bindings>(
   const services = await authServices(c, options);
   const resolved = await services.factors.resolve(userId);
   if (!resolved.ok) return err(unavailable());
-  if (resolved.data.status === "enrolment-required" && resolved.data.stepUpKinds.length === 0) return ok(enrolTarget(options, resolved.data.kinds));
-  if (resolved.data.status !== "satisfied") return ok(options.paths.auth.verify.show());
+  if (resolved.data.status === "enrollment-required" && resolved.data.stepUpKinds.length === 0)
+    return ok(authReturnQuery(c, options, enrollTarget(options, resolved.data.kinds)));
+  if (resolved.data.status !== "satisfied") return ok(authReturnQuery(c, options, options.paths.auth.verify.show()));
   return ok(authReturnPath(c, options));
 }
 
@@ -378,6 +387,8 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
         const stepped = await services.signin.stepUp(demand.identity.userId, demand.factor, parsed.data.code, at, await authFactorCaller(session));
         if (!stepped.ok) {
           if (stepped.error === "unusable") requestLog.getOptional(c)?.warn("auth.factor.unusable", { kind: demand.factor });
+          if (stepped.error === "lock-started" && demand.factor !== "email-otp")
+            services.notices.send(demand.identity.email, { type: "factor-locked", factorKind: demand.factor, at });
           const error = verifyNoticeFor(demand.factor, stepped.error);
           if (redactSigninReason(stepped.error) !== "throttled") return loadVerify(c, options, { error, status: 422 });
           return withRetryAfter(
@@ -388,6 +399,8 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
         if (stepped.data.kind === "recovery-code") {
           services.notices.send(demand.identity.email, { type: "recovery-code-used", factorKind: "recovery-code", at });
         }
+        if (stepped.data.guessed !== undefined)
+          services.notices.send(demand.identity.email, { type: "factor-guesses", ...stepped.data.guessed, at });
         const marked = await markAuthStepUp(session, services.sessions, at, authNow(options), stepped.data.kind);
         if (!marked.ok) return unavailable();
         const target = await authAfterStepUpTarget(
@@ -408,6 +421,10 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       if (!completed.ok) {
         return loadVerify(c, options, { email: pending, error: verifyNoticeFor(demand.factor, completed.error), status: 422 });
       }
+      // Sent before the session is written: the event is already recorded, and a failed write must not swallow the notice.
+      if (completed.data.guessed !== undefined) {
+        services.notices.send(completed.data.user.email, { type: "factor-guesses", ...completed.data.guessed, at });
+      }
 
       const resolution = completed.data.resolution;
       // The code just accepted is the re-proof a user owing no second factor steps up with.
@@ -418,8 +435,8 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       });
       if (!established.ok) return unavailable();
       if (await hasSiteDataOwedCookie(c)) await clearSiteDataOwedCookie(c);
-      if (resolution.status === "enrolment-required" && resolution.stepUpKinds.length === 0) {
-        return createAuthRedirect(c, authReturnQuery(c, options, enrolTarget(options, resolution.kinds)));
+      if (resolution.status === "enrollment-required" && resolution.stepUpKinds.length === 0) {
+        return createAuthRedirect(c, authReturnQuery(c, options, enrollTarget(options, resolution.kinds)));
       }
       if (resolution.status !== "satisfied") {
         return createAuthRedirect(c, authReturnQuery(c, options, options.paths.auth.verify.show()));
@@ -454,6 +471,25 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       // registered one and an unknown one differ in neither shape nor time. There is nothing to await.
       services.signin.request(pending, at, await authFactorCaller(session));
       return createAuthRedirect(c, resent);
+    },
+  };
+}
+
+/** The POST that spends an emailed-code unlock link and sends the visitor to sign in. @public */
+export function createUnlockActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly unlockSubmit: RequestHandler } {
+  return {
+    unlockSubmit: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const services = await authServices(c, options);
+      const parsed = await readAuthSubmission(c, createAuthUnlockSchema());
+      if (!parsed.ok) return loadUnlock(c, options, { status: parsed.error.status });
+      const at = authNow(options);
+      const unlocked = await services.otpUnlock.confirm(parsed.data.token, at);
+      if (!unlocked.ok) return unlocked.error === "unavailable" ? unavailable() : loadUnlock(c, options, { status: 422 });
+      // The lock is already cleared, so an owner the lookup cannot reach costs the notice and never the unlock.
+      const owner = await services.users.findById(unlocked.data.userId);
+      if (owner.ok && owner.data !== null) services.notices.send(owner.data.email, { type: "locks-cleared", factorKind: "email-otp", at });
+      return createAuthRedirect(c, authWithQuery(options.paths.auth.signin(), AUTH_UNLOCKED_PARAM, "1"));
     },
   };
 }
@@ -533,27 +569,28 @@ export function createPasskeyStepUpActions<Bindings>(options: AuthWebOptions<Bin
       if (identity === null || service === undefined) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const read = await readCeremonyBody(c);
-      if (!read.ok) return read.response;
-      const body = read.body as { credential?: unknown } | null;
+      if (!read.ok) return read.error;
+      const body = read.data as { credential?: unknown } | null;
       if (body?.credential === undefined || body.credential === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const verified = await service.verifyChallenge(identity.userId, JSON.stringify(body.credential), at, await authFactorCaller(session));
       if (!verified.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (verified.data.guessed !== undefined) services.notices.send(identity.email, { type: "factor-guesses", ...verified.data.guessed, at });
 
       const marked = await markAuthStepUp(session, services.sessions, at, authNow(options), verified.data.kind);
       if (!marked.ok) return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
-      const target = await authAfterStepUpTarget(c, options, identity, kind, authReturnPath(c, options));
-      return target.ok ? createJsonResponse({ redirect: target.data }) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return createJsonResponse({});
     },
   };
 }
 
-/** The begin and finish endpoints of a passkey enrolment, whose finish lands on `otherwise` once nothing else is owed. */
-function passkeyEnrolCeremony<Bindings>(
+type CeremonyAdmission<Bindings> = (c: AppContext<Bindings>, services: AuthRequestSurface, identity: AuthIdentity) => Promise<Response | null>;
+
+function passkeyEnrollCeremony<Bindings>(
   options: AuthWebOptions<Bindings>,
-  otherwise: string,
+  admit: CeremonyAdmission<Bindings>,
 ): { readonly begin: RequestHandler; readonly finish: RequestHandler } {
-  async function enrolmentService(c: AppContext<Bindings>, services: AuthRequestSurface) {
+  async function enrollmentService(c: AppContext<Bindings>, services: AuthRequestSurface) {
     const identity = resolveAdmittedViewer(c);
     const offered = authEnrollable(services, "passkey");
     if (identity === null || !offered.ok) return null;
@@ -564,10 +601,16 @@ function passkeyEnrolCeremony<Bindings>(
     begin: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
-      const held = await enrolmentService(c, services);
+      const held = await enrollmentService(c, services);
       if (held === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
+      const refused = await admit(c, services, held.identity);
+      if (refused !== null) return refused;
 
-      const begun = await held.service.beginEnrolment(held.identity.userId, authNow(options));
+      const begun = await held.service.beginEnrollment(
+        held.identity.userId,
+        authNow(options),
+        await authFactorCaller(sessionCtx.get(c, NO_SESSION)),
+      );
       return begun.ok ? createJsonResponse(begun.data.options ?? {}) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     },
 
@@ -575,43 +618,51 @@ function passkeyEnrolCeremony<Bindings>(
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
       const session = sessionCtx.get(c, NO_SESSION);
-      const held = await enrolmentService(c, services);
+      const held = await enrollmentService(c, services);
       if (held === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
+      const refused = await admit(c, services, held.identity);
+      if (refused !== null) return refused;
 
       const read = await readCeremonyBody(c);
-      if (!read.ok) return read.response;
-      const body = read.body as { credential?: unknown; nickname?: unknown } | null;
+      if (!read.ok) return read.error;
+      const body = read.data as { credential?: unknown; nickname?: unknown } | null;
       const credential = body?.credential;
       if (credential === undefined || credential === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
-      const nickname = readEnrolmentNickname(body?.nickname);
+      const nickname = readEnrollmentNickname(body?.nickname);
       if (!nickname.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const envelope = JSON.stringify({ credential, nickname: nickname.data });
       const at = authNow(options);
-      const completed = await held.service.completeEnrolment(held.identity.userId, envelope, at, await authFactorCaller(session));
+      const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, await authFactorCaller(session));
       if (!completed.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
-      const target = await authAfterEnrolTarget(c, options, held.identity, "passkey", otherwise);
-      return target.ok ? createJsonResponse({ redirect: target.data }) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return createJsonResponse({});
     },
   };
 }
 
-/** The JSON endpoints of the passkey enrolment a sign-in still owes. @public */
-export function createPasskeyEnrolActions<Bindings>(options: AuthWebOptions<Bindings>): {
+/** The JSON endpoints of the passkey enrollment a sign-in still owes. @public */
+export function createPasskeyEnrollActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly begin: RequestHandler;
   readonly finish: RequestHandler;
 } {
-  return passkeyEnrolCeremony(options, authSettledPath(options));
+  return passkeyEnrollCeremony(options, async (c, services, identity) => {
+    const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
+    if (refusal === null) return null;
+    if (refusal === "unavailable") return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+    return createJsonResponse({ error: refusal === "not-owed" ? CEREMONY_REFUSED : AUTH_STEP_UP_STALE }, 403);
+  });
 }
 
-/** The JSON endpoints of a passkey enrolment made from the account pages, landing back on the passkey list. @public */
-export function createPasskeyAccountEnrolActions<Bindings>(options: AuthWebOptions<Bindings>): {
+/** The JSON endpoints of a passkey enrollment made from the account pages, each refused without a step-up inside the fresh window. @public */
+export function createPasskeyAccountEnrollActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly begin: RequestHandler;
   readonly finish: RequestHandler;
 } {
-  return passkeyEnrolCeremony(options, options.paths.account.passkeys());
+  return passkeyEnrollCeremony(options, (c, _services, identity) =>
+    Promise.resolve(authStepUpStale(c, identity) ? createJsonResponse({ error: AUTH_STEP_UP_STALE }, 403) : null),
+  );
 }
 
 /** The rename and remove writes of one registered passkey. @public */
@@ -678,20 +729,20 @@ async function confirmTotp<Bindings>(
   const identity = resolveAdmittedViewer(c);
   if (identity === null) return err(createAuthRedirect(c, options.paths.auth.signin()));
   const service = services.factors.find(TOTP_KIND);
-  if (service === undefined || service.enrolment !== "explicit") return err(notFound());
+  if (service === undefined || service.enrollment !== "explicit") return err(notFound());
 
-  const parsed = await readAuthSubmission(c, createAuthTotpEnrolSchema());
+  const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema());
   if (!parsed.ok) return err(await reload(c, options, { fieldError: parsed.error.message, status: parsed.error.status }));
 
   const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
   const at = authNow(options);
-  const confirmed = await service.completeEnrolment(identity.userId, parsed.data.code, at, caller);
-  if (!confirmed.ok) return err(await reload(c, options, { fieldError: TOTP_ENROL_REFUSAL, status: 422 }));
+  const confirmed = await service.completeEnrollment(identity.userId, parsed.data.code, at, caller);
+  if (!confirmed.ok) return err(await reload(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 }));
   services.notices.send(identity.email, { type: "factor-added", factorKind: TOTP_KIND, at });
   return ok(identity);
 }
 
-async function beginTotpEnrolment<Bindings>(
+async function beginTotpEnrollment<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   identity: AuthIdentity,
@@ -699,27 +750,34 @@ async function beginTotpEnrolment<Bindings>(
 ): Promise<Response> {
   const offered = authTotpApp(await authServices(c, options));
   if (!offered.ok) return offered.error;
-  const begun = await offered.data.beginEnrolment(identity.userId, authNow(options));
+  const begun = await offered.data.beginEnrollment(identity.userId, authNow(options), await authFactorCaller(sessionCtx.get(c, NO_SESSION)));
   if (!begun.ok && begun.error !== "already-enrolled") return unavailable();
   return createAuthRedirect(c, page);
 }
 
-/** The POSTs that begin and confirm the authenticator-app enrolment a sign-in still owes. @public */
-export function createTotpEnrolActions<Bindings>(options: AuthWebOptions<Bindings>): {
+/** The POSTs that begin and confirm the authenticator-app enrollment a sign-in still owes. @public */
+export function createTotpEnrollActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly totpBegin: RequestHandler;
-  readonly totpEnrol: RequestHandler;
+  readonly totpEnroll: RequestHandler;
 } {
   return {
     totpBegin: async (context) => {
       const c = getAppContext<Bindings>(context);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
-      return beginTotpEnrolment(c, options, identity, options.paths.auth.enrol.totp());
+      const page = options.paths.auth.enroll.totp();
+      const refusal = await authOnboardingRefusal(c, options, await authServices(c, options), identity, TOTP_KIND);
+      if (refusal !== null) return authOnboardingDetour(c, options, refusal, page);
+      return beginTotpEnrollment(c, options, identity, authReturnQuery(c, options, page));
     },
 
-    totpEnrol: async (context) => {
+    totpEnroll: async (context) => {
       const c = getAppContext<Bindings>(context);
-      const confirmed = await confirmTotp(c, options, loadEnrolTotp);
+      const identity = resolveAdmittedViewer(c);
+      if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const refusal = await authOnboardingRefusal(c, options, await authServices(c, options), identity, TOTP_KIND);
+      if (refusal !== null) return authOnboardingDetour(c, options, refusal, options.paths.auth.enroll.totp());
+      const confirmed = await confirmTotp(c, options, loadEnrollTotp);
       if (!confirmed.ok) return confirmed.error;
 
       const target = await signedInTarget(c, options, confirmed.data.userId);
@@ -728,10 +786,10 @@ export function createTotpEnrolActions<Bindings>(options: AuthWebOptions<Binding
   };
 }
 
-/** The begin, confirmation, removal and in-place replacement of an authenticator-app enrolment from the account pages. @public */
+/** The begin, confirmation, removal and in-place replacement of an authenticator-app enrollment from the account pages. @public */
 export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly totpBegin: RequestHandler;
-  readonly totpEnrol: RequestHandler;
+  readonly totpEnroll: RequestHandler;
   readonly totpRemove: RequestHandler;
   readonly totpReplaceBegin: RequestHandler;
   readonly totpReplaceConfirm: RequestHandler;
@@ -744,12 +802,12 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const page = options.paths.account.totp();
-      return authStaleStepUpDetour(c, options, identity, page) ?? beginTotpEnrolment(c, options, identity, page);
+      return authStaleStepUpDetour(c, options, identity, page) ?? beginTotpEnrollment(c, options, identity, page);
     },
 
-    totpEnrol: async (context) => {
+    totpEnroll: async (context) => {
       const c = getAppContext<Bindings>(context);
-      const confirmed = await confirmTotp(c, options, loadTotpEnrol);
+      const confirmed = await confirmTotp(c, options, loadTotpEnroll);
       if (!confirmed.ok) return confirmed.error;
       const target = await authAfterStepUpTarget(c, options, confirmed.data, kind, options.paths.account.totp());
       return target.ok ? createAuthRedirect(c, target.data) : target.error;
@@ -763,15 +821,15 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const service = services.factors.find(kind);
       if (service === undefined) return notFound();
 
-      const held = await service.listEnrolments(identity.userId);
+      const held = await service.listEnrollments(identity.userId);
       if (!held.ok) return unavailable();
       const origin = await authWriteOrigin(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
       let removed = false;
       for (const factor of held.data) {
-        const dropped = await services.enrolments.remove(factor.id, identity.userId, at, origin, services.factors.mandatory);
+        const dropped = await services.enrollments.remove(factor.id, identity.userId, at, origin, services.factors.mandatory);
         if (!dropped.ok) return unavailable();
-        if (dropped.data === "second-factor-required") return loadTotpEnrol(c, options, { error: TOTP_MANDATORY, status: 409 });
+        if (dropped.data === "second-factor-required") return loadTotpEnroll(c, options, { error: TOTP_MANDATORY, status: 409 });
         removed ||= dropped.data === "changed" && factor.confirmedAt !== null;
       }
       if (removed) services.notices.send(identity.email, { type: "factor-removed", factorKind: kind, at });
@@ -805,7 +863,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const replaceable = authReplaceableTotp(services);
       if (!replaceable.ok) return replaceable.error;
 
-      const parsed = await readAuthSubmission(c, createAuthTotpEnrolSchema());
+      const parsed = await readAuthSubmission(c, createAuthTotpEnrollSchema());
       if (!parsed.ok) return loadTotpReplace(c, options, { fieldError: parsed.error.message, status: parsed.error.status });
       const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
@@ -813,7 +871,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       if (!replaced.ok) {
         if (replaced.error === "unavailable") return unavailable();
         if (replaced.error === "not-enrolled") return createAuthRedirect(c, account.totp({}, { searchParams: { [AUTH_TOTP_REMOVED_PARAM]: "1" } }));
-        return loadTotpReplace(c, options, { fieldError: TOTP_ENROL_REFUSAL, status: 422 });
+        return loadTotpReplace(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 });
       }
       services.notices.send(identity.email, { type: "factor-replaced", factorKind: kind, at });
       return createAuthRedirect(c, account.totp());
@@ -836,7 +894,7 @@ async function recoveryCodeHolder<Bindings>(
   if (standing === null) return err(unavailable());
   if (!standing.recoverable) return err(new Response(RECOVERY_CODES_UNOWED, { status: 409 }));
 
-  const detour = authStaleStepUpDetour(c, options, identity, account.recoveryCodes());
+  const detour = authStaleStepUpDetour(c, options, identity, authReturnQuery(c, options, account.recoveryCodes()));
   return detour === null ? ok({ identity, service: offered.data }) : err(detour);
 }
 
@@ -851,7 +909,11 @@ export function createRecoveryCodeActions<Bindings>(options: AuthWebOptions<Bind
       const holder = await recoveryCodeHolder(c, options);
       if (!holder.ok) return holder.error;
 
-      const begun = await holder.data.service.beginEnrolment(holder.data.identity.userId, authNow(options));
+      const begun = await holder.data.service.beginEnrollment(
+        holder.data.identity.userId,
+        authNow(options),
+        await authFactorCaller(sessionCtx.get(c, NO_SESSION)),
+      );
       if (!begun.ok) return unavailable();
       const issued = begun.data.options?.codes;
       if (!Array.isArray(issued)) return unavailable();
@@ -870,7 +932,7 @@ export function createRecoveryCodeActions<Bindings>(options: AuthWebOptions<Bind
       }
       const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
-      const confirmed = await holder.data.service.completeEnrolment(holder.data.identity.userId, parsed.data.code, at, caller);
+      const confirmed = await holder.data.service.completeEnrollment(holder.data.identity.userId, parsed.data.code, at, caller);
       if (!confirmed.ok) return loadRecoveryCodes(c, options, { fieldError: RECOVERY_CODE_REFUSAL, status: 422 });
       const services = await authServices(c, options);
       services.notices.send(holder.data.identity.email, { type: "recovery-codes-issued", factorKind: "recovery-code", at });
@@ -905,9 +967,10 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
       const identity = resolveAdmittedViewer(c);
-      if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const session = sessionCtx.get(c, NO_SESSION);
+      if (identity === null || (await authSessionTokenHash(session)) === null) return createAuthRedirect(c, options.paths.auth.signin());
 
-      const revoked = await revokeOtherAuthSessions(sessionCtx.get(c, NO_SESSION), services.sessions, identity.userId, authNow(options));
+      const revoked = await revokeOtherAuthSessions(session, services.sessions, identity.userId, authNow(options));
       if (!revoked.ok) return unavailable();
       return createAuthRedirect(c, options.paths.account.sessions());
     },
@@ -946,11 +1009,12 @@ function adminRefusalStatus(outcome: AdminUserOutcome): number | undefined {
   return 409;
 }
 
-/** The role, status, deletion and factor-reset writes of one administered account. @public */
+/** The role, status, deletion, factor-reset and lock-clearing writes of one administered account. @public */
 export function createAdminUserActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly update: RequestHandler;
   readonly remove: RequestHandler;
   readonly resetFactors: RequestHandler;
+  readonly clearLocks: RequestHandler;
 } {
   return {
     update: async (context) => {
@@ -961,8 +1025,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
 
       const viewer = resolveAdmittedViewer(c);
       if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
-      // The role is judged here and not left to the group's `require-admin`: that guard runs on the
-      // loader this handler redirects to, which is after the write it was meant to refuse has landed.
+      // A second layer behind the group's `require-admin`, for each of these writes mounted without `createAuthGuards`.
       if (!viewer.isAdmin) return forbidden(c);
 
       const parsed = await readAuthSubmission(c, createAuthAdminUserSchema());
@@ -1044,8 +1107,8 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
 
       const found = await services.admin.view(id);
       if (!found.ok) return unavailable();
-      if (found.data === null) return loadAdminUserEdit(c, options, { outcome: "not-found", status: 404 });
-      if (viewer.userId === found.data.id) return loadAdminUserEdit(c, options, { outcome: "self", status: adminRefusalStatus("self") });
+      if (found.data === null) return loadAdminUserFactors(c, options, { outcome: "not-found", status: 404 });
+      if (viewer.userId === found.data.id) return loadAdminUserFactors(c, options, { outcome: "self", status: adminRefusalStatus("self") });
 
       const at = authNow(options);
       const reset = await services.admin.resetFactors(found.data.id, at, viewer.userId);
@@ -1054,7 +1117,32 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
         services.notices.send(found.data.email, { type: "factors-reset", factorKind: null, at });
         return createAuthRedirect(c, options.paths.admin.users.factors({ id: found.data.id }));
       }
-      return loadAdminUserEdit(c, options, { outcome: reset.data, status: adminRefusalStatus(reset.data) });
+      return loadAdminUserFactors(c, options, { outcome: reset.data, status: adminRefusalStatus(reset.data) });
+    },
+
+    clearLocks: async (context) => {
+      const c = getAppContext<Bindings>(context);
+      const services = await authServices(c, options);
+      const id = c.params.id;
+      if (id === undefined) return notFound();
+
+      const viewer = resolveAdmittedViewer(c);
+      if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
+      if (!viewer.isAdmin) return forbidden(c);
+
+      const found = await services.admin.view(id);
+      if (!found.ok) return unavailable();
+      if (found.data === null) return loadAdminUserFactors(c, options, { outcome: "not-found", status: 404 });
+      if (viewer.userId === found.data.id) return loadAdminUserFactors(c, options, { outcome: "self", status: adminRefusalStatus("self") });
+
+      const at = authNow(options);
+      const cleared = await services.admin.clearLocks(found.data.id, at, viewer.userId);
+      if (!cleared.ok) return unavailable();
+      if (cleared.data === "changed") services.notices.send(found.data.email, { type: "locks-cleared", factorKind: null, at });
+      if (cleared.data === "changed" || cleared.data === "unchanged") {
+        return createAuthRedirect(c, options.paths.admin.users.factors({ id: found.data.id }));
+      }
+      return loadAdminUserFactors(c, options, { outcome: cleared.data, status: adminRefusalStatus(cleared.data) });
     },
   };
 }

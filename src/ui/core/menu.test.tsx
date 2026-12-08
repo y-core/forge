@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findElement, readInnerMarkup } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createMenuItemAttrs } from "../contracts/menu-contract";
 import { POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
@@ -109,6 +109,12 @@ describe("Menu.Popup — the name it takes from its trigger", () => {
   it("lists a caller's aria-labelledby ahead of the trigger reference rather than replacing it", async () => {
     expect(readAttribute(await render(<Menu.Popup triggered id='m' aria-labelledby='extra' />), "aria-labelledby", 'role="menu"')).toBe(
       "extra m-trigger",
+    );
+  });
+
+  it("lists a caller's aria-labelledby ahead of its labelledby rather than replacing it, as Dialog does", async () => {
+    expect(readAttribute(await render(<Menu.Popup id='m' labelledby='own' aria-labelledby='extra' />), "aria-labelledby", 'role="menu"')).toBe(
+      "extra own",
     );
   });
 
@@ -229,15 +235,15 @@ describe("a trigger's aria-haspopup names the role its target actually carries",
 
 describe("Menu — content model", () => {
   it("renders its root and its popup as divs, and a group label, which holds only text, as a span", async () => {
-    expect(await render(<Menu />)).toStartWith("<div");
-    expect(
-      await render(
-        <Menu.Popup id='m' label='File'>
-          Open
-        </Menu.Popup>,
-      ),
-    ).toStartWith("<div");
-    expect(await render(<Menu.GroupLabel>Recent</Menu.GroupLabel>)).toStartWith("<span");
+    const root = await render(<Menu />);
+    const popup = await render(
+      <Menu.Popup id='m' label='File'>
+        Open
+      </Menu.Popup>,
+    );
+    const label = await render(<Menu.GroupLabel>Recent</Menu.GroupLabel>);
+
+    expect([findElement(root, "div"), findElement(popup, "div"), findElement(label, "span")]).toEqual([root, popup, label]);
   });
 
   it("renders a trigger as a button, which a paragraph holds without the root around it", async () => {
@@ -247,8 +253,8 @@ describe("Menu — content model", () => {
       </p>,
     );
 
-    expect(html).toStartWith("<p>Open the <button");
-    expect(html).not.toContain("<div");
+    expect(findElement(html, "p")).toBe(html);
+    expect(readInnerMarkup(html)).toBe(`Open the ${findElement(html, "button")}.`);
   });
 
   it("lays a group label out as a block, so its padding holds directly inside the popup", async () => {
@@ -259,9 +265,9 @@ describe("Menu — content model", () => {
     const group = await render(<Menu.Group aria-labelledby='g' />);
     const separator = await render(<Menu.Separator />);
 
-    expect(group).toStartWith("<div");
+    expect(findElement(group, "div")).toBe(group);
     expect(readAttribute(group, "role", 'data-slot="menu-group"')).toBe("group");
-    expect(separator).toStartWith("<hr");
+    expect(findElement(separator, "hr")).toBe(separator);
     expect(separator).not.toContain("role=");
   });
 
@@ -278,8 +284,25 @@ describe("Menu — content model", () => {
       </Menu.Group>,
     );
 
-    expect(readAttribute(html, "aria-disabled", 'data-slot="menu-group"')).toBe("true");
     const disabled = (id: string) => "disabled" in readAttributes(html, `id="${id}"`);
     expect(["plain", "check", "radio", "sub-trigger", "kept"].map(disabled)).toEqual([true, true, true, true, false]);
+  });
+
+  // The client's inert guard walks ancestors: `aria-disabled` on the group would swallow the row that opted out.
+  it("leaves aria-disabled off a disabled group, and marks its link rows inert unless a row sets its own", async () => {
+    const html = await render(
+      <Menu.Group disabled>
+        <Menu.LinkItem id='link' href='/x'>
+          Go
+        </Menu.LinkItem>
+        <Menu.LinkItem id='live-link' href='/y' aria-disabled='false'>
+          Stay
+        </Menu.LinkItem>
+      </Menu.Group>,
+    );
+
+    expect(readAttributes(html, 'data-slot="menu-group"')).not.toHaveProperty("aria-disabled");
+    expect(readAttribute(html, "aria-disabled", 'id="link"')).toBe("true");
+    expect(readAttribute(html, "aria-disabled", 'id="live-link"')).toBe("false");
   });
 });

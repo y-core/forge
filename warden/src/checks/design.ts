@@ -10,7 +10,7 @@ import {
   parseDeclaredCustomProperties,
 } from "../../../src/tooling/gate/checks/design-parse";
 import { parseMarkdown } from "../../../src/tooling/gate/checks/markdown-parse";
-import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
+import { collectFiles, isTestSource } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
 import { checkResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
@@ -49,11 +49,9 @@ export interface DesignCheckConfig {
   floor?: { file: string; statements: ReadonlyMap<string, string> };
 }
 
-/** What a fence check needs to know about the project. */
 type FenceCheckConfig = Pick<DesignCheckConfig, "root" | "packageName" | "exports" | "fencedDocs" | "tsconfig"> &
   Pick<DocFencesCheckConfig, "runtimeGlobals">;
 
-/** Which fences a fence check compiles. */
 interface FenceSelection {
   langs: readonly FenceLang[];
   /** Whether a fence flagged `nocheck` is skipped, and a module outside the package or a runtime global passes as app context. */
@@ -62,7 +60,6 @@ interface FenceSelection {
   untypedSubpaths?: readonly string[];
 }
 
-/** Every fence in `langs` compiled against the exports, as findings, and how many compiled clean or were skipped. */
 function checkFences(
   config: FenceCheckConfig,
   sources: ReadonlyMap<string, string>,
@@ -187,7 +184,6 @@ export function checkDocFences(config: DocFencesCheckConfig): CheckResult {
   );
 }
 
-/** The first block after the H1 when it is not a paragraph; a line opened by a rule marker opens a paragraph. */
 function openingFinding(file: string, source: string): Finding | undefined {
   const { lines, kinds, headings } = parseMarkdown(source);
   const title = headings.find(({ level, setext }) => level === 1 && !setext);
@@ -204,7 +200,6 @@ function openingFinding(file: string, source: string): Finding | undefined {
   return undefined;
 }
 
-/** Every marker outside the Floor document whose register statement does not open `Default:`. */
 function misfiledFloorFindings(sources: ReadonlyMap<string, string>, floorPath: string, statements: ReadonlyMap<string, string>): Finding[] {
   const findings: Finding[] = [];
   for (const [file, source] of sources) {
@@ -260,13 +255,7 @@ export function checkDesign(config: DesignCheckConfig): CheckResult {
   const corpusFiles = collectFiles(root, designDir, (name) => name.endsWith(".md"));
   if (corpusFiles.length === 0) return createEmptyScanResult(`\`${designDir}\` matched no markdown`, "design");
 
-  // `*.test.tsx` files assert on rendered HTML, so a class-literal check on them would flag every
-  // deliberate arbitrary value the assertion itself requires — hence the exclusion below.
-  const srcSources = collectFiles(
-    root,
-    sourceDir,
-    (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx") && !/\.browser\.tsx?$/.test(name),
-  );
+  const srcSources = collectFiles(root, sourceDir, (name) => name.endsWith(".tsx") && !isTestSource(name));
   if (srcSources.length === 0) return createEmptyScanResult(`\`${sourceDir}\` matched no \`.tsx\` source`, "design");
 
   const sources = new Map<string, string>();

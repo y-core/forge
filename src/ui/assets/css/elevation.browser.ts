@@ -13,7 +13,6 @@ async function mountShadows(page: Page, shape: string): Promise<void> {
   await mount(page, `<style>${await compiledCss([...SIZES, "focus-ring"])}</style>${shape}${markup}${ring}`);
 }
 
-/** Each layer of an element's computed `box-shadow`, as its lengths in px and whether it is inset. */
 function layersOf(page: Page, selector: string): Promise<{ inset: boolean; lengths: number[] }[]> {
   return page.evaluate((target) => {
     const shadow = getComputedStyle(document.querySelector(target) as HTMLElement).boxShadow;

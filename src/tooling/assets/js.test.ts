@@ -322,6 +322,25 @@ describe("buildJS() never cleans the asset root", () => {
     }
   });
 
+  it("keeps a sibling bundle whose name extends this one's (app-admin.js beside app.js), hashed and unhashed", async () => {
+    for (const hash of [false, true]) {
+      const root = mkdtempSync(join(tmpdir(), "forge-js-overlap-"));
+      const publicDir = join(root, "public");
+      mkdirSync(join(root, "src"), { recursive: true });
+      writeFileSync(join(root, "src", "app.ts"), 'export const app = "APP";');
+      writeFileSync(join(root, "src", "app-admin.ts"), 'export const admin = "ADMIN";');
+      try {
+        const admin = await buildJS([{ entry: join(root, "src", "app-admin.ts"), outdir: "js" }], { outDir: publicDir, hash });
+        const app = await buildJS([{ entry: join(root, "src", "app.ts"), outdir: "js" }], { outDir: publicDir, hash });
+
+        const outputs = [admin.mapping["js/app-admin.js"], app.mapping["js/app.js"]];
+        expect(outputs.map((path) => path !== undefined && existsSync(join(publicDir, path)))).toEqual([true, true]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
   it("leaves a file it did not write in the outdir alone", async () => {
     const tmpDir = join(tmpdir(), "forge-js-scoped-clean");
     const srcDir = join(tmpDir, "src");
@@ -331,13 +350,13 @@ describe("buildJS() never cleans the asset root", () => {
     mkdirSync(outdir, { recursive: true });
     writeFileSync(join(srcDir, "main.ts"), "export const x = 1;");
     writeFileSync(join(outdir, "vendor.js"), "// written by something else");
-    writeFileSync(join(outdir, "main-STALE1.js"), "// a previous hashed build of this very entry");
+    writeFileSync(join(outdir, "main-STALE123.js"), "// a previous hashed build of this very entry");
 
     try {
       await buildJS([{ entry: join(srcDir, "main.ts"), outdir: "js" }], { outDir: publicDir, hash: true });
 
       expect(existsSync(join(outdir, "vendor.js"))).toBe(true);
-      expect(existsSync(join(outdir, "main-STALE1.js"))).toBe(false);
+      expect(existsSync(join(outdir, "main-STALE123.js"))).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

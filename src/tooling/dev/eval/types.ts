@@ -180,7 +180,7 @@ export interface TurnState {
   pendingTools: number;
 }
 
-/** One author run of a task, then its review and the mechanical judgement of what it produced. */
+/** One author run of a task, then its review and the mechanical judgment of what it produced. */
 export interface RunRecord {
   rep: number;
   /** True when the author or the reviewer hit the task's wall-clock timeout. */

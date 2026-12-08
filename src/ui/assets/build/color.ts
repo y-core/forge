@@ -24,8 +24,24 @@ export function convertRgbToHex(rgb: [number, number, number] | [number, number,
   return `#${byte(r)}${byte(g)}${byte(b)}${a < 1 ? byte(a) : ""}`;
 }
 
+// CSS Color 4: `100%` is 255 for an rgb channel and 0.4 for OKLCh chroma.
+const RGB_PERCENT_SCALE = 255;
+const OKLCH_CHROMA_PERCENT_SCALE = 0.4;
+
+const HUE_UNIT_DEGREES: Readonly<Record<string, number>> = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
+
 function parseNumber(token: string): number {
   return token.endsWith("%") ? Number.parseFloat(token.slice(0, -1)) / 100 : Number.parseFloat(token);
+}
+
+function parseScaled(token: string, percentScale: number): number {
+  return token.endsWith("%") ? parseNumber(token) * percentScale : Number.parseFloat(token);
+}
+
+function parseHue(token: string): number {
+  const match = token.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|grad|rad|turn)?$/i);
+  if (!match?.[1]) return Number.NaN;
+  return Number.parseFloat(match[1]) * (HUE_UNIT_DEGREES[match[2]?.toLowerCase() ?? "deg"] ?? Number.NaN);
 }
 
 function parseHex(value: string): [number, number, number, number] | null {
@@ -44,7 +60,7 @@ function parseRgb(value: string): [number, number, number, number] | null {
   if (!match?.[1]) return null;
   const parts = match[1].split(/[\s,/]+/).filter((p) => p.length > 0);
   if (parts.length < 3) return null;
-  const channels = parts.slice(0, 3).map((p) => Number.parseFloat(p) / 255);
+  const channels = parts.slice(0, 3).map((p) => parseScaled(p, RGB_PERCENT_SCALE) / RGB_PERCENT_SCALE);
   const [c0 = Number.NaN, c1 = Number.NaN, c2 = Number.NaN] = channels;
   const alpha = parts[3] !== undefined ? parseNumber(parts[3]) : 1;
   if (Number.isNaN(c0) || Number.isNaN(c1) || Number.isNaN(c2) || Number.isNaN(alpha)) return null;
@@ -59,8 +75,8 @@ function parseOklchArgs(value: string): { l: number; c: number; h: number; alpha
   if (parts.length < 3) return null;
   const [p0 = "", p1 = "", p2 = ""] = parts;
   const l = parseNumber(p0);
-  const c = Number.parseFloat(p1);
-  const h = Number.parseFloat(p2);
+  const c = parseScaled(p1, OKLCH_CHROMA_PERCENT_SCALE);
+  const h = parseHue(p2);
   const alpha = alphaToken !== undefined && alphaToken.length > 0 ? parseNumber(alphaToken) : 1;
   if (Number.isNaN(l) || Number.isNaN(c) || Number.isNaN(h) || Number.isNaN(alpha)) return null;
   return { l, c, h, alpha };
@@ -110,7 +126,8 @@ function parseColorMix(value: string): [number, number, number, number] | null {
     if (!o1 || !o2) return null;
     const l = o1.l + (o2.l - o1.l) * t;
     const c = o1.c + (o2.c - o1.c) * t;
-    const h = interpolateHue(o1.h, o2.h, t);
+    // An achromatic operand's hue is powerless (CSS Color 4 §4.4), so the mix takes the other one's.
+    const h = interpolateHue(o1.c === 0 ? o2.h : o1.h, o2.c === 0 ? o1.h : o2.h, t);
     const [r, g, b] = oklchToSrgb(l, c, h);
     return [r, g, b, o1.alpha + (o2.alpha - o1.alpha) * t];
   }

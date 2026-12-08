@@ -116,7 +116,7 @@ describe("checkPatterns() — the warden:check step", () => {
     ]);
   });
 
-  it("passes a tree no fail-level pattern matches, summarising the patterns and files", () => {
+  it("passes a tree no fail-level pattern matches, summarizing the patterns and files", () => {
     const result = checkPatterns({ root: fixture({ ...FILES, "src/a.ts": "clean\n" }), kind: "libs", trees: [] });
 
     expect(result).toEqual({ ok: true, findings: [], summary: "2 patterns over 2 files" });

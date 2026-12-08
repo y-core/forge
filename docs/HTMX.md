@@ -49,7 +49,9 @@ helpers produce:
 `HxAttrsProps` in `src/render/htmx/types.ts` owns which props `createHxAttrs` accepts, and so which attributes fall in each kind.
 
 This applies to the pattern helpers too, which forward their `target`/`select`/`trigger` arguments verbatim into `createHxAttrs`. Build these values
-from route definitions and static configuration, not from request data.
+from route definitions and static configuration, not from request data. A signal is request data in this sense, since it is seeded from
+`data-island-state`: `bindAttr` refuses to bind any of these attributes, and `hx-swap`, whose `show:` and `scroll:` modifiers carry a
+selector, by `isBindAttrRefused` (`src/ui/contracts/bind-contract.ts`).
 
 The URL-valued props those same helpers forward — `get`, `post` and the rest — are a **disjoint set** governed by §7a, which reaches the same
 obligation for a different reason.
@@ -74,6 +76,11 @@ would issue a real request and swap the response, turning a loud refusal into a 
 and `:append` suffixes included, whose value begins `js:` or `javascript:` once whitespace and control characters are stripped. `hx-push-url` and
 `hx-replace-url` are outside it and render verbatim. Removal fails closed where `"#"` would fail open, and the next safe value writes a bound
 attribute back.
+
+**`createHxHeaders` removes a refused URL the same way.** Its `redirect`, `pushUrl` and `replaceUrl` become `HX-Redirect`, `HX-Push-Url` and
+`HX-Replace-Url`, which htmx navigates to or writes into history with no attribute renderer in between. A value that `sanitizeUrl` would collapse
+to `"#"` (any scheme but http, https, mailto and tel, and a protocol-relative `//host`) is omitted, never collapsed and never thrown on: a `"#"`
+would push or navigate to the current page, and omission leaves the other directives and the response intact, as the renderer leaves the element.
 
 Further runtime layers sit **underneath** that removal. Neither is the control, and neither would justify the attributes being unsanitized on its
 own:

@@ -6,7 +6,7 @@ import type { Result } from "../../result/types";
 import type { D1Failure } from "./failure";
 import type { SQL_FRAGMENT_BRAND } from "./sql";
 
-/** A parameterised SQL fragment — values are bind params, never concatenated text. @public */
+/** A parameterized SQL fragment — values are bind params, never concatenated text. @public */
 export interface SqlFragment {
   /** Provenance brand — set only by `sql()`, unreachable from consumer code. @internal */
   readonly [SQL_FRAGMENT_BRAND]: true;

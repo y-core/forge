@@ -2,11 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING } from "../config";
 import { AuthStoreError } from "../errors";
 import { createAccessTokenStore } from "./access-tokens";
 import { createAdminUserStore } from "./admin-users";
@@ -19,21 +20,23 @@ import { createIdentityLinkStore } from "./identity-links";
 import { createNonceStore } from "./nonces";
 import { createOtpStateStore } from "./otp-state";
 import { createRecoveryCodeStore } from "./recovery-codes";
-import { blobBytes, isAppKeyDeleteRefusal, MAX_PAGE_LIMIT, storeError } from "./rows";
+import { authGuardedDeleteOutcome, blobBytes, isAppKeyDeleteRefusal, MAX_PAGE_LIMIT, readFactor, storeError } from "./rows";
 import { createAuthSessionStore } from "./sessions";
+import type { FactorRow } from "./types";
 import { createUserStore } from "./users";
 
 const USER_ID = generateUuidv7();
 const OTHER_ID = generateUuidv7();
 const ORIGIN = { keep: new Uint8Array(32) };
-/** A sealed secret as a factor row holds it — the frame a verification opened, or the one a replacement writes. */
+const BUDGET = { maxAttempts: 5, lockoutMs: 900_000, ceiling: AUTH_FACTOR_GUESS_CEILING };
+const OTP_BUDGET = { maxAttempts: 3, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING };
 const FRAME = new Uint8Array([9, 8, 7]);
 
 type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(
@@ -51,6 +54,31 @@ describe("blobBytes", () => {
 
   it("refuses any other shape rather than reading it as empty bytes", () => {
     expect(() => blobBytes("010203")).toThrow(TypeError);
+  });
+});
+
+describe("readFactor", () => {
+  const row = (failedTotal: number, lockedAt: number | null): FactorRow => ({
+    id: convertUuidToBytes(OTHER_ID),
+    user_id: convertUuidToBytes(USER_ID),
+    kind: "totp-app",
+    secret: null,
+    last_counter: null,
+    last_verified_at: null,
+    failed_attempts: 2,
+    failed_total: failedTotal,
+    locked_at: lockedAt,
+    confirmed_at: 1,
+    created_at: 1,
+    updated_at: 3,
+  });
+
+  it("carries the cross-window guess count and the lock instant, apart from the window's own count", () => {
+    const read = [row(12, 7_000), row(0, null)].map((factor) => readFactor(factor));
+    expect(read.map((factor) => [factor.failedAttempts, factor.failedTotal, factor.lockedAt])).toEqual([
+      [2, 12, 7_000],
+      [2, 0, null],
+    ]);
   });
 });
 
@@ -81,7 +109,6 @@ describe("storeError", () => {
 });
 
 describe("every write reports whether a row changed", () => {
-  /** One call per write on every store, so no method can quietly go back to reporting success. */
   function everyWrite(client: D1Client): Promise<{ ok: boolean; data?: unknown }>[] {
     const users = createUserStore(client);
     const factors = createFactorStore(client);
@@ -92,9 +119,10 @@ describe("every write reports whether a row changed", () => {
       users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }),
       users.claimEmailChange(USER_ID, 1, 60_000),
       factors.confirm(OTHER_ID, USER_ID, 1, ORIGIN),
-      factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME),
+      factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, null, ORIGIN),
+      factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, 6, ORIGIN),
       factors.replaceSecret(OTHER_ID, USER_ID, FRAME, 57, 1, ORIGIN),
-      credentials.recordUse(OTHER_ID, 1, false, 1),
+      credentials.recordUse(OTHER_ID, 1, false, 1, 5, ORIGIN).then((used) => (used.ok ? { ok: true, data: used.data.used } : used)),
       credentials.relabel(OTHER_ID, USER_ID, "Work laptop", 1),
       links.unlink(OTHER_ID, USER_ID),
     ];
@@ -114,7 +142,6 @@ describe("every write reports whether a row changed", () => {
 describe("an id that is not a canonical UUID", () => {
   const BAD_IDS = ["u9", "", "01a08574-257c-71bd-8eb7-f399ec130d3", "'; DROP TABLE auth_users; --"];
 
-  /** Every id-taking method, paired with the answer its own contract calls "no such row". */
   function everyIdMethod(client: D1Client, id: string): [string, Promise<unknown>, unknown][] {
     const users = createUserStore(client);
     const admins = createAdminUserStore(client);
@@ -146,16 +173,16 @@ describe("an id that is not a canonical UUID", () => {
       ["factors.listConfirmedKinds", factors.listConfirmedKinds(id, ["passkey"]), empty],
       ["factors.confirm", factors.confirm(id, USER_ID, 1, ORIGIN), unchanged],
       ["factors.confirm — owner", factors.confirm(OTHER_ID, id, 1, ORIGIN), unchanged],
-      ["factors.countAttempt", factors.countAttempt(id, "totp-app", 5, 1, 900_000), none],
+      ["factors.countAttempt", factors.countAttempt(id, "totp-app", 1, BUDGET, ORIGIN), { ok: true, data: { factor: null, lockStarted: false } }],
 
-      ["factors.recordVerification", factors.recordVerification(id, USER_ID, 57, 1, FRAME), unchanged],
-      ["factors.recordVerification — owner", factors.recordVerification(OTHER_ID, id, 57, 1, FRAME), unchanged],
+      ["factors.recordVerification", factors.recordVerification(id, USER_ID, 57, 1, FRAME, null, ORIGIN), unchanged],
+      ["factors.recordVerification — owner", factors.recordVerification(OTHER_ID, id, 57, 1, FRAME, null, ORIGIN), unchanged],
       ["factors.replaceSecret", factors.replaceSecret(id, USER_ID, FRAME, 57, 1, ORIGIN), unchanged],
       ["factors.replaceSecret — owner", factors.replaceSecret(OTHER_ID, id, FRAME, 57, 1, ORIGIN), unchanged],
       ["factors.remove", factors.remove(id, USER_ID, 8_000, ORIGIN, []), missing],
       ["factors.remove — owner", factors.remove(OTHER_ID, id, 8_000, ORIGIN, []), missing],
       ["credentials.listByUser", credentials.listByUser(id), empty],
-      ["credentials.recordUse", credentials.recordUse(id, 1, false, 1), unchanged],
+      ["credentials.recordUse", credentials.recordUse(id, 1, false, 1, 5, ORIGIN), { ok: true, data: { used: false, guesses: null } }],
       ["credentials.relabel", credentials.relabel(id, USER_ID, "Work laptop", 1), unchanged],
       ["credentials.relabel — owner", credentials.relabel(OTHER_ID, id, "Work laptop", 1), unchanged],
       ["credentials.removeForUser", credentials.removeForUser(id, USER_ID, 8_000, ORIGIN, []), missing],
@@ -163,11 +190,20 @@ describe("an id that is not a canonical UUID", () => {
       ["identityLinks.listByUser", links.listByUser(id), empty],
       ["identityLinks.unlink", links.unlink(id, USER_ID), unchanged],
       ["identityLinks.unlink — owner", links.unlink(OTHER_ID, id), unchanged],
-      ["otpState.issue", otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5), unchanged],
-      ["otpState.countAttempt", otp.countAttempt(id, 3, 1, 900_000, new Uint8Array(32)), none],
+      [
+        "otpState.issue",
+        otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5),
+        { ok: true, data: { status: "refused" } },
+      ],
+      [
+        "otpState.countAttempt",
+        otp.countAttempt(id, 1, OTP_BUDGET, new Uint8Array(32), ORIGIN),
+        { ok: true, data: { state: null, lockStarted: false, lockedAt: null } },
+      ],
       ["otpState.read", otp.read(id, 1, new Uint8Array(32)), none],
       ["otpState.discard", otp.discard(id, "c2VhbGVk"), { ok: true, data: undefined }],
-      ["otpState.clear", otp.clear(id), { ok: true, data: undefined }],
+      ["otpState.clear", otp.clear(id, 1, 3, ORIGIN), none],
+      ["otpState.unlock", otp.unlock(id, 1, 1), unchanged],
       ["sessions.listByUser", createAuthSessionStore(client).listByUser(id, 1), empty],
       ["sessions.revoke", createAuthSessionStore(client).revoke(id, OTHER_ID, 1, ORIGIN), unchanged],
       ["sessions.revoke — session", createAuthSessionStore(client).revoke(USER_ID, id, 1, ORIGIN), unchanged],
@@ -199,7 +235,7 @@ describe("an id that is not a canonical UUID", () => {
   it("reports an insert against a malformed owner as reference, never as a throw", async () => {
     const [client] = writerOf(() => 1);
     const inserts = [
-      createFactorStore(client).enrol({ userId: "u9", kind: "passkey" }, 1),
+      createFactorStore(client).enroll({ userId: "u9", kind: "passkey" }, 1),
       createCredentialStore(client).create(
         { userId: "u9", credentialId: "Y3JlZA", publicKey: new Uint8Array([1]), algorithm: -7, signCount: 0 },
         1,
@@ -290,7 +326,6 @@ describe("a page limit outside the range a statement may bind", () => {
 describe("schema drift", () => {
   const schema = readFileSync(new URL("../schema.sql", import.meta.url).pathname, "utf-8");
 
-  /** `{ auth_users: Set<"id" | "email" | …>, … }`, parsed out of the DDL. */
   function schemaColumns(ddl: string): Map<string, Set<string>> {
     const tables = new Map<string, Set<string>>();
     for (const match of ddl.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\n\) STRICT;/g)) {
@@ -308,14 +343,12 @@ describe("schema drift", () => {
 
   const TABLES = schemaColumns(schema);
 
-  /** SQL words a statement may contain that are not column names — `excluded` is the upsert pseudo-table. */
   const KEYWORDS = new Set(
-    `SELECT FROM WHERE AND OR NOT NULL IS INSERT INTO VALUES UPDATE SET DELETE ORDER BY ASC DESC LIMIT OFFSET COUNT AS IN ON JOIN LEFT INNER GROUP HAVING DISTINCT EXISTS LIKE ESCAPE EXCLUDED CHANGES ROWID`.split(
+    `SELECT FROM WHERE AND OR NOT NULL IS INSERT INTO VALUES UPDATE SET DELETE ORDER BY ASC DESC LIMIT OFFSET COUNT AS IN ON JOIN LEFT INNER GROUP HAVING DISTINCT EXISTS LIKE ESCAPE EXCLUDED CHANGES ROWID SUBSTR`.split(
       " ",
     ),
   );
 
-  /** Every identifier a statement names that the tables it touches do not declare. */
   function unknownColumns(statement: string): string[] {
     const named = [...statement.matchAll(/\bauth_\w+\b/g)].map((match) => match[0]);
     const allowed = new Set<string>();
@@ -344,7 +377,6 @@ describe("schema drift", () => {
     device: null,
   };
 
-  /** One statement as a batch carried it. */
   interface Batched {
     readonly sql: string;
     readonly params: readonly unknown[];
@@ -354,7 +386,149 @@ describe("schema drift", () => {
     return (await everyWrite()).statements;
   }
 
-  /** Every adapter statement, and every batch among them as the statements it carried, in order. */
+  interface Swept {
+    readonly store: object;
+    readonly calls: Readonly<Record<string, () => Promise<unknown>>>;
+  }
+
+  function swept<S extends object>(store: S, calls: NoInfer<{ readonly [K in keyof S]: (store: S) => Promise<unknown> }>): Swept {
+    const entries = Object.entries(calls as Record<string, (store: S) => Promise<unknown>>);
+    return { store, calls: Object.fromEntries(entries.map(([method, call]) => [method, () => call(store)])) };
+  }
+
+  function everyStore(client: D1Client): readonly Swept[] {
+    return [
+      swept(createUserStore(client), {
+        findById: (users) => users.findById(USER_ID),
+        findByEmailKey: (users) => users.findByEmailKey("a@b.test"),
+        findByWebAuthnId: (users) => users.findByWebAuthnId(new Uint8Array([1, 2])),
+        create: (users) => users.create({ email: "a@b.test", emailKey: "a@b.test" }, 1),
+        setWebAuthnIdIfAbsent: (users) => users.setWebAuthnIdIfAbsent(USER_ID, new Uint8Array([1, 2]), 1),
+        markEmailVerified: (users) => users.markEmailVerified(USER_ID, 1),
+        changeEmail: (users) => users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }),
+        claimEmailChange: (users) => users.claimEmailChange(USER_ID, 1, 60_000),
+      }),
+      swept(createAdminUserStore(client), {
+        findById: (admins) => admins.findById(USER_ID),
+        list: async (admins) => {
+          await admins.list();
+          await admins.list({ after: OTHER_ID });
+        },
+        search: async (admins) => {
+          await admins.search("a@b.test");
+          await admins.search("a@b.test", { after: "a@b.test" });
+        },
+        countAdmins: (admins) => admins.countAdmins(),
+        claimFirstAdmin: (admins) => admins.claimFirstAdmin(USER_ID, 1, { replaces: new Uint8Array(32), tokenHash: new Uint8Array(32) }),
+        setAdmin: async (admins) => {
+          await admins.setAdmin(USER_ID, true, 1, OTHER_ID);
+          await admins.setAdmin(USER_ID, false, 1, OTHER_ID);
+        },
+        setDeactivated: async (admins) => {
+          await admins.setDeactivated(USER_ID, true, 1, OTHER_ID);
+          await admins.setDeactivated(USER_ID, false, 1, OTHER_ID);
+        },
+        remove: (admins) => admins.remove(USER_ID),
+        resetFactors: (admins) => admins.resetFactors(USER_ID, 1, OTHER_ID),
+        clearLocks: (admins) => admins.clearLocks(USER_ID, 1, OTHER_ID),
+      }),
+      swept(createFactorStore(client), {
+        listByUser: (factors) => factors.listByUser(USER_ID),
+        find: (factors) => factors.find(USER_ID, "passkey"),
+        listConfirmedKinds: (factors) => factors.listConfirmedKinds(USER_ID, ["passkey", "totp-app"]),
+        enroll: (factors) => factors.enroll({ userId: USER_ID, kind: "passkey" }, 1),
+        confirm: (factors) => factors.confirm(OTHER_ID, USER_ID, 1, ORIGIN),
+        countAttempt: (factors) => factors.countAttempt(USER_ID, "totp-app", 1, BUDGET, ORIGIN),
+        recordVerification: async (factors) => {
+          await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, null, ORIGIN);
+          await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME, 6, ORIGIN);
+        },
+        replaceSecret: (factors) => factors.replaceSecret(OTHER_ID, USER_ID, FRAME, 57, 1, ORIGIN),
+        countSecretsNotUnder: (factors) => factors.countSecretsNotUnder("totp-app", "AAAAAAAA"),
+        remove: (factors) => factors.remove(OTHER_ID, USER_ID, 8_000, ORIGIN, []),
+      }),
+      swept(createCredentialStore(client), {
+        listByUser: (credentials) => credentials.listByUser(USER_ID),
+        findByCredentialId: (credentials) => credentials.findByCredentialId("Y3JlZA"),
+        create: (credentials) =>
+          credentials.create({ userId: USER_ID, credentialId: "Y3JlZA", publicKey: new Uint8Array([1]), algorithm: -7, signCount: 0 }, 1, ORIGIN),
+        recordUse: (credentials) => credentials.recordUse(OTHER_ID, 1, false, 1, 5, ORIGIN),
+        relabel: (credentials) => credentials.relabel(OTHER_ID, USER_ID, "Work laptop", 1),
+        removeForUser: async (credentials) => {
+          await credentials.removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, []);
+          await credentials.removeForUser(OTHER_ID, USER_ID, 8_000, { keep: null }, []);
+        },
+      }),
+      swept(createIdentityLinkStore(client), {
+        find: (links) => links.find("github", "42"),
+        listByUser: (links) => links.listByUser(USER_ID),
+        link: (links) => links.link({ userId: USER_ID, provider: "github", subject: "42" }, 1),
+        unlink: (links) => links.unlink(OTHER_ID, USER_ID),
+      }),
+      swept(createOtpStateStore(client), {
+        issue: (otp) => otp.issue(USER_ID, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5),
+        countAttempt: (otp) => otp.countAttempt(USER_ID, 1, OTP_BUDGET, new Uint8Array(32), ORIGIN),
+        read: (otp) => otp.read(USER_ID, 1, new Uint8Array(32)),
+        discard: (otp) => otp.discard(USER_ID, "c2VhbGVk"),
+        clear: (otp) => otp.clear(USER_ID, 1, 3, ORIGIN),
+        unlock: (otp) => otp.unlock(USER_ID, 1, 1),
+      }),
+      swept(createChallengeStore(client), {
+        put: (challenges) => challenges.put("k1", { challenge: "Y2g", sessionId: "s1" }, 300),
+        take: (challenges) => challenges.take("k1"),
+        peek: (challenges) => challenges.peek("k1"),
+      }),
+      swept(createNonceStore(client), { markConsumed: (nonces) => nonces.markConsumed("n1", 900) }),
+      swept(createAccessTokenStore(client), {
+        create: (tokens) =>
+          tokens.create({ userId: USER_ID, tokenHash: new Uint8Array(32), label: "CLI", scopes: ["notes:read"], expiresAt: 2 }, 1),
+        findByHash: (tokens) => tokens.findByHash(new Uint8Array(32)),
+        listByUser: (tokens) => tokens.listByUser(USER_ID),
+        recordUse: (tokens) => tokens.recordUse(OTHER_ID, 1, 60_000),
+        revoke: (tokens) => tokens.revoke(OTHER_ID, USER_ID, 1),
+      }),
+      swept(createRecoveryCodeStore(client), {
+        stage: (codes) => codes.stage(USER_ID, [new Uint8Array(32)], 1),
+        holdsStaged: (codes) => codes.holdsStaged(USER_ID, new Uint8Array(32)),
+        commit: (codes) => codes.commit(USER_ID, OTHER_ID, new Uint8Array(32), 1, ORIGIN),
+        consume: (codes) => codes.consume(USER_ID, OTHER_ID, new Uint8Array(32), 1, 5, ORIGIN),
+        remaining: (codes) => codes.remaining(USER_ID),
+      }),
+      swept(createAuthSessionStore(client), {
+        create: (sessions) =>
+          sessions.create(
+            {
+              tokenHash: new Uint8Array(32),
+              userId: USER_ID,
+              signedInAt: 1,
+              signedInWith: "email-otp",
+              stepUp: { at: 1, kind: "passkey" },
+              device: "Firefox on Linux",
+            },
+            new Uint8Array(32),
+          ),
+        resolve: (sessions) => sessions.resolve(new Uint8Array(32), 1),
+        rotate: async (sessions) => {
+          await sessions.rotate(new Uint8Array(32), new Uint8Array(32), { at: 1, kind: "recovery-code" });
+          await sessions.rotate(new Uint8Array(32), new Uint8Array(32));
+        },
+        remove: (sessions) => sessions.remove(new Uint8Array(32)),
+        listByUser: (sessions) => sessions.listByUser(USER_ID, 1),
+        revoke: (sessions) => sessions.revoke(USER_ID, OTHER_ID, 1, ORIGIN),
+        revokeOthers: async (sessions) => {
+          await sessions.revokeOthers(USER_ID, 1, ORIGIN);
+          await sessions.revokeOthers(USER_ID, 1, { keep: null });
+        },
+      }),
+      swept(createSecurityEventStore(client), {
+        listByUser: async (events) => {
+          await events.listByUser(USER_ID);
+          await events.listByUser(USER_ID, { after: OTHER_ID });
+        },
+      }),
+    ];
+  }
+
   async function everyWrite(): Promise<{ readonly statements: string[]; readonly batches: Batched[][] }> {
     const [client, db] = clientOf(() => []);
     const batches: Batched[][] = [];
@@ -363,101 +537,16 @@ describe("schema drift", () => {
       batches.push(statements.map((statement) => statement as unknown as Batched));
       return batch(statements);
     };
-    const users = createUserStore(client);
-    const admins = createAdminUserStore(client);
-    const factors = createFactorStore(client);
-    const credentials = createCredentialStore(client);
-    const links = createIdentityLinkStore(client);
-    const otp = createOtpStateStore(client);
-    await users.findById(USER_ID);
-    await users.findByEmailKey("a@b.test");
-    await users.findByWebAuthnId(new Uint8Array([1, 2]));
-    await users.create({ email: "a@b.test", emailKey: "a@b.test" }, 1);
-    await users.setWebAuthnIdIfAbsent(USER_ID, new Uint8Array([1, 2]), 1);
-    await users.markEmailVerified(USER_ID, 1);
-    await users.changeEmail(USER_ID, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 });
-    await users.claimEmailChange(USER_ID, 1, 60_000);
-    await admins.findById(USER_ID);
-    await admins.list();
-    await admins.list({ after: OTHER_ID });
-    await admins.search("a@b.test");
-    await admins.search("a@b.test", { after: "a@b.test" });
-    await admins.countAdmins();
-    await admins.claimFirstAdmin(USER_ID, 1, { replaces: new Uint8Array(32), tokenHash: new Uint8Array(32) });
-    await admins.setAdmin(USER_ID, true, 1, OTHER_ID);
-    await admins.setAdmin(USER_ID, false, 1, OTHER_ID);
-    await admins.setDeactivated(USER_ID, true, 1, OTHER_ID);
-    await admins.setDeactivated(USER_ID, false, 1, OTHER_ID);
-    await admins.remove(USER_ID);
-    await admins.resetFactors(USER_ID, 1, OTHER_ID);
-    await factors.listByUser(USER_ID);
-    await factors.find(USER_ID, "passkey");
-    await factors.listConfirmedKinds(USER_ID, ["passkey", "totp-app"]);
-    await factors.enrol({ userId: USER_ID, kind: "passkey" }, 1);
-    await factors.confirm(OTHER_ID, USER_ID, 1, ORIGIN);
-    await factors.countAttempt(USER_ID, "totp-app", 5, 1, 900_000);
-    await factors.recordVerification(OTHER_ID, USER_ID, 57, 1, FRAME);
-    await factors.replaceSecret(OTHER_ID, USER_ID, FRAME, 57, 1, ORIGIN);
-    await factors.remove(OTHER_ID, USER_ID, 8_000, ORIGIN, []);
-    await credentials.listByUser(USER_ID);
-    await credentials.findByCredentialId("Y3JlZA");
-    await credentials.create({ userId: USER_ID, credentialId: "Y3JlZA", publicKey: new Uint8Array([1]), algorithm: -7, signCount: 0 }, 1, ORIGIN);
-    await credentials.recordUse(OTHER_ID, 1, false, 1);
-    await credentials.relabel(OTHER_ID, USER_ID, "Work laptop", 1);
-    await credentials.removeForUser(OTHER_ID, USER_ID, 8_000, ORIGIN, []);
-    await credentials.removeForUser(OTHER_ID, USER_ID, 8_000, { keep: null }, []);
-    await links.find("github", "42");
-    await links.listByUser(USER_ID);
-    await links.link({ userId: USER_ID, provider: "github", subject: "42" }, 1);
-    await links.unlink(OTHER_ID, USER_ID);
-    await otp.issue(USER_ID, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5);
-    await otp.countAttempt(USER_ID, 3, 1, 900_000, new Uint8Array(32));
-    await otp.read(USER_ID, 1, new Uint8Array(32));
-    await otp.discard(USER_ID, "c2VhbGVk");
-    await otp.clear(USER_ID);
-    await createChallengeStore(client).put("k1", { challenge: "Y2g", sessionId: "s1" }, 300);
-    await createChallengeStore(client).take("k1");
-    await createNonceStore(client).markConsumed("n1", 900);
+    for (const { calls } of everyStore(client)) for (const call of Object.values(calls)) await call();
     await purgeAuthEphemera(client, 1);
-    const accessTokens = createAccessTokenStore(client);
-    await accessTokens.create({ userId: USER_ID, tokenHash: new Uint8Array(32), label: "CLI", scopes: ["notes:read"], expiresAt: 2 }, 1);
-    await accessTokens.findByHash(new Uint8Array(32));
-    await accessTokens.listByUser(USER_ID);
-    await accessTokens.recordUse(OTHER_ID, 1, 60_000);
-    await accessTokens.revoke(OTHER_ID, USER_ID, 1);
-    const recoveryCodes = createRecoveryCodeStore(client);
-    await recoveryCodes.stage(USER_ID, [new Uint8Array(32)], 1);
-    await recoveryCodes.holdsStaged(USER_ID, new Uint8Array(32));
-    await recoveryCodes.commit(USER_ID, OTHER_ID, new Uint8Array(32), 1, ORIGIN);
-    await recoveryCodes.consume(USER_ID, OTHER_ID, new Uint8Array(32), 1, ORIGIN);
-    await recoveryCodes.remaining(USER_ID);
-    const sessions = createAuthSessionStore(client);
-    await sessions.create(
-      {
-        tokenHash: new Uint8Array(32),
-        userId: USER_ID,
-        signedInAt: 1,
-        signedInWith: "email-otp",
-        stepUp: { at: 1, kind: "passkey" },
-        device: "Firefox on Linux",
-      },
-      new Uint8Array(32),
-    );
-    await sessions.resolve(new Uint8Array(32), 1);
-    await sessions.rotate(new Uint8Array(32), new Uint8Array(32), { at: 1, kind: "recovery-code" });
-    await sessions.rotate(new Uint8Array(32), new Uint8Array(32));
-    await sessions.remove(new Uint8Array(32));
-    await sessions.listByUser(USER_ID, 1);
-    await sessions.revoke(USER_ID, OTHER_ID, 1, ORIGIN);
-    await sessions.revokeOthers(USER_ID, 1, ORIGIN);
-    await sessions.revokeOthers(USER_ID, 1, { keep: null });
-    const events = createSecurityEventStore(client);
-    await events.listByUser(USER_ID);
-    await events.listByUser(USER_ID, { after: OTHER_ID });
     const [seenClient, seenDb] = clientOf(() => [{ ...STALE_SESSION_ROW }]);
     await createAuthSessionStore(seenClient).resolve(new Uint8Array(32), 600_000);
     return { statements: [...db.calls, ...seenDb.calls].map((call) => call.sql), batches };
   }
+
+  it("sweeps every method each store has, so a method added to a store joins both sweeps below", () => {
+    for (const { store, calls } of everyStore(clientOf()[0])) expect(Object.keys(calls).sort()).toEqual(Object.keys(store).sort());
+  });
 
   it("parses every table and its columns out of the DDL", () => {
     expect([...TABLES.keys()].sort()).toEqual([
@@ -472,6 +561,7 @@ describe("schema drift", () => {
       "auth_recovery_codes",
       "auth_security_events",
       "auth_sessions",
+      "auth_user_tombstones",
       "auth_users",
     ]);
     expect([...(TABLES.get("auth_users") ?? [])].sort()).toEqual([
@@ -538,12 +628,13 @@ describe("schema drift", () => {
 
   it("writes every security event type beside a change in its batch, from the owner, a factor kind, the acting session's public id, an admin id and the time alone", async () => {
     const EVENT =
-      /^INSERT INTO auth_security_events \(id, user_id, type, factor_kind, session_id, admin_id, at\) SELECT \?, (\?|\(SELECT user_id FROM auth_sessions WHERE token_hash = \?\)), \?, (\?|\(SELECT kind FROM auth_factors WHERE id = \? AND user_id = \?\)), (NULL|\(SELECT id FROM auth_sessions WHERE token_hash = \?\)), \?, \? WHERE .+$/;
+      /^INSERT INTO auth_security_events \(id, user_id, type, factor_kind, session_id, admin_id, at\) SELECT \?, (\?|\(SELECT user_id FROM auth_sessions WHERE token_hash = \?\)|\(SELECT user_id FROM auth_credentials WHERE id = \?\)), \?, (\?|\(SELECT kind FROM auth_factors WHERE id = \? AND user_id = \?\)), (NULL|\(SELECT id FROM auth_sessions WHERE token_hash = \?\)), \?, \? WHERE .+$/;
     const bytesOf = (value: unknown) => (value instanceof Uint8Array ? [...value].join(",") : String(value));
     const ids = new Map([
       [bytesOf(convertUuidToBytes(USER_ID)), "the account"],
       [bytesOf(convertUuidToBytes(OTHER_ID)), "another account"],
     ]);
+    const ownerOf = (user: string | undefined) => (user?.includes("auth_credentials") ? "the credential's owner" : "the session's owner");
     const { batches } = await everyWrite();
     const events = batches.flatMap((carried) =>
       carried
@@ -551,15 +642,15 @@ describe("schema drift", () => {
         .map((statement) => {
           const shape = EVENT.exec(statement.sql.replace(/\s+/g, " ").trim());
           if (shape === null) {
-            const unrecognised = `a statement of another shape: ${statement.sql}`;
+            const unrecognized = `a statement of another shape: ${statement.sql}`;
             return {
-              type: unrecognised,
-              owner: unrecognised,
-              kind: unrecognised,
-              session: unrecognised,
-              admin: unrecognised,
-              at: unrecognised,
-              batch: unrecognised,
+              type: unrecognized,
+              owner: unrecognized,
+              kind: unrecognized,
+              session: unrecognized,
+              admin: unrecognized,
+              at: unrecognized,
+              batch: unrecognized,
             };
           }
           const [, user, kind, session] = shape;
@@ -569,7 +660,7 @@ describe("schema drift", () => {
           const changes = carried.filter((other) => other !== statement && /^\s*(INSERT|UPDATE|DELETE) /.test(other.sql)).length;
           return {
             type: statement.params[2],
-            owner: user === "?" ? (ids.get(bytesOf(statement.params[1])) ?? "a value that is no account id") : "the session's owner",
+            owner: user === "?" ? (ids.get(bytesOf(statement.params[1])) ?? "a value that is no account id") : ownerOf(user),
             kind: kind === "?" ? statement.params[3] : "the factor row's kind",
             session: session === "NULL" ? "no session" : "the session's public id",
             admin: admin === null ? "no admin" : (ids.get(bytesOf(admin)) ?? "a value that is no account id"),
@@ -595,16 +686,20 @@ describe("schema drift", () => {
         "admin-revoked",
         "email-changed",
         "factor-added",
+        "factor-guesses",
+        "factor-locked",
         "factor-removed",
         "factor-replaced",
         "factors-reset",
+        "locks-cleared",
+        "otp-locked",
         "recovery-code-used",
         "recovery-codes-issued",
         "sessions-revoked",
         "signed-in",
         "stepped-up",
       ],
-      owner: ["the account", "the session's owner"],
+      owner: ["the account", "the credential's owner", "the session's owner"],
       kind: ["email-otp", "null", "passkey", "recovery-code", "the factor row's kind", "totp-app"],
       session: ["no session", "the session's public id"],
       admin: ["another account", "no admin", "the account"],
@@ -624,7 +719,7 @@ describe("schema drift", () => {
 });
 
 describe("isAppKeyDeleteRefusal", () => {
-  it("is true for a foreign-key, NOT NULL or CHECK refusal, and false for a UNIQUE refusal, an outage or an unrecognised error", () => {
+  it("is true for a foreign-key, NOT NULL or CHECK refusal, and false for a UNIQUE refusal, an outage or an unrecognized error", () => {
     const failures = [
       "D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT",
       "D1_ERROR: NOT NULL constraint failed: app_devices.sid: SQLITE_CONSTRAINT",
@@ -634,5 +729,30 @@ describe("isAppKeyDeleteRefusal", () => {
       "something else",
     ];
     expect(failures.map((failure) => isAppKeyDeleteRefusal(new Error(failure)))).toEqual([true, true, true, false, false, false]);
+  });
+});
+
+describe("authGuardedDeleteOutcome", () => {
+  it("answers `not-found` for no probe row or a probe that found nothing, whatever the delete wrote", () => {
+    expect([
+      authGuardedDeleteOutcome("op.remove", undefined, 1, "refused"),
+      authGuardedDeleteOutcome("op.remove", { present: 0, removable: 0 }, 1, "refused"),
+    ]).toEqual([
+      { ok: true, data: "not-found" },
+      { ok: true, data: "not-found" },
+    ]);
+  });
+
+  it("answers the caller's refusal where the row is present but not removable", () => {
+    expect(authGuardedDeleteOutcome("op.remove", { present: 1, removable: 0 }, 0, "refused")).toEqual({ ok: true, data: "refused" });
+  });
+
+  it("answers `changed` where the delete removed the row the probe allowed", () => {
+    expect(authGuardedDeleteOutcome("op.remove", { present: 1, removable: 1 }, 1, "refused")).toEqual({ ok: true, data: "changed" });
+  });
+
+  it("reports a delete that removed nothing after the probe allowed it as a store error naming the operation", () => {
+    const outcome = authGuardedDeleteOutcome("op.remove", { present: 1, removable: 1 }, 0, "refused");
+    expect(!outcome.ok && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "op.remove"]);
   });
 });

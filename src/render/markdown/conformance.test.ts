@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import gfm from "../../../tests/fixtures/markdown/gfm.json";
 import spec from "../../../tests/fixtures/markdown/spec.json";
+import { parseMarkdown } from "./document";
 import { GFM_TASK_LISTS } from "./gfm-task-lists.fixture";
-import { parseMarkdown, renderMarkdownHtml } from "./mod";
+import { renderMarkdownHtml } from "./html";
 import { normalizeHtml } from "./normalize.fixture";
 import { atSize, PATHOLOGICAL_SHAPES } from "./pathological.fixture";
 import { hasRawHtml } from "./raw-html.fixture";
@@ -28,7 +29,7 @@ const GFM_AUTOLINKED: Readonly<Record<number, string>> = {
   612: '<p><a href="mailto:foo@bar.example.com">foo@bar.example.com</a></p>',
 };
 
-// micromark, which the engine matches, recognises only http(s):// and www. literals, where cmark-gfm also links ftp://.
+// micromark, which the engine matches, recognizes only http(s):// and www. literals, where cmark-gfm also links ftp://.
 const MICROMARK_FTP: Readonly<Record<number, (html: string) => string>> = {
   628: (html) => html.replace('<a href="ftp://foo.bar.baz">ftp://foo.bar.baz</a>', "ftp://foo.bar.baz"),
 };

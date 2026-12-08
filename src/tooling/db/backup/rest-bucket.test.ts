@@ -177,11 +177,9 @@ describe("restBackupBucket() — delete", () => {
 describe("restBackupBucket() — bounded waits", () => {
   const FAST = { requestMs: 20, idleMs: 20 };
 
-  /** A fetch that is accepted and never answered, failing only when its signal aborts. */
   const hanging = (_input: unknown, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
 
-  /** A body that sends one chunk and then nothing more. */
   const stalling = () =>
     new ReadableStream<Uint8Array>({
       start(controller) {

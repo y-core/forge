@@ -11,7 +11,6 @@ import { RECORDED_CHECKSUM_SELECT, toRecordedChecksums } from "./checksum";
 import { ensureCompanionTables } from "./companions";
 import type { MigrateOptions, RehearsalOutcome } from "./types";
 
-/** Which pending migration the rehearsal stopped on: the first one it did not record. */
 async function failedMigration(run: DbRunContext, home: Home, pending: readonly Migration[]): Promise<string | null> {
   const recorded = toRecordedChecksums((await queryRowsIfTable(run.io, home, RECORDED_CHECKSUM_SELECT)) ?? []);
   const applied = new Set(recorded.map((record) => record.appliedName));

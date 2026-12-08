@@ -60,6 +60,12 @@ describe("the ToUnicode CMap is what keeps the text selectable", () => {
     expect(joined).toContain("<0003> <0044>");
   });
 
+  test("maps a glyph set from above U+FFFF to its UTF-16BE surrogate pair, not an odd-length code", () => {
+    const astral = bodiesOf(fontOf("A\u{1d400}")).join("\n");
+    expect(astral).toContain("<0003> <0041>");
+    expect(astral).toContain("<0004> <D835DC00>");
+  });
+
   test("declares the full two-byte code space Identity-H addresses", () => {
     expect(joined).toContain("<0000> <FFFF>");
   });

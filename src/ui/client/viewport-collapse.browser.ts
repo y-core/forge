@@ -49,7 +49,6 @@ function isOpen(page: Page): Promise<boolean> {
   return page.evaluate(() => document.querySelector<HTMLDetailsElement>("#rail")?.open ?? false);
 }
 
-/** Every CSS transition running under the rail, by the property it animates. */
 function railTransitions(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     (document.querySelector("#rail")?.getAnimations({ subtree: true }) ?? []).flatMap((animation) =>
@@ -58,7 +57,7 @@ function railTransitions(page: Page): Promise<string[]> {
   );
 }
 
-/** How many `toggle` events the rail dispatched; the spec coalesces a pending toggle task, so cases wait on this, not `open`. */
+// The spec coalesces a pending toggle task, so cases wait on this count, not `open`.
 function toggleCount(page: Page): Promise<number> {
   return page.evaluate(() => window.forgeToggles);
 }

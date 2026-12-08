@@ -47,10 +47,11 @@ departure is stated at that line with a written reason: `forge-suppression-needs
 
 ## 1. Tier A — the older spelling
 
-These rules are flat, and a brief cannot rebut them. Each replacement renders the same box as the pattern it replaces, so each rule is Floor:
-`forge-ui-platform-aspect-ratio`, `forge-ui-platform-centering`, `forge-ui-platform-scrollbar`, `forge-ui-platform-line-clamp`,
-`forge-ui-platform-light-dark`, `forge-ui-platform-image-set`, `forge-ui-platform-isolation` and `forge-ui-platform-logical-spacing`, in
-[`../floor.md`][floor].
+These rules are flat, and a brief cannot rebut them. Each replacement states the intent of the pattern it replaces in the platform's own
+spelling, so a brief has nothing to choose between, and each rule is Floor: `forge-ui-platform-aspect-ratio`, `forge-ui-platform-centering`,
+`forge-ui-platform-scrollbar`, `forge-ui-platform-line-clamp`, `forge-ui-platform-light-dark`, `forge-ui-platform-image-set`,
+`forge-ui-platform-isolation` and `forge-ui-platform-logical-spacing`, in [`../floor.md`][floor]. The rendered box can change when the declaration
+moves, and `floor.md` names, rule by rule, what changes and what to check before rewriting.
 
 ```tsx
 // Wrong — the older spelling of four separate things, in one card.
@@ -142,8 +143,8 @@ and `forge-ui-reduced-motion` sets what `motion-reduce:` gets.
 ### 2d. Paths, gradients and reveals
 
 <!-- rule:forge-ui-platform-motion-path --> `offset-path` also **rotates** the element along the path unless `offset-rotate` says otherwise, which
-the scripted version was not doing. Forge's one shipped looping motion is `Spinner`'s `animate-spin`, and the motion budget in
-`forge-ui-density-motion-budget` decides whether a second one belongs on the surface.
+the scripted version was not doing. Forge's shipped looping motions are the two waiting indicators, `Spinner`'s `animate-spin` and `Skeleton`'s
+`animate-pulse`, and the motion budget in `forge-ui-density-motion-budget` decides whether another one belongs on the surface.
 
 <!-- rule:forge-ui-platform-animated-border --> Registering the angle makes it interpolable, and an interpolable angle lets the gradient repaint
 with no frame callback. An animated border is a high-variance decision before it is a technique. Forge's boundary is `border-border`, and raising

@@ -52,7 +52,6 @@ export function isForbidden(specifier: string, forbidden: readonly string[]): bo
   return forbidden.some((entry) => (entry.endsWith("/*") ? specifier.startsWith(entry.slice(0, -1)) : specifier === entry));
 }
 
-/** Rule A: no deployment's entry in the Worker config may be a development one. */
 function judgeMain(config: DevBoundaryCheckConfig): Finding[] {
   const workerConfig = config.workerConfig === undefined ? "wrangler.jsonc" : config.workerConfig;
   if (workerConfig === null) return [];
@@ -88,7 +87,6 @@ function judgeMain(config: DevBoundaryCheckConfig): Finding[] {
   });
 }
 
-/** Rule B, on the manifest: no `imports` entry resolves to a development module in the deployed bundle. */
 function judgeImportsMap(imports: PackageImports): Finding[] {
   return Object.keys(imports).flatMap((key) => {
     const target = deployTarget(imports, key);
@@ -105,7 +103,6 @@ function judgeImportsMap(imports: PackageImports): Finding[] {
   });
 }
 
-/** Rule D, on the manifest: no `imports` entry but the app's relaxation alias routes through `forge-dev`. */
 function judgeRelaxAlias(imports: PackageImports, alias: string): Finding[] {
   return Object.keys(imports).flatMap((key) => {
     if (key === alias || !importsCondition(imports, key, DEV_CONDITION)) return [];
@@ -121,7 +118,6 @@ function judgeRelaxAlias(imports: PackageImports, alias: string): Finding[] {
   });
 }
 
-/** Rule B: no production module imports a development one, not even for a type. */
 function judgeDevModuleImport(
   config: DevBoundaryCheckConfig,
   imports: PackageImports,
@@ -143,7 +139,6 @@ function judgeDevModuleImport(
   });
 }
 
-/** Rule C: only a development module may import a dev-only one. */
 function judgeDevOnlyImport(
   config: DevBoundaryCheckConfig,
   imports: PackageImports,

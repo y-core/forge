@@ -37,7 +37,6 @@ const VALID = [
   "",
 ].join("\n");
 
-/** A throwaway root carrying `source` as its changelog, or no changelog when `source` is undefined. */
 function root(source?: string): string {
   const dir = mkdtempSync(resolve(tmpdir(), "forge-changelog-check-"));
   roots.push(dir);
@@ -49,7 +48,6 @@ function messages(source: string | undefined, packageVersion = "1.2.0"): string[
   return checkChangelog({ root: root(source), packageVersion }).findings.map((finding) => finding.message);
 }
 
-/** A document with only the fields `validateChangelog` reads; the unreleased section is inert here. */
 function document(versions: VersionHeading[], linkRefs: string[]): ChangelogDocument {
   return { unreleased: { line: 2, body: [], empty: true }, versions, linkRefs };
 }
@@ -190,7 +188,6 @@ describe("checkChangelog()", () => {
 // The defect this closes: a whole engine was documented under a released heading and the gate
 // stayed green, because nothing here had ever read a released section's body.
 describe("a released section is not a place to write", () => {
-  /** A root carrying `source`, with a manifest recorded from `released` — what a release wrote. */
   function rootWith(source: string, record: (doc: ChangelogDocument) => Record<string, string>, released = source): string {
     const dir = root(source);
     const parsed = parseChangelog(released);
@@ -200,7 +197,6 @@ describe("a released section is not a place to write", () => {
     return dir;
   }
 
-  /** The manifest a release of `source` would have written. */
   const recorded = (doc: ChangelogDocument): Record<string, string> =>
     Object.fromEntries(doc.versions.map((heading) => [heading.version, deriveChangelogSectionDigest(heading.body)]));
 
@@ -312,7 +308,6 @@ describe("checkChangelog() — against the repository's release tags", () => {
     if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed`);
   };
 
-  /** A repository carrying `source` as its changelog, with a lightweight tag for every version in `tags`. */
   function repository(source: string, tags: string[]): string {
     const dir = root(source);
     git(dir, "init", "--quiet");

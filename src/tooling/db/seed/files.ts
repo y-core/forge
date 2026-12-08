@@ -39,6 +39,14 @@ export function seedVariablesIn(sql: string): string[] {
   return [...new Set(sql.match(VARIABLE) ?? [])];
 }
 
+/** Every value the environment supplies to a placeholder in `sql`, so a message can tell whether it would print one. @internal */
+export function seedEnvValues(sql: string, env: Record<string, string | undefined>): string[] {
+  return [...sql.matchAll(VARIABLE)].flatMap(([, name = ""]) => {
+    const value = env[name];
+    return value === undefined || value === "" ? [] : [value];
+  });
+}
+
 /** What a value may be where the SQL quotes nothing around it: one identifier-like token, or a number. @internal */
 export const SEED_BARE_VALUE = /^(?:[A-Za-z_][A-Za-z0-9_.]*|-?\d+(?:\.\d+)?)$/;
 

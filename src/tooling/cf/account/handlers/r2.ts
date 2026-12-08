@@ -16,11 +16,11 @@ export const r2Handler = createProvisionedHandler<R2BucketConfig>({
   extract: (config) => config.r2_buckets ?? [],
   list: async (client, accountId) => {
     const res = await client.list(path(accountId), CF_OPERATIONS.listR2Buckets);
-    return res.ok ? { ok: true, data: res.data.map((b) => ({ name: b.name })) } : res;
+    return res.ok ? ok(res.data.map((b) => ({ name: b.name }))) : res;
   },
   create: async (client, accountId, name) => {
     const res = await client.put(`${path(accountId)}/${encodeURIComponent(name)}`, {}, CF_OPERATIONS.createR2Bucket);
-    return res.ok ? { ok: true, data: { name } } : res;
+    return res.ok ? ok({ name }) : res;
   },
   naming: deriveDnsName,
   hasWritableId: false,

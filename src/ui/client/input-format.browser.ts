@@ -15,13 +15,11 @@ const EXPOSE = { expose: { forgeInputFormat: "./ui/client/input-format" } };
 
 const CARD = "#### #### #### ####";
 
-/** The real `Input` in a form, with a second control to tab away to. */
 async function cardForm(props: Record<string, unknown> = {}): Promise<string> {
   const field = await render(Input({ id: "card", type: "text", name: "card", format: CARD, ...props }));
   return `<form id="form" action="/pay">${field}<input id="next" name="next" type="text"></form>`;
 }
 
-/** Mounts the controller on `#card` and captures every warning it emits. */
 const install = `
   window.formatWarnings = [];
   const warn = console.warn;
@@ -62,7 +60,7 @@ test("a type=number control refuses the formatted value, so the controller retir
   expect(outcome?.seen).toEqual(["", "4111111111111111", "4111111111111111"]);
 });
 
-test("the form serialises the formatted string, which is what the server schema receives", async ({ page }) => {
+test("the form serializes the formatted string, which is what the server schema receives", async ({ page }) => {
   await mount(page, await cardForm(), EXPOSE);
   await page.evaluate(install);
 

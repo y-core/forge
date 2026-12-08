@@ -16,7 +16,6 @@ type KeystrokeRead =
   | { readonly kind: "signalled"; readonly signal: RestoredSignal };
 type EscapeState = "text" | "escape" | "csi" | "ss3";
 
-/** Decodes chunks as UTF-8, holding a character split across two chunks until its last byte arrives. */
 function utf8Chunks(): (chunk: Uint8Array | string) => string {
   const decoder = new TextDecoder();
   return (chunk) => (typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }));

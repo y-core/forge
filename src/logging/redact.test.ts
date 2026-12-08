@@ -305,6 +305,20 @@ describe("applyLogRedaction — nesting and containers", () => {
     });
   });
 
+  it("masks the credential headers of a Map built from a request's headers", () => {
+    const headers = new Map(new Headers({ authorization: "Bearer secret", cookie: "sid=abc", accept: "text/html" }));
+    expect(masked({ headers })).toStrictEqual({
+      headers: {
+        type: "Map",
+        entries: [
+          ["accept", "text/html"],
+          ["authorization", LOG_REDACTED],
+          ["cookie", LOG_REDACTED],
+        ],
+      },
+    });
+  });
+
   it("redacts a cyclic graph and marks the back-reference", () => {
     const node: Record<string, unknown> = { email: "a@b.test" };
     node.self = node;

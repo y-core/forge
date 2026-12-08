@@ -204,7 +204,7 @@ describe("createRefusalAnswer — the refusal log", () => {
     ]);
   });
 
-  it("serialises the cause behind a refusal onto the line as its error", async () => {
+  it("serializes the cause behind a refusal onto the line as its error", async () => {
     const { context, lines } = loggedContext();
     const cause = new TypeError("limiter offline");
     await createRefusalAnswer()(context, { guard: "rate-limit", status: 503, reason: "binding-failed" }, cause);

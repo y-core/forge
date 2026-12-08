@@ -10,7 +10,6 @@ import type { DbRunContext } from "../types";
 import { openDumpBucket } from "./dumps";
 import type { DumpCopy, DumpSource } from "./types";
 
-/** `body` passed through unchanged, and the sha256 and byte count of what passed once it has ended. */
 function measured(body: ReadableStream<Uint8Array>): { body: ReadableStream<Uint8Array>; measure(): { sha256: string; size: number } } {
   const hash = createHash("sha256");
   let size = 0;
@@ -69,7 +68,6 @@ export async function pullDump(run: DbRunContext, source: DumpSource, key: strin
   return { key, path, sidecar: sidecarPath, size: sidecar.size, sha256: sidecar.sha256 };
 }
 
-/** The sidecar beside a dump file on disk, refused unless it is one `forge db backup` wrote for a dump of that file's name. */
 function readSidecarBeside(run: DbRunContext, path: string): { sidecar: D1BackupSidecar; text: string; path: string } {
   if (!path.endsWith(".sql")) throw new CliError("invalid-args", `${path} is not a dump — a dump's file name ends in .sql`);
   const sidecarPath = join(dirname(path), basename(sidecarKey(path)));
@@ -90,7 +88,6 @@ function readSidecarBeside(run: DbRunContext, path: string): { sidecar: D1Backup
   return { sidecar, text, path: sidecarPath };
 }
 
-/** Refuses a sidecar recording another database's dump, or a key outside the run's database prefix. */
 function assertDumpBelongs(source: DumpSource, sidecar: D1BackupSidecar, sidecarPath: string): void {
   if (sidecar.databaseId !== source.databaseId) {
     throw new CliError(

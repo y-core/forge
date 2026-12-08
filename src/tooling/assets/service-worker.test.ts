@@ -87,7 +87,7 @@ describe("precacheVersion", () => {
     expect(versionOf(withWorker("first"))).not.toBe(versionOf(TREE));
   });
 
-  it("matches an exclusion written as an unnormalised path", () => {
+  it("matches an exclusion written as an unnormalized path", () => {
     expect(versionOf({ ...TREE, "sw.js": "worker" }, (dir) => [join(dir, "js", "..", "sw.js")])).toBe(versionOf(TREE));
   });
 });

@@ -510,11 +510,11 @@ describe("serveObject — Content-Disposition", () => {
 });
 
 describe("serveObject — range contract", () => {
-  it("refuses a 400-digit first-byte-pos without calling the backend", async () => {
+  it("refuses a 400-digit first-byte-pos without calling the backend, sending no Content-Range for the length it never learned", async () => {
     const { backend, counters } = countingBackend(makeObjectBody());
     const res = await serveObject(backend, new Request("http://x/t", { headers: { Range: `bytes=${"9".repeat(400)}-` } }), "test.txt");
     expect(res.status).toBe(416);
-    expect(res.headers.get("Content-Range")).toBe("bytes */*");
+    expect(res.headers.get("Content-Range")).toBeNull();
     expect(counters.gets).toBe(0);
   });
 
@@ -526,11 +526,11 @@ describe("serveObject — range contract", () => {
     expect(counters.heads).toBe(1);
   });
 
-  it("answers `bytes */*` when the head that follows a refusal returns nothing", async () => {
+  it("sends no Content-Range, never `bytes */*`, when the head that follows a refusal returns nothing", async () => {
     const { backend } = countingBackend(null, { throwOnGet: new UnsatisfiableRangeError("test.txt") });
     const res = await serveObject(backend, new Request("http://x/t", { headers: { Range: "bytes=500-600" } }), "test.txt");
     expect(res.status).toBe(416);
-    expect(res.headers.get("Content-Range")).toBe("bytes */*");
+    expect(res.headers.get("Content-Range")).toBeNull();
   });
 
   it("propagates a plain Error from the backend", async () => {
@@ -614,21 +614,21 @@ describe("serveObject — headers", () => {
 describe("serveObject — active content types", () => {
   // `nosniff` stops a sniff *into* a type and does nothing once the stored type already is one the
   // browser renders, which is the case an app reaches by storing an attacker-supplied MIME type.
-  const cases: ReadonlyArray<{ key: string; contentType: string }> = [
+  const cases: ReadonlyArray<{ key: string; contentType: string; served?: string }> = [
     { key: "page.html", contentType: "text/html; charset=utf-8" },
     { key: "page.htm", contentType: "text/html; charset=utf-8" },
     { key: "avatar.svg", contentType: "image/svg+xml" },
     { key: "feed.xml", contentType: "application/xml; charset=utf-8" },
-    { key: "app.js", contentType: "text/javascript; charset=utf-8" },
-    { key: "mod.mjs", contentType: "text/javascript; charset=utf-8" },
+    { key: "app.js", contentType: "text/javascript; charset=utf-8", served: "application/octet-stream" },
+    { key: "mod.mjs", contentType: "text/javascript; charset=utf-8", served: "application/octet-stream" },
     // Caller-supplied spellings `inferContentType` never emits, each of which a browser parses as a
     // document on this origin or runs outright.
     { key: "feed.atom", contentType: "application/atom+xml" },
     { key: "transform.xsl", contentType: "text/xsl" },
-    { key: "legacy.script", contentType: "application/x-javascript" },
+    { key: "legacy.script", contentType: "application/x-javascript", served: "application/octet-stream" },
   ];
 
-  for (const { key, contentType } of cases) {
+  for (const { key, contentType, served } of cases) {
     it(`downloads a stored ${contentType} under an empty sandbox (${key})`, async () => {
       const backend = makeBackend(makeObjectBody({ key, contentType }));
       const res = await serveObject(backend, new Request(`http://x/${key}`), key);
@@ -638,7 +638,7 @@ describe("serveObject — active content types", () => {
         "content-disposition": `attachment; filename="${filename}"; filename*=UTF-8''${filename}`,
         "content-length": "11",
         "content-security-policy": "sandbox",
-        "content-type": contentType,
+        "content-type": served ?? contentType,
         etag: '"abc123"',
         "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT",
         "x-content-type-options": "nosniff",
@@ -670,6 +670,53 @@ describe("serveObject — active content types", () => {
       "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT",
       "x-content-type-options": "nosniff",
     });
+  });
+});
+
+describe("serveObject — stored JavaScript MIME types", () => {
+  // A `<script src>` runs a response under any JavaScript MIME type whatever its disposition or
+  // sandbox, so the type itself is withheld; `nosniff` then refuses the octet-stream as a script.
+  const essences = [
+    "application/ecmascript",
+    "application/javascript",
+    "application/x-ecmascript",
+    "application/x-javascript",
+    "text/ecmascript",
+    "text/javascript",
+    "text/javascript1.0",
+    "text/javascript1.1",
+    "text/javascript1.2",
+    "text/javascript1.3",
+    "text/javascript1.4",
+    "text/javascript1.5",
+    "text/jscript",
+    "text/livescript",
+    "text/x-ecmascript",
+    "text/x-javascript",
+  ];
+  const spellings = essences.flatMap((essence) => [essence, `${essence.toUpperCase()}; charset=utf-8`]);
+
+  it("serves every WHATWG JavaScript essence, in any case and with parameters, as an octet-stream sandboxed attachment", async () => {
+    const served = await Promise.all(
+      spellings.map(async (contentType) => {
+        const res = await serveObject(
+          makeBackend(makeObjectBody({ key: "upload.js", contentType })),
+          new Request("http://x/upload.js"),
+          "upload.js",
+        );
+        return [res.headers.get("Content-Type"), res.headers.get("Content-Security-Policy"), res.headers.get("Content-Disposition")?.split(";")[0]];
+      }),
+    );
+    expect(served).toEqual(spellings.map(() => ["application/octet-stream", "sandbox", "attachment"]));
+  });
+
+  it("leaves a non-JavaScript text type as stored", async () => {
+    const res = await serveObject(
+      makeBackend(makeObjectBody({ key: "notes.txt", contentType: "text/plain; charset=utf-8" })),
+      new Request("http://x/notes.txt"),
+      "notes.txt",
+    );
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
   });
 });
 

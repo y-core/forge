@@ -17,6 +17,8 @@ const CHANNELS: Readonly<Record<number, { color: number; alpha: number; space: s
 };
 
 const JPEG_SPACES: Readonly<Record<number, string>> = { 1: "/DeviceGray", 3: "/DeviceRGB", 4: "/DeviceCMYK" };
+const ADOBE_ID = [0x41, 0x64, 0x6f, 0x62, 0x65];
+const INVERTED_CMYK = "[1 0 1 0 1 0 1 0]";
 
 function refuse(message: string): PdfResult<never> {
   return err({ kind: "image", message });
@@ -195,13 +197,19 @@ async function readPng(bytes: Uint8Array): Promise<PdfResult<PdfImage>> {
   });
 }
 
-// The frame header is the only marker worth reading: it carries the size and the component count,
-// and everything else in the file is what `/DCTDecode` hands to the viewer untouched.
+function isAdobeSegment(bytes: Uint8Array, at: number): boolean {
+  return bytes[at + 1] === 0xee && ADOBE_ID.every((byte, offset) => bytes[at + 4 + offset] === byte);
+}
+
+// The frame header carries the size and the component count, and Adobe's APP14 marker says a CMYK
+// frame stores its inks inverted; everything else is what `/DCTDecode` hands the viewer untouched.
 function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
   let at = 2;
+  let adobe = false;
   while (at + 9 < bytes.length) {
     if (bytes[at] !== 0xff) return refuse("jpeg: the file's marker segments do not line up, so its frame header cannot be read");
     const marker = bytes[at + 1] ?? 0;
+    adobe ||= isAdobeSegment(bytes, at);
     if (marker === 0xc0 || marker === 0xc1) {
       const components = bytes[at + 9] ?? 0;
       const space = JPEG_SPACES[components];
@@ -213,6 +221,7 @@ function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
         bitsPerComponent: bytes[at + 4] ?? 8,
         colorSpace: space,
         filter: "DCTDecode",
+        ...(adobe && components === 4 ? { decode: INVERTED_CMYK } : {}),
       });
     }
     if (marker >= 0xc2 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
@@ -246,6 +255,7 @@ export function imageObject(image: PdfImage, mask: number | undefined): { head: 
     `/ColorSpace ${image.colorSpace} /BitsPerComponent ${image.bitsPerComponent}`,
     `/Filter /${image.filter}`,
     ...(image.decodeParms === undefined ? [] : [`/DecodeParms ${image.decodeParms}`]),
+    ...(image.decode === undefined ? [] : [`/Decode ${image.decode}`]),
     ...(mask === undefined ? [] : [`/SMask ${mask} 0 R`]),
     `/Length ${image.bytes.length}`,
   ];

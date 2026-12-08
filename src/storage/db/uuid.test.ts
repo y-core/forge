@@ -10,20 +10,18 @@ import {
   generateUuidv7Bytes,
 } from "./uuid";
 
-/** Canonical UUIDv7 string form: 8-4-4-4-12 lowercase hex, version `7`, variant `10xx`. */
+// RFC 9562 UUIDv7 form: 8-4-4-4-12 lowercase hex, version `7`, variant `10xx`.
 const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** Extracts the 48-bit `unix_ts_ms` field as 12 hex characters. */
 function timestampHex(id: string): string {
   return id.slice(0, 8) + id.slice(9, 13);
 }
 
-/** Extracts the 12-bit `rand_a` counter field. */
 function counterOf(id: string): number {
   return Number.parseInt(id.slice(15, 18), 16);
 }
 
-/** A clock frozen at `ms` — the Cloudflare Workers behaviour between I/O operations. */
+// Workers freeze the clock between I/O operations.
 function frozenClock(ms: number): () => number {
   return () => ms;
 }
@@ -229,11 +227,10 @@ describe("generateUuidv7 — default generator", () => {
   });
 });
 
-/** A known UUID and its 16 octets, written out independently of the implementation. */
 const FIXTURE_ID = "0192f8a1-b2c3-7d4e-8f01-234567890abc";
 const FIXTURE_BYTES = [0x01, 0x92, 0xf8, 0xa1, 0xb2, 0xc3, 0x7d, 0x4e, 0x8f, 0x01, 0x23, 0x45, 0x67, 0x89, 0x0a, 0xbc];
 
-/** Byte-wise comparison — what SQLite's `memcmp` does to a `BLOB` column. */
+// What SQLite's `memcmp` does to a `BLOB` column.
 function compareBytes(a: Uint8Array, b: Uint8Array): number {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     const delta = (a[i] ?? 0) - (b[i] ?? 0);

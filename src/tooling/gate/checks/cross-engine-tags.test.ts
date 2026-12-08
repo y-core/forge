@@ -208,6 +208,32 @@ describe("validateCrossEngineTags", () => {
     ]);
   });
 
+  it("fails each untagged block under a top-level hook that reads what the engine computes, and passes a tagged one", () => {
+    const source = spec(
+      "test.beforeEach(async ({ page }) => {",
+      "  await page.evaluate(() => getComputedStyle(document.body).color);",
+      "});",
+      "",
+      'test("untagged", async () => {});',
+      "",
+      `test("tagged", ${TAG}, async () => {});`,
+    );
+    expect(validateCrossEngineTags(FILE, source)).toEqual([
+      createFailure(UNTAGGED, { file: FILE, line: 5, detail: [advice("computed style (in a hook)")] }),
+    ]);
+  });
+
+  it("judges a block written with a modifier, and not a file-level skip", () => {
+    const source = spec(
+      'test.skip(browserName === "webkit", "no :focus-visible heuristic there");',
+      "",
+      'test.fixme("reads", async ({ page }) => {',
+      '  await page.locator("x").boundingBox();',
+      "});",
+    );
+    expect(validateCrossEngineTags(FILE, source)).toEqual([createFailure(UNTAGGED, { file: FILE, line: 3, detail: [advice("layout box")] })]);
+  });
+
   it("names a reader reached through an imported name", () => {
     const source = spec('test("imported", async ({ page }) => {', "  await hue(page);", "});");
     expect(validateCrossEngineTags(FILE, source, new Set(["hue"]))).toEqual([

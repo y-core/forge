@@ -11,20 +11,21 @@ import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Turnstile } from "../../../ui/core/turnstile";
+import type { OtpLength } from "../../../ui/core/types";
 import { cn } from "../../../ui/core/utils/cn";
+import { AUTH_OTP_DIGITS } from "../../config";
 import type { SignupViewProps } from "./types";
 
 /** The id on the sign-up view's root, which its form swaps the re-rendered view into. @public */
 export const AUTH_SIGNUP_ID = "auth-signup";
 
-/** What signing up involves, which is the emailed code plus whatever the deployment demands after it. */
-function signupSteps(addsSecondFactor: boolean): string {
-  const confirm = "We email you a six-digit code to confirm the address.";
+const CODE_LENGTH: Readonly<Record<OtpLength, string>> = { 4: "a four", 5: "a five", 6: "a six", 7: "a seven", 8: "an eight" };
+
+function signupSteps(addsSecondFactor: boolean, digits: OtpLength): string {
+  const confirm = `We email you ${CODE_LENGTH[digits]}-digit code to confirm the address.`;
   return addsSecondFactor ? `${confirm} You then add a second factor.` : confirm;
 }
 
-// Design Read: a visitor with no account; the one action is asking for a verification email; failure
-// is a rejected address — `destructive` Alert above, the address kept. A passkey cannot create one.
 /** The sign-up page — one address field, whatever factors the deployment offers. @public */
 export const SignupView: FC<SignupViewProps> = ({
   submitPath,
@@ -35,6 +36,7 @@ export const SignupView: FC<SignupViewProps> = ({
   fieldError,
   error,
   addsSecondFactor,
+  codeDigits,
   turnstile,
   icon: AppIcon,
   class: cls,
@@ -47,7 +49,7 @@ export const SignupView: FC<SignupViewProps> = ({
         <Card.Title>
           <Heading class='text-xl'>Create an account</Heading>
         </Card.Title>
-        <Card.Description>{signupSteps(addsSecondFactor)}</Card.Description>
+        <Card.Description>{signupSteps(addsSecondFactor, codeDigits ?? AUTH_OTP_DIGITS)}</Card.Description>
       </Card.Header>
       <Card.Content>
         <Form

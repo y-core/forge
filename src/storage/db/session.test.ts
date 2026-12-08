@@ -12,7 +12,6 @@ import type { D1Client, D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, 
 
 type Env = { DB?: D1DatabaseLike };
 
-/** The bookmark `createFakeD1` mints for its first session, in the shape local D1 writes. */
 const BOOKMARK_1 = `00000000-00000001-00000000-${"0".repeat(32)}`;
 const BOOKMARK_2 = `00000000-00000002-00000000-${"0".repeat(32)}`;
 

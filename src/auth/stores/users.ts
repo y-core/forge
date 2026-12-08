@@ -3,6 +3,7 @@ import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
 import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { UserStore } from "../types";
+import { accessTokenRevocation } from "./access-tokens";
 import { authSecurityEventStatement } from "./events";
 import { readMaybe, readUser, storeError, uuidKey } from "./rows";
 import { authSessionRevocation } from "./sessions";
@@ -80,6 +81,11 @@ export function createUserStore(db: D1Client): UserStore {
             WHERE id = ${key} AND email_key = ${held.emailKey} AND email_change_requested_at = ${held.requestedAt}`,
         authSecurityEventStatement({ userKey: key, type: "email-changed", factorKind: null, keep: null, adminKey: null, at }, sql`changes() > 0`),
         authSessionRevocation(key, null, sql`changes() > 0`),
+        accessTokenRevocation(
+          key,
+          at,
+          sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key} AND email_key = ${emailKey} AND email_change_requested_at = ${held.requestedAt} AND email_verified_at = ${at})`,
+        ),
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("users.changeEmail", outcome.error));
     },

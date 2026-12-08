@@ -187,14 +187,14 @@ as the module's default export, which forge's tooling and gate read:
 
 ```ts
 // src/app/secrets.ts
-import { AUTH_OTP_TTL_MS } from "@y-core/forge/auth";
+import { AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS } from "@y-core/forge/auth";
 import { defineSecrets } from "@y-core/forge/config";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "@y-core/forge/form";
 import { v } from "@y-core/forge/validation";
 
 const secrets = defineSecrets({
   APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "ttl", ttlMs: [CSRF_MAX_AGE_MS_DEFAULT] }, { kind: "at-rest" }] },
-  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS] }, { kind: "at-rest" }] },
+  AUTH_KEY: { kind: "root", domain: "auth", guards: [{ kind: "ttl", ttlMs: [AUTH_OTP_TTL_MS, AUTH_OTP_UNLOCK_TTL_MS] }, { kind: "at-rest" }] },
   TURNSTILE_SECRET_KEY: { kind: "provided", source: "the Turnstile widget's settings in the Cloudflare dashboard", schema: v.string() },
 });
 

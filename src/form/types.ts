@@ -7,12 +7,16 @@ import type { GuardResult } from "../result/types";
 /** Options for `createCsrfToken`. @public */
 export interface CsrfTokenOptions {
   subject?: string;
+  /** The instant the token is stamped with, in epoch milliseconds; defaults to `Date.now()`. */
+  at?: number;
 }
 
 /** Options for `verifyCsrfToken`. @public */
 export interface CsrfVerifyOptions {
   maxAgeMs?: number;
   subject?: string;
+  /** The instant the token's age is judged at, in epoch milliseconds; defaults to `Date.now()`. */
+  at?: number;
 }
 
 /** Options for `convertFormToObject`. @public */
@@ -64,7 +68,7 @@ export interface TurnstileVerifyOptions {
 }
 
 /** Why `verifyCsrfToken` refused a token. @public */
-export type CsrfFailure = Exclude<CsrfRefusal, "unbound-subject">;
+export type CsrfFailure = Exclude<CsrfRefusal, "unbound-subject" | "no-policy">;
 
 /** Result of a CSRF token verification. @public */
 export type CsrfResult = GuardResult<CsrfFailure>;
@@ -83,6 +87,14 @@ export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
   maxBytes?: number;
   /** How long a token verifies, in milliseconds; defaults to `CSRF_MAX_AGE_MS_DEFAULT`, 24 hours. */
   maxAgeMs?: number;
+  /** The clock tokens are stamped and aged by, in epoch milliseconds; defaults to `Date.now`. */
+  now?: () => number;
+}
+
+/** Options for `createCsrfMintStage`: the app's CSRF policy, plus `verifiedInRoute` for a router built with `createRouter`. @public */
+export interface CsrfMintStageOptions<Bindings = Record<string, unknown>> extends CsrfPolicyOptions<Bindings> {
+  /** Arm nothing, because the route calls `verifyCsrfToken` itself; only on a router built with `createRouter`, since a forge app throws on it. */
+  verifiedInRoute?: boolean;
 }
 
 /** Whether `secretKey` may verify a Turnstile token against siteverify's fixed testing answer; the strict answer throws on a testing secret. @internal */

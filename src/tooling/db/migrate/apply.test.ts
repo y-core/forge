@@ -8,7 +8,7 @@ import { PLAIN } from "../../term/color";
 import { cfEnvelope, cfRefusal, composed, fakeDbIo, onStdin, REMOTE_AUTH, schemaModelRows } from "../db.fixture";
 import { appHome } from "../home";
 import { formatComposeHeader } from "../schema/header";
-import type { DbConfig, DbRunContext, FakeDbIo, FakeRestCall, Home, Place, SchemaObject } from "../types";
+import type { DbConfig, DbRunContext, FakeDbIo, FakeRestCall, Home, LintFinding, Place, SchemaObject } from "../types";
 import { lintPendingMigrations, readWranglerHistory, runMigrate } from "./apply";
 import { RECORDED_CHECKSUM_SELECT, recordMigrationSql } from "./checksum";
 import { migrationChecksum, migrationsDigest } from "./files";
@@ -64,13 +64,11 @@ const OPTIONS = { dryRun: false, bookmark: true, rehearse: false };
 const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: INIT }];
 const ACTUAL_FINGERPRINT = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: INIT }]);
 
-/** The statements one D1 REST request carried: each of a batch, or the one body of SQL. */
 function sentSql(body: string | null): { batch: string[] | null; sql: string | null } {
   const parsed = JSON.parse(body ?? "{}") as { sql?: string; batch?: { sql: string }[] };
   return { batch: parsed.batch?.map((statement) => statement.sql) ?? null, sql: parsed.sql ?? null };
 }
 
-/** Answers every D1 REST request whose SQL `matches` with `reply`, ahead of the rule table. */
 function refuseOverRest(io: FakeDbIo, matches: (sql: string) => boolean, reply: () => Response): void {
   io.restRules.unshift({
     match: (url, init) => {
@@ -84,7 +82,6 @@ function refuseOverRest(io: FakeDbIo, matches: (sql: string) => boolean, reply: 
 
 const isFileApply = (file: string) => (sql: string) => sql.includes(file);
 
-/** A generated migration: the compose header over `body`, stamped against `baseline`. */
 function stamped(body: string, baseline: string): string {
   return `${formatComposeHeader({ desired: {}, baseline, forge: "test" }, body)}${body}`;
 }
@@ -95,7 +92,6 @@ const noTable = () => {
   throw new Error("no such table: _forge_migrations");
 };
 
-/** The rule table a run that reaches the database needs, with the recorded rows it should read back. */
 function wire(io: FakeDbIo, recorded: Record<string, unknown>[] | null = null): void {
   io.d1Rules.push(
     { match: (statement) => statement === RECORDED_CHECKSUM_SELECT, reply: () => recorded ?? (noTable() as never) },
@@ -106,7 +102,6 @@ function wire(io: FakeDbIo, recorded: Record<string, unknown>[] | null = null): 
 
 const targetCalls = (io: FakeDbIo) => io.d1Calls.filter((call) => !call.home.startsWith("scratch:"));
 
-/** What one group of statements did, named as the trace names it. */
 function verbOf(statements: readonly string[], source: string | null): string {
   if (source !== null) return `stage:${source.split("/").at(-1)}`;
   if (statements[0] === RECORDED_CHECKSUM_SELECT) return "read-recorded";
@@ -117,7 +112,6 @@ function verbOf(statements: readonly string[], source: string | null): string {
 
 const apiCalls = (io: FakeDbIo) => io.restCalls.filter((call) => call.url.startsWith("https://api.cloudflare.com/"));
 
-/** The verb of one D1 REST request, naming a staged file by the scratch file whose text it sent. */
 function restVerb(io: FakeDbIo, call: FakeRestCall): string {
   if (call.url.includes("/time_travel/bookmark")) return "bookmark";
   const sent = sentSql(call.body);
@@ -128,7 +122,6 @@ function restVerb(io: FakeDbIo, call: FakeRestCall): string {
 
 // A deployed run reaches the database only over REST and a local one only in process, so the two
 // recorders never interleave and concatenating them is the order the run made them in.
-/** The verb of each thing the run did against the database, in order. */
 function trace(io: FakeDbIo): string[] {
   return [...apiCalls(io).map((call) => restVerb(io, call)), ...targetCalls(io).map((call) => verbOf(call.statements, call.source))];
 }
@@ -645,7 +638,6 @@ function usersRows(columns: readonly string[]) {
   };
 }
 
-/** Answers the analysis copy's model reads: `before` until a statement holding `marker` is staged into it, `after` from then on. */
 function analysedAs(io: FakeDbIo, marker: string, before: ReturnType<typeof usersRows> | null, after: ReturnType<typeof usersRows> | null): void {
   const staged = () => io.d1Calls.some((call) => call.home === ANALYSIS && call.statements.some((statement) => statement.includes(marker)));
   io.d1Rules.unshift({
@@ -797,6 +789,46 @@ describe("lintPendingMigrations()", () => {
     });
   });
 
+  describe("auth-key-without-auth-schema", () => {
+    const NOTES =
+      "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE\n) STRICT;";
+    const SCHEMA = "/app/config/db/schema.sql";
+    const declaring = (auth: string, schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL) STRICT;") => {
+      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [`${MIGRATIONS}/0002_next.sql`]: composed(NOTES), [SCHEMA]: schema });
+      wire(io, [APPLIED_INIT]);
+      return { ...run, host: { schemas: [auth, "config/db/schema.sql"] } };
+    };
+    const located = (outcome: { findings: readonly LintFinding[] }) => outcome.findings.map((f) => [f.rule, f.file, f.line]);
+
+    it("flags a key to auth_users in a pending migration of an app composing the relying schema, by file and line", async () => {
+      const outcome = await lintPendingMigrations(declaring("@y-core/forge/auth/relying/schema.sql"));
+      expect({ located: located(outcome), approved: outcome.approved }).toEqual({
+        located: [["auth-key-without-auth-schema", `${MIGRATIONS}/0002_next.sql`, 5]],
+        approved: [],
+      });
+    });
+
+    it("flags the same key in the app's own schema file", async () => {
+      const run = declaring("@y-core/forge/auth/relying/schema.sql", `-- notes\n${NOTES}`);
+      expect(located(await lintPendingMigrations(run))).toEqual([
+        ["auth-key-without-auth-schema", SCHEMA, 4],
+        ["auth-key-without-auth-schema", `${MIGRATIONS}/0002_next.sql`, 5],
+      ]);
+    });
+
+    it("passes the same key in an app composing ./auth/schema.sql", async () => {
+      const run = declaring("@y-core/forge/auth/schema.sql", NOTES);
+      expect((await lintPendingMigrations(run)).findings).toEqual([]);
+    });
+
+    it("refuses the apply, naming the rule", async () => {
+      const run = declaring("@y-core/forge/auth/relying/schema.sql");
+      await expect(runMigrate(run, OPTIONS)).rejects.toThrow(
+        `${MIGRATIONS}/0002_next.sql:5 auth-key-without-auth-schema [forge-db-auth-key-central]`,
+      );
+    });
+  });
+
   it("runs while another apply holds the lock, since it writes only the analysis scratch", async () => {
     const held = JSON.stringify({ pid: 4242, startedAt: NOW.getTime() });
     const { run, io } = context({ ...files(NEXT), [LOCK]: held });
@@ -829,7 +861,6 @@ function historyRefusal(place: Place, table: string, names: readonly string[], f
 
 const isTarget = (home: Home) => !home.label.startsWith("scratch:");
 
-/** Answers the target's inventory with `inventory`, and each wrangler history table named in `history` with those names, ahead of `wire`. */
 function withHistory(io: FakeDbIo, inventory: readonly Record<string, unknown>[], history: Record<string, readonly string[]>): void {
   for (const [table, names] of Object.entries(history)) {
     const rows = names.map((name) => ({ name }));

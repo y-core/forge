@@ -34,7 +34,6 @@ interface Sent {
   body: string;
 }
 
-/** A Cloudflare holding `deployed` names per script (`null`: none, answering 10007; `"unreadable"`: refusing the read), each write answered by `write` or success. */
 function fakeAccount(
   deployed: Record<string, readonly string[] | null | "unreadable">,
   write?: () => Response,
@@ -412,7 +411,6 @@ describe("createSecretsHandler — under --commit inside a workspace (IS_SANDBOX
 const SECRETS_SOURCE = join(import.meta.dir, "../../../../config/secrets.ts");
 const VALIDATION_SOURCE = join(import.meta.dir, "../../../../validation/validation.ts");
 
-/** An app under a fresh directory with the secrets declaration and a provided value in `provided.json`; answers the app directory. */
 function appWithLocalValue(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-secrets-handler-"));
   roots.push(root);
@@ -434,7 +432,6 @@ export default defineSecrets({
   return app;
 }
 
-/** Runs `forge cf sync --commit --json -r secrets` against `app` with `sandbox` as `IS_SANDBOX`, restoring the process after; answers what was sent, printed and the exit code. */
 async function runSyncCommit(app: string, sandbox: string | undefined) {
   const { fetch, sent } = fakeAccount({ app: [] });
   const names = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "IS_SANDBOX"] as const;

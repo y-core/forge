@@ -34,7 +34,6 @@ function followsShape(value: string): boolean {
   return read.length > 0 && read.every((name) => SHAPE_RADII.has(name));
 }
 
-/** `file:line token` for every radius utility in `source` that compiles to a corner no shape token sets. */
 function radiusOffenders(file: string, source: string): string[] {
   return extractStringLiterals(source).flatMap(({ line, text }) =>
     text
@@ -53,7 +52,6 @@ function readsBorderToken(value: string): boolean {
   return value === "0" || value === "0px" || value.includes("var(--border-width");
 }
 
-/** `file:line token` for every all-sides border width in `source` that no shape token sets. */
 function borderOffenders(file: string, source: string): string[] {
   return extractStringLiterals(source).flatMap(({ line, text }) => {
     const compiled = text

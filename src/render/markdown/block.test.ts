@@ -4,12 +4,13 @@ import fc from "fast-check";
 
 import spec from "../../../tests/fixtures/markdown/spec.json";
 import { blockMarkdown, markdownEdit, mixedMarkdown } from "./arbitraries.fixture";
-import { MAX_CONTAINER_DEPTH } from "./block";
-import { parseMarkdown, renderMarkdownHtml, rescanUnitBounds, scanBlocks } from "./mod";
-import type { MarkdownBlock, MarkdownDocument, MarkdownListInfo, MarkdownSegments, MarkdownUnitBounds } from "./mod";
+import { MAX_CONTAINER_DEPTH, rescanUnitBounds, scanBlocks } from "./block";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
 import { atSize, PATHOLOGICAL_SHAPES } from "./pathological.fixture";
 import { hasHtmlBlockStart } from "./raw-html.fixture";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
+import type { MarkdownBlock, MarkdownDocument, MarkdownListInfo, MarkdownSegments, MarkdownUnitBounds } from "./types";
 
 const BLOCK_TAG = /<(\/?)(p|h[1-6]|hr|blockquote|ul|ol|li|pre)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
 const START_ATTRIBUTE = /\bstart="(\d+)"/;

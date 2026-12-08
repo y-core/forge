@@ -5,7 +5,6 @@ import type { ListObjectsResult, ObjectBody, ObjectStorageBackend, ObjectStore, 
 
 const PREFIX_SEP = "/";
 
-/** Rejects keys with leading '/' or any '.' / '..' path segment to prevent path-traversal. */
 function normalizeKey(key: string): string {
   if (key.startsWith("/")) throw new Error(`Object key must not start with '/': ${key}`);
   for (const seg of key.split("/")) {

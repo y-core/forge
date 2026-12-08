@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { FC, JSX } from "../../render/jsx/types";
-import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Link } from "./link";
 import { Menu } from "./menu";
@@ -553,7 +553,9 @@ describe("Tooltip.Trigger — a caller's aria-describedby joins the content id r
 
 describe("Tooltip — phrasing content", () => {
   it("renders its root and its content as spans, so neither splits an enclosing paragraph", async () => {
-    expect(await render(<Tooltip>x</Tooltip>)).toStartWith("<span");
-    expect(await render(<Tooltip.Content id='tip'>Hint</Tooltip.Content>)).toStartWith("<span");
+    const root = await render(<Tooltip>x</Tooltip>);
+    const content = await render(<Tooltip.Content id='tip'>Hint</Tooltip.Content>);
+
+    expect([findElement(root, "span"), findElement(content, "span")]).toEqual([root, content]);
   });
 });

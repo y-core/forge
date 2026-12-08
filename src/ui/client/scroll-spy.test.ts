@@ -35,7 +35,6 @@ class FakeElement {
     return this.ownerDocument;
   }
 
-  /** Only the `DOCUMENT_POSITION_FOLLOWING` bit (4) matters to the sort under test. */
   compareDocumentPosition(other: FakeElement): number {
     return other.order > this.order ? 4 : 2;
   }
@@ -89,7 +88,6 @@ interface Fixture {
   marked: () => string[];
 }
 
-/** A nav of fragment links over `hrefs`, with a section for every id in `sectionIds`. */
 function fixture(hrefs: string[], sectionIds: string[] = hrefs.map((href) => href.slice(1))): Fixture {
   const doc = new FakeDocument();
   let order = 0;

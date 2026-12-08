@@ -70,45 +70,10 @@ describe("createPrimaryNav", () => {
     });
   });
 
-  describe("the toggle's name", () => {
-    const refusals: { name: string; label: string; items: NavContribution<"home", Ctx, State>["items"] }[] = [
-      { name: "a top-level link", label: "Menu", items: [{ label: "Menu", href: "home" }] },
-      { name: "a padded, lower-case link", label: " menu ", items: [{ label: " menu ", href: "home" }] },
-      { name: "a link inside a menu", label: "Menu", items: [{ key: "more", label: "More", items: [{ label: "Menu", href: "home" }] }] },
-      {
-        name: "a link two menus deep",
-        label: "Menu",
-        items: [{ key: "more", label: "More", items: [{ label: "Deeper", items: [{ label: "Menu", href: "home" }] }] }],
-      },
-      { name: "the label of a menu itself", label: "Menu", items: [{ key: "menu", label: "Menu", items: [{ label: "Home", href: "home" }] }] },
-      { name: "a link inside a group", label: "Menu", items: [{ heading: "Site", group: [{ label: "Menu", href: "home" }] }] },
-      {
-        name: "a link inside a megamenu column",
-        label: "Menu",
-        items: [{ key: "more", label: "More", groups: [{ heading: "Site", group: [{ label: "Menu", href: "home" }] }] }],
-      },
-      { name: "a slot", label: "MENU", items: [{ slot: "search", label: "MENU" }] },
-    ];
-
-    for (const { name, label, items } of refusals) {
-      it(`is refused on ${name}`, () => {
-        expect(() => createPrimaryNav<Key, Ctx, State>([{ items: [HOME, ...items], hrefs: { home: "/" } }])).toThrow(
-          `may not be labelled "${label}"`,
-        );
-      });
-    }
-
-    const acceptances: { name: string; items: NavContribution<"home", Ctx, State>["items"] }[] = [
-      { name: "a label that only starts with it", items: [{ label: "Menus", href: "home" }] },
-      { name: "a label that only ends with it", items: [{ label: "Main menu", href: "home" }] },
-      { name: "a group heading, which names no control", items: [{ heading: "Menu", group: [{ label: "Home", href: "home" }] }] },
-    ];
-
-    for (const { name, items } of acceptances) {
-      it(`is not refused on ${name}`, () => {
-        expect(createPrimaryNav<Key, Ctx, State>([{ items, hrefs: { home: "/" } }]).definition()).toEqual({ sections: [{ items }] });
-      });
-    }
+  // The toggle's real label is `Navbar`'s, so only `Navbar` can tell which entry name collides with it.
+  it("leaves an entry named as the English toggle to Navbar, which knows the label in use", () => {
+    const items: NavContribution<"home", Ctx, State>["items"] = [{ label: "Menu", href: "home" }];
+    expect(createPrimaryNav<Key, Ctx, State>([{ items, hrefs: { home: "/" } }]).definition()).toEqual({ sections: [{ items }] });
   });
 
   describe("a link whose key no contribution gives an href", () => {

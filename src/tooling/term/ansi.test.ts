@@ -77,6 +77,22 @@ describe("stripAnsi", () => {
     expect(stripAnsi(`${ESC}]8;;https://example.com/${ST}label${ESC}]8;;${ST}`)).toBe("label");
   });
 
+  for (const [label, input] of [
+    ["an OSC title set terminated by BEL", `${ESC}]0;pwned${BEL}ok`],
+    ["an OSC 52 clipboard write terminated by ESC backslash", `${ESC}]52;c;ZWNobyBoaQ==${ST}ok`],
+    ["an OSC 8 link target longer than a hundred characters", `${ESC}]8;;https://example.com/${"a".repeat(200)}${BEL}ok${ESC}]8;;${BEL}`],
+    ["a DCS string", `${ESC}Pq#0;2;0;0;0${ST}ok`],
+    ["an APC string", `${ESC}_Gf=100;AAAA${ST}ok`],
+  ] as const) {
+    it(`removes ${label}, which a terminal draws none of`, () => {
+      expect(stripAnsi(input)).toBe("ok");
+    });
+  }
+
+  it("removes an OSC left open to the next escape or the end, as a terminal swallows it", () => {
+    expect([stripAnsi(`ok${ESC}]0;never closed`), stripAnsi(`${ESC}]0;cut${ESC}[31mok`)]).toEqual(["ok", "ok"]);
+  });
+
   it("removes a cursor-movement sequence, not only a color one", () => {
     expect(stripAnsi(`${ESC}[2Kline${ESC}[1A`)).toBe("line");
   });

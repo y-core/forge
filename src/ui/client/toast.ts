@@ -1,12 +1,12 @@
+import { TOAST_SLOT, TOAST_SLOTS } from "../contracts/toast-contract";
 import { announceToast } from "./announce";
 import { programmaticStop, removeRehomingFocus } from "./dismiss";
 import { convertToElement, hasDescendant, readOwnerWindow } from "./dom";
 
-/** Where focus goes when the toast holding it leaves: a surviving toast's dismiss button, else the region; a fading toast is not surviving. */
 function rehomeTarget(root: HTMLElement): HTMLElement | null {
-  const container = root.closest<HTMLElement>("[data-slot~='toast-container']");
+  const container = root.closest<HTMLElement>(`[data-slot~='${TOAST_SLOTS.container}']`);
   if (!container) return null;
-  for (const button of container.querySelectorAll<HTMLElement>("[data-slot~='toast-close']")) {
+  for (const button of container.querySelectorAll<HTMLElement>(`[data-slot~='${TOAST_SLOTS.close}']`)) {
     if (!hasDescendant(root, button) && !button.closest("[inert]")) return button;
   }
   // The region is not otherwise focusable, so focus has to be let in deliberately: `<body>` announces
@@ -76,11 +76,10 @@ export function scheduleToastDismissal(root: HTMLElement, ms: number): () => voi
   };
 }
 
-const TOAST_SELECTOR = "[data-slot~='toast']";
+const TOAST_SELECTOR = `[data-slot~='${TOAST_SLOT}']`;
 
-/** A toast's title and description as one utterance, read apart rather than run together. */
 function toastText(toast: Element): string {
-  const body = toast.querySelector("[data-slot~='toast-body']") ?? toast;
+  const body = toast.querySelector(`[data-slot~='${TOAST_SLOTS.body}']`) ?? toast;
   const parts = Array.from(body.children, (part) => part.textContent?.trim() ?? "").filter(Boolean);
   return parts.length > 0 ? parts.join(" ") : (body.textContent?.trim() ?? "");
 }

@@ -10,7 +10,8 @@ export function deliverAuthSecurityNotice(options: AuthSecurityNoticesOptions, t
   const failed = (error: unknown): void => logger.error("auth.security-notice.failed", { type: notice.type, thrown: summarizeAuthFailure(error) });
   const delivered = Promise.resolve()
     .then(() => options.notifier.send({ to, kind: "security-event", notice }, AbortSignal.timeout(AUTH_NOTIFY_TIMEOUT_MS)))
-    .then((sent) => (sent.ok ? undefined : failed(sent.error)), failed);
+    .then((sent) => (sent.ok ? undefined : failed(sent.error)), failed)
+    .then(() => logger.flush());
   options.defer(delivered);
 }
 

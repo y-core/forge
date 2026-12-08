@@ -1,4 +1,3 @@
-/** Reads a `btoa`/`atob` binary string — one character per byte — back into bytes. */
 function bytesFromBinary(binary: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

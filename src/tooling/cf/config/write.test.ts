@@ -26,7 +26,6 @@ function project(source: string): string {
   return path;
 }
 
-/** Stubbed Cloudflare: the namespace does not exist yet, and creating it yields `ns-created`. */
 const kvFetch: typeof globalThis.fetch = async (_url, init) => {
   if ((init?.method ?? "GET").toUpperCase() === "POST") {
     return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: { id: "ns-created", title: "MY_SITE_MAIN_KV" } }));

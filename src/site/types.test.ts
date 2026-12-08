@@ -20,6 +20,27 @@ describe("SiteConfigSchema — origin", () => {
     expect(result.issues?.[0]?.message).toBe("origin must not end in a trailing slash");
   });
 
+  it("rejects an origin carrying a newline, which v.url() strips and robots.txt would read as a second directive", () => {
+    const result = parse({ ...base, origin: "https://example.com/x\nAllow: /admin" });
+    expect(result.success).toBe(false);
+    expect(result.issues?.[0]?.message).toBe("origin must not contain a control character");
+  });
+
+  it.each(["https://example.com/blog", "https://example.com?x=1", "https://example.com#top", "https://Example.com", "https://example.com:443"])(
+    "rejects %p, which is not a bare origin",
+    (origin) => {
+      const result = parse({ ...base, origin });
+      expect(result.success).toBe(false);
+      expect(result.issues?.map((issue) => issue.message)).toContain(
+        "origin must be a bare origin: a scheme, a lowercase host and a non-default port, no path, query or fragment",
+      );
+    },
+  );
+
+  it("accepts a bare origin with a non-default port", () => {
+    expect(parse({ ...base, origin: "https://example.com:8443" }).success).toBe(true);
+  });
+
   it("rejects an origin that is not an absolute URL", () => {
     expect(parse({ ...base, origin: "example.com" }).success).toBe(false);
   });

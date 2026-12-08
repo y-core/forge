@@ -59,8 +59,8 @@ Density does not scale everything by one factor. It moves the specific things be
 footprint at each size. `md` is the default row. At density 7 and above, `sm` is the row, and an icon-only control is `shape='icon'` at that
 same `sm`.
 
-<!-- rule:forge-ui-density-gap-scale --> **Gap steps.** Density moves you down the spacing scale, never off it. `forge-ui-spacing-scale-only` is
-Floor, and an arbitrary value is not a density decision.
+<!-- rule:forge-ui-density-gap-scale --> **Gap steps.** Density moves you down the spacing scale, never off it: an arbitrary value is not a
+density decision.
 
 | Density | Between rows | Between groups | Section padding |
 | --- | --- | --- | --- |

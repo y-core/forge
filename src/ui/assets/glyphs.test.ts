@@ -106,6 +106,20 @@ describe("loadSpriteGlyphs()", () => {
     }
   });
 
+  // A root-relative path fails the same way on every request, so degrading to `{}` hid a deploy
+  // defect behind a fetch retried forever.
+  it("rejects a URL that is not absolute, before any fetch", async () => {
+    const fetchSpy = spyOn(globalThis, "fetch");
+    try {
+      for (const url of ["/assets/sprites/ui.svg", "sprites/ui.svg", ""]) {
+        await expect(loadSpriteGlyphs(url)).rejects.toThrow(TypeError);
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("returns empty object on network failure", async () => {
     const rejected = Promise.reject(new Error("network error"));
     rejected.catch(() => {});

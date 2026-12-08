@@ -1,4 +1,11 @@
-import type { FakeRequest } from "./types";
+/** One recorded `fetch`, with the body already parsed back from JSON where it was JSON. */
+export interface FakeRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+  keepalive?: boolean;
+}
 
 type Listener = (event: FakeEvent) => void;
 
@@ -23,7 +30,6 @@ export class FakeEvent {
   }
 }
 
-/** The tags whose `tabIndex` property answers 0 with no attribute written; `<a>` needs an `href` too. */
 const NATIVELY_FOCUSABLE = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
 
 function cssUnescape(value: string): string {

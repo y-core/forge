@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
-import { applyFormat, INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
+import { applyFormat, INPUT_FORMAT_ATTR, INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { mergeFieldControlProps, fieldStateProps } from "./field";
@@ -43,7 +43,7 @@ export const Input: FC<InputProps> = ({
     <input
       data-slot={slotToken("input", inherited)}
       data-scope={format ? INPUT_FORMAT_SCOPE : undefined}
-      data-format={format || undefined}
+      {...(format ? { [INPUT_FORMAT_ATTR]: format } : {})}
       {...createPresentationAttrs({ size })}
       class={cn(INPUT_BASE, FIELD_SIZE[size], cls)}
       {...painted}

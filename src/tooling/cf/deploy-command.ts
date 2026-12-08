@@ -12,7 +12,6 @@ const leadingWord = (token: string): string | undefined => /^\w+/.exec(token)?.[
 
 const isFlag = (token: string | undefined): boolean => token?.startsWith("-") ?? false;
 
-/** Whether the non-flag token at `at` reads as a wrangler upload verb, `preview delete`, `secret` and `base-config` aside. */
 function readsAsUpload(rest: readonly string[], at: number): boolean {
   const word = leadingWord(rest[at] ?? "");
   if (word === "deploy") return true;
@@ -20,7 +19,6 @@ function readsAsUpload(rest: readonly string[], at: number): boolean {
   return word === "versions" && rest.slice(at + 1).some((token) => !isFlag(token) && leadingWord(token) === "upload");
 }
 
-/** Whether wrangler's verb uploads, a token that may be a flag's value counted when it reads as one and skipped when not. */
 function namesUploadVerb(rest: readonly string[]): boolean {
   for (const [at, token] of rest.entries()) {
     if (isFlag(token)) continue;
@@ -37,14 +35,30 @@ export function isWranglerUpload(segment: string): boolean {
   return commandWords(segment).some((words) => words.some((word, at) => WRANGLER_BINARY.test(word) && namesUploadVerb(words.slice(at + 1))));
 }
 
-/** A flag that makes a wrangler upload verb build without uploading. @internal */
-export const DRY_RUN = /--dry-run\b/;
-
 const FORGE_BINARY = /\bforge$/;
+
+// As wrangler's argument parser reads a boolean: the last setting wins, and `--dry-run` takes a
+// following `true` or `false` as its value.
+function setsDryRun(words: readonly string[]): boolean {
+  let dryRun = false;
+  for (const [at, word] of words.entries()) {
+    if (word === "--dry-run") dryRun = words[at + 1] !== "false";
+    else if (word === "--dry-run=true") dryRun = true;
+    else if (word === "--dry-run=false" || word === "--no-dry-run") dryRun = false;
+  }
+  return dryRun;
+}
+
+const runsWranglerOrForge = (words: readonly string[]): boolean => words.some((word) => WRANGLER_BINARY.test(word) || FORGE_BINARY.test(word));
+
+/** Matches a command that runs wrangler or forge with `--dry-run` set, read from the words the shell hands it, so `--dry-run=false` and a value quoting the flag do not. @internal */
+export const DRY_RUN: Pick<RegExp, "test"> = {
+  test: (command) =>
+    shellSegments(command).some((segment) => commandWords(segment).some((words) => runsWranglerOrForge(words) && setsDryRun(words))),
+};
 
 const isForgeDeployVerb = (word: string | undefined): word is ForgeDeployVerb => word !== undefined && Object.hasOwn(DEPLOY_VERB_FLAGS, word);
 
-/** Where a forge deploy verb, `verb` when given, sits in a command's words as `forge cf <verb>`, or -1. */
 function forgeVerbAt(words: readonly string[], verb?: ForgeDeployVerb): number {
   const at = words.findIndex(
     (word, i) =>
@@ -68,6 +82,16 @@ const SCOPE_VERBS: Record<DeployScope, readonly ForgeDeployVerb[]> = { productio
 const deploysAsRun = (run: ForgeDeployRun): boolean => run.verb !== "apply" || run.arguments.includes("--commit");
 
 const PACKAGE_SCRIPT = /^(?:npm|pnpm|yarn|bun)\s+(?:run|run-script)\s+([^\s"'&|;]+)/;
+// `yarn <name>`, `pnpm <name>` and `bun <name>` run the script of that name too. Followed only when
+// package.json declares one, since otherwise the word is the runner's own command.
+const SHORTHAND_SCRIPT = /^(?:pnpm|yarn|bun)\s+([^\s"'&|;-][^\s"'&|;]*)/;
+
+function packageScriptName(segment: string, scripts: PackageScripts): string | undefined {
+  const named = PACKAGE_SCRIPT.exec(segment)?.[1];
+  if (named !== undefined) return named;
+  const shorthand = SHORTHAND_SCRIPT.exec(segment)?.[1];
+  return shorthand !== undefined && Object.hasOwn(scripts, shorthand) ? shorthand : undefined;
+}
 
 interface Findings {
   scope: DeployScope;
@@ -86,13 +110,11 @@ export function listForgeVerbFlags(verb: ForgeDeployVerb): string[] {
 const EXPRESSION_OPEN = "${{";
 const EXPRESSION_CLOSE = "}}";
 
-/** Where the GitHub expression opening at `at` ends, past its `}}`, or the end of `text` when it never closes. */
 function expressionEnd(text: string, at: number): number {
   const close = text.indexOf(EXPRESSION_CLOSE, at + EXPRESSION_OPEN.length);
   return close === -1 ? text.length : close + EXPRESSION_CLOSE.length;
 }
 
-/** The quoted value opening at `at`, quotes removed, a GitHub expression inside it kept whole; an unclosed quote runs to the end. */
 function readQuoted(text: string, at: number): { value: string; end: number; closed: boolean } {
   const quote = text[at];
   let value = "";
@@ -117,7 +139,6 @@ function readQuoted(text: string, at: number): { value: string; end: number; clo
 
 const SEPARATOR = /^(?:&&|\|\||[;|\n])/;
 
-/** Whether the `&` at `at` runs what precedes it in the background, rather than opening `&&` or `&>` or closing `>&`. */
 function isBackground(command: string, at: number): boolean {
   return command[at] === "&" && !/[&>]/.test(command[at + 1] ?? "") && !/[<>]/.test(command[at - 1] ?? "");
 }
@@ -152,12 +173,9 @@ export function shellSegments(command: string): string[] {
   return segments;
 }
 
-/** A redirection that duplicates or closes a descriptor, so takes no target word. */
 const DUPLICATION = /^[<>]&(?:\d+|-)(?![^\s<>&;|])/;
-/** A redirection whose target is the word glued to it or the next one. */
 const REDIRECTION = /^(?:&>>?|[<>]&|>>|>\||<<<|<<-?|<>|>|<)/;
 
-/** The word starting at `at`, quotes removed and a `${{ … }}` expression kept whole; it ends at whitespace, a redirection or `&`. */
 function readWord(text: string, at: number): { word: string; end: number; quoted: boolean } {
   let word = "";
   let quoted = false;
@@ -185,7 +203,6 @@ function readWord(text: string, at: number): { word: string; end: number; quoted
   return { word, end: i, quoted };
 }
 
-/** Where the redirection at `at` ends, past its target word; `at` itself when none opens there. */
 function redirectionEnd(text: string, at: number): number {
   const duplication = DUPLICATION.exec(text.slice(at))?.[0];
   if (duplication !== undefined) return at + duplication.length;
@@ -196,7 +213,6 @@ function redirectionEnd(text: string, at: number): number {
   return readWord(text, i).end;
 }
 
-/** The words the shell hands a command from `text`, each redirection and its target skipped, up to a `&` or a comment. */
 function shellWords(text: string): string[] {
   const words: string[] = [];
   let i = 0;
@@ -216,7 +232,6 @@ function shellWords(text: string): string[] {
   return words;
 }
 
-/** The commands a segment runs, as words: its own, and those of the command string a `-c` hands a shell. */
 function commandWords(segment: string): string[][] {
   const words = shellWords(segment);
   const nested = words.flatMap((word, at) => (words[at - 1] === "-c" ? shellSegments(word).flatMap(commandWords) : []));
@@ -292,7 +307,7 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
       } else findings.wrongVerb ??= via === undefined ? { verb } : { verb, script: via };
       continue;
     }
-    const name = PACKAGE_SCRIPT.exec(segment)?.[1];
+    const name = packageScriptName(segment, scripts);
     if (name === undefined || visited.has(name)) continue;
     visited.add(name);
     if (!Object.hasOwn(scripts, name)) {

@@ -11,9 +11,9 @@ export interface FakeAuthFactor {
   readonly id?: string;
   readonly secret?: Uint8Array | null;
   readonly lastCounter?: number | null;
-  /** Consecutive failed verifications standing against this enrolment; defaults to `0`. */
+  /** Consecutive failed verifications standing against this enrollment; defaults to `0`. */
   readonly failedAttempts?: number;
-  /** `null` leaves the enrolment unconfirmed — what a factor begun but never completed looks like. */
+  /** `null` leaves the enrollment unconfirmed — what a factor begun but never completed looks like. */
   readonly confirmedAt?: number | null;
 }
 

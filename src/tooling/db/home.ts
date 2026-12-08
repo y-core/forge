@@ -67,7 +67,7 @@ export function synthesizeHome(config: DbConfig, io: DbIo, options: SynthesizeOp
     binding: config.entry.binding,
     dir: options.dir,
     configPath,
-    persistTo: remote ? null : (options.persistTo ?? join(options.dir, ".wrangler", "state")),
+    persistTo: remote ? null : join(options.dir, ".wrangler", "state"),
     place: config.target.place,
     env: null,
     databaseId: deployedDatabaseId(config),

@@ -1,7 +1,7 @@
 import { findElementInTree, readOwnerWindow } from "./dom";
 import type { FragmentEntry, FragmentObserverConfig } from "./types";
 
-/** `Node.DOCUMENT_POSITION_FOLLOWING`, spelled out rather than read off a bare `Node` global. */
+// Spelled out rather than read off a bare `Node` global.
 const POSITION_FOLLOWING = 4;
 
 const NOOP = (): void => {};

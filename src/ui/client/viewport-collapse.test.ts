@@ -20,7 +20,6 @@ class FakeMediaQueryList {
     this.listeners.delete(listener);
   }
 
-  /** A resize or orientation change across the breakpoint. */
   set(matches: boolean): void {
     this.matches = matches;
     for (const listener of this.listeners) listener();
@@ -83,7 +82,6 @@ class FakeDetails {
     for (const listener of this.listeners.get("toggle") ?? []) listener();
   }
 
-  /** A summary click: the platform flips `open` itself and the event follows. */
   userToggle(): void {
     this.open = !this.isOpen;
   }

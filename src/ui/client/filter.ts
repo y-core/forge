@@ -1,7 +1,8 @@
+import { FILTER_SLOTS } from "../contracts/toggle-contract";
 import { findClosestAcross, readEventTarget } from "./dom";
 
-const RESET_SELECTOR = "[data-slot~='filter-reset']";
-const INPUT_SELECTOR = "[data-slot~='filter-input']";
+const RESET_SELECTOR = `[data-slot~='${FILTER_SLOTS.reset}']`;
+const INPUT_SELECTOR = `[data-slot~='${FILTER_SLOTS.input}']`;
 
 /** Turns the Filter's reset into a clear of its chips and returns a disposer. */
 export function mountFilter(root: HTMLElement): () => void {

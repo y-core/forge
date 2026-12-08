@@ -62,7 +62,7 @@ describe("weight matching follows the CSS rules", () => {
   });
 });
 
-describe("a missing style fails by name, and is never synthesised", () => {
+describe("a missing style fails by name, and is never synthesized", () => {
   test("a requested italic the family does not ship is an error, not a sheared roman", () => {
     const found = matchFace([face(400, "normal")], { family: "Inter", style: "italic" });
     expect(found.ok).toBe(false);

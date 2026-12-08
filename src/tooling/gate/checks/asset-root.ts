@@ -12,12 +12,10 @@ import type { CheckResult, Finding } from "../types";
 import type { AssetRootCheckConfig } from "./types";
 import { readWorkerConfig } from "./worker-config";
 
-/** Normalises a wrangler `assets.directory` or a build `outDir` to a root-relative path. @internal */
-function normaliseDir(root: string, dir: string): string {
+function normalizeDir(root: string, dir: string): string {
   return relative(root, resolve(root, dir));
 }
 
-/** The URL path a file lands on, given the asset root and the directory the build step wrote it to. @internal */
 function servedPath(assetsDir: string, outDir: string, file: string): string | null {
   const within = relative(assetsDir, outDir);
   if (within.startsWith("..")) return null;
@@ -26,7 +24,6 @@ function servedPath(assetsDir: string, outDir: string, file: string): string | n
 
 type AssetPipeline = Awaited<ReturnType<typeof loadConfig>>;
 
-/** One deployment's `run_worker_first` exclusions against the files the pipeline writes into its asset root. */
 function judgeAssets(
   root: string,
   resolved: AssetPipeline,
@@ -35,11 +32,11 @@ function judgeAssets(
   workerConfig: string,
 ): { findings: Finding[]; emitted: number; excluded: number } {
   const key = prefix === "" ? "run_worker_first" : `${prefix}assets.run_worker_first`;
-  const assetsDir = normaliseDir(root, assets.directory);
+  const assetsDir = normalizeDir(root, assets.directory);
 
   const emitted = new Map<string, string>();
   const record = (outDir: string, file: string, step: string): void => {
-    const path = servedPath(assetsDir, normaliseDir(root, outDir), file);
+    const path = servedPath(assetsDir, normalizeDir(root, outDir), file);
     if (path !== null) emitted.set(path, step);
   };
 

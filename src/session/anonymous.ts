@@ -2,7 +2,6 @@ import type { Middleware } from "@remix-run/fetch-router";
 import type { Session, SessionStorage } from "@remix-run/session";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
-import { guardResolverEnv } from "../context/env-memo";
 import { getAppContext } from "../context/types";
 import { assertUnwrappedKeyRing } from "../crypto/keyring/resolver";
 import { createSignedCookie } from "./cookie";
@@ -66,13 +65,13 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
     const hit = cacheKey ? cache.get(cacheKey) : undefined;
     if (hit) return hit(context, next);
 
-    const env = guardResolverEnv(c.env);
+    const env = c.env;
     const ring = await options.ring(env);
     const cookie = createSignedCookie(cookieName, { ring, sameSite: "Lax", maxAge });
     const storage = options.kv
       ? createKVSessionStorage(options.kv(env), { ...(options.prefix !== undefined ? { prefix: options.prefix } : {}), ttlSeconds })
       : createQuietCookieSessionStorage();
-    // `rotating` is not passed on: the cookie carries the ring, so the middleware derives it.
+    // A caller's `rotating` rides in `options`; left unset, the middleware takes it from the cookie's ring.
     const mw = createSessionMiddleware(storage, cookie, options);
     // No env to key on: build per request rather than share one instance across unrelated envs.
     if (cacheKey) cache.set(cacheKey, mw);

@@ -12,35 +12,18 @@ export const SWAP = {
   none: "none",
 } as const;
 
-/** Placeholder origin a relative target is parsed against. */
-const RELATIVE_BASE = "http://localhost";
-
-/** Parses `path`, reporting whether it carried a scheme and host of its own. */
-function parseTarget(path: string): { url: URL; absolute: boolean } | null {
-  try {
-    return { url: new URL(path), absolute: true };
-  } catch {
-    // No scheme — reparsed as relative below.
-  }
-  try {
-    return { url: new URL(path, RELATIVE_BASE), absolute: false };
-  } catch {
-    return null;
-  }
-}
-
+// Only the query is edited: resolving the string against any base would rewrite a relative path
+// (`?q=1`, `../items`, `//host/items`) into one that names another route, and drop its fragment.
 function withQueryParam(path: string, key: string, value: string, extras?: Record<string, string>): string {
-  const target = parseTarget(path);
-  if (!target) return path;
-  const { url, absolute } = target;
-  if (extras) {
-    for (const [k, v] of Object.entries(extras)) {
-      url.searchParams.set(k, v);
-    }
-  }
-  url.searchParams.set(key, value);
-  // Returning `pathname + search` for an absolute endpoint would silently repoint it at the page's own origin.
-  return absolute ? url.href : url.pathname + url.search;
+  const hashAt = path.indexOf("#");
+  const fragment = hashAt === -1 ? "" : path.slice(hashAt);
+  const beforeHash = hashAt === -1 ? path : path.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf("?");
+  const base = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
+  const params = new URLSearchParams(queryAt === -1 ? "" : beforeHash.slice(queryAt + 1));
+  for (const [name, extra] of Object.entries(extras ?? {})) params.set(name, extra);
+  params.set(key, value);
+  return `${base}?${params.toString()}${fragment}`;
 }
 
 interface LiveSearchProps {
@@ -154,13 +137,14 @@ interface FormSubmitProps {
   pushUrl?: string;
 }
 
-/** Builds `hx-*` attributes for an HTMX form submission that disables its trigger while inflight. @public */
+/** Builds `hx-*` attributes for an HTMX form submission that drops a second submit while one is inflight. @public */
 export function createFormSubmitAttrs(p: FormSubmitProps): HxAttrs {
   return createHxAttrs({
     post: p.post,
     target: p.target,
     swap: p.swap ?? SWAP.outerHtml,
     disable: p.disable ?? "this",
+    sync: "this:drop",
     ...(p.encoding !== undefined ? { encoding: p.encoding } : {}),
     ...(p.pushUrl !== undefined ? { pushUrl: p.pushUrl } : {}),
   });

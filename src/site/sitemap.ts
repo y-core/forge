@@ -3,26 +3,22 @@ import type { ResolvedSiteConfig, ResolveSitemapOptions, SitemapEntry } from "./
 
 const XML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 
-/** @internal */
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => XML_ESCAPES[char] ?? char);
 }
 
-/** Normalises a route path to a leading slash and no trailing slash, `/` excepted. @internal */
-function normalisePath(path: string): string {
+function normalizePath(path: string): string {
   const withSlash = path.startsWith("/") ? path : `/${path}`;
   return withSlash.length > 1 && withSlash.endsWith("/") ? withSlash.replace(/\/+$/, "") : withSlash;
 }
 
-/** Matches a path against one exclude pattern, where `*` stands for any run of characters. @internal */
 function matchesExclude(path: string, pattern: string): boolean {
-  const normalised = normalisePath(pattern);
-  if (!normalised.includes("*")) return normalised === path;
-  const source = normalised.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  const normalized = normalizePath(pattern);
+  if (!normalized.includes("*")) return normalized === path;
+  const source = normalized.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
   return new RegExp(`^${source}$`).test(path);
 }
 
-/** Sitemap priority renders with one decimal place, or two when the value needs it. @internal */
 function formatPriority(priority: number): string {
   return Number.isInteger(priority * 10) ? priority.toFixed(1) : priority.toFixed(2);
 }
@@ -35,7 +31,7 @@ export function resolveSitemapEntries(paths: readonly string[], options: Resolve
 
   for (const raw of paths) {
     if (isDynamicRoute(raw)) continue;
-    const path = normalisePath(raw);
+    const path = normalizePath(raw);
     if (seen.has(path)) continue;
     if (exclude.some((pattern) => matchesExclude(path, pattern))) continue;
     seen.add(path);

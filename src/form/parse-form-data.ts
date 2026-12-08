@@ -3,13 +3,11 @@ import type { RequestContext } from "@remix-run/fetch-router";
 import { FORM_MAX_BYTES_DEFAULT } from "./config";
 import type { ParseFormDataOptions, ReadonlyFormData } from "./types";
 
-/** A single shared body parse plus the byte count every caller re-checks against its own cap. */
 interface ParsedBody {
   formData: ReadonlyFormData;
   size: number;
 }
 
-/** The shared parse, and the cap the body was actually metered at — `null` when no cap was consulted. */
 interface CachedParse {
   parsed: Promise<ParsedBody>;
   meteredAt: number | null;
@@ -19,12 +17,10 @@ const cache = new WeakMap<Request, CachedParse>();
 
 const CAP_CONFLICT_CODE = "form/body-cap-conflict";
 
-/** Builds a 413 error carrying an HTTP status, surfaced by callers as a 413 response. */
 function tooLarge(maxBytes: number): Error & { status: number } {
   return Object.assign(new Error(`Form body exceeds ${maxBytes} byte limit`), { status: 413 });
 }
 
-/** Builds the wiring error a caller raising the cap hits once an earlier, stricter caller has already metered the stream. */
 function capConflict(meteredAt: number, maxBytes: number): Error & { code: string } {
   return Object.assign(
     new Error(
@@ -39,14 +35,12 @@ export function isFormCapConflict(error: unknown): boolean {
   return (error as { code?: unknown } | null | undefined)?.code === CAP_CONFLICT_CODE;
 }
 
-/** The cap the body will be metered at, or `null` for the bodyless parse that consults none. */
 function meteringCap(req: Request, maxBytes: number): number | null {
   if (req.body !== null) return maxBytes;
   const contentLength = req.headers.get("content-length");
   return contentLength !== null && Number.isFinite(Number(contentLength)) ? maxBytes : null;
 }
 
-/** Parses the body through a counting transform that errors once the running total exceeds `maxBytes`. */
 // The streaming count, not `Content-Length`, is what caps a chunked body whose header is absent or lying.
 async function parseWithByteLimit(req: Request, maxBytes: number): Promise<ParsedBody> {
   const contentLength = req.headers.get("content-length");

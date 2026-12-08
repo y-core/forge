@@ -34,8 +34,6 @@ const NEUTRAL_CHROME: Partial<Record<Appearance, string>> = {
   ghost: "text-foreground hover:bg-accent hover:text-accent-foreground",
 };
 
-const VARIANT_CLASSES = new Map<string, string>();
-
 /** Resolves the shared button box, paint, size and shape classes for every button-shaped component. @public */
 export function resolveButtonClasses(
   props: {
@@ -48,17 +46,12 @@ export function resolveButtonClasses(
 ): string {
   const tone = props.tone ?? "primary";
   const appearance = props.appearance ?? "solid";
-  const key = `${tone}|${appearance}|${props.size ?? "md"}|${props.shape ?? "default"}`;
-  let variant = VARIANT_CLASSES.get(key);
-  if (variant === undefined) {
-    variant = cn(
-      buttonBox({ size: props.size, shape: props.shape }),
-      resolveToneClasses({ tone, appearance }),
-      tone === "neutral" ? NEUTRAL_CHROME[appearance] : undefined,
-    );
-    VARIANT_CLASSES.set(key, variant);
-  }
-  return props.class ? cn(variant, props.class) : variant;
+  return cn(
+    buttonBox({ size: props.size, shape: props.shape }),
+    resolveToneClasses({ tone, appearance }),
+    tone === "neutral" ? NEUTRAL_CHROME[appearance] : undefined,
+    props.class,
+  );
 }
 
 /** A native `<button>`, or under `asChild` its props merged onto a single JSX element child. @public */

@@ -1,6 +1,6 @@
 import { ContentRange, ContentType, IfMatch, IfNoneMatch, IfRange, Range } from "../../http/headers";
 import { isMediaTypeToken, mediaTypeEssence } from "../../http/media-type";
-import { CONTENT_TYPE_DEFAULT, isActiveContentType } from "./content-type";
+import { CONTENT_TYPE_DEFAULT, isActiveContentType, isJavaScriptEssence } from "./content-type";
 import { UnsatisfiableRangeError } from "./errors";
 import type { ObjectBody, ObjectStorageBackend, ServeOptions, StoreGetOptions, StoredObject } from "./types";
 
@@ -32,7 +32,7 @@ function contentDisposition(type: "inline" | "attachment", filename: string): st
 function servedContentType(stored: string | undefined): string {
   if (stored === undefined) return CONTENT_TYPE_DEFAULT;
   const essence = mediaTypeEssence(stored);
-  if (essence === null) return CONTENT_TYPE_DEFAULT;
+  if (essence === null || isJavaScriptEssence(essence)) return CONTENT_TYPE_DEFAULT;
   const charset = ContentType.from(stored).charset;
   return charset !== undefined && isMediaTypeToken(charset) ? `${essence}; charset=${charset}` : essence;
 }
@@ -110,10 +110,9 @@ function toStoreRange({ start, end }: ByteRange): NonNullable<StoreGetOptions["r
 }
 
 function unsatisfiableRange(size: number | undefined): Response {
-  return new Response("Range Not Satisfiable", {
-    status: 416,
-    headers: { "Content-Range": ContentRange.from({ unit: "bytes", size: size ?? "*" }).toString() },
-  });
+  // RFC 9110 §14.4: an unsatisfied range names the complete length, so an unknown one sends no Content-Range rather than `bytes */*`.
+  const headers: Record<string, string> = size === undefined ? {} : { "Content-Range": ContentRange.from({ unit: "bytes", size }).toString() };
+  return new Response("Range Not Satisfiable", { status: 416, headers });
 }
 
 /** Serves an object from a storage backend, honouring RFC 9110 preconditions and a single byte `Range`. @public */

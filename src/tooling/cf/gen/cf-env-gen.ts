@@ -9,7 +9,7 @@ function getPath(obj: unknown, path: string): unknown {
 }
 
 function bindingEntry(name: string, def: BindingDef, opts: GenOptions): Entry {
-  const base = `v.custom<${def.tsType}>(${opts.bindingCheck}, "${def.message(name)}")`;
+  const base = `v.custom<${def.tsType}>(${opts.bindingCheck}, ${JSON.stringify(def.message(name))})`;
   return { name, expr: opts.optional.has(name) ? `v.optional(${base})` : base };
 }
 
@@ -30,6 +30,16 @@ export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions):
     if (node && typeof name === "string" && name) entries.push(bindingEntry(name, def, opts));
   }
   return entries;
+}
+
+// A JSON var reaches the Worker parsed, so an object or an array is never the string a schema
+// typed by `typeof` alone would demand.
+function varSchema(value: unknown): string {
+  if (typeof value === "number") return "v.number()";
+  if (typeof value === "boolean") return "v.boolean()";
+  if (Array.isArray(value)) return "v.array(v.unknown())";
+  if (value !== null && typeof value === "object") return "v.record(v.string(), v.unknown())";
+  return "v.string()";
 }
 
 function refine(name: string, base: string, opts: GenOptions): string {
@@ -53,8 +63,7 @@ export function collectVars(secretNames: readonly string[], wranglerVars: Record
   const seen = new Set<string>();
   for (const [name, value] of Object.entries(wranglerVars)) {
     if (secrets.has(name)) continue;
-    const base = typeof value === "number" ? "v.number()" : typeof value === "boolean" ? "v.boolean()" : "v.string()";
-    entries.push({ name, expr: refine(name, base, opts) });
+    entries.push({ name, expr: refine(name, varSchema(value), opts) });
     seen.add(name);
   }
   for (const name of secretNames) {
@@ -73,7 +82,7 @@ export function collectNamedEnvVars(cfg: Record<string, unknown>, declared: Read
     if (env === null || typeof env !== "object") continue;
     const vars = (env as Record<string, unknown>).vars;
     for (const [name, value] of Object.entries(vars !== null && typeof vars === "object" ? vars : {})) {
-      if (!bases.has(name)) bases.set(name, typeof value === "number" ? "v.number()" : typeof value === "boolean" ? "v.boolean()" : "v.string()");
+      if (!bases.has(name)) bases.set(name, varSchema(value));
     }
     const required = getPath(env, "secrets.required");
     for (const name of Array.isArray(required) ? required : []) {
@@ -154,7 +163,7 @@ export function emit(entries: Entry[], command: string, rateLimits: Readonly<Rec
   // quoted or the generated module is a syntax error.
   const key = (name: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name));
   const body = entries.map((e) => `  ${key(e.name)}: ${e.expr},`).join("\n");
-  return `/** GENERATED — do not edit; run \`${command}\`. */
+  return `// GENERATED — do not edit; run \`${command}\`.
 
 import { v } from "@y-core/forge/validation";
 

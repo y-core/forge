@@ -75,7 +75,6 @@ export function auditPdf(document: PdfDocument, options: PdfRendererOptions = {}
 
 // Laid out here rather than judged from the options alone, because three of the prohibitions — a
 // base-14 run, a link scheme, an image's color space — are only visible once the pages exist.
-/** Every PDF/A prohibition the level asked for would be refused on, read from the one table. @internal */
 function archivalFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (options.archival === undefined) return [];
   const { pages } = paginateWithin(
@@ -100,7 +99,6 @@ function* walk(of: readonly PdfElement[]): Generator<PdfElement> {
 
 // No heading-skip finding: `Heading` admits levels 1 and 2 and a title is always an H1, so a gap is
 // not expressible here. `conformPdf` holds that rule over the bytes, where a broken file reaches it.
-/** Every blocker the document's own elements declare, which is all an audit can see without a render. @internal */
 function structuralFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (!pdfTaggingOn(options)) return [];
   const findings: PdfAuditFinding[] = [];

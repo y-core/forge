@@ -18,10 +18,10 @@ const fixtureRoot = (files: Record<string, string> = {}): string => {
   return root;
 };
 
-const messages = (files: Record<string, string>, licences: ReadonlyMap<string, string> = new Map()): string[] =>
-  checkCommentBudget({ root: fixtureRoot(files), sources: ["src"], licences }).findings.map((finding) => finding.message);
+const messages = (files: Record<string, string>, licenses: ReadonlyMap<string, string> = new Map()): string[] =>
+  checkCommentBudget({ root: fixtureRoot(files), sources: ["src"], licenses }).findings.map((finding) => finding.message);
 
-const LICENCE = "// Adapted from upstream (MIT, Copyright (c) upstream)\n// itself after another (ISC)\n// https://example.test/upstream\n";
+const LICENSE = "// Adapted from upstream (MIT, Copyright (c) upstream)\n// itself after another (ISC)\n// https://example.test/upstream\n";
 
 describe("isBudgetedSource()", () => {
   it("reads TypeScript, TSX and CSS, a root config file included, and nothing else", () => {
@@ -48,6 +48,18 @@ describe("checkCommentBudget()", () => {
     ]);
   });
 
+  it("fails a tree holding TSDoc on a non-exported declaration, in source and in a test", () => {
+    const root = fixtureRoot({
+      "src/a.ts": "/** Adds one. */\nconst add = 1;\nexport default 2;\n",
+      "src/a.test.ts": "/** A seed. */\nfunction seed(): void {}\n",
+    });
+
+    expect(checkCommentBudget({ root, sources: ["src"] }).findings.map((finding) => [finding.file, finding.line, finding.rule])).toEqual([
+      ["src/a.test.ts", 1, "code-rules-comment-budget"],
+      ["src/a.ts", 1, "code-rules-comment-budget"],
+    ]);
+  });
+
   it("walks `.ts` and `.tsx` alike, and honours a `!`-prefixed exclusion", () => {
     const root = fixtureRoot({ "src/a.ts": "/** One.\n */\nexport const a = 1;\n", "src/vendor/b.tsx": "/** Two.\n */\nexport const b = 2;\n" });
 
@@ -62,19 +74,19 @@ describe("checkCommentBudget()", () => {
     ]);
   });
 
-  it("waives the leading run of a listed licence header", () => {
-    expect(messages({ "src/a.ts": `${LICENCE}export const a = 1;\n` }, new Map([["src/a.ts", "upstream (MIT)"]]))).toEqual([]);
+  it("waives the leading run of a listed license header", () => {
+    expect(messages({ "src/a.ts": `${LICENSE}export const a = 1;\n` }, new Map([["src/a.ts", "upstream (MIT)"]]))).toEqual([]);
   });
 
   it("fails a listing that names no walked file — the list only shrinks", () => {
     expect(messages({ "src/a.ts": "export const a = 1;\n" }, new Map([["src/gone.ts", "upstream (MIT)"]]))).toEqual([
-      "`src/gone.ts` is listed as carrying a licence notice but is not a file the check walks — delete the entry",
+      "`src/gone.ts` is listed as carrying a license notice but is not a file the check walks — delete the entry",
     ]);
   });
 
   it("fails a listing with no attribution, because the attribution is what the allowance buys", () => {
-    expect(messages({ "src/a.ts": `${LICENCE}export const a = 1;\n` }, new Map([["src/a.ts", "  "]]))).toEqual([
-      "`src/a.ts` is listed as carrying a licence notice with no attribution — name the upstream, or cut the header",
+    expect(messages({ "src/a.ts": `${LICENSE}export const a = 1;\n` }, new Map([["src/a.ts", "  "]]))).toEqual([
+      "`src/a.ts` is listed as carrying a license notice with no attribution — name the upstream, or cut the header",
       "3 consecutive `//` lines — the comment budget caps an inline why at two",
     ]);
   });

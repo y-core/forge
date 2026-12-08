@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { FakeEvent, fakeTree, installCssEscape } from "./dom.fixture";
 import { mountExpandedState, mountExpandedStates } from "./popover-expanded";
 
-/** A popup with `count` invokers pointing at it, plus one pointing somewhere else. */
 function scene(popupId = "p") {
   installCssEscape();
   const { doc, el } = fakeTree();

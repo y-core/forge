@@ -144,11 +144,11 @@ describe("createJsonResponse", () => {
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 
-  it("serialises the body with JSON.stringify", async () => {
+  it("serializes the body with JSON.stringify", async () => {
     expect(await createJsonResponse({ id: 7, name: "aurora" }).text()).toBe('{"id":7,"name":"aurora"}');
   });
 
-  it("serialises a bare array, string and null", async () => {
+  it("serializes a bare array, string and null", async () => {
     expect(await createJsonResponse([1, 2]).text()).toBe("[1,2]");
     expect(await createJsonResponse("hello").text()).toBe('"hello"');
     expect(await createJsonResponse(null).text()).toBe("null");
@@ -190,7 +190,7 @@ describe("problemResponse", () => {
     });
   });
 
-  it("serialises a title holding JSON metacharacters so it parses back unchanged", async () => {
+  it("serializes a title holding JSON metacharacters so it parses back unchanged", async () => {
     expect(await problemResponse(400, 'Bad "Request" \\ here').json()).toEqual({
       type: "about:blank",
       title: 'Bad "Request" \\ here',

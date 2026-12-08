@@ -7,11 +7,12 @@ import { disclosedErrorMessage } from "#relax/error-page";
 
 import type { Config } from "../config/config";
 import { resolveConfig } from "../config/config";
+import { createContextVar } from "../context/accessor";
 import { mergePendingHeaders } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { ConfigKey, EnvKey, ExecutionContextKey, getAppContext } from "../context/types";
-import { csrfVerifyStage } from "../form/csrf";
+import { createCsrfFinalVerify } from "../form/csrf";
 import { CacheControl, Vary } from "../http/headers";
 import { rebuildResponse } from "../http/rebuild";
 import { createLogger } from "../logging/logger";
@@ -22,12 +23,11 @@ import { convertToError } from "../result/result";
 import { createRefusalAnswer } from "../security/refusal";
 import { requestIdCtx } from "../security/request-id";
 import { fallbackErrorDocument } from "./error-page";
-import { BASELINE_HEADERS, hardenedText } from "./hardened-response";
+import { BASELINE_HEADERS, hardenedText, withBaselineHeaders } from "./hardened-response";
 import { shellCtx } from "./shell";
 import type { PageShell } from "./types";
 import type { GlobalMiddlewareEntry, MethodMismatch, RequestState } from "./types";
 
-/** Downgrades a shared-cacheable (`public` or `s-maxage`) `Cache-Control` to `private` on a response that sets a cookie. */
 function privatizeCookieResponse(res: Response): Response {
   if (res.headers.getSetCookie().length === 0) return res;
   const cacheControl = new CacheControl(res.headers.get("cache-control") ?? "");
@@ -48,16 +48,13 @@ function foldMergedVary(response: Response, headers: Headers): void {
 }
 
 // forge governs every matcher to hold a consumer's routing to a Workers-shaped budget.
-/** Matcher ceilings every forge matcher is built with, tighter than route-pattern's defaults. */
 const MATCHER_LIMITS: MatcherLimits = { maxPatternSize: 4096, maxMatcherSize: 1024 * 1024, maxMatchWork: 200_000 };
 
-/** Rewrites a `use()` path convention into a route-pattern source. */
 function toPatternSource(path: string): string {
   if (path.endsWith("/*")) return `${path.slice(0, -2)}(/*)`;
   return path;
 }
 
-/** Refuses a `use()` path whose wildcard is neither a bare `"*"` nor a `/*` suffix. */
 function assertGuardPattern(path: string): void {
   if (path === "*") return;
   if (!(path.endsWith("/*") ? path.slice(0, -2) : path).includes("*")) return;
@@ -78,19 +75,16 @@ export function compileGuardMatcher(paths: readonly string[]): Matcher<string> |
   return multi;
 }
 
-/** The refusal of a `context.url` changed after forge resolved the request's route. */
 function urlRewriteError(resolvedPath: string, rewrittenPath: string): Error {
   return new Error(
     `Forge: context.url changed after route resolution, from "${resolvedPath}" to "${rewrittenPath}" — it is read-only once forge has the request. Rewrite the URL in the Worker's fetch export and pass app.fetch a rebuilt Request.`,
   );
 }
 
-/** The URL object and `href` `resolveRoute` resolved each request's route on. */
-const resolvedUrls = new WeakMap<RequestContext, { url: URL; href: string }>();
+const resolvedUrlCtx = createContextVar<{ url: URL; href: string }>("forgeResolvedUrl");
 
-/** Throws when `context.url` is no longer the object, or the `href`, its route was resolved on. */
 function assertUrlUnchanged(context: RequestContext): void {
-  const resolved = resolvedUrls.get(context);
+  const resolved = resolvedUrlCtx.getOptional(context);
   if (resolved === undefined || (resolved.url === context.url && resolved.href === context.url.href)) return;
   throw urlRewriteError(new URL(resolved.href).pathname, context.url.pathname);
 }
@@ -102,7 +96,6 @@ function checkedStep(step: (...args: Parameters<Middleware>) => ReturnType<Middl
   };
 }
 
-/** Wraps a matcher so every route's middleware and handler refuse a URL changed since resolution. */
 function checkingRoutes(inner: MultiMatcher<MatchData>): MultiMatcher<MatchData> {
   return {
     ignoreCase: inner.ignoreCase,
@@ -120,7 +113,6 @@ function checkingRoutes(inner: MultiMatcher<MatchData>): MultiMatcher<MatchData>
   };
 }
 
-/** Wraps a matcher so `matchAll` answers each URL object once, refusing it once its `href` has changed. */
 function memoizingMatcher(inner: MultiMatcher<MatchData>): MultiMatcher<MatchData> {
   const resolved = new WeakMap<URL, { href: string; matches?: Match<string, MatchData>[] }>();
   return {
@@ -240,7 +232,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
 
     // fetch-router's own pick: the most specific match can be another method's route, and `fetch` has already made HEAD a GET.
     const resolveRoute: Middleware = (context, next) => {
-      resolvedUrls.set(context, { url: context.url, href: context.url.href });
+      resolvedUrlCtx.set(context, { url: context.url, href: context.url.href });
       let matches: Match<string, MatchData>[];
       try {
         matches = routeMatcher.matchAll(context.url);
@@ -273,7 +265,8 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
         .map(checkedStep);
     });
 
-    const csrfVerify = checkedStep(csrfVerifyStage(createRefusalAnswer<Bindings>()));
+    const csrfFinal = createCsrfFinalVerify(createRefusalAnswer<Bindings>());
+    const csrfVerify = checkedStep(csrfFinal.verify);
 
     const errorBoundary: Middleware = async (context, next) => {
       try {
@@ -304,8 +297,6 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     // Ahead of dispatch, whose `matchAll` would read a replacement URL object as a fresh request's.
     const refuseRewrittenUrl = checkedStep((_context, next) => next());
 
-    // Twice deliberately: the inner boundary keeps an error response flowing back out through guards
-    // that queue `set-cookie` after `next()`; the outer one catches a guard's own throw.
     const defaultHandler: RequestHandler = (context) => {
       const c = getAppContext<Bindings>(context);
       return this.notFound(c, c.config);
@@ -314,11 +305,14 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     return createRouter({
       matcher: routeMatcher,
       defaultHandler,
+      // Twice deliberately: the inner boundary keeps an error response flowing back out through guards
+      // that queue `set-cookie` after `next()`; the outer one catches a guard's own throw.
       middleware: [
         provideRequestState,
         applyHeaders,
         errorBoundary,
         resolveRoute,
+        csrfFinal.open,
         ...guarded,
         csrfVerify,
         errorBoundary,
@@ -370,7 +364,9 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     if (context.request.signal.aborted) return new Response(null, { status: 499 });
     const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
     log.error("Unhandled error", { thrown: serializeError(err) });
-    const res = await this._renderError(err, context, log);
+    // An `onError` page is the consumer's markup, built without the baseline; out of the chain nothing
+    // else would add it, and in the chain `applyHeaders` still set-overwrites it with the queued policy.
+    const res = withBaselineHeaders(await this._renderError(err, context, log));
     // Nothing else covers the core: `createRequestLogger`'s `finally` has already run on the guard-throw path,
     // and the fallback logger has no middleware to flush it at all.
     const flush = log.flush();

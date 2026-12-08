@@ -9,16 +9,16 @@ export const AUTH_ROUTE_GROUPS: readonly AuthRouteGroup[] = [
   // owed step-up — so `clearsStepUp`, or a `require-auth` that refused one would deadlock it.
   { path: ["auth", "verify"], guards: ["resolve-auth"], medium: "html", clearsStepUp: true },
   { path: ["auth", "verify", "ceremony"], guards: ["require-auth"], medium: "json", clearsStepUp: true },
-  { path: ["auth", "enrol"], guards: ["require-auth", "require-pending-enrolment"], medium: "html" },
-  { path: ["auth", "enrol", "ceremony"], guards: ["require-auth", "require-pending-enrolment"], medium: "json" },
-  { path: ["account"], guards: ["require-auth", "require-enrolment", "require-fresh-step-up"], medium: "html" },
-  { path: ["account", "passkeyCeremony"], guards: ["require-auth", "require-enrolment", "require-fresh-step-up"], medium: "json" },
+  { path: ["auth", "enroll"], guards: ["require-auth", "require-pending-enrollment"], medium: "html" },
+  { path: ["auth", "enroll", "ceremony"], guards: ["require-auth", "require-pending-enrollment"], medium: "json" },
+  { path: ["account"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up"], medium: "html" },
+  { path: ["account", "passkeyCeremony"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up"], medium: "json" },
   { path: ["admin"], guards: [], medium: "html" },
-  { path: ["admin", "users"], guards: ["require-auth", "require-enrolment", "require-admin", "require-fresh-step-up"], medium: "html" },
-  { path: ["admin", "elevate"], guards: ["require-auth", "require-enrolment", "require-fresh-step-up", "require-approval"], medium: "html" },
+  { path: ["admin", "users"], guards: ["require-auth", "require-enrollment", "require-admin", "require-fresh-step-up"], medium: "html" },
+  { path: ["admin", "elevate"], guards: ["require-auth", "require-enrollment", "require-fresh-step-up", "require-approval"], medium: "html" },
 ];
 
-/** Builds the unauthenticated sign-in, sign-up and enrolment routes under `basePath`. @public */
+/** Builds the unauthenticated sign-in, sign-up and enrollment routes under `basePath`. @public */
 export function defineAuthRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     signin: get("/signin"),
@@ -28,18 +28,20 @@ export function defineAuthRoutes<base extends string>(basePath: base) {
     signoutConfirm: get("/signout"),
     signout: post("/signout"),
     signoutSiteData: post("/signout/site-data"),
+    unlock: get("/unlock/:token"),
+    unlockSubmit: post("/unlock"),
     verify: {
       show: get("/verify"),
       submit: post("/verify"),
       resend: post("/verify/resend"),
       ceremony: { begin: post("/verify/passkey/begin"), finish: post("/verify/passkey/finish") },
     },
-    enrol: {
-      passkey: get("/enrol/passkey"),
-      totp: get("/enrol/totp"),
-      totpEnrol: post("/enrol/totp"),
-      totpBegin: post("/enrol/totp/begin"),
-      ceremony: { begin: post("/enrol/passkey/register/begin"), finish: post("/enrol/passkey/register/finish") },
+    enroll: {
+      passkey: get("/enroll/passkey"),
+      totp: get("/enroll/totp"),
+      totpEnroll: post("/enroll/totp"),
+      totpBegin: post("/enroll/totp/begin"),
+      ceremony: { begin: post("/enroll/passkey/register/begin"), finish: post("/enroll/passkey/register/finish") },
     },
   });
 }
@@ -48,14 +50,14 @@ export function defineAuthRoutes<base extends string>(basePath: base) {
 export function defineAccountRoutes<base extends string>(basePath: base) {
   return route(basePath, {
     passkeys: get("/passkeys"),
-    passkeyEnrol: get("/passkeys/new"),
+    passkeyEnroll: get("/passkeys/new"),
     passkeyCeremony: { begin: post("/passkeys/register/begin"), finish: post("/passkeys/register/finish") },
     passkey: get("/passkeys/:id"),
     passkeyEdit: get("/passkeys/:id/edit"),
     passkeyRename: patch("/passkeys/:id"),
     passkeyRemove: del("/passkeys/:id"),
     totp: get("/totp"),
-    totpEnrol: post("/totp"),
+    totpEnroll: post("/totp"),
     totpBegin: post("/totp/begin"),
     totpRemove: del("/totp"),
     totpReplace: get("/totp/replace"),
@@ -82,6 +84,7 @@ export function defineAdminRoutes<base extends string>(basePath: base) {
       edit: get("/users/:id/edit"),
       factors: get("/users/:id/factors"),
       resetFactors: post("/users/:id/factors/reset"),
+      clearLocks: post("/users/:id/factors/unlock"),
       update: patch("/users/:id"),
       remove: del("/users/:id"),
     },

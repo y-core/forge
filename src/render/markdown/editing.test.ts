@@ -6,8 +6,9 @@ import gfm from "../../../tests/fixtures/markdown/gfm.json";
 import spec from "../../../tests/fixtures/markdown/spec.json";
 import { blockMarkdown, markdownEdit, mixedMarkdown } from "./arbitraries.fixture";
 import { scanBlocks } from "./block";
+import { parseMarkdown } from "./document";
 import { continueList, createMarkdownDraft, reviseMarkdownDraft, toggleTask, unitTaskBoxes, wrapSelection } from "./editing";
-import { listTasks, parseMarkdown, setTasks } from "./mod";
+import { listTasks, setTasks } from "./task-list";
 import type { MarkdownDraft, MarkdownEdit, MarkdownRange, MarkdownWrap } from "./types";
 
 function apply(text: string, edit: MarkdownEdit): string {
@@ -102,7 +103,7 @@ describe("continueList() — task-forge's nextListPrefix continuations, caret af
     { name: "a plus bullet with a plus (task-forge: not an item)", text: "+ one", insert: "\n+ " },
     { name: "an indented bullet at its indent", text: "  - one", insert: "\n  - " },
     { name: "a dotted item with the next ordinal", text: "1. one", insert: "\n2. " },
-    { name: "a parenthesised item keeping its delimiter", text: "9) one", insert: "\n10) " },
+    { name: "a parenthesized item keeping its delimiter", text: "9) one", insert: "\n10) " },
     { name: "an indented ordered item at its indent", text: "   3. one", insert: "\n   4. " },
     { name: "a ticked box with an unticked one", text: "- [x] done", insert: "\n- [ ] " },
     { name: "an unticked box with another", text: "- [ ] todo", insert: "\n- [ ] " },
@@ -130,7 +131,7 @@ describe("continueList() — task-forge's nextListPrefix continuations, caret af
 describe("continueList() — task-forge's parseListLine lines, read by forge's parser", () => {
   const continues: readonly { name: string; line: string; insert: string }[] = [
     { name: "a bullet keeping inner spacing", line: "- a  b", insert: "\n- " },
-    { name: "a parenthesised ordered item", line: "12) one", insert: "\n13) " },
+    { name: "a parenthesized ordered item", line: "12) one", insert: "\n13) " },
     { name: "a box ticked in capitals", line: "- [X] done", insert: "\n- [ ] " },
     { name: "a box on a star bullet", line: "* [ ] todo", insert: "\n* [ ] " },
     { name: "an indented box", line: "  - [x] done", insert: "\n  - [ ] " },

@@ -116,7 +116,6 @@ function assertNoLinkedAncestor(root: string, paths: readonly string[]): void {
   }
 }
 
-/** A file's text, or `undefined` for one holding a NUL byte or bytes that are not UTF-8. */
 function readText(path: string): string | undefined {
   const bytes = readFileSync(path);
   if (bytes.includes(0)) return undefined;
@@ -127,16 +126,13 @@ function readText(path: string): string | undefined {
   }
 }
 
-/** A line's trailing feature marker, in any of the comment forms a seam file's language offers. */
 const MARKER = /(?:\/\*\s*feature:(\S+?)\s*\*\/|\/\/\s*feature:(\S+)|#\s*feature:(\S+)|<!--\s*feature:(\S+?)\s*-->)\s*$/;
 
-/** A marker read off one line: the features it names, and whether it marks the line itself or opens or closes a region. */
 interface Marker {
   features: readonly string[];
   edge: "line" | "begin" | "end";
 }
 
-/** Where a file's markers are read against: the manifest's features, and which of them list the file as a seam. */
 interface MarkerScope {
   file: string;
   features: readonly string[];
@@ -172,7 +168,6 @@ function sameFeatures(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((feature) => b.includes(feature));
 }
 
-/** The lines of one file that survive dropping `dropped`, and the features its markers name; refuses a malformed, nested or unclosed region. */
 function curateLines(lines: readonly string[], scope: MarkerScope, dropped: ReadonlySet<string>): { remaining: string[]; marked: Set<string> } {
   const removes = (features: readonly string[]) => features.every((feature) => dropped.has(feature));
   const remaining: string[] = [];
@@ -210,7 +205,6 @@ function curateLines(lines: readonly string[], scope: MarkerScope, dropped: Read
   return { remaining, marked };
 }
 
-/** The directories a recursive `mkdirSync(target)` would create, deepest first. */
 function missingDirectories(target: string): string[] {
   const missing: string[] = [];
   for (let path = target; !existsSync(path); path = dirname(path)) missing.push(path);
@@ -240,7 +234,6 @@ function withoutTrailingSlash(path: string): string {
   return path.replace(/\/+$/, "");
 }
 
-/** Refuses an owned file that is absent, the manifest, inside a directory, or a seam of a feature other than its owner that could be kept while the owner is dropped. */
 function assertOwnedFiles(files: readonly string[], config: FeatureManifest["features"], graph: FeatureGraph, manifest: string | undefined): void {
   const owned = Object.entries(config).flatMap(([feature, { directories }]) => directories.map((directory) => ({ feature, directory })));
   for (const [owner, { files: listed = [] }] of Object.entries(config)) {
@@ -267,7 +260,6 @@ function assertOwnedFiles(files: readonly string[], config: FeatureManifest["fea
   }
 }
 
-/** `package.json` as the copy writes it, without the dropped features' scripts; refuses a script `package.json` does not define. */
 function curatePackageScripts(
   root: string,
   files: readonly string[],
@@ -294,10 +286,8 @@ function describeCommand(argv: readonly string[]): string {
   return `\`${argv.join(" ")}\``;
 }
 
-/** The name a regeneration row carries for the manifest's own step, which belongs to no feature. */
 const MANIFEST_REGENERATION = "(manifest)";
 
-/** One regeneration a curation runs: a kept feature's, or the manifest's under `MANIFEST_REGENERATION`. */
 interface Regeneration {
   name: string;
   regenerate: FeatureRegeneration;
@@ -307,7 +297,6 @@ function describeRegeneration({ name }: Regeneration): string {
   return name === MANIFEST_REGENERATION ? "the manifest" : `feature \`${name}\``;
 }
 
-/** The kept features' regenerations in requirement order, then the manifest's — none unless the copy dropped a feature. */
 function plannedRegenerations(
   config: FeatureManifest,
   graph: FeatureGraph,

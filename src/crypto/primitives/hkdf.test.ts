@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
+import { bytesToHex, hexToBytes } from "./bytes";
 import { hkdfExpand, hkdfExtract } from "./hkdf";
-import { bytesToHex, hexToBytes } from "./mod";
 
 function range(from: number, to: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array(to - from).map((_, i) => from + i);
 }
 
-/** RFC 5869 Appendix A, the three SHA-256 cases. */
+// RFC 5869 Appendix A, the SHA-256 cases.
 const RFC_5869_CASES: readonly {
   name: string;
   ikm: Uint8Array<ArrayBuffer>;

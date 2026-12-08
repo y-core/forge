@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import { sql } from "../../storage/db/sql";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
@@ -19,7 +19,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function sameBytes(left: unknown, right: unknown): boolean {

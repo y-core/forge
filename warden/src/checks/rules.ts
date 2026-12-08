@@ -283,7 +283,6 @@ function dbLintFindings(id: string, rule: string, rules: RulesCheckConfig["dbLin
   return [];
 }
 
-/** A finding for each example the detector reports against its kind: a hit it passes, or a pass it reports. */
 function exampleFindings(id: string, detector: RgDetector, pattern: RegExp, at: { file: string }): Finding[] {
   const reports = ([file, line]: RgExample): boolean => detectorReaches(detector, file) && pattern.test(line);
   const { hits = [], passes = [] } = detector.examples ?? {};
@@ -453,14 +452,12 @@ const RESTRICTED_KEYS: ReadonlySet<string> = new Set([
 
 const TAGGED_MESSAGE = /^\[([^\]\s]+)\] \S/;
 
-/** One thing a restricted rule refuses, as its option spells it, and the message it prints. */
 interface Restriction {
   readonly key: string;
   readonly label: string;
   readonly message: string | undefined;
 }
 
-/** Each restriction an option lists: a bare string, an object with a message, or a `paths`, `patterns` or `globals` list of them. */
 function restrictionsOf(key: string, option: unknown): Restriction[] {
   if (typeof option === "string") return [{ key, label: option, message: undefined }];
   if (option === null || typeof option !== "object") return [];
@@ -472,7 +469,6 @@ function restrictionsOf(key: string, option: unknown): Restriction[] {
   return [{ key, label, message: typeof record["message"] === "string" ? record["message"] : undefined }];
 }
 
-/** Every restriction an oxlint config's `no-restricted-*` entries list, top level and overrides alike. */
 function restrictionsIn(text: string): Restriction[] {
   type Block = { rules?: Record<string, unknown> };
   const parsed = JSON.parse(stripJsonc(text)) as Block & { overrides?: readonly Block[] };
@@ -483,7 +479,6 @@ function restrictionsIn(text: string): Restriction[] {
   );
 }
 
-/** A finding for each restricted message that opens with no register id, an id no rule file declares, or the id of a rule the key does not detect. */
 function restrictedMessageFindings(root: string, configs: readonly string[], declared: Declared): Finding[] {
   const findings: Finding[] = [];
   for (const file of configs) {

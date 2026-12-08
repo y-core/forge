@@ -35,6 +35,7 @@ function chainedApp(channel: LogChannel, options: Pick<AppOptions, "onError" | "
     ...options,
     middleware: (forge) =>
       applyMiddlewareChain(forge, {
+        csrf: false,
         securityHeaders: {},
         before,
         logging: { channels: () => [channel], bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }) },
@@ -155,6 +156,7 @@ function envChannelApp(options: Pick<AppOptions<LogEnv>, "onError" | "logger"> =
     ...options,
     middleware: (forge) =>
       applyMiddlewareChain<LogEnv>(forge, {
+        csrf: false,
         securityHeaders: {},
         globals,
         logging: { channels: (c) => [c.env.LOGS], bindings: (c) => ({ requestId: requestIdCtx.getOptional(c) }) },
@@ -275,7 +277,7 @@ describe("Forge — a throw before the chain under a createApp logger built from
     const app = createApp<LogEnv & { SECRET?: string }>({
       config: createConfig({ secret: { __env: "SECRET" } }, v.object({ secret: v.string() })),
       ...(logger === undefined ? {} : { logger }),
-      middleware: (forge) => applyMiddlewareChain(forge, { securityHeaders: {}, logging: { channels: (c) => [c.env.LOGS] } }),
+      middleware: (forge) => applyMiddlewareChain(forge, { csrf: false, securityHeaders: {}, logging: { channels: (c) => [c.env.LOGS] } }),
     });
     mapHandler(app, "GET", "/ok", () => new Response("ok"));
     return app;

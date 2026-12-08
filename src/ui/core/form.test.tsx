@@ -55,13 +55,13 @@ describe("Form component", () => {
     );
   });
 
-  it("keeps a non-string header entry, which htmx serialises just as it does a string", async () => {
+  it("keeps a non-string header entry, which htmx serializes just as it does a string", async () => {
     expect(readAttribute(await render(<Form csrfToken='abc123' hx-headers='{"X-Retry":3,"X-Live":true}' />), "hx-headers")).toBe(
       "{&quot;X-Retry&quot;:3,&quot;X-Live&quot;:true,&quot;X-CSRF-Token&quot;:&quot;abc123&quot;}",
     );
   });
 
-  // Passing the string through was the old behaviour, and it shipped a form whose token htmx never
+  // Passing the string through was the old behavior, and it shipped a form whose token htmx never
   // sends: the request 403s with nothing in the markup or the console naming the cause.
   it("throws rather than dropping the CSRF token into an hx-headers value it cannot merge into", () => {
     expect(() => Form({ csrfToken: "abc123", "hx-headers": "js:window.headers", children: null })).toThrow(/cannot merge its csrfToken/);

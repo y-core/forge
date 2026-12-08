@@ -4,7 +4,6 @@ import { hexToBytes } from "../../crypto/primitives/mod";
 import { cborDecodeFirst } from "./cbor";
 import type { CborValue } from "./types";
 
-/** RFC 8949 Appendix A, the rows this decoder's subset covers. */
 const RFC_8949_VECTORS: readonly { hex: string; value: CborValue }[] = [
   { hex: "00", value: 0 },
   { hex: "01", value: 1 },
@@ -67,7 +66,6 @@ describe("cborDecodeFirst — containers", () => {
   });
 });
 
-/** The decoder's refusal message for `hex`, or `accepted`, so a table row names which case broke. */
 function decodeOutcome(hex: string): string {
   try {
     cborDecodeFirst(hexToBytes(hex));

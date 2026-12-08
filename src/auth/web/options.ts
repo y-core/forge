@@ -65,25 +65,25 @@ function notFound(): Response {
 /** The enrollable factor `kind` names, or the refusal a deployment not offering it must answer. @internal */
 export function authEnrollable(services: AuthRequestSurface, kind: AuthFactorKind): Result<EnrollableFactorService, Response> {
   const service = services.factors.find(kind);
-  if (service === undefined || service.enrolment !== "explicit") return err(notFound());
+  if (service === undefined || service.enrollment !== "explicit") return err(notFound());
   return ok(service);
 }
 
-function peeksEnrolment(service: AuthFactorService): service is TotpAppFactorService {
+function peeksEnrollment(service: AuthFactorService): service is TotpAppFactorService {
   return (
-    service.kind === "totp-app" && service.enrolment === "explicit" && "peekEnrolment" in service && typeof service.peekEnrolment === "function"
+    service.kind === "totp-app" && service.enrollment === "explicit" && "peekEnrollment" in service && typeof service.peekEnrollment === "function"
   );
 }
 
 /** The offered authenticator-app factor that can show a pending secret, or the 404 a deployment without one answers. @internal */
 export function authTotpApp(services: AuthRequestSurface): Result<TotpAppFactorService, Response> {
   const service = services.factors.find("totp-app");
-  return service !== undefined && peeksEnrolment(service) ? ok(service) : err(notFound());
+  return service !== undefined && peeksEnrollment(service) ? ok(service) : err(notFound());
 }
 
 function replacesSecret(service: AuthFactorService): service is TotpReplaceableFactorService {
   return (
-    peeksEnrolment(service) &&
+    peeksEnrollment(service) &&
     "beginReplacement" in service &&
     typeof service.beginReplacement === "function" &&
     "peekReplacement" in service &&

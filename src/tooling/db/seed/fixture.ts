@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { CliError } from "../../cli/errors";
 import { executeFile, queryBatches, queryOne } from "../d1";
@@ -11,11 +11,12 @@ import { rowCountSelect, tableInfoSelect, toColumnInfo } from "../sql";
 import type { DbRunContext, Home, SeedFixtureOptions, SeedFixtureOutcome } from "../types";
 import { seedVariablesIn } from "./files";
 
-/** Refuses a path a `seed apply` would never read, which is the difference between a generated seed and a file somewhere. */
-function refuseUndeclaredPath(run: DbRunContext, path: string): void {
+// Resolved against the root as every declared path is, so a `../` cannot carry it out of the directory.
+function resolveDeclaredPath(run: DbRunContext, path: string): string {
   if (!path.endsWith(".sql")) throw new CliError("invalid-args", `${path} is not a .sql file, and a seeds directory holds nothing else`);
+  const resolved = resolve(run.config.root, path);
   const sources = declaredSeeds(run);
-  if (sources.some((source) => path.startsWith(`${source.path}/`))) return;
+  if (sources.some((source) => resolved.startsWith(`${resolve(source.path)}/`))) return resolved;
   const named = sources.map((source) => source.declared).join(", ");
   throw new CliError(
     "invalid-args",
@@ -23,7 +24,6 @@ function refuseUndeclaredPath(run: DbRunContext, path: string): void {
   );
 }
 
-/** Each table's declared columns in `cid` order, read in one round trip; a table the schema does not declare is refused by name. */
 async function declaredColumns(run: DbRunContext, home: Home, tables: readonly string[]): Promise<Map<string, string[]>> {
   const batches = await queryBatches(run.io, home, tables.map(tableInfoSelect));
   const columns = new Map<string, string[]>();
@@ -36,9 +36,9 @@ async function declaredColumns(run: DbRunContext, home: Home, tables: readonly s
   return columns;
 }
 
-/** Composes a seed file from rows in memory, proving every one loads into the declared schema before the file is written. @public */
+/** Composes a seed file from rows in memory, proving every one loads into the declared schema before the file is written; a relative `path` is the root's. @public */
 export async function composeSeedFixture(run: DbRunContext, options: SeedFixtureOptions): Promise<SeedFixtureOutcome> {
-  refuseUndeclaredPath(run, options.path);
+  const path = resolveDeclaredPath(run, options.path);
 
   // The fixture's own scratch side: a regeneration must not empty the database a cached compose model
   // was built against, and `loadDesired` forces `local`, so nothing here can reach the resolved target.
@@ -102,7 +102,7 @@ export async function composeSeedFixture(run: DbRunContext, options: SeedFixture
     }
   });
 
-  run.io.mkdir(dirname(options.path));
-  run.io.writeText(options.path, sql);
-  return { path: options.path, sha256: sha256(sql), sql, tables };
+  run.io.mkdir(dirname(path));
+  run.io.writeText(path, sql);
+  return { path, sha256: sha256(sql), sql, tables };
 }

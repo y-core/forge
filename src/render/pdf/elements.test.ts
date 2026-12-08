@@ -7,7 +7,6 @@ import type { PdfBox, PdfCursor, PdfElement, PdfFragment } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
 
-/** An element of `count` identical lines, each recording the page it was painted on. */
 function lines(count: number, advance: number, painted: number[]): PdfElement {
   const fragments: PdfFragment[] = Array.from({ length: count }, () => ({
     reserve: advance,
@@ -20,7 +19,6 @@ function lines(count: number, advance: number, painted: number[]): PdfElement {
   return { measure: () => ({ preferred: 0, minimum: 0, height: advance * count }), fragments: () => fragments };
 }
 
-/** Which page each fragment of `element` landed on, placed under `limits` in a box of `height`. */
 function pagesOf(element: PdfElement, painted: number[], limits: Parameters<typeof place>[3] = {}, height = MEASURE.height): number[] {
   const cursor = createCursor(undefined);
   cursor.newPage();

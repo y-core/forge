@@ -13,7 +13,6 @@ export function isBudgetedSource(name: string): boolean {
   return name.endsWith(".ts") || name.endsWith(".tsx") || name.endsWith(".css");
 }
 
-/** A finding for each budgeted file the work tree holds that the scan never reads, or one when git cannot list the tree. */
 function uncoveredFiles(root: string, scanned: ReadonlySet<string>): Finding[] {
   const tree = worktreeFiles(root);
   if (tree === undefined) return [createFailure("could not list the git work tree — `coverTracked` needs a checkout to hold the sources against")];
@@ -24,27 +23,27 @@ function uncoveredFiles(root: string, scanned: ReadonlySet<string>): Finding[] {
 
 /** Fails on every comment the `CODE_RULES.md` §5a budget does not permit. @public */
 export function checkCommentBudget(config: CommentBudgetCheckConfig): CheckResult {
-  const licences = config.licences ?? new Map<string, string>();
+  const licenses = config.licenses ?? new Map<string, string>();
   const files = resolveSources(config.root, config.sources, isBudgetedSource);
   if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no source`, "comment-budget");
   const unresolved = unresolvedSourceEntries(config.root, config.sources, "file or directory");
   if (unresolved.length > 0) return checkResult(unresolved, "");
 
   const present = new Set(files);
-  const stale = [...licences.keys()]
+  const stale = [...licenses.keys()]
     .filter((file) => !present.has(file))
-    .map((file) => createFailure(`\`${file}\` is listed as carrying a licence notice but is not a file the check walks — delete the entry`));
+    .map((file) => createFailure(`\`${file}\` is listed as carrying a license notice but is not a file the check walks — delete the entry`));
 
-  const reasonless = [...licences]
+  const reasonless = [...licenses]
     .filter(([, attribution]) => attribution.trim() === "")
     .map(([file]) =>
-      createFailure(`\`${file}\` is listed as carrying a licence notice with no attribution — name the upstream, or cut the header`),
+      createFailure(`\`${file}\` is listed as carrying a license notice with no attribution — name the upstream, or cut the header`),
     );
 
   const uncovered = config.coverTracked === true ? uncoveredFiles(config.root, present) : [];
 
   const findings: Finding[] = files.flatMap((file) =>
-    validateCommentBudget(file, readFileSync(resolve(config.root, file), "utf-8"), (licences.get(file) ?? "").trim() !== ""),
+    validateCommentBudget(file, readFileSync(resolve(config.root, file), "utf-8"), (licenses.get(file) ?? "").trim() !== ""),
   );
 
   return checkResult([...uncovered, ...stale, ...reasonless, ...findings], `${files.length} sources stay inside the comment budget`);

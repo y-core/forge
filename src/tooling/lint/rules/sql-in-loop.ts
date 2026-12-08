@@ -9,13 +9,11 @@ const PER_ITEM = new Set(["map", "flatMap", "forEach"]);
 type Named = AstNode & { name?: string; property?: AstNode & { name?: string } };
 type Loop = AstNode & { init?: AstNode | null; right?: AstNode };
 
-/** The method a call names through a member access — `query` for `db.query(…)` — or `undefined` for any other callee. */
 function methodOf(call: AstNode): string | undefined {
   const callee = (call as CallNode).callee as Named | undefined;
   return callee?.type === "MemberExpression" ? callee.property?.name : undefined;
 }
 
-/** Where a D1 call repeats per item: a loop it is awaited in outside the part a loop evaluates once, or a `.map`/`.flatMap`/`.forEach` callback it runs in, up to the nearest function. */
 function repeatingScope(call: AstNode): "loop" | "callback" | undefined {
   const awaited = call.parent?.type === "AwaitExpression";
   for (let child = call, current = call.parent; current != null; child = current, current = current.parent) {

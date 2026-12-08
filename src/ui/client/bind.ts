@@ -57,7 +57,7 @@ export function isChosen(item: ControlElement, value: unknown): boolean {
 }
 
 /** Paints one control from the signal, skipping a write that would not change it. @internal */
-// The differs-check is not an optimisation: assigning `value` mid-drag resets a range input's
+// The differs-check is not an optimization: assigning `value` mid-drag resets a range input's
 // interaction, so a paint that agrees with the DOM has to be a no-op.
 export function paintControl(el: ControlElement, value: unknown): void {
   if (el.dataset.value !== undefined) {

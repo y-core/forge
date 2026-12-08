@@ -4,7 +4,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { CliError } from "../cli/errors";
 import { isCommandRunnable, run } from "../cli/proc";
 import type { SpawnSync } from "../cli/types";
-import { hashFile } from "./hash";
+import { hashFile, isOwnOutput } from "./hash";
 import { joinWithinBase } from "./paths";
 import type { CssBuild } from "./types";
 
@@ -29,12 +29,7 @@ export function buildCSS(
   try {
     // Only this entry's own files: a sibling entry writing into the same directory must survive.
     for (const entry of readdirSync(outDirPath, { withFileTypes: true })) {
-      if (
-        entry.isFile() &&
-        entry.name.endsWith(ext) &&
-        !entry.name.startsWith(".") &&
-        (entry.name === `${targetStem}${ext}` || entry.name.startsWith(`${targetStem}.`))
-      ) {
+      if (entry.isFile() && !entry.name.startsWith(".") && isOwnOutput(entry.name, targetStem, ext)) {
         rmSync(join(outDirPath, entry.name));
       }
     }

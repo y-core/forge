@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses, findElement, readInnerMarkup } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Link } from "./link";
 
@@ -74,7 +74,7 @@ describe("Link", () => {
 
     expect(readAttributes(html)).toEqual({ href: "/c", "data-tone": "primary", "data-decoration": "underline", "data-slot": "link" });
     expect(readClasses(html).at(-1)).toBe("block");
-    expect(html).toEndWith(">kid</a>");
+    expect([findElement(html, "a"), readInnerMarkup(html)]).toEqual([html, "kid"]);
   });
 
   it("throws when asChild receives no single element child", async () => {

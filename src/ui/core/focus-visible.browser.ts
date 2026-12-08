@@ -18,13 +18,9 @@ const UNSTYLED_OUTLINE_STYLE = "none";
 const icon = createIcon("/sprite.svg", { "icon-chevron-down": "0 0 24 24" });
 
 interface Control {
-  /** How the failure line names it. */
   name: string;
-  /** The `data-slot` token the control's own element carries. */
   slot: string;
-  /** The rendered markup, as the component emits it. */
   html: () => Promise<string>;
-  /** Whether a pointer press matches `:focus-visible` on Chromium — measured, not assumed. */
   focusVisibleOnPointer: boolean;
 }
 
@@ -43,7 +39,6 @@ const CONTROLS: readonly Control[] = [
   { name: "Button", slot: "button", html: () => render(Button({ children: "Save" })), focusVisibleOnPointer: false },
 ];
 
-/** A stylesheet that paints the marker through the control's own ring classes — the `focus-ring` recipe, or any bare `focus-visible:` utility. */
 function focusVisibleRule(classes: readonly string[]): string {
   const selector = classes
     .filter((cls) => cls === "focus-ring" || cls.startsWith("focus-visible:"))
@@ -52,7 +47,6 @@ function focusVisibleRule(classes: readonly string[]): string {
   return `${selector}{outline:3px ${MARKER_OUTLINE_STYLE} rgb(0,255,0)}`;
 }
 
-/** The computed outline style of the control — the marker, read back. */
 function outlineStyle(page: Page, slot: string): Promise<string> {
   return page.evaluate((sel) => {
     const el = document.querySelector(sel);

@@ -13,7 +13,6 @@ afterAll(() => {
   for (const tempRoot of roots) rmSync(tempRoot, { recursive: true, force: true });
 });
 
-/** A throwaway root holding a one-file corpus and a one-file source walk. */
 function root(): string {
   const dir = mkdtempSync(join(tmpdir(), "forge-design-check-"));
   roots.push(dir);
@@ -28,7 +27,6 @@ function root(): string {
 }
 
 describe("checkDesign() — the two vacuity refusals", () => {
-  /** The same throwaway root, minus whichever half the case is about. */
   function tree(options: { corpus: boolean; sources: boolean }): string {
     const dir = mkdtempSync(join(tmpdir(), "forge-design-vacuity-"));
     roots.push(dir);
@@ -58,6 +56,15 @@ describe("checkDesign() — the two vacuity refusals", () => {
       createFailure("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing"),
     ]);
   });
+
+  it("counts no test-only `.tsx` toward the source walk, a fixture included", () => {
+    const dir = tree({ corpus: true, sources: false });
+    for (const name of ["a.test.tsx", "a.browser.tsx", "a.fixture.tsx"]) writeFileSync(join(dir, "src", name), "export const A = 1;\n", "utf-8");
+
+    expect(check(dir).findings).toEqual([
+      createFailure("`src` matched no `.tsx` source — refusing to report a green design gate that scanned nothing"),
+    ]);
+  });
 });
 
 describe("checkDesign() — tsx fences compile against the exports", () => {
@@ -66,7 +73,6 @@ describe("checkDesign() — tsx fences compile against the exports", () => {
   const consumerTsconfig = fileURLToPath(new URL("../../../tests/fixtures/workers-consumer/tsconfig.json", import.meta.url));
   const fence = (lang: string, ...body: string[]): string => ["```" + lang, ...body, "```"].join("\n");
 
-  /** The findings blamed on a markdown file, from a corpus and root files written as given. */
   function fenceFindings(
     files: Record<string, string>,
     fencedDocs: readonly string[] = [],

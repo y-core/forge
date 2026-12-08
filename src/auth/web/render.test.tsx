@@ -18,13 +18,11 @@ import type { VerifyViewProps } from "./views/types";
 
 const icon: VerifyViewProps["icon"] = () => null;
 
-/** The real props a signin view is handed, so what this file proves is what a consumer is held to. */
 const signinProps = (email: string): SigninViewProps => ({ submitPath: "/auth/signin", signupPath: "/auth/signup", csrfToken: "tok", email, icon });
 
 const ForgeSignin: FC<SigninViewProps> = ({ email }) => <p data-view='forge'>{email}</p>;
 const ForgeVerify: FC<VerifyViewProps> = ({ email }) => <p data-view='forge'>{email}</p>;
 
-/** The app's own shell, as a consumer registers it — no `<head>`, so what auth adds is visible. */
 const appShell: PageShell = (_c, content) => (
   <html lang='en'>
     <body>{content}</body>
@@ -90,8 +88,6 @@ describe("renderAuthPage", () => {
   });
 });
 
-// No auth page may sit in a shared cache or come back off the back button after a sign-out, and
-// this is the one choke point all of them go through.
 describe("renderAuthPage caching", () => {
   it("marks every page no-store, as a document and as a fragment alike", async () => {
     expect((await signin(context({}, appShell))).headers.get("cache-control")).toBe("no-store");
@@ -170,8 +166,6 @@ describe("renderAuthPage without a registered shell", () => {
   });
 });
 
-// Without the slot a consumer's one shell cannot vary per page, and without the request it cannot
-// read a nonce — so both are asserted rather than assumed.
 describe("renderAuthPage shell slot", () => {
   it("hands the registered shell the request and a slot naming the auth page", async () => {
     const seen: { c: unknown; slot: unknown }[] = [];

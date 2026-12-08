@@ -44,7 +44,6 @@ const PREVIEW_ID = "1a2b3c4d-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
 const REMOTE = home({ label: "remote", place: "remote", persistTo: null, databaseId: DB_ID, auth: REMOTE_AUTH });
 const PREVIEW = home({ label: "preview", place: "preview", persistTo: null, databaseId: PREVIEW_ID, auth: REMOTE_AUTH });
 
-/** A deployed database answered over the fake REST API, through the same `d1Rules` a local one is. */
 function remoteIo(seed: Record<string, string> = {}): FakeDbIo {
   return fakeDbIo(seed, { homes: [REMOTE, PREVIEW, home({ ...REMOTE, env: "staging" })] });
 }
@@ -338,7 +337,6 @@ describe("executeFile()", () => {
       "FOREIGN KEY constraint failed: child first held a row with no match in parent after `INSERT INTO child (id, parent_id) VALUES (1, 99)`";
     const failure = (detail: string) => `loading ${FILE} against local (app-db) failed:\n${detail}`;
 
-    /** A local database refusing the load with `refusal`, then answering the watch call with `watch` — an error, or the rows of a watch that committed. */
     function refusing(refusal: unknown, watch: Error | null): { io: FakeDbIo; sent: (readonly string[])[] } {
       const io = fakeDbIo({ [FILE]: SQL });
       const sent: (readonly string[])[] = [];
@@ -366,6 +364,20 @@ describe("executeFile()", () => {
         expect(sent).toEqual([[SQL], [foreignKeyWatch(STATEMENTS)]]);
       });
     }
+
+    it("names the violating statement as written, not as the file holds it substituted", async () => {
+      const { io } = refusing(new Error(OPAQUE), new Error(MARKED_AFTER_INSERT));
+      const written = SQL.replace("VALUES (1, 99)", "VALUES (1, ${PARENT_ID})");
+
+      const error = await capture(() => executeFile(io, home(), FILE, written));
+
+      expect(error).toMatchObject({
+        kind: "external",
+        message: failure(
+          `FOREIGN KEY constraint failed: child first held a row with no match in parent after \`INSERT INTO child (id, parent_id) VALUES (1, \${PARENT_ID})\`\n${OPAQUE}`,
+        ),
+      });
+    });
 
     const undiagnosed: { name: string; watch: Error | null }[] = [
       { name: "the watch reaches its sentinel", watch: new Error("D1_ERROR: bad JSON path: 'forge-fk none': SQLITE_ERROR") },

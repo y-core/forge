@@ -8,7 +8,7 @@ import { createRootCommand, statedRoot } from "./root";
 
 // `verify`, `release` and `curate` are bare verbs whose object is the repository; `cf` and `assets`
 // are domain nouns under which the verb and object are both named. That split is the tree's whole rule.
-const FIRST_PARTY = ["verify", "release", "curate", "cf", "assets", "db"];
+const FIRST_PARTY = ["verify", "release", "curate", "cf", "assets", "db", "auth"];
 const KERNEL = resolve(import.meta.dir, "../cli/command.ts");
 
 const roots: string[] = [];
@@ -16,7 +16,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway project root, optionally carrying a `config/commands.config.ts` declaring one command. */
 function project(name: string | null): string {
   const root = mkdtempSync(join(tmpdir(), "forge-root-"));
   roots.push(root);

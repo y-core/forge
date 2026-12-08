@@ -2,10 +2,12 @@ import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
 import type { AdminUserOutcome, AdminUserStore, AuthStoreResult, AuthUserPage } from "../types";
+import { accessTokenRevocation } from "./access-tokens";
 import { normalizeEmail } from "./email";
 import { authSecurityEventStatement } from "./events";
 import {
   adminRefusal,
+  authGuardedDeleteOutcome,
   isAppKeyDeleteRefusal,
   NO_ADMIN_YET,
   NOT_LAST_ADMIN,
@@ -19,7 +21,6 @@ import {
 import { authSessionRevocation, authSessionRotation } from "./sessions";
 import type { UserRow } from "./types";
 
-/** The least string above every string starting with `prefix`, or `null` when no string is. @internal */
 function upperBound(prefix: string): string | null {
   const points = Array.from(prefix, (char) => char.codePointAt(0) ?? 0);
   while (points.length > 0) {
@@ -29,7 +30,6 @@ function upperBound(prefix: string): string | null {
   return null;
 }
 
-/** Names why a state write changed nothing, reading the row only once it has declined: no such account, one where `held` already holds, or `refused`. */
 async function stateRefusal(
   db: D1Client,
   operation: string,
@@ -99,7 +99,7 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
           { userKey: key, type: "admin-granted", factorKind: null, keep: rotation?.replaces ?? null, adminKey: key, at },
           sql`changes() > 0`,
         ),
-        ...(rotation === undefined ? [] : authSessionRotation(rotation, undefined, sql` AND changes() > 0`)),
+        ...(rotation === undefined ? [] : authSessionRotation(rotation, undefined, sql`changes() > 0`)),
       ]);
       if (!written.ok) return err(storeError("adminUsers.claimFirstAdmin", written.error));
       if ((written.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
@@ -161,19 +161,13 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
     async remove(id) {
       const key = uuidKey(id);
       if (!key) return ok("not-found");
-      const outcome = await db.batch<{ present: number; deletable: number }>([
+      const outcome = await db.batch<{ present: number; removable: number }>([
         sql`SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present,
-                   (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${NOT_LAST_ADMIN}) AS deletable`,
+                   (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${NOT_LAST_ADMIN}) AS removable`,
         sql`DELETE FROM auth_users WHERE id = ${key} AND ${NOT_LAST_ADMIN}`,
       ]);
       if (!outcome.ok) return isAppKeyDeleteRefusal(outcome.error) ? ok("referenced") : err(storeError("adminUsers.remove", outcome.error));
-      const probe = outcome.data[0]?.results[0];
-      if (probe === undefined || probe.present === 0) return ok("not-found");
-      if (probe.deletable === 0) return ok("last-admin-delete");
-      // The probe only names the refusal; the DELETE is what decides. Disagreeing with it inside one
-      // transaction is a backend the caller cannot reason about, so it is reported as such.
-      const removed = outcome.data.at(-1)?.rowsWritten ?? 0;
-      return removed > 0 ? ok("changed") : err(storeError("adminUsers.remove", "the guarded delete matched the probe but removed no row"));
+      return authGuardedDeleteOutcome("adminUsers.remove", outcome.data[0]?.results[0], outcome.data.at(-1)?.rowsWritten ?? 0, "last-admin-delete");
     },
 
     async resetFactors(id, at, adminId) {
@@ -189,12 +183,33 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
         sql`DELETE FROM auth_credentials WHERE user_id = ${key}`,
         sql`DELETE FROM auth_factors WHERE user_id = ${key}`,
         sql`DELETE FROM auth_recovery_codes WHERE user_id = ${key}`,
-        sql`UPDATE auth_access_tokens SET revoked_at = ${at} WHERE user_id = ${key} AND revoked_at IS NULL`,
+        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key}`,
+        accessTokenRevocation(key, at),
         authSessionRevocation(key, null),
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.resetFactors", outcome.error));
       const probe = outcome.data[0]?.results[0];
       return probe === undefined || probe.present === 0 ? ok("not-found") : ok("changed");
+    },
+
+    // The event goes first, guarded by the predicate the UPDATEs below match on, so it is written exactly
+    // where a lock is about to be cleared and never for an account holding none.
+    async clearLocks(id, at, adminId) {
+      const key = uuidKey(id);
+      const admin = uuidKey(adminId);
+      if (!key || !admin) return ok("not-found");
+      const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND locked_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND locked_at IS NOT NULL))`;
+      const outcome = await db.batch<{ present: number }>([
+        sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
+        authSecurityEventStatement({ userKey: key, type: "locks-cleared", factorKind: null, keep: null, adminKey: admin, at }, locked),
+        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
+        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
+      ]);
+      if (!outcome.ok) return err(storeError("adminUsers.clearLocks", outcome.error));
+      const probe = outcome.data[0]?.results[0];
+      if (probe === undefined || probe.present === 0) return ok("not-found");
+      return (outcome.data[1]?.rowsWritten ?? 0) > 0 ? ok("changed") : ok("unchanged");
     },
   };
 }

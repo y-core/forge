@@ -2,6 +2,7 @@
 // `src/auth/schema.sql` is posted rather than imported, so what runs is the build a consumer takes.
 import { readFileSync } from "node:fs";
 
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "../../src/auth/config";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createD1Client } from "../../src/storage/db/client";
 import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
@@ -313,8 +314,113 @@ test.describe("the shipped store adapters against real D1", () => {
   });
 });
 
+test.describe("the guess locks and the token revocations against real D1", () => {
+  const AT = 1_700_000_000_000;
+  const guessAt = (n: number, perWindow: number) => AT + Math.floor(n / perWindow) * 60_000 + n + 1;
+  const UNLOCKED = { failedTotal: 0, lockedAt: null };
+  let locks: Record<string, Record<string, unknown>>;
+
+  test.beforeAll(async ({ served }) => {
+    locks = (await get(served.origin, "/locks")) as Record<string, Record<string, unknown>>;
+  });
+
+  test("locks a confirmed authenticator app at the guess ceiling across windows, recording factor-locked once and refusing every later guess", () => {
+    expect(locks.factorLock?.lock).toEqual({
+      admitted: AUTH_FACTOR_GUESS_CEILING,
+      lockGuess: { lockStarted: true, refused: true },
+      afterLock: { lockStarted: false, refused: true },
+      lockedAt: guessAt(AUTH_FACTOR_GUESS_CEILING, AUTH_TOTP_MAX_ATTEMPTS),
+      events: { "factor-locked": 1 },
+    });
+  });
+
+  test("clears the lock and the guess count when a recovery code is spent, recording factor-guesses with the cleared count", () => {
+    expect(locks.factorLock?.consume).toEqual({
+      outcome: { consumed: true, guesses: AUTH_FACTOR_GUESS_CEILING },
+      after: UNLOCKED,
+      nextGuess: 1,
+      events: { "factor-guesses": 1, "factor-locked": 1, "recovery-code-used": 1 },
+    });
+  });
+
+  test("clears the lock when a passkey is used, recording factor-guesses with the cleared count", () => {
+    expect(locks.factorLock?.recordUse).toEqual({
+      outcome: { used: true, guesses: AUTH_FACTOR_GUESS_CEILING },
+      after: UNLOCKED,
+      nextGuess: 1,
+      events: { "factor-guesses": 1, "factor-locked": 1 },
+    });
+  });
+
+  test("clears the lock when the app is replaced in place", () => {
+    expect(locks.factorLock?.replacement).toEqual({
+      outcome: true,
+      after: UNLOCKED,
+      nextGuess: 1,
+      events: { "factor-locked": 1, "factor-replaced": 1 },
+    });
+  });
+
+  test("has an administrator's clearLocks clear the app and the email codes in one write, record it once by that administrator, and find nothing left to clear", () => {
+    expect(locks.factorLock?.clearLocks).toEqual({
+      first: "changed",
+      again: "unchanged",
+      unknown: "not-found",
+      after: UNLOCKED,
+      budget: UNLOCKED,
+      nextGuess: 1,
+      cleared: [{ factorKind: null, byOperator: true }],
+      events: { "factor-locked": 1, "locks-cleared": 1, "otp-locked": 1 },
+    });
+  });
+
+  test("locks emailed codes at the ceiling across windows, recording otp-locked once, and answers the next issue with the lock", () => {
+    const lockedAt = guessAt(AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS);
+    expect({ locked: locks.otpLock?.locked, issueWhileLocked: locks.otpLock?.issueWhileLocked }).toEqual({
+      locked: {
+        issued: { status: "issued" },
+        admitted: AUTH_OTP_GUESS_CEILING,
+        lockGuess: { state: null, lockStarted: true, lockedAt },
+        afterLock: { state: null, lockStarted: false, lockedAt },
+      },
+      issueWhileLocked: { status: "locked", lockedAt },
+    });
+  });
+
+  test("unlocks only the lock stamped in the link, once, recording locks-cleared for the emailed codes, after which a new code is issued and guessed", () => {
+    const { locked: _locked, issueWhileLocked: _issueWhileLocked, ...unlocking } = locks.otpLock ?? {};
+    expect(unlocking).toEqual({
+      unlockWrongStamp: false,
+      unlock: true,
+      unlockAgain: false,
+      budget: UNLOCKED,
+      issueAfterUnlock: { status: "issued" },
+      guessAfterUnlock: { admitted: true, lockStarted: false, lockedAt: null },
+      cleared: [{ factorKind: "email-otp", byOperator: false }],
+      events: { "locks-cleared": 1, "otp-locked": 1 },
+    });
+  });
+
+  test("revokes every access token the holder still has when a recovery code is spent, keeps an earlier revocation's instant, and revokes nothing on a replayed code or for another user", () => {
+    expect(locks.tokenRevocation?.consume).toEqual({
+      first: { consumed: true, guesses: null },
+      replay: { consumed: false, guesses: null },
+      revokedAt: { ada: { cli: AT + 10, ci: AT + 10, retired: AT + 1, later: null }, bo: { "bo-cli": null } },
+    });
+  });
+
+  test("revokes every access token the holder has when an address change lands, and none when a stale link is refused or for another user", () => {
+    expect(locks.tokenRevocation?.changeEmail).toEqual({
+      stale: false,
+      afterStale: { "cy-cli": null },
+      landed: true,
+      revokedAt: { cy: { "cy-cli": AT + 22 }, dee: { "dee-cli": null } },
+    });
+  });
+});
+
 // The whole reason the challenge and nonce stores left KV. A fake settles neither: both rest on the
-// database serialising writers, which is exactly what a fake stands in for.
+// database serializing writers, which is exactly what a fake stands in for.
 test.describe("the ephemeral stores against real D1", () => {
   let guards: Record<string, Record<string, unknown>>;
 
@@ -409,7 +515,6 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
 
   test.beforeEach(() => d1.reset());
 
-  /** One row in every auth table that references `auth_users`, owned by `userId`. */
   async function withEveryChild(userId: string): Promise<void> {
     const owner = convertUuidToBytes(userId);
     const id = () => convertUuidToBytes(generateUuidv7());

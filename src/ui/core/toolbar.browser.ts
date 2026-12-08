@@ -116,7 +116,7 @@ test.describe("Toolbar — arrow navigation", () => {
 });
 
 // `state-disabled` is `pointer-events-none`, so a pointer test cannot see this: the keyboard reaches
-// an `aria-disabled` item the ring deliberately keeps focusable, and Enter synthesises a click on it.
+// an `aria-disabled` item the ring deliberately keeps focusable, and Enter synthesizes a click on it.
 test.describe("Toolbar — an aria-disabled item is focusable but inert", () => {
   test("Enter on a disabled button runs no action", async ({ page }) => {
     const toolbar = Toolbar({

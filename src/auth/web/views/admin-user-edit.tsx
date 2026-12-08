@@ -43,7 +43,8 @@ const DEACTIVATE_REASON_ID = "admin-status-reason";
 
 const DELETE_REASON_ID = "admin-delete-reason";
 
-const REFUSAL_REASON: Readonly<Partial<Record<AdminUserOutcome, string>>> = {
+/** Why an administrative write was refused, in the console's words, keyed by its outcome. @internal */
+export const ADMIN_REFUSAL_REASON: Readonly<Partial<Record<AdminUserOutcome, string>>> = {
   "last-admin-demote": DEMOTE_REASON,
   "last-admin-deactivate": DEACTIVATE_REASON,
   "last-admin-delete": DELETE_REASON,
@@ -52,8 +53,6 @@ const REFUSAL_REASON: Readonly<Partial<Record<AdminUserOutcome, string>>> = {
   self: SELF_REASON,
 };
 
-// Design Read: an administrator changing one account's role, status or existence; the one action is
-// the role change; failure is the last-admin guard, each guarded control disabled with its reason.
 /** One account's role, status and deletion controls, disabled with their reasons where the last-admin guard would refuse. @public */
 export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   user,
@@ -75,7 +74,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   // asking to be locked out of the console they are standing in.
   const deactivateGuarded = (guarded && active) || (self && active);
   const deleteGuarded = guarded || self;
-  const refused = outcome === null ? undefined : REFUSAL_REASON[outcome];
+  const refused = outcome === null ? undefined : ADMIN_REFUSAL_REASON[outcome];
   const updatePath = paths.users.update({ id: user.id });
 
   return (

@@ -1,5 +1,3 @@
-/** Registers every resumable client scope the `ui/core` components stamp; side-effect import before `resume()`. */
-
 import { dismissAlert } from "../client/alert";
 import { announceFailure, announceFieldError } from "../client/announce";
 import { mountRovingFocus } from "../client/composite";
@@ -23,10 +21,16 @@ import { MENU_SCOPE } from "../contracts/menu-contract";
 import { NUMBER_FIELD_SCOPE } from "../contracts/number-field-contract";
 import { OTP_INPUT_SCOPE } from "../contracts/otp-input-contract";
 import { POPOVER_SCOPE } from "../contracts/overlay-contract";
-import { SLIDER_SCOPE } from "../contracts/slider-contract";
+import { SLIDER_OUTPUT_SLOT, SLIDER_SCOPE } from "../contracts/slider-contract";
 import { TABS_SCOPE } from "../contracts/tabs-contract";
 import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
-import { FILTER_SCOPE, TOGGLE_GROUP_ITEM_SELECTOR, TOGGLE_GROUP_SCOPE, TOOLTIP_SCOPE } from "../contracts/toggle-contract";
+import {
+  FILTER_SCOPE,
+  TOGGLE_GROUP_ITEM_SELECTOR,
+  TOGGLE_GROUP_MULTIPLE_ATTR,
+  TOGGLE_GROUP_SCOPE,
+  TOOLTIP_SCOPE,
+} from "../contracts/toggle-contract";
 import { TOOLBAR_ITEM_SELECTOR, TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import { TURNSTILE_SCOPE } from "../contracts/turnstile-contract";
 import type { MenuAction } from "../contracts/types";
@@ -89,11 +93,11 @@ registerScope(TABS_SCOPE, { eager: true, setup: ({ root }) => mountTabs(root) })
 registerScope(TOOLTIP_SCOPE, { eager: true, setup: ({ root }) => mountTooltip(root) });
 
 // Only the `multiple` shape needs this: a radio group is already one tab stop with native arrow-key
-// navigation, and mounting roving focus over it would replace the platform's behaviour with a copy.
+// navigation, and mounting roving focus over it would replace the platform's behavior with a copy.
 registerScope(TOGGLE_GROUP_SCOPE, {
   eager: true,
   setup: ({ root }) => {
-    if (!root.hasAttribute("data-multiple")) return;
+    if (!root.hasAttribute(TOGGLE_GROUP_MULTIPLE_ATTR)) return;
     return mountRovingFocus(root, {
       items: TOGGLE_GROUP_ITEM_SELECTOR,
       orientation: root.getAttribute("data-orientation") === "vertical" ? "vertical" : "horizontal",
@@ -112,7 +116,7 @@ registerScope(OTP_INPUT_SCOPE, { eager: true, setup: ({ root }) => mountOtpInput
 registerScope<SliderAction>(SLIDER_SCOPE, {
   on: {
     sync: ({ root, el }) => {
-      const readout = root.querySelector("[data-slot~='slider-output']");
+      const readout = root.querySelector(`[data-slot~='${SLIDER_OUTPUT_SLOT}']`);
       if (readout) readout.textContent = (el as HTMLInputElement).value;
     },
   },

@@ -100,8 +100,8 @@ The type steps are the app's, and two primary buttons mean no primary action. Th
 ```tsx
 import { Button } from "@y-core/forge/ui/core";
 
-<section class='flex flex-col items-center gap-6 px-6 py-24 text-center'>
-  <h1 class='max-w-prose text-3xl font-semibold text-foreground md:text-5xl'>Ship faster</h1>
+<section class='flex flex-col items-center gap-8 px-6 py-24 text-center'>
+  <h1 class='max-w-prose text-3xl font-semibold tracking-tight text-balance text-foreground md:text-5xl'>Ship faster</h1>
   <p class='max-w-prose text-lg text-muted-foreground'>Deploy on every merge, with a rollback that takes one click.</p>
   <div class='flex gap-3'>
     <Button size='lg'>Start free trial</Button>

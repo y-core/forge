@@ -1406,7 +1406,8 @@ var dataSlotBeforeSpread = defineLintRule("forge-data-slot-before-spread", {
 
 // src/tooling/lint/rules/exact-markup-assertion.ts
 var SEED_RENDERER = /^render(?:[A-Z]\w*)?$/;
-var SUBSTRING_MATCHERS = /* @__PURE__ */ new Set(["toContain", "toMatch"]);
+var SUBSTRING_MATCHERS = /* @__PURE__ */ new Set(["toContain", "toMatch", "toInclude", "toStartWith", "toEndWith"]);
+var ASYMMETRIC_MATCHERS = /* @__PURE__ */ new Set(["stringContaining", "stringMatching"]);
 var LIST_METHODS = /* @__PURE__ */ new Set(["split", "map", "filter", "flatMap", "concat", "matchAll"]);
 var LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
 var nameOf = (node) => node?.type === "Identifier" ? node.name : void 0;
@@ -1512,6 +1513,10 @@ function expectedInSlot(node) {
   const slot = expected === void 0 ? void 0 : pick(expected);
   return slot?.type === "Property" ? slot.value : slot;
 }
+var isMinusOne = (node) => {
+  const negation = node;
+  return node?.type === "UnaryExpression" && negation?.operator === "-" && negation.argument?.type === "Literal" && negation.argument.value === 1;
+};
 function assertsAbsence(node) {
   if (isLiteral(expectedInSlot(node), false)) return true;
   const asserted = node.parent;
@@ -1520,6 +1525,27 @@ function assertsAbsence(node) {
   const matcher = negated ? asserted.parent?.parent : asserted.parent;
   if (memberName(matcher) !== "toBe") return false;
   return isLiteral(matcherArgument(matcher), negated);
+}
+var PRESENCE_COMPARISONS = /* @__PURE__ */ new Set(["!==", "!=", ">"]);
+function claimsPresence(node) {
+  const holder = node.parent;
+  if (holder?.type === "BinaryExpression") {
+    const { operator, left, right } = holder;
+    return PRESENCE_COMPARISONS.has(operator) && isMinusOne(left === node ? right : left);
+  }
+  if (holder?.type !== "CallExpression" || nameOf(holder.callee) !== "expect" || memberName(holder.parent) !== "not") return false;
+  const matcher = holder.parent?.parent;
+  return memberName(matcher) === "toBe" && isMinusOne(matcherArgument(matcher));
+}
+function asymmetricSubject(node) {
+  for (let at = node.parent; at != null; at = at.parent) {
+    if (at.type !== "CallExpression") continue;
+    const callee = at.callee;
+    const receiver = callee.object;
+    if (receiver?.type === "CallExpression" && nameOf(receiver.callee) === "expect") return receiver.arguments[0];
+    if (memberName(receiver) === "not") return void 0;
+  }
+  return void 0;
 }
 function declarationOf(identifier, sourceCode) {
   const name = nameOf(identifier);
@@ -1587,7 +1613,9 @@ function returnsMarkup(node, markup, resolve) {
 var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
   meta: {
     type: "problem",
-    docs: { description: "`toContain`, `toMatch` and `.includes` on rendered markup pass on markup that moved to the wrong element." },
+    docs: {
+      description: "A substring assertion \u2014 `toContain`, `toMatch`, `.includes` and their kin \u2014 on rendered markup passes on markup that moved."
+    },
     // `responseText: false` is for a tree whose responses are not all markup, where a 429's plain-text body is not.
     schema: [{ type: "object", properties: { responseText: { type: "boolean" } }, additionalProperties: false }]
   },
@@ -1616,6 +1644,15 @@ var exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
       const receiver = callee.object;
       if (method === "includes") {
         if (receiver !== void 0 && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: ".includes", loc: node.loc });
+        return;
+      }
+      if (method === "indexOf") {
+        if (receiver !== void 0 && claimsPresence(node)) candidates.push({ subject: receiver, matcher: ".indexOf", loc: node.loc });
+        return;
+      }
+      if (ASYMMETRIC_MATCHERS.has(method) && nameOf(receiver) === "expect") {
+        const subject2 = asymmetricSubject(node);
+        if (subject2 !== void 0) candidates.push({ subject: subject2, matcher: `expect.${method}`, loc: node.loc });
         return;
       }
       if (!SUBSTRING_MATCHERS.has(method)) return;
@@ -2232,13 +2269,55 @@ var spacingScaleOnly = defineLintRule("forge-ui-spacing-scale-only", {
 
 // src/tooling/lint/rules/sql-text.ts
 var LEADING_NOISE = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/;
-function sqlTemplateText(node) {
+var isBareSql = (tag) => tag?.type === "Identifier" && tag.name === "sql";
+function trackSqlTag() {
+  const aliases = /* @__PURE__ */ new Set(["sql"]);
+  const namespaces = /* @__PURE__ */ new Set();
+  return {
+    ImportDeclaration(node) {
+      for (const specifier of node.specifiers ?? []) {
+        const local = specifier.local?.name;
+        if (local === void 0) continue;
+        const imported = specifier.imported?.name ?? specifier.imported?.value;
+        if (specifier.type === "ImportSpecifier" && imported === "sql") aliases.add(local);
+        if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(local);
+      }
+    },
+    isSqlTag(tag) {
+      if (tag?.type === "Identifier") return aliases.has(tag.name ?? "");
+      const member = tag;
+      if (tag?.type !== "MemberExpression" || member?.computed === true || member?.property?.name !== "sql") return false;
+      return member.object?.type === "Identifier" && namespaces.has(member.object.name ?? "");
+    }
+  };
+}
+function sqlTemplateText(node, isSqlTag = isBareSql) {
   const tagged = node;
-  if (tagged.tag?.type !== "Identifier" || tagged.tag.name !== "sql") return void 0;
+  if (!isSqlTag(tagged.tag)) return void 0;
   return tagged.quasi.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join("?").replace(LEADING_NOISE, "");
 }
 var STATEMENT_KEYWORD = /^(SELECT|INSERT|REPLACE|UPDATE|DELETE|VALUES)\b/i;
 var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+var TRIGGER_OPEN = /^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i;
+function sqlStatements(sql) {
+  const blanked = sql.replace(PROSE, (match) => " ".repeat(match.length));
+  const statements = [];
+  let statementStart = 0;
+  let pieceStart = 0;
+  let trigger = false;
+  for (let at = 0; at <= blanked.length; at += 1) {
+    if (at < blanked.length && blanked[at] !== ";") continue;
+    if (!trigger && pieceStart === statementStart) trigger = TRIGGER_OPEN.test(blanked.slice(statementStart, at));
+    const closesTrigger = /^\s*END\s*$/i.test(blanked.slice(pieceStart, at));
+    pieceStart = at + 1;
+    if (trigger && !closesTrigger && at < blanked.length) continue;
+    trigger = false;
+    const statement = sql.slice(statementStart, at).replace(LEADING_NOISE, "");
+    if (statement.trim() !== "") statements.push(statement);
+    statementStart = pieceStart;
+  }
+  return statements;
+}
 function sqlStatementVerb(sql) {
   const text = sql.replace(PROSE, (match) => " ".repeat(match.length));
   if (!/^WITH\b/i.test(text)) return /^(\w+)/.exec(text)?.[1]?.toUpperCase();
@@ -2255,26 +2334,28 @@ function sqlStatementVerb(sql) {
   return void 0;
 }
 
-// src/tooling/lint/rules/sql-delete-authorised.ts
-var AUTHORISATION = /^\s*row-removal-authorised-by:\s*\S/;
-var sqlDeleteAuthorised = defineLintRule("forge-sql-delete-authorised", {
+// src/tooling/lint/rules/sql-delete-authorized.ts
+var AUTHORIZATION = /^\s*row-removal-authorized-by:\s*\S/;
+var sqlDeleteAuthorized = defineLintRule("forge-sql-delete-authorised", {
   meta: {
     type: "problem",
     docs: {
-      description: "An application DELETE removes rows for good, so each one names who authorised it on the line before the `sql` fragment that runs it."
+      description: "An application DELETE removes rows for good, so each one names who authorized it on the line before the `sql` fragment that runs it."
     }
   },
   create(context, report) {
-    const authorisedLines = new Set(
-      (context.sourceCode.getAllComments?.() ?? []).filter((comment) => comment.type === "Line" && AUTHORISATION.test(comment.value)).map((comment) => comment.loc.end.line)
+    const authorizedLines = new Set(
+      (context.sourceCode.getAllComments?.() ?? []).filter((comment) => comment.type === "Line" && AUTHORIZATION.test(comment.value)).map((comment) => comment.loc.end.line)
     );
+    const tag = trackSqlTag();
     return {
+      ImportDeclaration: tag.ImportDeclaration,
       TaggedTemplateExpression(node) {
-        const text = sqlTemplateText(node);
+        const text = sqlTemplateText(node, tag.isSqlTag);
         if (text === void 0 || sqlStatementVerb(text) !== "DELETE") return;
-        if (authorisedLines.has(node.loc.start.line - 1)) return;
+        if (authorizedLines.has(node.loc.start.line - 1)) return;
         report(
-          "a `sql` DELETE removes rows for good \u2014 say who authorised it in a `// row-removal-authorised-by: <who or why>` comment on the line before the fragment.",
+          "a `sql` DELETE removes rows for good \u2014 say who authorized it in a `// row-removal-authorized-by: <who or why>` comment on the line before the fragment.",
           node.loc
         );
       }
@@ -2292,10 +2373,12 @@ var sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
     }
   },
   create(_context, report) {
+    const tag = trackSqlTag();
     return {
+      ImportDeclaration: tag.ImportDeclaration,
       TaggedTemplateExpression(node) {
-        const text = sqlTemplateText(node);
-        const keyword = text === void 0 ? void 0 : TRANSACTION_KEYWORD.exec(text)?.[1]?.toUpperCase();
+        const text = sqlTemplateText(node, tag.isSqlTag);
+        const keyword = sqlStatements(text ?? "").map((statement) => TRANSACTION_KEYWORD.exec(statement)?.[1]?.toUpperCase()).find((found) => found !== void 0);
         if (keyword === void 0) return;
         report(
           `\`sql\`${keyword} \u2026\`\` opens an explicit transaction, which D1 refuses inside the implicit one it already holds \u2014 put the statements in one \`batch()\` instead.`,
@@ -2361,10 +2444,11 @@ var sqlTagCalledDirectly = defineLintRule("forge-sql-tag-called-directly", {
     }
   },
   create(_context, report) {
+    const tag = trackSqlTag();
     return {
+      ImportDeclaration: tag.ImportDeclaration,
       CallExpression(node) {
-        const callee = node.callee;
-        if (callee?.type !== "Identifier" || callee.name !== "sql") return;
+        if (!tag.isSqlTag(node.callee)) return;
         report(
           "`sql(\u2026)` called as a function builds a fragment from caller text that no `?` binds \u2014 write the statement as a `sql`\u2026`` template, and map a column or direction onto fixed fragments.",
           node.loc
@@ -2566,7 +2650,7 @@ var lintPlugin = {
     "platform-text-pretty": platformTextPretty,
     "reduced-motion": reducedMotion,
     "spacing-scale-only": spacingScaleOnly,
-    "sql-delete-authorised": sqlDeleteAuthorised,
+    "sql-delete-authorized": sqlDeleteAuthorized,
     "sql-explicit-transaction": sqlExplicitTransaction,
     "sql-in-loop": sqlInLoop,
     "sql-tag-called-directly": sqlTagCalledDirectly,

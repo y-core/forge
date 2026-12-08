@@ -109,7 +109,7 @@ describe("applyFormat", () => {
       value: "4111 1111 1111 1111",
       expected: "4111 1111 1111 1111",
     },
-    { name: "normalises an interleaved literal rather than accumulating separators", template: CARD, value: "41 11", expected: "4111" },
+    { name: "normalizes an interleaved literal rather than accumulating separators", template: CARD, value: "41 11", expected: "4111" },
     { name: "emits no trailing separator when a group is exactly filled", template: CARD, value: "4111", expected: "4111" },
     { name: "emits the separator only once the next group has a character", template: CARD, value: "41111", expected: "4111 1" },
     { name: "fills a leading literal template", template: PHONE, value: "5551234567", expected: "(555) 123-4567" },

@@ -173,7 +173,6 @@ function readJson(path: string): JsonObject | string {
   }
 }
 
-/** The repository's copy of one tool config, or the findings that stop it being read. */
 function localConfig(root: string, file: string): { config?: JsonObject; findings: Finding[] } {
   const findings: Finding[] = [];
   const jsonc = file.replace(/\.json$/, ".jsonc");
@@ -194,9 +193,26 @@ function missingFrom(local: Json | undefined, required: readonly string[]): stri
   return required.filter((entry) => !held.has(entry));
 }
 
-/** A key the base already sets, restated locally — which replaces the base's value instead of adding to it. */
 function overridden(local: Json | undefined, base: Json | undefined): string[] {
   return isObject(local) && isObject(base) ? Object.keys(local).filter((key) => key in base) : [];
+}
+
+// oxlint appends a local `overrides` entry after the base's, and the later entry wins, so a local
+// override can switch off a base rule however the base states it.
+function baseRuleNames(base: JsonObject): Set<string> {
+  const scoped = Array.isArray(base["overrides"]) ? base["overrides"] : [];
+  return new Set(
+    [base["rules"], ...scoped.map((entry) => (isObject(entry) ? entry["rules"] : undefined))].flatMap((rules) =>
+      isObject(rules) ? Object.keys(rules) : [],
+    ),
+  );
+}
+
+function overriddenInOverrides(local: Json | undefined, base: JsonObject): string[] {
+  const named = baseRuleNames(base);
+  const entries = Array.isArray(local) ? local : [];
+  const rules = entries.flatMap((entry) => (isObject(entry) && isObject(entry["rules"]) ? Object.keys(entry["rules"]) : []));
+  return [...new Set(rules.filter((rule) => named.has(rule)))];
 }
 
 function checkOxlint(root: string, base: JsonObject): Finding[] {
@@ -210,6 +226,14 @@ function checkOxlint(root: string, base: JsonObject): Finding[] {
   for (const rule of overridden(config["rules"], base["rules"])) {
     findings.push(
       createFailure(`overrides the base's \`${rule}\` — a local rule is an addition; a change to a base rule is made in the base`, { file }),
+    );
+  }
+  for (const rule of overriddenInOverrides(config["overrides"], base)) {
+    findings.push(
+      createFailure(
+        `an \`overrides\` entry sets the base's \`${rule}\` — a local override is an addition; a change to a base rule is made in the base`,
+        { file },
+      ),
     );
   }
   const ignores = missingFrom(config["ignorePatterns"], LINT_IGNORES);
@@ -281,10 +305,8 @@ const TOOLCHAIN_PINS = ["oxlint", TYPE_AWARE_LINTER, "@playwright/test"];
 
 const BUNFIG = "bunfig.toml";
 
-/** Three days: long enough that a hijacked publish has been pulled before an update can resolve it. */
 const MIN_RELEASE_AGE_SECONDS = 259_200;
 
-/** The manifest of the package `name` as `root` resolves it, or undefined where it is not installed there. */
 function installedManifest(root: string, name: string): JsonObject | undefined {
   let path: string;
   try {
@@ -297,7 +319,6 @@ function installedManifest(root: string, name: string): JsonObject | undefined {
   return isObject(manifest) ? manifest : undefined;
 }
 
-/** The manifest at `dir`, or undefined where there is none to read. */
 function readManifest(dir: string): JsonObject | string | undefined {
   const path = join(dir, MANIFEST);
   return existsSync(path) ? readJson(path) : undefined;
@@ -320,7 +341,6 @@ function devPins(manifest: JsonObject): JsonObject {
   return entriesOf(manifest["devDependencies"]);
 }
 
-/** The exact version a peer range admits as its floor, such as `7.0.2007` for `>=7.0.2007`. */
 function peerFloor(range: Json | undefined): string | undefined {
   return typeof range === "string" ? /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(range)?.[0] : undefined;
 }
@@ -357,7 +377,6 @@ function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
   return findings;
 }
 
-/** The `minimumReleaseAge` the `[install]` table of `bunfig.toml` sets, or undefined where it sets none. */
 function releaseAge(text: string): number | undefined {
   let install = false;
   for (const line of text.split("\n")) {
@@ -393,7 +412,6 @@ function checkManifest(root: string, baseline: boolean): Finding[] {
   ];
 }
 
-/** The `types` list the tsconfig at `path` sets, itself or through the files it extends, the later of two parents winning; undefined where none sets one. */
 function declaredTypes(path: string, seen: Set<string> = new Set()): Json | undefined {
   if (seen.has(path) || !existsSync(path)) return undefined;
   seen.add(path);
@@ -463,7 +481,7 @@ function checkPlaywrightImports(root: string, nodeSubpaths: readonly string[]): 
     specifier.startsWith("@y-core/forge")
       ? subpaths.some((subpath) => specifier === `@y-core/forge/${subpath}`)
       : !specifier.startsWith("./src/") || subpaths.some((subpath) => specifier.startsWith(`./src/${subpath}/`));
-  return [...source.matchAll(/from\s+"([^"]+)"/g)]
+  return [...maskSourceComments(source).matchAll(/(?:from\s+|import\s*\(\s*|\bimport\s+)["']([^"']+)["']/g)]
     .filter((match) => !reachesNodeSubpath(match[1] ?? ""))
     .map((match) =>
       createFailure(
@@ -615,7 +633,6 @@ function checkWorkerProgram(root: string, program: string, defaulted: boolean): 
   return findings;
 }
 
-/** The `config/` files a `*.config.ts` reaches through sibling imports, directly or through another module there. */
 function importedModules(dir: string, entries: readonly string[], present: ReadonlySet<string>): Set<string> {
   const reached = new Set<string>();
   const queue = [...entries];

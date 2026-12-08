@@ -117,7 +117,7 @@ print(42)
 
 ## Table
 
-| Left | Centre | Right |
+| Left | Center | Right |
 | :--- | :----: | ----: |
 | a | b | c |
 | \`code\` | **strong** | 1 |

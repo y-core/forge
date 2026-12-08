@@ -64,17 +64,15 @@ const TESTING_SITE_KEYS_AND_TOKEN = [
   "XXXX.DUMMY.TOKEN.XXXX",
 ];
 
-/** The text esbuild emits for `entry` under `conditions`, as wrangler would bundle it. */
 async function bundledText(root: string, entry: string, conditions?: readonly string[]): Promise<string> {
   const { build } = await import("esbuild");
   const result = await build(workerBuildOptions(root, entry, conditions));
   return result.outputFiles.map((file) => file.text).join("\n");
 }
 
-/** Which testing site keys and dummy token `text` holds; the testing secrets are expected there, in the strict refusal. */
 const testingKeysIn = (text: string): string[] => TESTING_SITE_KEYS_AND_TOKEN.filter((key) => text.includes(key));
 
-describe("checkDevBundle — the judgement, over a fixed metafile", () => {
+describe("checkDevBundle — the judgment, over a fixed metafile", () => {
   it("passes a bundle that holds production modules alone", async () => {
     const config = project({ "src/worker.ts": "export default {};\n" });
     const result = await checkDevBundle({
@@ -144,7 +142,6 @@ describe("checkDevBundle — the judgement, over a fixed metafile", () => {
   });
 });
 
-/** A metafile whose outputs hold `inputs` with the bytes each contributed, and whose `imports` say who imported what. */
 function importingMetafile(inputs: Record<string, number>, imports: Record<string, readonly string[]>): BundleMetafile {
   return {
     ...metafile(inputs),

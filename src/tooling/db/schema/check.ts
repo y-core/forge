@@ -5,7 +5,6 @@ import { describeSchemaDifference } from "./introspect";
 import { loadDesired } from "./scratch";
 import type { SchemaCheckReport, SchemaInputs, SchemaSnapshot } from "./types";
 
-/** Every declared schema whose digest is not what the snapshot recorded — an edited file, an upgraded library, one added or dropped. */
 function movedSchemas(inputs: SchemaInputs, snapshot: SchemaSnapshot): string[] {
   const problems: string[] = [];
   const actual = declaredDigests(inputs.states);

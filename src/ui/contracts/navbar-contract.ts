@@ -8,3 +8,6 @@ export const NAVBAR_FILTERS_EVENT = "navbar:filters";
 
 /** Attribute a `collapsedAs="drawer"` bar stamps on its disclosure, so the client scope finds it. @public */
 export const NAVBAR_DRAWER_ATTR = "data-navbar-drawer";
+
+/** The `data-slot` of a drawer bar's backdrop, which the drawer controller never takes for its panel. @internal */
+export const NAVBAR_BACKDROP_SLOT = "navbar-backdrop";

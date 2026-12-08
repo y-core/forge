@@ -19,18 +19,16 @@ export const AUTH_PASSKEY_LIST_ID = "auth-passkey-list";
 
 const UNNAMED_CREDENTIAL = "Unnamed passkey";
 
-const MANDATORY_ID = "passkey-mandatory";
+const mandatoryId = (credentialId: string): string => `passkey-mandatory-${credentialId}`;
 
 const MANDATORY_REASON = "Your account requires a passkey. Add another before you remove this one.";
 
-// Design Read: a signed-in visitor keeping their passkeys in order; the one action is adding another;
-// failure is removing the only passkey where one is mandatory — the control disabled with its reason, and a refused removal's Alert.
 /** The visitor's registered passkeys, each with its rename and remove affordances. @public */
 export const PasskeyListView: FC<PasskeyListViewProps> = ({
   rows,
   mandatory,
   paths,
-  enrolPath,
+  enrollPath,
   backupPrompt,
   error,
   csrfHeader,
@@ -49,7 +47,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
         <Card.Description>Each passkey is a second factor that works on the device it was created on.</Card.Description>
         <Card.Action>
           <Button asChild size='sm'>
-            <a href={enrolPath} data-ref='passkey-enrol'>
+            <a href={enrollPath} data-ref='passkey-enroll'>
               Add a passkey
             </a>
           </Button>
@@ -68,7 +66,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
             <Alert.Title>Add a backup passkey</Alert.Title>
             <Alert.Description>
               This is your only passkey. If you lose this device, you'll need a recovery code to finish signing in.{" "}
-              <Link href={enrolPath} data-ref='passkey-backup-enrol'>
+              <Link href={enrollPath} data-ref='passkey-backup-enroll'>
                 Add a second passkey on another device or a security key
               </Link>
               .
@@ -81,7 +79,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
             <EmptyState.Description>A passkey is a second factor that checks it's you with this device's screen lock.</EmptyState.Description>
             <EmptyState.Actions>
               <Button asChild tone='neutral' appearance='outline'>
-                <a href={enrolPath} data-ref='passkey-enrol-empty'>
+                <a href={enrollPath} data-ref='passkey-enroll-empty'>
                   Add your first passkey
                 </a>
               </Button>
@@ -107,7 +105,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
                   )}
                 </span>
                 {mandatory ? (
-                  <span id={MANDATORY_ID} data-ref='credential-mandatory' class='text-sm text-muted-foreground'>
+                  <span id={mandatoryId(credential.id)} data-ref='credential-mandatory' class='text-sm text-muted-foreground'>
                     {MANDATORY_REASON}
                   </span>
                 ) : null}
@@ -132,7 +130,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
                       size='sm'
                       data-ref='credential-remove'
                       disabled={mandatory}
-                      aria-describedby={mandatory ? MANDATORY_ID : undefined}>
+                      aria-describedby={mandatory ? mandatoryId(credential.id) : undefined}>
                       Remove
                     </Button>
                   </Form>

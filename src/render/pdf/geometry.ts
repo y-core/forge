@@ -22,7 +22,7 @@ export const LINE = 13;
 
 export const MARK_SIZE = 9;
 export const MARK_WEIGHT = 0.7;
-// The box straddles the baseline rather than sitting on it, so it centres on the label beside it.
+// The box straddles the baseline rather than sitting on it, so it centers on the label beside it.
 export const MARK_DROP = 1.5;
 export const MARK_INSET = 2;
 export const MARK_RADIUS = 2;

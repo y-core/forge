@@ -271,7 +271,7 @@ test.describe("Tabs", { tag: "@cross-engine" }, () => {
     expect((await tabsState(page)).selected).toEqual(["p-b-tab"]);
   });
 
-  // A tab is an `<a href>`: the platform synthesises a click for Enter but not for Space, which would
+  // A tab is an `<a href>`: the platform synthesizes a click for Enter but not for Space, which would
   // otherwise scroll the page and leave the selection where it was.
   for (const key of ["Enter", " "] as const) {
     test(`manual activation selects the focused tab on ${key === " " ? "Space" : key}, without scrolling`, async ({ page }) => {

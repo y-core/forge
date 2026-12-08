@@ -14,7 +14,6 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 const BLOCK_BOUNDARY = /^\s*(?:#{1,6}\s|-{3,}\s*$|\*{3,}\s*$)/;
 
-/** `lines` with each inline code span overwritten by `fill`, column for column. */
 function blankCodeSpans(lines: readonly string[], fill: string): string[] {
   return lines.map((line) => line.replace(CODE_SPAN, (span) => fill.repeat(span.length)));
 }

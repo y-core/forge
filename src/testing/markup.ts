@@ -1,6 +1,5 @@
 import { VOID_ELEMENTS } from "../render/jsx/render-to-string";
 
-/** Escapes a literal so it can be spliced into a regular expression. */
 function rx(literal: string): string {
   return literal.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

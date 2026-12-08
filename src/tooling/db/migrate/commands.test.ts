@@ -25,7 +25,6 @@ const GENERATED_INIT = `${formatComposeHeader({ desired: {}, baseline: migration
 const INVENTORY = [{ type: "table", name: "users", tbl_name: "users", sql: INIT }];
 const FINGERPRINT = schemaFingerprint([{ type: "table", name: "users", tblName: "users", sql: INIT }]);
 
-/** The deployed home `minimalWranglerConfig` resolves to, which the fake REST API answers through the rule table by its id. */
 const REMOTE_HOME: Home = {
   label: "remote",
   database: "app-db",
@@ -43,7 +42,6 @@ const REMOTE_HOME: Home = {
 const sentBatches = (io: FakeDbIo) =>
   io.restCalls.flatMap((call) => (JSON.parse(call.body ?? "{}") as { batch?: { sql: string }[] }).batch?.map((statement) => statement.sql) ?? []);
 
-/** A temp root with a real `wrangler.jsonc`, since the config is read from the filesystem either way. */
 function appRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-migrate-"));
   roots.push(root);
@@ -205,7 +203,6 @@ describe("forge db migrate", () => {
 });
 
 describe("forge db migrate against the deployed database", () => {
-  /** Replaces `globalThis.fetch` with a recorder for the length of `body`, answering every request as an accepted D1 create. */
   async function recordingGlobalFetch<T>(body: () => Promise<T>): Promise<{ sent: string[]; value: T }> {
     const sent: string[] = [];
     const original = globalThis.fetch;
@@ -336,7 +333,6 @@ describe("forge db migrate compose", () => {
     const BOTH_SCHEMAS = { schemas: ["users.sql", "notes.sql"] };
     const USERS_SCHEMA = { schemas: ["users.sql"] };
 
-    /** An app whose migrations create users and notes, declared by two schemas, with the scratch homes answering as SQLite would. */
     function composeIo(root: string): FakeDbIo {
       const io = fakeDbIo(
         {

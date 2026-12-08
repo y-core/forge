@@ -36,7 +36,7 @@ function part(index: number): PdfElement[] {
 
 const FULLEST: PdfDocument = {
   title: "Declaration of interest",
-  subtitle: "Financial Intelligence Centre Act, section 21",
+  subtitle: "Financial Intelligence Center Act, section 21",
   intro: "Complete every section in black ink. Where a question does not apply, rule the answer line through rather than leaving it blank.",
   letterhead: {
     name: "Meridian Attorneys",

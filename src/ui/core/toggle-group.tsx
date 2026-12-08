@@ -3,7 +3,7 @@
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
 import { createNameAttrs } from "../contracts/naming";
 import { createStateAttrs } from "../contracts/state-attrs";
-import { TOGGLE_GROUP_SCOPE } from "../contracts/toggle-contract";
+import { TOGGLE_GROUP_MULTIPLE_ATTR, TOGGLE_GROUP_SCOPE } from "../contracts/toggle-contract";
 import type { ContainerNaming, Orientation } from "../contracts/types";
 import type { Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
@@ -57,7 +57,7 @@ const ToggleGroupRoot: FC<PropsWithChildren<ToggleGroupProps>> = ({
     {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("toggle-group", inherited)}
     data-scope={TOGGLE_GROUP_SCOPE}
-    {...(type === "multiple" ? { "data-multiple": "" } : {})}
+    {...(type === "multiple" ? { [TOGGLE_GROUP_MULTIPLE_ATTR]: "" } : {})}
     {...createStateAttrs({ orientation })}
     class={cn(GROUP_BASE, orientation === "vertical" && "flex-col", cls)}
     {...rest}>

@@ -293,7 +293,7 @@ async function createCsrfToken(ring, path, options = {}) {
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
   if (path.includes("|")) throw new Error("CSRF path must not contain '|'");
-  const timestamp = Date.now().toString();
+  const timestamp = (options.at ?? Date.now()).toString();
   const nonce = bytesToHex(randomBytes(16));
   const payload = `${kid}|${path}|${subject}|${timestamp}|${nonce}`;
   const payloadEncoded = base64urlEncode(utf8Encode(payload));
@@ -302,6 +302,8 @@ async function createCsrfToken(ring, path, options = {}) {
   return `${payloadEncoded}.${sigEncoded}`;
 }
 var csrfArmedCtx = createContextVar("csrfArmed");
+var csrfVerifyAheadCtx = createContextVar("csrfVerifyAhead");
+var csrfPolicyRequiredCtx = createContextVar("csrfPolicyRequired");
 
 // src/testing/csrf.ts
 async function issueTestCsrfToken(hexSecret, path, options) {

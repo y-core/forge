@@ -170,20 +170,3 @@ describe("KeyRingResolver — what a ring option takes", () => {
     expect(resolved.activeKeyId).toBe((await importKeyRing([SECRET_A])).activeKeyId);
   });
 });
-
-describe("createKeyRingResolver() — a resolver cast past its type to read the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => Promise<KeyRing>;
-  const unconverted: { name: string; resolve: ContextResolver }[] = [
-    { name: "c.env", resolve: (c) => importKeyRing([c.env.SECRET]) },
-    { name: "c.get", resolve: (c) => importKeyRing([c.get("SECRET")]) },
-  ];
-
-  for (const { name, resolve } of unconverted) {
-    it(`rejects the first resolve with the rewrite, for a resolver reading ${name}`, async () => {
-      const resolveRing = createKeyRingResolver(resolve as KeyRingResolver<Env>);
-      await expect(resolveRing(contextUnder({ SECRET: SECRET_A }))).rejects.toThrow(new Error(HANDED_ENV));
-    });
-  }
-});

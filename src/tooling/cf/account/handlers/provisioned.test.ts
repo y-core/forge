@@ -428,7 +428,6 @@ interface OrphanOptions {
   scripts?: Result<readonly string[], CfApiClientError>;
 }
 
-/** A run under the `shop` project's own prefix, counting how often the account's Worker scripts are listed. */
 function orphanCtx(options: OrphanOptions = {}, overrides: Partial<HandlerContext> = {}) {
   const scriptCalls = { count: 0 };
   const orphans: OrphanContext = { prune: options.prune ?? [], pruneData: options.pruneData ?? false, sandboxed: options.sandboxed ?? false };

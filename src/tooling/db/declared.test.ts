@@ -139,15 +139,23 @@ describe("declaredMigrations()", () => {
 describe("deriveForgeSchemaSpecifier()", () => {
   const FORGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
-  it("names forge's schema by package specifier, so the declared text carries no node_modules segment", () => {
-    expect(deriveForgeSchemaSpecifier("auth")).toBe("@y-core/forge/auth/schema.sql");
+  const NAMES = ["auth", "auth/issuer", "auth/relying"] as const;
+
+  it("names each of forge's schemas by package specifier, so the declared text carries no node_modules segment", () => {
+    expect(NAMES.map((name) => deriveForgeSchemaSpecifier(name))).toEqual([
+      "@y-core/forge/auth/schema.sql",
+      "@y-core/forge/auth/issuer/schema.sql",
+      "@y-core/forge/auth/relying/schema.sql",
+    ]);
   });
 
-  it("resolves through the package's exports from the app root, keeping the specifier as the declared text", () => {
-    expect(declaredPath(FORGE_ROOT, deriveForgeSchemaSpecifier("auth"))).toEqual({
-      path: fileURLToPath(new URL("../../auth/schema.sql", import.meta.url)),
-      declared: "@y-core/forge/auth/schema.sql",
-    });
+  it("resolves each through the package's exports from the app root, keeping the specifier as the declared text", () => {
+    expect(NAMES.map((name) => declaredPath(FORGE_ROOT, deriveForgeSchemaSpecifier(name)))).toEqual(
+      NAMES.map((name) => ({
+        path: fileURLToPath(new URL(`../../${name}/schema.sql`, import.meta.url)),
+        declared: `@y-core/forge/${name}/schema.sql`,
+      })),
+    );
   });
 
   it("keeps the specifier as the schema's key in what compose records", () => {

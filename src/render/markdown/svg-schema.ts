@@ -57,7 +57,7 @@ const GEOMETRY = ["x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
 
 const SVG_SHAPE_ATTRIBUTES = [...PRESENTATION, ...GEOMETRY];
 
-/** The attributes each SVG element may keep after an svg fence is sanitised, beside `id`. */
+/** The attributes each SVG element may keep after an svg fence is sanitized, beside `id`. */
 export const SVG_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(SVG_TAGS.map((tag) => [tag, SVG_SHAPE_ATTRIBUTES])),
   svg: [...SVG_SHAPE_ATTRIBUTES, "role", "aria-label", "preserveAspectRatio"],

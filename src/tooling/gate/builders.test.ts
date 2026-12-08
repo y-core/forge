@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 
 import {
   createAssetManifestStep,
@@ -47,6 +48,7 @@ import {
   createSecretsBoundaryStep,
   sourceWatches,
   createSsrBoundaryStep,
+  createStraySecretFilesStep,
   createStubGlobalsStep,
   createTestStep,
   createTypeAwareLintStep,
@@ -764,6 +766,37 @@ describe("builders — derived watches", () => {
     expect([step.label, step.watches]).toEqual(["validate-deploy-unarmed", undefined]);
   });
 
+  it("stamps the deploy-unarmed row with the `.env*` files at the root and the shell's `WRANGLER_BUILD_CONDITIONS`, which no tree hash sees", () => {
+    const root = gateFixtureRoot();
+    const stampOf = (env: Record<string, string>) => createDeployUnarmedStep({ root, env }).stamp?.(root);
+    const plain = stampOf({});
+    const armedShell = stampOf({ WRANGLER_BUILD_CONDITIONS: "forge-dev" });
+    writeFileSync(join(root, ".env.production"), "WRANGLER_BUILD_CONDITIONS=forge-dev\n");
+
+    expect([typeof plain, armedShell === plain, stampOf({}) === plain]).toEqual(["string", false, false]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("stamps the deploy-unarmed row with the armed state of the gitignored build output its config names", () => {
+    const root = gateFixtureRoot({ "wrangler.jsonc": '{ "name": "app", "main": "dist/worker.js" }\n', "dist/worker.js": "export default {};\n" });
+    const step = createDeployUnarmedStep({ root, env: {} });
+    const before = step.stamp?.(root);
+    writeFileSync(join(root, "dist/.forge-armed"), "armed\n");
+
+    expect([typeof before, step.stamp?.(root) === before]).toEqual(["string", false]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("stamps the stray-secret-files row with the gitignored files beside the wrangler config", () => {
+    const root = gateFixtureRoot({ "worker/wrangler.jsonc": "{}\n" });
+    const step = createStraySecretFilesStep({ root, workerConfig: "worker/wrangler.jsonc" });
+    const before = step.stamp?.(root);
+    writeFileSync(join(root, "worker/.dev.vars"), "A=1\n");
+
+    expect([typeof before, step.stamp?.(root) === before]).toEqual(["string", false]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it("declares watches on a builder that derives none", () => {
     expect(createTypecheckStep({ watches: ["src/**"] }).watches).toEqual(["src/**"]);
     expect(createContrastStep(CONTRAST, { watches: ["css/**"] }).watches).toEqual(["css/**"]);
@@ -806,6 +839,13 @@ describe("builders — derived watches", () => {
 
     expect(rows.map((step) => step.stamp?.(root))).toEqual(["0.7.8", "0.7.8", "0.7.8", "0.7.8"]);
     expect(rows.every((step) => step.stamp === rows[0]?.stamp)).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("stamps the forge version a workspace hoisted to an ancestor's node_modules", () => {
+    const root = gateFixtureRoot({ "node_modules/@y-core/forge/package.json": '{"version":"0.7.8"}', "apps/web/package.json": "{}" });
+
+    expect(createDbSteps().runtime[0].stamp?.(join(root, "apps/web"))).toBe("0.7.8");
     rmSync(root, { recursive: true, force: true });
   });
 

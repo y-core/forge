@@ -3,7 +3,7 @@ import type { HtmxExtensionHost, HtmxSinkPolicy, TrustedTypesWindow } from "./ty
 
 const SCRIPT_URL_PREFIXES = ["js:", "javascript:"] as const;
 
-/** A policy every htmx sink write fails through, so a refused `forge-htmx` never falls back to an unguarded write. */
+// Every sink write fails through this, so a refused `forge-htmx` never falls back to an unguarded write.
 const REFUSING_POLICY: HtmxSinkPolicy = {
   createHTML: () => {
     throw new TypeError(`[htmx] the "${HTMX_TRUSTED_TYPES_POLICY}" Trusted Types policy was refused, so htmx may not write HTML`);

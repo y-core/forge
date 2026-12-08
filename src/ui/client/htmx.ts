@@ -5,7 +5,7 @@ import { announce, announceFailure, announceFieldError, announceSpinner } from "
 import { convertToElement, readEventTarget } from "./dom";
 import { suppressesSwap } from "./failure-swap";
 import { registerHtmxSecurity } from "./htmx-security";
-import { resumeScope, sweepDetachedScopes } from "./resume";
+import { resumeEagerScopesIn, sweepDetachedScopes } from "./resume";
 
 // The bare `window` and `document` are correct here and nowhere else in `ui/client`: a side-effect entry
 // point has no node to derive a realm from, so the realm it is imported into is the one it belongs to.
@@ -22,8 +22,7 @@ document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => {
 document.addEventListener("htmx:after:process", (event) => {
   const el = convertToElement(readEventTarget(event));
   if (!el) return;
-  if (el.matches("[data-scope]")) resumeScope(el);
-  for (const node of el.querySelectorAll<HTMLElement>("[data-scope]")) resumeScope(node);
+  resumeEagerScopesIn(el);
   announceFieldError(el);
   announceFailure(el);
   announceSpinner(el, (spinner) => spinner.closest(`.${htmx.config.indicatorClass},[hidden]`) === null);
@@ -45,15 +44,28 @@ interface HtmxResponseContext {
   hx?: { reswap?: string };
 }
 
-const isHtmlResponse = (headers: Headers) => headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "text/html";
+const readMediaType = (headers: Headers) => headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+
+// RFC 9457's `title` is the problem's human-readable summary; the raw JSON is no sentence to speak.
+function readFailureText(text: string, headers: Headers): string {
+  if (readMediaType(headers) !== "application/problem+json") return text;
+  try {
+    const { title } = JSON.parse(text) as { title?: unknown };
+    return typeof title === "string" ? title : "";
+  } catch {
+    return text;
+  }
+}
 
 // A plain-text refusal (a CSRF 403, a 404, a 429) is a status line, not markup: swapped in, it
 // replaces the form it answers. An explicit `hx-status:` still wins, since htmx applies it after this.
 document.addEventListener("htmx:after:request", (event) => {
   const ctx = (event as CustomEvent<{ ctx?: HtmxResponseContext }>).detail?.ctx;
-  if (!ctx?.response || ctx.response.status < 400 || isHtmlResponse(ctx.response.headers)) return;
+  if (!ctx?.response || ctx.response.status < 400 || readMediaType(ctx.response.headers) === "text/html") return;
   ctx.swap = "none";
-  announce(ctx.text ?? "", { channel: ANNOUNCE_FAILURE_CHANNEL, politeness: "assertive", repeat: true, within: document });
+  if (ctx.hx) delete ctx.hx.reswap;
+  const text = readFailureText(ctx.text ?? "", ctx.response.headers);
+  announce(text, { channel: ANNOUNCE_FAILURE_CHANNEL, politeness: "assertive", repeat: true, within: document });
 });
 
 // htmx applies `HX-Reswap` after this event, so it would revive an unmarked 5xx's swap; an `hx-status:` still wins.

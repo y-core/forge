@@ -1,11 +1,11 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import { captureTimeTravelBookmark } from "../bookmark";
 import { resolveConfirmPrinter } from "../context";
 import { executeSql, queryRowsIfTable } from "../d1";
-import { declaredPath, declaredSeeds } from "../declared";
+import { declaredSeeds } from "../declared";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
 import { readTargetFacts } from "../migrate/apply";
 import { ensureCompanionTables } from "../migrate/companions";
@@ -16,7 +16,7 @@ import { planApply } from "../migrate/plan";
 import { applyRecordedSql } from "../recorded";
 import { quoteSqlLiteral } from "../sql";
 import { isRemotePlace } from "../target";
-import type { Bookmark, DbRunContext, LintFinding, RecordedChecksum, Seed, SeedOutcome, SeedPlan, SeedRecord } from "../types";
+import type { Bookmark, DbRunContext, DeclaredPath, LintFinding, RecordedChecksum, Seed, SeedOutcome, SeedPlan, SeedRecord } from "../types";
 import { refuseSchemaChangingSeeds, seedName } from "./effect";
 import { discoverSeeds, expandSeedEnv } from "./files";
 import { lintSeed, lintSeeds } from "./lint";
@@ -33,9 +33,20 @@ async function readSeedHistory(run: DbRunContext): Promise<SeedRecord[]> {
   }));
 }
 
-/** Every seed on disk: each declared directory's, in the order `config/db.config.ts` names them, with `--dir` overriding the lot. @public */
+// The history keys a seed on its directory as declared, so `--dir` is matched to that entry by where it resolves:
+// `./seeds` and `seeds/` must reach the records `seeds` wrote, never start a second history beside them.
+function selectSeedDir(run: DbRunContext, dir: string): DeclaredPath {
+  const declared = declaredSeeds(run);
+  const wanted = dir.startsWith("@") ? null : resolve(run.config.root, dir);
+  const match = declared.find((entry) => entry.declared === dir || (wanted !== null && resolve(entry.path) === wanted));
+  if (match !== undefined) return match;
+  const names = declared.length === 0 ? "it declares none" : `name one of ${declared.map((entry) => entry.declared).join(", ")}`;
+  throw new CliError("invalid-args", `--dir ${dir} names no seeds directory config/db.config.ts declares — ${names}`);
+}
+
+/** Every seed on disk: each declared directory's, in the order `config/db.config.ts` names them, or the one declared directory `--dir` names. @public */
 export function readSeeds(run: DbRunContext, dir?: string | undefined): readonly Seed[] {
-  const sources = dir === undefined ? declaredSeeds(run) : [declaredPath(run.config.root, dir)];
+  const sources = dir === undefined ? declaredSeeds(run) : [selectSeedDir(run, dir)];
   return sources.flatMap((source) => discoverSeeds(run.io, source));
 }
 
@@ -121,6 +132,7 @@ export async function runSeedApply(
         label: join("seed", seed.source.replace(/[^A-Za-z0-9_-]+/g, "_")),
         name: seed.name,
         sql: expanded.get(seed) ?? seed.sql,
+        written: seed.sql,
         record: recordSeedSql(seed, run.io.now().getTime()),
         // The expanded text holds whatever the environment held, so it does not outlive the load.
         remove: true,
@@ -159,10 +171,10 @@ export async function runSeedStatus(run: DbRunContext, options: { dir?: string |
 
 /** Forgets one directory's seed records, or every one, so the next apply runs them again. @internal */
 export async function runSeedReset(run: DbRunContext, source?: string | undefined): Promise<void> {
+  const where = source === undefined ? "" : ` WHERE source = ${quoteSqlLiteral(selectSeedDir(run, source).declared)}`;
   const release = acquireApplyLock(run.io, run.home, "seed");
   try {
     await ensureCompanionTables(run.io, run.home);
-    const where = source === undefined ? "" : ` WHERE source = ${quoteSqlLiteral(source)}`;
     await executeSql(run.io, run.home, `DELETE FROM _forge_seed_history${where};`);
   } finally {
     release();

@@ -22,7 +22,6 @@ interface Call {
   body: unknown;
 }
 
-/** A Cloudflare D1 API holding `databases`, recording every call and answering a named create with a fresh uuid. */
 function fakeAccount(databases: Record<string, unknown>[]) {
   const calls: Call[] = [];
   const ok = (result: unknown) => new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));

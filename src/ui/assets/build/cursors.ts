@@ -9,7 +9,6 @@ import { extractRootAttrs, splitSvgRoot, wrapRootAttrs } from "./svg-symbols";
 
 const MAX_COLOR_HOPS = 20;
 
-/** A cursor hotspot as CSS takes it: two non-negative integers, x then y. */
 const CURSOR_HOTSPOT = /^\s*(\d+)\s+(\d+)\s*$/;
 
 interface CursorMeta {
@@ -48,7 +47,6 @@ function substitute(template: string, replacements: Record<string, string>, meta
   });
 }
 
-/** Resolves a token to its color literal for one mode, taking the matching branch of each `light-dark()` on the way. */
 function resolveColor(name: string, tokens: Map<string, string>, dark: boolean): string | null {
   let value = resolveToken(name, tokens);
   for (let hops = 0; value !== null && hops < MAX_COLOR_HOPS; hops++) {

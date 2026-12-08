@@ -21,7 +21,7 @@ export function readPackageVersion(cwd: string): string {
   }
 }
 
-/** The repository's base URL for compare links, normalised, or `null` when `package.json` carries no usable `repository` field. */
+/** The repository's base URL for compare links, normalized, or `null` when `package.json` carries no usable `repository` field. */
 export function readRepositoryUrl(cwd: string): string | null {
   const pkgPath = resolve(cwd, "package.json");
   let parsed: { repository?: unknown };
@@ -51,7 +51,7 @@ export function readChangelog(cwd: string, file: string): string | null {
 /** Writes `source` to the changelog at `file` verbatim. */
 export function writeChangelog(cwd: string, file: string, source: string): void {
   try {
-    // No trailing-newline normalisation: `promoteUnreleased` round-trips the document byte-for-byte,
+    // No trailing-newline normalization: `promoteUnreleased` round-trips the document byte-for-byte,
     // and adding one here would put a spurious hunk in a file that never had one.
     fs.writeFileSync(resolve(cwd, file), source, "utf-8");
   } catch (err) {

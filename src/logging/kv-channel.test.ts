@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { KVListResult, KVNamespace } from "../storage/kv/types";
+import { createFakeKV } from "../testing/fakes";
 import { createKvLogChannel } from "./kv-channel";
 import type { KvLogMetadata } from "./types";
 
@@ -127,7 +128,7 @@ describe("createKvLogChannel — write", () => {
     expect(keys[0]).toMatch(/^logs\|\|998219778399999\|\|[0-9a-f]{8}$/);
   });
 
-  it("stores the serialised LogRecord as the value", async () => {
+  it("stores the serialized LogRecord as the value", async () => {
     const stub = makeKvStub();
     const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
     const record = makeRecord({ message: "stored" });
@@ -218,6 +219,22 @@ describe("createKvLogChannel — purge", () => {
 
     const remaining = [...stub._store.keys()].filter((k) => k.startsWith("logs||")).sort();
     expect(remaining.length).toBeLessThanOrEqual(3 + 1);
+  });
+
+  it("purges past the 1000-key list page when maxLogs is 1000, keeping the newest", async () => {
+    const t0 = Date.parse("2026-05-31T00:00:00.000Z");
+    const seeded = Array.from({ length: 1250 }, (_, i) => logKey(new Date(t0 + i * 1000).toISOString(), "aaa"));
+    const kv = createFakeKV(Object.fromEntries(seeded.map((key) => [key, "{}"])));
+
+    const channel = createKvLogChannel(kv, { prefix: "logs", maxLogs: 1000, purgeProbability: 1 });
+    await channel.write(makeRecord({ timestamp: new Date(t0 + 1250 * 1000).toISOString() }));
+
+    const first = await kv.list({ prefix: "logs||" });
+    const rest = first.list_complete ? [] : (await kv.list({ prefix: "logs||", cursor: (first as { cursor: string }).cursor })).keys;
+    const remaining = [...first.keys, ...rest].map((k) => k.name);
+    expect(remaining.length).toBeLessThanOrEqual(1001);
+    expect(remaining).not.toContain(seeded[0]);
+    expect(remaining).toContain(seeded[1249]);
   });
 
   it("does not purge when entry count is at or below highWater", async () => {

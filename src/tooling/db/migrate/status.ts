@@ -52,7 +52,6 @@ function stateCell(state: StatusRow["state"], style: Colorize): string {
   return style.yellow(state);
 }
 
-/** What every state other than `applied` and `pending` means, and what to do about it. */
 function anomalies(report: StatusReport): string[] {
   const notes: string[] = [];
   if (report.pending > 0) notes.push(`${report.pending} pending — apply with \`forge db migrate\``);

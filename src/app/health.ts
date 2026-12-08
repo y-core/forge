@@ -56,15 +56,23 @@ export function createHealthCheck<Bindings = Record<string, unknown>>(
   const access = options.access;
   const held = new WeakMap<object, { at: number; result: Promise<HealthCheckResult> }>();
 
+  const runAndHold = (c: AppContext<Bindings>, env: object, at: number): Promise<HealthCheckResult> => {
+    const fresh = { at, result: runHealthChecks(checks, c, timeoutMs) };
+    held.set(env, fresh);
+    return fresh.result;
+  };
+
   const heldResult = (c: AppContext<Bindings>): Promise<HealthCheckResult> => {
     const env: unknown = c.env;
     if (!env || typeof env !== "object") return runHealthChecks(checks, c, timeoutMs);
     const at = Date.now();
     const entry = held.get(env);
-    if (entry !== undefined && at - entry.at < HEALTH_RESULT_HOLD_MS) return entry.result;
-    const fresh = { at, result: runHealthChecks(checks, c, timeoutMs) };
-    held.set(env, fresh);
-    return fresh.result;
+    if (entry === undefined || at - entry.at >= HEALTH_RESULT_HOLD_MS) return runAndHold(c, env, at);
+    // `runHealthChecks` never rejects, so a rejection is workerd refusing a promise whose request has ended.
+    return entry.result.catch(() => {
+      if (held.get(env) === entry) held.delete(env);
+      return runAndHold(c, env, at);
+    });
   };
 
   return async (context) => {

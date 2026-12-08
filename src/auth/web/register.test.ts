@@ -5,6 +5,8 @@ import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 import { Forge } from "../../app/forge-app";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256 } from "../../crypto/primitives/digest";
 import { createCsrfMintStage, csrfMinterCtx } from "../../form/csrf";
 import { csrfFieldCtx } from "../../form/csrf-context";
 import { ok } from "../../result/result";
@@ -20,6 +22,7 @@ import {
   PASSKEY_OPTIONS_TOKEN_ATTR,
   PASSKEY_SCOPE,
 } from "../passkey-contract";
+import type { AuthSessionStore } from "../types";
 import { createSigninActions } from "./actions";
 import { approvalCtx } from "./guards";
 import { AUTH_PENDING_SIGNIN_SESSION_KEY, AUTH_SESSION_TOKEN_KEY, establishAuthSession } from "./identity";
@@ -58,15 +61,13 @@ const CSRF_SECRET = "38f516127047072640d79f757593f8c971ed2324a5e1db688f6f129f9b0
 
 interface AppSeed {
   readonly userId?: string;
-  /** Whether the seeded identity is an administrator, as `requireAdmin` would have found it. */
   readonly admin?: boolean;
   readonly pendingEmail?: string;
-  /** Every token written under the signed-in session key, in order. */
   readonly identityWrites?: string[];
-  /** Mint deterministic tokens instead of the CSRF policy's, so two renders can be compared byte for byte. */
   readonly fixedCsrf?: boolean;
-  /** The header the app's CSRF policy checks the token on, when the app renames it. */
   readonly csrfHeaderName?: string;
+  // The store the seeded sign-in is written to and its clock, for a page that reads the sign-in back.
+  readonly signedIn?: { readonly sessions: AuthSessionStore; readonly at: number };
 }
 
 function authApp(seed: AppSeed = {}): Forge {
@@ -78,7 +79,8 @@ function authApp(seed: AppSeed = {}): Forge {
     // established is seeded here instead — a page reads `authCtx` and never the session.
     let identity: AuthIdentity | undefined;
     if (seed.userId !== undefined) {
-      await establishAuthSession(session, fakeAuthSessionStore([]), seed.userId, Date.now(), Date.now(), { kind: "email-otp" });
+      const at = seed.signedIn?.at ?? Date.now();
+      await establishAuthSession(session, seed.signedIn?.sessions ?? fakeAuthSessionStore([]), seed.userId, at, at, { kind: "email-otp" });
       identity = { userId: seed.userId, email: "ada@example.com", isAdmin: seed.admin === true, sessionId: "s1", stepUpAt: null, stepUpKind: null };
       approvalCtx.set(context, Date.now());
     }
@@ -110,7 +112,6 @@ function authApp(seed: AppSeed = {}): Forge {
   return app;
 }
 
-/** One app plus a cookie jar, so a redirect chain keeps the session it was given. */
 function client(app: Forge) {
   let cookie = "";
   return async (path: string, init: RequestInit = {}): Promise<Response> => {
@@ -243,8 +244,6 @@ describe("the CSRF policy over the registered routes", () => {
   });
 });
 
-// The assertion that would have caught the original defect: a page-level token was minted for the
-// first row, so every other Remove button posted a token bound to another row's path and got a 403.
 describe("the CSRF policy over a passkey list of more than one row", () => {
   it("accepts the second row's own token on the second row's remove path", async () => {
     const services = fakeAuthServices({
@@ -264,8 +263,6 @@ describe("the CSRF policy over a passkey list of more than one row", () => {
   });
 });
 
-// The defect this covers: `Form` wrote the literal `"X-CSRF-Token"` into every `hx-headers`, and an
-// `hx-delete` row sends no body, so under a renamed header the Remove button had no token at all.
 describe("the CSRF header a renamed deployment writes into an hx-delete row", () => {
   const HEADER = "X-App-Csrf";
 
@@ -299,8 +296,11 @@ describe("the CSRF header a renamed deployment writes into an hx-delete row", ()
 describe("the session identity a verification writes", () => {
   const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
 
+  const sessions = fakeAuthSessionStore([signedIn]);
+
   function verifyOptions(passes: boolean): AuthWebOptions {
     const services = fakeAuthServices({
+      sessions,
       signin: fakeAuthSigninFlow(
         passes ? { complete: async () => ok({ user: signedIn, kind: "email-otp" as const, resolution: { status: "satisfied" as const } }) } : {},
       ),
@@ -308,16 +308,19 @@ describe("the session identity a verification writes", () => {
     return fakeAuthWebOptions({ resolveServices: () => services, turnstile: FAKE_TURNSTILE });
   }
 
-  it("writes the identity exactly once on a passing verification", async () => {
+  it("writes the identity exactly once on a passing verification, as the token of the one row it created", async () => {
     const identityWrites: string[] = [];
     const app = authApp({ pendingEmail: "grace@example.com", identityWrites, fixedCsrf: true });
     registerAuth(app, defineAuthRoutes("/auth"), verifyOptions(true));
+    const before = new Set(sessions.rows.keys());
 
     fakeAuthSiteverify(solvedTurnstile("auth-verify"));
     const res = await app.request("/auth/verify", formBody({ code: "123456", ...SOLVED_TURNSTILE_FIELD, _csrf: "x" }));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/account/passkeys");
-    expect(identityWrites).toHaveLength(1);
+    const written = await Promise.all(identityWrites.map(async (token) => bytesToHex(await sha256(token))));
+    const created = [...sessions.rows.keys()].filter((key) => !before.has(key));
+    expect({ written, created }).toEqual({ written: created, created: [expect.stringMatching(/^[0-9a-f]{64}$/)] });
   });
 
   it("writes no identity at all on a refused verification", async () => {
@@ -332,19 +335,20 @@ describe("the session identity a verification writes", () => {
   });
 });
 
-// The defect this covers: the controller sent the CSRF policy's default header against an app that
-// had renamed it, so both halves of every ceremony 403-ed with nothing on the page to explain it.
 describe("the CSRF header name a renamed deployment stamps on the passkey scope", () => {
   const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
   const HEADER = "X-App-Csrf";
+  const sessions = fakeAuthSessionStore([signedIn]);
+  const seed = { userId: "u9", csrfHeaderName: HEADER, signedIn: { sessions, at: 1_000 } };
 
   function passkeyOptions(): AuthWebOptions {
     const passkey = {
       ...fakeFactorService("passkey"),
-      beginEnrolment: async () => ok({ options: { rpId: "example.com" } }),
+      beginEnrollment: async () => ok({ options: { rpId: "example.com" } }),
     } as AuthSecondFactorService;
     const services = fakeAuthServices({
       users: fakeAuthUserStore([signedIn]),
+      sessions,
       factors: createFactorRegistry(fakeFactorStore([]), {
         primary: fakeFactorService("email-otp"),
         second: fakeSecondFactorOffering([passkey], ["passkey"]),
@@ -353,11 +357,11 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
     return fakeAuthWebOptions({ resolveServices: () => services });
   }
 
-  it("renders the app's own header name on the enrolment scope root", async () => {
-    const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
+  it("renders the app's own header name on the enrollment scope root", async () => {
+    const app = authApp(seed);
     registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
-    const html = await (await client(app)("/auth/enrol/passkey")).text();
+    const html = await (await client(app)("/auth/enroll/passkey")).text();
     const attrs = attrsOf(html, `data-scope="${PASSKEY_SCOPE}"`);
 
     expect(attrs[PASSKEY_CSRF_HEADER_ATTR]).toBe(HEADER);
@@ -365,11 +369,11 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
   });
 
   it("accepts the ceremony token on the header the page named", async () => {
-    const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
+    const app = authApp(seed);
     registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
     const fetch = client(app);
-    const attrs = attrsOf(await (await fetch("/auth/enrol/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);
+    const attrs = attrsOf(await (await fetch("/auth/enroll/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);
     const res = await fetch(attrs[PASSKEY_OPTIONS_PATH_ATTR] as string, {
       method: "POST",
       headers: { [HEADER]: attrs[PASSKEY_OPTIONS_TOKEN_ATTR] as string, "content-type": "application/json" },
@@ -380,11 +384,11 @@ describe("the CSRF header name a renamed deployment stamps on the passkey scope"
   });
 
   it("still refuses that same token on the default header name, falling back to a JSON body it cannot read as a form", async () => {
-    const app = authApp({ userId: "u9", csrfHeaderName: HEADER });
+    const app = authApp(seed);
     registerAuth(app, defineAuthRoutes("/auth"), passkeyOptions());
 
     const fetch = client(app);
-    const attrs = attrsOf(await (await fetch("/auth/enrol/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);
+    const attrs = attrsOf(await (await fetch("/auth/enroll/passkey")).text(), `data-scope="${PASSKEY_SCOPE}"`);
     const res = await fetch(attrs[PASSKEY_OPTIONS_PATH_ATTR] as string, {
       method: "POST",
       headers: { [PASSKEY_CSRF_HEADER_DEFAULT]: attrs[PASSKEY_OPTIONS_TOKEN_ATTR] as string, "content-type": "application/json" },

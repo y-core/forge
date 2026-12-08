@@ -25,7 +25,7 @@ function firstLabel(agent: string, table: readonly (readonly [marker: string, la
   return table.find(([marker]) => agent.includes(marker))?.[1] ?? null;
 }
 
-/** The coarse "Browser on Platform" label a session list names a sign-in by, read off `User-Agent` and never holding it; `null` when neither is recognised. @internal */
+/** The coarse "Browser on Platform" label a session list names a sign-in by, read off `User-Agent` and never holding it; `null` when neither is recognized. @internal */
 export function authDeviceLabel(headers: Headers): string | null {
   const agent = headers.get("user-agent") ?? "";
   const browser = firstLabel(agent, AUTH_DEVICE_BROWSERS);

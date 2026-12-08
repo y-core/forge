@@ -282,6 +282,17 @@ describe("checkExports() — @public symbols against their barrel", () => {
     expect(await messages(tree, { exports: { "./x": "./src/x/mod.ts" }, files: ["src"], browserOnly: ["./x"] })).toEqual([]);
   });
 
+  it("asks no barrel to name a public symbol of a fixture or a browser spec, neither of which ships", async () => {
+    const tree = {
+      "src/x/mod.ts": TYPE_BARREL,
+      "src/x/thing.ts": THING,
+      "src/x/thing.fixture.ts": PUBLIC_ALPHA,
+      "src/x/thing.browser.ts": "/** Another. @public */\nexport const beta = 2;\n",
+    };
+
+    expect(await messages(tree, { exports: { "./x": "./src/x/mod.ts" }, files: ["src"] })).toEqual([]);
+  });
+
   it("stops at a nested directory that is a registered barrel of its own", async () => {
     const tree = {
       "src/x/mod.ts": TYPE_BARREL,

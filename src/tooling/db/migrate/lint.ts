@@ -44,6 +44,7 @@ interface LintContext {
   statement: SqlStatement;
   before: readonly SqlStatement[];
   file: string;
+  central: boolean;
 }
 
 interface Check {
@@ -219,7 +220,13 @@ function authKeyFault(key: AuthForeignKey, notNull: ReadonlySet<string>): string
   return held.length === 0 ? null : `ON DELETE SET NULL on ${held.join(", ")}, which cannot hold NULL`;
 }
 
-function authKeyHits(table: string, keys: readonly AuthForeignKey[], notNull: ReadonlySet<string>): CheckHit[] {
+interface TableAuthKeys {
+  table: string;
+  keys: readonly AuthForeignKey[];
+  notNull: ReadonlySet<string>;
+}
+
+function authKeyHits({ table, keys, notNull }: TableAuthKeys): CheckHit[] {
   return keys.flatMap((key) => {
     const fault = authKeyFault(key, notNull);
     if (fault === null) return [];
@@ -239,12 +246,12 @@ function bodyClauses(raw: string, parts: CreateTableParts): BodyClause[] {
   });
 }
 
-function createTableAuthHits(raw: string): CheckHit[] {
+function createTableAuthKeys(raw: string): TableAuthKeys | null {
   let parts: CreateTableParts;
   try {
     parts = splitCreateTableBody(raw);
   } catch {
-    return [];
+    return null;
   }
   const clauses = bodyClauses(raw, parts);
   const notNull = new Set(
@@ -253,14 +260,34 @@ function createTableAuthHits(raw: string): CheckHit[] {
       .map(sqlIdentifierKey),
   );
   const keys = clauses.flatMap(({ kind, tokens }) => (kind === "column" ? columnAuthKeys(tokens) : tableAuthKeys(tokens)));
-  return authKeyHits(alteredOrCreatedTable(spokenSqlTokens(raw)), keys, notNull);
+  return { table: alteredOrCreatedTable(spokenSqlTokens(raw)), keys, notNull };
 }
 
-function addColumnAuthHits(raw: string): CheckHit[] {
+function addColumnAuthKeys(raw: string): TableAuthKeys | null {
   const tokens = spokenSqlTokens(raw);
   const column = addedColumn(tokens);
-  if (column === null) return [];
-  return authKeyHits(alteredOrCreatedTable(tokens), columnAuthKeys(column), new Set(sqlColumnNullRefusals(column).map(sqlIdentifierKey)));
+  if (column === null) return null;
+  return {
+    table: alteredOrCreatedTable(tokens),
+    keys: columnAuthKeys(column),
+    notNull: new Set(sqlColumnNullRefusals(column).map(sqlIdentifierKey)),
+  };
+}
+
+function statementAuthKeys(statement: SqlStatement): TableAuthKeys | null {
+  if (CREATE_TABLE.test(statement.masked)) return createTableAuthKeys(statement.raw);
+  if (ALTER_TABLE.test(statement.masked) && ADD_COLUMN.test(statement.masked)) return addColumnAuthKeys(statement.raw);
+  return null;
+}
+
+function centralAuthKeyHits({ table, keys }: TableAuthKeys): CheckHit[] {
+  return keys.map((key) => ({
+    at: key.at,
+    message:
+      `${table} (${key.columns.join(", ")}) references ${key.parent}, but the app composes @y-core/forge/auth/relying/schema.sql, so its ` +
+      "accounts live in the auth host's database and no auth table here can hold the key — keep a plain user_id with no foreign key, " +
+      "and remove the app's rows for each deleted user in syncAuthDeletions (AUTH_CENTRAL.md §7)",
+  }));
 }
 
 const CHECKS: readonly (Check | DetailedCheck)[] = [
@@ -318,7 +345,7 @@ const CHECKS: readonly (Check | DetailedCheck)[] = [
   {
     rule: "add-column-non-constant-default",
     message:
-      "ADD COLUMN with a DEFAULT that is not a constant — CURRENT_TIME, CURRENT_DATE, CURRENT_TIMESTAMP or a parenthesised expression — is refused by SQLite",
+      "ADD COLUMN with a DEFAULT that is not a constant — CURRENT_TIME, CURRENT_DATE, CURRENT_TIMESTAMP or a parenthesized expression — is refused by SQLite",
     find: ({ statement }) => {
       const s = statement.masked;
       if (!ALTER_TABLE.test(s) || s.search(ADD_COLUMN) === -1) return -1;
@@ -368,16 +395,35 @@ const CHECKS: readonly (Check | DetailedCheck)[] = [
   },
   {
     rule: "auth-key-blocks-delete",
-    findEach: ({ statement }) => {
-      if (CREATE_TABLE.test(statement.masked)) return createTableAuthHits(statement.raw);
-      if (ALTER_TABLE.test(statement.masked) && ADD_COLUMN.test(statement.masked)) return addColumnAuthHits(statement.raw);
-      return [];
+    findEach: ({ statement, central }) => {
+      const found = central ? null : statementAuthKeys(statement);
+      return found === null ? [] : authKeyHits(found);
+    },
+  },
+  {
+    rule: "auth-key-without-auth-schema",
+    findEach: ({ statement, central }) => {
+      const found = central ? statementAuthKeys(statement) : null;
+      return found === null ? [] : centralAuthKeyHits(found);
     },
   },
 ];
 
-/** Checks one migration's SQL against every rule, reporting the line each finding sits on. @public */
-export function lintMigration(file: string, sql: string): LintFinding[] {
+function lintEachStatement(file: string, sql: string, rules: readonly LintRule[] | null, central: boolean): LintFinding[] {
+  const findings: LintFinding[] = [];
+  const statements = splitSqlStatements(sql);
+  for (const [i, statement] of statements.entries()) {
+    const context: LintContext = { statement, before: statements.slice(0, i), file, central };
+    for (const check of CHECKS) {
+      if (rules !== null && !rules.includes(check.rule)) continue;
+      for (const hit of checkHits(check, context))
+        findings.push({ rule: check.rule, file, line: sqlLineAt(sql, statement.offset + hit.at), message: hit.message });
+    }
+  }
+  return findings;
+}
+
+function lintComposedMigration(file: string, sql: string, central: boolean): LintFinding[] {
   const header = parseMigrationHeader(sql);
   const findings: LintFinding[] = [];
   if (header.stamp === null) {
@@ -395,30 +441,28 @@ export function lintMigration(file: string, sql: string): LintFinding[] {
       message: "a generated migration was edited after compose wrote it — edit schema.sql and compose again",
     });
   }
-  const statements = splitSqlStatements(sql);
-  for (const [i, statement] of statements.entries()) {
-    const context: LintContext = { statement, before: statements.slice(0, i), file };
-    for (const check of CHECKS) {
-      for (const hit of checkHits(check, context))
-        findings.push({ rule: check.rule, file, line: sqlLineAt(sql, statement.offset + hit.at), message: hit.message });
-    }
-  }
+  findings.push(...lintEachStatement(file, sql, null, central));
   return findings;
+}
+
+/** Checks one migration's SQL against every rule, reporting the line each finding sits on. @public */
+export function lintMigration(file: string, sql: string): LintFinding[] {
+  return lintComposedMigration(file, sql, false);
+}
+
+/** Checks one migration of an app that composes `auth/relying`, where any foreign key to an `auth_` table is the finding. @internal */
+export function lintCentralMigration(file: string, sql: string): LintFinding[] {
+  return lintComposedMigration(file, sql, true);
+}
+
+/** Checks one of a central-mode app's own schema files for a foreign key to an `auth_` table, the only rule that reads desired state. @internal */
+export function lintCentralSchema(file: string, sql: string): LintFinding[] {
+  return lintEachStatement(file, sql, ["auth-key-without-auth-schema"], true);
 }
 
 /** Runs a named subset of the migration rules over any SQL, so a seed is held to the ones it can break without the migration-only ones. @internal */
 export function lintStatements(file: string, sql: string, rules: readonly LintRule[]): LintFinding[] {
-  const findings: LintFinding[] = [];
-  const statements = splitSqlStatements(sql);
-  for (const [i, statement] of statements.entries()) {
-    const context: LintContext = { statement, before: statements.slice(0, i), file };
-    for (const check of CHECKS) {
-      if (!rules.includes(check.rule)) continue;
-      for (const hit of checkHits(check, context))
-        findings.push({ rule: check.rule, file, line: sqlLineAt(sql, statement.offset + hit.at), message: hit.message });
-    }
-  }
-  return findings;
+  return lintEachStatement(file, sql, rules, false);
 }
 
 /** Checks every discovered migration, naming each finding by the file it came from. @public */
@@ -442,6 +486,7 @@ export const MIGRATION_LINT_RULES: Readonly<Record<LintRule, string>> = {
   "pragma-unsupported": "forge-db-pragma-supported",
   "table-too-wide": "forge-db-table-column-limit",
   "auth-key-blocks-delete": "forge-db-auth-key-cascades",
+  "auth-key-without-auth-schema": "forge-db-auth-key-central",
   "generated-edited": "forge-db-migration-composed",
   "seed-insert-not-idempotent": "forge-db-seed-insert-idempotent",
 };

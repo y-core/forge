@@ -15,7 +15,6 @@ export function padAlign(input: string, width: number, align: Align = "left", op
   return input + " ".repeat(slack);
 }
 
-/** Breaks one over-long word across as many lines as it needs, cutting on column boundaries. */
 function hardBreak(word: string, width: number, options: WidthOptions | undefined, out: string[]): string {
   let rest = word;
   while (measureStringWidth(rest, options) > width) {
@@ -35,7 +34,6 @@ function hardBreak(word: string, width: number, options: WidthOptions | undefine
 // whose state has to survive a line break.
 const RE_SGR = new RegExp(SGR_PATTERN, "g");
 
-/** Which open codes a closing code cancels. `0` cancels everything. */
 function cancels(closer: number, open: number): boolean {
   if (closer === 0) return true;
   if (closer === 39) return (open >= 30 && open <= 38) || (open >= 90 && open <= 97);
@@ -46,7 +44,6 @@ function cancels(closer: number, open: number): boolean {
 
 const CLOSERS = new Set([0, 22, 23, 24, 27, 28, 29, 39, 49]);
 
-/** Reopens on each line whatever was still open when the previous one ended, and closes it again. */
 function rebalance(lines: readonly string[]): string[] {
   let active: { raw: string; code: number }[] = [];
 

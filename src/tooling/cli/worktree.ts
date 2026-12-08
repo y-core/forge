@@ -1,8 +1,9 @@
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 
 import { captureStreams } from "./proc";
+import type { WorktreeListing } from "./types";
 
 const GIT_LOCATION_VARIABLES = [
   "GIT_DIR",
@@ -84,10 +85,20 @@ export function worktreeChanges(cwd: string): readonly string[] | undefined {
   return [...new Set(relative)].sort();
 }
 
-/** Lists the files git tracks under `pathspec`, relative to `cwd`; `undefined` outside a work tree or where git cannot run. @internal */
-export function worktreeTracked(cwd: string, pathspec: string): string[] | undefined {
-  const listing = git(cwd, ["ls-files", "-z", "--", pathspec]);
-  return listing.ok ? paths(listing.out) : undefined;
+// Read from the filesystem rather than from git's message, so a broken repository is never mistaken for none.
+function underGitCheckout(cwd: string): boolean {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/** Lists the files git tracks under `pathspec`, relative to `cwd`: `outside` where no `.git` sits at or above `cwd`, `failed` where one does and git could not list it. @internal */
+export function worktreeTracked(cwd: string, pathspec: string): WorktreeListing {
+  const listing = captureStreams("git", ["ls-files", "-z", "--", pathspec], { cwd, env: worktreeGitEnv() });
+  if (listing.exited && listing.code === 0) return { kind: "listed", paths: paths(listing.stdout) };
+  if (!underGitCheckout(cwd)) return { kind: "outside" };
+  return { kind: "failed", reason: listing.stderr.trim().split("\n")[0] || `git exited ${listing.code}` };
 }
 
 /** The `candidates` no ignore rule at `cwd` matches, in input order, tracked or not; `undefined` outside a work tree or where git cannot run. @internal */

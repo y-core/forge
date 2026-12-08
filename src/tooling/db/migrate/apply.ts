@@ -7,7 +7,9 @@ import { captureTimeTravelBookmark } from "../bookmark";
 import { wranglerHistoryTable } from "../config";
 import { resolveConfirmPrinter } from "../context";
 import { executeSql, queryRows, queryRowsIfTable } from "../d1";
+import { composesRelyingAuth, declaredAppSchemas } from "../declared";
 import { refuseSchemaDrift, schemaDrift } from "../drift";
+import { readDesiredState } from "../schema/desired";
 import { sqlIdentifierEquals } from "../schema/normalize";
 import { INVENTORY_SELECT, quoteSqlIdentifier, toSchemaObjects } from "../sql";
 import { isRemotePlace } from "../target";
@@ -18,13 +20,12 @@ import { certifyFingerprintSql, compareChecksums, RECORDED_CHECKSUM_SELECT, toRe
 import { ensureCompanionTables } from "./companions";
 import { migrationsDigest, readMigrations } from "./files";
 import { schemaFingerprint } from "./fingerprint";
-import { formatLintFinding, lintMigrations } from "./lint";
+import { formatLintFinding, lintCentralMigration, lintCentralSchema, lintMigrations } from "./lint";
 import { acquireApplyLock } from "./lock";
 import { planApply } from "./plan";
 import { rehearseMigrations } from "./rehearse";
 import type { MigrateOptions, MigrateOutcome, MigrationFinding, PendingLintOutcome, RehearsalOutcome, TargetFacts } from "./types";
 
-/** Aborts on any lint finding: every rule is an error. */
 function enforceLint(run: DbRunContext, findings: readonly LintFinding[]): void {
   if (findings.length === 0) return;
   throw new CliError(
@@ -33,7 +34,15 @@ function enforceLint(run: DbRunContext, findings: readonly LintFinding[]): void 
   );
 }
 
-/** Asks before migrating anything but the developer's own local database. */
+function lintAppMigrations(run: DbRunContext, pending: readonly Migration[]): LintFinding[] {
+  if (!composesRelyingAuth(run)) return lintMigrations(pending);
+  const schemaFiles = declaredAppSchemas(run).flatMap((source) => readDesiredState(run.io, source)?.files ?? []);
+  return [
+    ...schemaFiles.flatMap((file) => lintCentralSchema(file, run.io.readText(file))),
+    ...pending.flatMap((migration) => lintCentralMigration(migration.path, migration.sql)),
+  ];
+}
+
 async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: boolean, findings: readonly MigrationFinding[]): Promise<void> {
   const place = run.config.target.place;
   if (place === "local") return;
@@ -54,7 +63,6 @@ async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: bool
   });
 }
 
-/** The drift refusal, naming each applied migration whose file is no longer on disk. */
 function refuseDrift(run: DbRunContext, drift: readonly string[]): never {
   throw new CliError(
     "invalid-args",
@@ -62,7 +70,6 @@ function refuseDrift(run: DbRunContext, drift: readonly string[]): never {
   );
 }
 
-/** Refuses an applied migration whose file no longer hashes to what forge recorded when it ran. */
 function refuseEditedHistory(run: DbRunContext, mismatched: readonly string[]): void {
   if (mismatched.length === 0) return;
   throw new CliError(
@@ -71,7 +78,6 @@ function refuseEditedHistory(run: DbRunContext, mismatched: readonly string[]): 
   );
 }
 
-/** Refuses a migration wrangler recorded against the target that forge never applied, naming the one fix the target's state allows. */
 function refuseWranglerHistory(run: DbRunContext, history: WranglerHistory, forgeApplied: boolean): void {
   if (history.unapplied.length === 0) return;
   const place = run.config.target.place;
@@ -95,7 +101,6 @@ export function refuseUncomposed(run: DbRunContext, pending: readonly Migration[
   );
 }
 
-/** Refuses a pending generated migration whose stamp names a different history than the files before it; one already applied only warns. */
 function checkStamps(run: DbRunContext, discovered: readonly Migration[], pending: readonly Migration[], applied: ReadonlySet<string>): void {
   const pendingNames = new Set(pending.map((m) => m.name));
   const refused: { name: string; detail: string }[] = [];
@@ -141,7 +146,7 @@ export async function lintPendingMigrations(run: DbRunContext): Promise<PendingL
   const facts = await readTargetFacts(run.io, run.home);
   const plan = planApply({ discovered: readMigrations(run), applied: facts.recorded.map((record) => record.appliedName) });
   const pending = plan.pending.map((migration) => migration.name);
-  const findings = lintMigrations(plan.pending);
+  const findings = lintAppMigrations(run, plan.pending);
   if (findings.length > 0) return { pending, findings, approved: [] };
   return { pending, findings: [], approved: await analyseMigrations(run, plan.pending, facts.inventory) };
 }
@@ -172,7 +177,7 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
     refuseSchemaDrift(run, drift);
     checkStamps(run, discovered, plan.pending, new Set(applied));
 
-    enforceLint(run, lintMigrations(plan.pending));
+    enforceLint(run, lintAppMigrations(run, plan.pending));
     const findings = await analyseMigrations(run, plan.pending, facts.inventory);
 
     const skipped = plan.skipped.map((m) => m.name);
@@ -236,7 +241,6 @@ export async function runMigrate(run: DbRunContext, options: MigrateOptions): Pr
   }
 }
 
-/** The undo a deployed apply is given before its first migration, a refusal of which is a failed read with nothing applied. */
 async function captureBookmark(run: DbRunContext): Promise<Bookmark> {
   try {
     return await captureTimeTravelBookmark(run.io, run.home, undefined, run.config);
@@ -246,7 +250,6 @@ async function captureBookmark(run: DbRunContext): Promise<Bookmark> {
   }
 }
 
-/** A Cloudflare auth refusal restated as the missing token permission, with what the run had applied by then; any other error unchanged. */
 function refusedWrite(error: unknown, applied: string): unknown {
   const authRefused = error instanceof CliError && error.cause instanceof CfApiClientError && classifyCfError(error.cause) === "auth";
   if (!authRefused) return error;

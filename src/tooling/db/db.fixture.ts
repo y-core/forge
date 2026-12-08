@@ -180,7 +180,6 @@ export function chunkedStream(bytes: Uint8Array, size = 4096): ReadableStream<Ui
   });
 }
 
-/** The rows the fake answers one statement with: the first rule that matches it, else none — a statement writing rows answers none. */
 function answerStatement(io: FakeDbIo, statement: string, home: Home): Record<string, unknown>[] {
   for (const rule of io.d1Rules) {
     if (rule.match(statement, home)) return typeof rule.reply === "function" ? rule.reply(statement, home) : rule.reply;
@@ -208,7 +207,6 @@ function requestBody(init: RequestInit | undefined): string | null {
   return typeof init?.body === "string" ? init.body : null;
 }
 
-/** A D1 `/query` POST answered through the same `d1Rules` a local statement is, by the home whose `databaseId` the path names. */
 function answerQuery(io: FakeDbIo, homes: readonly Home[], path: string, body: string | null): Response {
   const databaseId = decodeURIComponent(/\/d1\/database\/([^/]+)\/query$/.exec(path)?.[1] ?? "");
   const home = homes.find((candidate) => candidate.databaseId === databaseId);

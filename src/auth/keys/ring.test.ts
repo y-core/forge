@@ -211,6 +211,20 @@ describe("resolveAuthServices", () => {
   });
 });
 
+describe("resolveAuthServices — an empty algorithm list", () => {
+  it("rejects naming `algorithms`, before the ring resolver is called", async () => {
+    let resolved = 0;
+    const resolve = () => {
+      resolved += 1;
+      return ring();
+    };
+    await expect(resolveAuthServices(contextFor({}), { ring: resolve, algorithms: [] })).rejects.toThrow(
+      "resolveAuthServices: `algorithms` is empty",
+    );
+    expect(resolved).toBe(0);
+  });
+});
+
 describe("resolveAuthServices — the Ed25519 capability probe", () => {
   it("accepts -8 on a runtime that can import an Ed25519 key", async () => {
     const services = await resolveAuthServices(contextFor({}), { ring: () => ring(), algorithms: [-8, -7, -257] });
@@ -265,7 +279,7 @@ describe("resolveAuthServices — the ML-DSA capability probe", () => {
   });
 });
 
-/** Swaps `importKey` for one that refuses the named algorithms, as workerd does without `webcrypto_modern_algorithms`. */
+// workerd refuses these algorithms without `webcrypto_modern_algorithms`.
 function refuseImportOf(refused: (name: string) => boolean) {
   const original = crypto.subtle.importKey.bind(crypto.subtle);
   beforeAll(() => {
@@ -363,34 +377,6 @@ describe("resolveAuthServices — a ring wrapped in createKeyRingResolver", () =
     const options: AuthOptions<AppEnv> = { ring: (env) => importAuthKeyRing([env.AUTH_SECRET]) };
     const services = await resolveAuthServices(contextFor({ AUTH_SECRET: secret }), options);
     expect(services.keys.activeKeyId).toBe((await importAuthKeyRing([secret])).activeKeyId);
-  });
-});
-
-describe("resolveAuthServices — a ring still written against the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  const SECRET = "0f328854bb8d3fe151893c6bb80e0298d42b867e556a95190618a51b75d8b8e9";
-  const unconverted: { name: string; options: AuthOptions }[] = [
-    {
-      name: "(c) => importAuthKeyRing([c.env.AUTH_SECRET])",
-      // @ts-expect-error — under the default bindings `c.env` is `unknown`, so a stale ring fails `bun check` before it reaches the proxy
-      options: { ring: (c) => importAuthKeyRing([c.env.AUTH_SECRET]) },
-    },
-    {
-      name: "(c) => importAuthKeyRing([c.get(…)])",
-      // @ts-expect-error — under the default bindings `c.get` is `unknown`, so a stale ring fails `bun check` before it reaches the proxy
-      options: { ring: (c) => importAuthKeyRing([c.get("AUTH_SECRET")]) },
-    },
-  ];
-
-  for (const { name, options } of unconverted) {
-    it(`rejects ${name} on the first resolve, naming the rewrite`, async () => {
-      await expect(resolveAuthServices(contextFor({ AUTH_SECRET: SECRET }), options)).rejects.toThrow(new Error(HANDED_ENV));
-    });
-  }
-
-  it("lets a real binding named get through to the ring", async () => {
-    const services = await resolveAuthServices(contextFor({ get: SECRET }), { ring: (env: { get: string }) => importAuthKeyRing([env.get]) });
-    expect(services.keys.activeKeyId).toBe((await importAuthKeyRing([SECRET])).activeKeyId);
   });
 });
 

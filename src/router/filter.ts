@@ -4,7 +4,6 @@ import type { RequestMethod, RouteMap } from "@remix-run/fetch-router/routes";
 
 import type { RouteFilter } from "./types";
 
-/** Recursively collects the path string of every {@link Route} in a route map that matches the filter. @internal */
 function collectPaths(routeMap: RouteMap, filter: RouteFilter): string[] {
   const paths: string[] = [];
   for (const value of Object.values(routeMap)) {

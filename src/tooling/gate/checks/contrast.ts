@@ -54,7 +54,6 @@ export function resolveColor(token: string, mode: Mode, theme: ParsedTheme, pale
   return { token, at: current, reason: "resolves through more than eight indirections — the chain is cyclic" };
 }
 
-/** Refuses an alpha the measurement cannot honour: any on a background, or one outside 0–1 on a foreground. */
 function alphaRefusal(side: ContrastSideInput, role: "foreground" | "background"): Unresolved | undefined {
   const { alpha } = side;
   if (alpha === undefined) return undefined;
@@ -104,7 +103,6 @@ export function measurePairs(
 
 // A `.dark` block and a `:root` block both weigh 0-1-0 and both match the document element, so a
 // consumer sheet imported after forge's beats one half of a pair and leaks the other mode in.
-/** Fails any `.dark { … }` rule that declares a custom property, in any stylesheet under `cssDir`. */
 function checkNoDarkBlock(root: string, cssDir: string): Finding[] {
   const findings: Finding[] = [];
   const files = listFiles(resolve(root, cssDir), (name) => name.endsWith(".css"));
@@ -126,7 +124,6 @@ function checkNoDarkBlock(root: string, cssDir: string): Finding[] {
   return findings;
 }
 
-/** The body of the rule whose `{` has just been consumed at `start`. */
 function blockAt(css: string, start: number): string {
   let depth = 1;
   for (let i = start; i < css.length; i++) {
@@ -181,7 +178,7 @@ export function checkContrast(config: ContrastCheckConfig): CheckResult {
       );
     }
     if (measurement.ratio === undefined) continue;
-    // Unrounded, so the gate and a customiser — which compares the raw value — cannot disagree
+    // Unrounded, so the gate and a customizer — which compares the raw value — cannot disagree
     // about a pair within 0.005 of its floor. `toFixed(2)` below is for the message only.
     if (measurement.ratio >= measurement.floor) continue;
     const fg = typeof measurement.foreground === "string" ? measurement.foreground : "?";

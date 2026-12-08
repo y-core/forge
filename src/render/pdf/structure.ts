@@ -1,6 +1,6 @@
 import type { PdfArtifact, PdfMarkedRun, PdfNode, PdfPage, PdfScopeFrame, PdfStructureElement, PdfStructureNode, PdfTag } from "./types";
 
-// PDF names a fixed set of structure types and a reader keys its behaviour off them, so a tag with
+// PDF names a fixed set of structure types and a reader keys its behavior off them, so a tag with
 // no entry here is decoration — which is what keeps a rule out of the reading order.
 const TYPES: Readonly<Partial<Record<PdfTag, string>>> = {
   title: "H1",
@@ -17,7 +17,6 @@ const TYPES: Readonly<Partial<Record<PdfTag, string>>> = {
   artwork: "Figure",
 };
 
-/** Whether a structure type carries its meaning in a drawing rather than in the type it sets. @internal */
 function isFigure(type: string): boolean {
   return type === "Figure";
 }

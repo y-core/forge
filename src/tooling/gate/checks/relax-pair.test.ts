@@ -111,6 +111,28 @@ describe("checkDevBoundary — rule F, a dev export is typed as its strict twin"
     expect(findings({ "src/app/relax.dev.ts": dev })).toEqual([]);
   });
 
+  it("fails a dev export named in an export list, at its declaration", () => {
+    const dev = ['const debugBanner = (): string => "development build";', "", "export { debugBanner };", ""].join("\n");
+
+    expect(findings({ "src/app/relax.dev.ts": dev })).toEqual([
+      ["src/app/relax.dev.ts", 1, "dev export `debugBanner` is not annotated `typeof` its strict twin in `src/app/relax.strict.ts`"],
+    ]);
+  });
+
+  it("passes an export list renaming an annotated binding, or re-exporting the strict twin's own import", () => {
+    const renamed = TYPED_DEV.replace("export const debugBanner:", "const banner:").concat("export { banner as debugBanner };\n");
+    const reexported = ['import { debugBanner } from "./relax.strict";', "export { debugBanner };", ""].join("\n");
+
+    expect([findings({ "src/app/relax.dev.ts": renamed }), findings({ "src/app/relax.dev.ts": reexported })]).toEqual([[], []]);
+  });
+
+  it("holds a dev export to a strict twin the strict file exports through a list", () => {
+    const strict = "const debugBanner = (): string | undefined => undefined;\nexport { debugBanner };\n";
+    const dev = 'export const debugBanner = (): string => "development build";\n';
+
+    expect(findings({ "src/app/relax.strict.ts": strict, "src/app/relax.dev.ts": dev }).map(([, line]) => line)).toEqual([1]);
+  });
+
   it("ignores a dev-only export the strict file does not declare", () => {
     expect(findings({ "src/app/relax.dev.ts": TYPED_DEV }).length).toBe(0);
   });

@@ -12,7 +12,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway root holding exactly the files given, each mapped to its contents. */
 function fixtureRoot(tree: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "forge-packaging-"));
   roots.push(root);
@@ -355,6 +354,11 @@ describe("listModuleImports()", () => {
   it("resolves a directory specifier to its barrel", () => {
     const root = fixtureRoot({ "src/ui/mod.ts": `import { core } from "../core";`, "src/core/mod.ts": "export const core = 1;" });
     expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/core/mod.ts"]))).toEqual(["src/core/mod.ts"]);
+  });
+
+  it("follows a side-effect import, which loads its module as surely as a named one", () => {
+    const root = fixtureRoot({ "src/ui/mod.ts": `import "./setup.fixture";\nexport const ui = 1;\n`, "src/ui/setup.fixture.ts": "export {};" });
+    expect(listModuleImports(root, "src/ui/mod.ts", new Set(["src/ui/mod.ts", "src/ui/setup.fixture.ts"]))).toEqual(["src/ui/setup.fixture.ts"]);
   });
 
   it("drops a bare specifier, which no walked module answers", () => {

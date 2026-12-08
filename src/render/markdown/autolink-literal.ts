@@ -70,7 +70,7 @@ function codeLength(content: string, at: number): number {
   return code >= 0xd800 && code <= 0xdbff && at + 1 < content.length ? 2 : 1;
 }
 
-/** Recognises GFM literal autolinks with micromark's rules, remembering failed trail checks so no run of punctuation is rescanned. @internal */
+/** Recognizes GFM literal autolinks with micromark's rules, remembering failed trail checks so no run of punctuation is rescanned. @internal */
 export function createAutolinkLiteralScanner(content: string) {
   const length = content.length;
   let trailFailFrom = -1;
@@ -220,7 +220,6 @@ export function createAutolinkLiteralScanner(content: string) {
     return { end: at, url: "mailto:" + content.slice(start, at) };
   }
 
-  /** Tries every literal that may start at `at`, given the character before it, in micromark's order. */
   function scan(at: number): LiteralAutolink | null {
     const code = content.charCodeAt(at);
     const previous = at === 0 ? -1 : content.charCodeAt(at - 1);

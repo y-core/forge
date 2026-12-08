@@ -48,14 +48,12 @@ afterEach(() => {
 });
 
 interface AppShape {
-  /** The fixtures module's default export, or `null` for no fixtures module. */
   fixtures?: Record<string, unknown> | null;
   vars?: Record<string, unknown>;
   module?: string;
   declared?: boolean;
 }
 
-/** An app with a wrangler config, a secrets declaration and its committed fixtures, each as `shape` says. */
 function app(shape: AppShape = {}): string {
   const { fixtures = FIXTURES, vars = { APP_KEY_ACTIVE: "B" }, module = "src/app/secrets.ts", declared = true } = shape;
   const root = mkdtempSync(join(tmpdir(), "forge-fixture-env-"));

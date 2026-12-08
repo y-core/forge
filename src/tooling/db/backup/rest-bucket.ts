@@ -26,7 +26,6 @@ export function restPutRefusal(key: string, size: number | null): CliError {
 /** How long a request may go without an answer or an upload's progress, and a download between two chunks. @internal */
 export const REST_BUCKET_TIMEOUTS: RestBucketTimeouts = { requestMs: D1_REQUEST_TIMEOUT_MS, idleMs: 60_000 };
 
-/** A wait that fails once `ms` pass without a `touch`: its signal aborts and `stalled` rejects, both with the same refusal. */
 function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Promise<never>; touch(): void; stop(): void } {
   const controller = new AbortController();
   let fail: (error: CliError) => void = () => {};
@@ -47,7 +46,6 @@ function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Pro
   return { signal: controller.signal, stalled, touch, stop: () => clearTimeout(timer) };
 }
 
-/** `body` failing once it goes `idleMs` without a chunk, so a stalled download ends rather than waits. */
 function idleBounded(body: ReadableStream<Uint8Array>, idleMs: number, what: string): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   const dog = watchdog(idleMs, `${what} sent nothing`);

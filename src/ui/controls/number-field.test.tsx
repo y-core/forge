@@ -14,7 +14,7 @@ const DECREMENT = `<button type="button" data-slot="number-field-decrement" aria
 
 const INCREMENT = `<button type="button" data-slot="number-field-increment" aria-label="Increment" tabindex="-1" class="${STEPPER_CLASS}">+</button>`;
 
-const INPUT_CLASS = "state-busy state-disabled field-chrome w-20 text-end tabular-nums focus-ring state-invalid h-control-md text-sm";
+const INPUT_CLASS = "state-busy state-disabled field-chrome w-20 state-invalid text-end tabular-nums focus-ring h-control-md text-sm";
 
 describe("controls/NumberField", () => {
   it("binds only the input, since the steppers drive it rather than the signal", async () => {

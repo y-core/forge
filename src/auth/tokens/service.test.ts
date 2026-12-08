@@ -24,7 +24,6 @@ interface FakeTokenStore {
   readonly uses: [string, number, number][];
 }
 
-/** An array-backed `AccessTokenStore` that keeps every call made against it; `fail` names the methods that answer an outage. */
 function fakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], recordUse = true): FakeTokenStore {
   const rows: StoredToken[] = [];
   const calls: string[] = [];
@@ -83,7 +82,6 @@ async function issued(fake: FakeTokenStore, scopes: readonly (typeof SCOPES)[num
   return outcome.data;
 }
 
-/** Replaces the stored record for the first row, as a revocation or a schema change would have left it. */
 function rewriteFirst(fake: FakeTokenStore, change: Partial<AuthAccessToken>): void {
   const [row] = fake.rows;
   if (row === undefined) throw new Error("no row to rewrite");

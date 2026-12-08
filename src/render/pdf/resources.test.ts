@@ -66,7 +66,7 @@ describe("gradients", () => {
     expect(resources.dictionary(FONTS)).toContain("/C0 [1 0 0] /C1 [0 0 1]");
   });
 
-  test("a radial gradient carries a radius with each of its two centres", () => {
+  test("a radial gradient carries a radius with each of its two centers", () => {
     const resources = createPdfResources(PAGE_HEIGHT);
     resources.shading({ kind: "radial", from: [50, 50, 0], to: [50, 50, 20], stops: STOPS });
     const dictionary = resources.dictionary(FONTS);

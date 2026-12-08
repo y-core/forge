@@ -17,7 +17,6 @@ const BACKSLASH_N = `${String.fromCharCode(92)}n`;
 
 const REPLACE_CALL = /^replace\((.+),'(~~[NR]\d*~~)',char\((10|13)\)\)$/;
 
-/** SQLite's own reading of what `sqlValueExpression` emits, applied innermost-first as the engine would. */
 function evaluateSqlText(expression: string): string {
   const call = REPLACE_CALL.exec(expression);
   if (call !== null) return evaluateSqlText(call[1] ?? "").replaceAll(call[2] ?? "", call[3] === "10" ? "\n" : "\r");

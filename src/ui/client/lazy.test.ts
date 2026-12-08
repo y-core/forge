@@ -5,11 +5,9 @@ import { registerLazyImport } from "./lazy";
 
 installCssEscape();
 
-/** The platform's own timer functions, captured before any block stubs them. */
 const realSetTimeout = globalThis.setTimeout;
 const realClearTimeout = globalThis.clearTimeout;
 
-/** Drain the microtask queue so every promise chain that can settle has settled. */
 function flush(): Promise<void> {
   return new Promise<void>((resolve) => realSetTimeout(resolve, 0));
 }
@@ -28,7 +26,7 @@ interface LazyGlobalMock {
 
 const lg = globalThis as unknown as LazyGlobalMock;
 
-/** The delay `registerLazyImport` schedules its retry on, spelled out because the module constant is not exported. */
+// Spelled out because the module constant is not exported.
 const RETRY_DELAY_MS = 500;
 
 describe("lazy", () => {
@@ -91,21 +89,18 @@ describe("lazy", () => {
     Reflect.deleteProperty(globalThis, "document");
   });
 
-  /** What the mount armed and what it gave back, so a deleted `clearTimeout` has somewhere to show. */
   const timers = { scheduled: 0, cleared: 0 };
 
   function makeEntry(isIntersecting: boolean): IntersectionObserverEntry {
     return { isIntersecting } as IntersectionObserverEntry;
   }
 
-  /** Run the pending retry timer, as the platform would once the delay elapsed. */
   function elapseRetryDelay(): void {
     const timer = capturedTimer;
     capturedTimer = undefined;
     timer?.fn();
   }
 
-  /** An intersection the platform would actually deliver: only for an element currently observed. */
   function intersect(): void {
     if (observing) capturedCallback([makeEntry(true)], {} as IntersectionObserver);
   }

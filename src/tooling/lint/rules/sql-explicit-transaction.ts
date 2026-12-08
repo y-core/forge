@@ -1,10 +1,10 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
-import { sqlTemplateText } from "./sql-text.ts";
+import { sqlStatements, sqlTemplateText, trackSqlTag } from "./sql-text.ts";
 
 const TRANSACTION_KEYWORD = /^(BEGIN|COMMIT|ROLLBACK|END|SAVEPOINT|RELEASE)\b/i;
 
-/** A `sql` fragment whose first statement is `BEGIN`, `COMMIT`, `ROLLBACK`, `END`, `SAVEPOINT` or `RELEASE`. */
+/** A `sql` fragment any of whose statements is `BEGIN`, `COMMIT`, `ROLLBACK`, `END`, `SAVEPOINT` or `RELEASE`, since D1 runs each one. */
 export const sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transaction", {
   meta: {
     type: "problem",
@@ -14,10 +14,14 @@ export const sqlExplicitTransaction = defineLintRule("forge-sql-explicit-transac
     },
   },
   create(_context, report) {
+    const tag = trackSqlTag();
     return {
+      ImportDeclaration: tag.ImportDeclaration,
       TaggedTemplateExpression(node: AstNode) {
-        const text = sqlTemplateText(node);
-        const keyword = text === undefined ? undefined : TRANSACTION_KEYWORD.exec(text)?.[1]?.toUpperCase();
+        const text = sqlTemplateText(node, tag.isSqlTag);
+        const keyword = sqlStatements(text ?? "")
+          .map((statement) => TRANSACTION_KEYWORD.exec(statement)?.[1]?.toUpperCase())
+          .find((found) => found !== undefined);
         if (keyword === undefined) return;
         report(
           `\`sql\`${keyword} …\`\` opens an explicit transaction, which D1 refuses inside the implicit one it already holds — put the statements in one \`batch()\` instead.`,

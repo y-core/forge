@@ -12,7 +12,6 @@ import { createEffect } from "./signal";
 import type { SignalRecord } from "./types";
 import type { BindTextOptions } from "./types";
 
-/** The signal a binding element names, or `undefined` after reporting that it names none. */
 function resolve<T extends Record<string, unknown>>(signals: SignalRecord<T>, field: string, attr: string) {
   const signal = signals[field as keyof T];
   // A property of the markup, not of the call site, so it reports rather than throws — the same
@@ -21,7 +20,6 @@ function resolve<T extends Record<string, unknown>>(signals: SignalRecord<T>, fi
   return signal;
 }
 
-/** Runs `bind` for every element under `root` carrying `attr`, and returns one disposer for all of them. */
 function bindEach(root: HTMLElement, attr: string, bind: (el: HTMLElement, value: string) => (() => void) | undefined): () => void {
   const disposers: Array<() => void> = [];
   for (const el of queryAcross<HTMLElement>(root, `[${attr}]`)) {
@@ -52,12 +50,36 @@ export function bindText<T extends Record<string, unknown>>(
   });
 }
 
-/** The keyword a bound boolean is written as, or `undefined` where presence carries it. */
 function spellBoundBoolean(attribute: string, value: boolean): string | undefined {
   const lower = attribute.toLowerCase();
   if (lower.startsWith("aria-")) return String(value);
   const spelling = ENUMERATED_BOUND_ATTRS.get(lower);
   return spelling?.[value ? 0 : 1];
+}
+
+const ANIMATION_ELEMENTS: ReadonlySet<string> = new Set(["set", "animate"]);
+const ANIMATION_VALUE_ATTRS: ReadonlySet<string> = new Set(["to", "from", "values"]);
+const ANIMATED_URL_ATTRS: ReadonlySet<string> = new Set(["href", "xlink:href"]);
+
+function isAnimationElement(el: Element): boolean {
+  return ANIMATION_ELEMENTS.has(el.localName.toLowerCase());
+}
+
+// The renderer's rule for `<set>`/`<animate>` (`src/render/jsx/render-to-string.ts`): a value the
+// element animates into `href` is a URL, and an element naming no target is judged as if it named one.
+function animatesUrl(el: Element): boolean {
+  const targets = el
+    .getAttributeNames()
+    .filter((name) => name.toLowerCase() === "attributename")
+    .map((name) => (el.getAttribute(name) ?? "").trim().toLowerCase());
+  return targets.length === 0 || targets.some((target) => ANIMATED_URL_ATTRS.has(target));
+}
+
+function sanitizeBoundValue(el: Element, attribute: string, value: string): string {
+  const lower = attribute.toLowerCase();
+  if (!isAnimationElement(el) || !ANIMATION_VALUE_ATTRS.has(lower) || !animatesUrl(el)) return sanitizeBindAttrValue(attribute, value);
+  const sanitize = (part: string): string => sanitizeBindAttrValue("href", part);
+  return lower === "values" ? value.split(";").map(sanitize).join(";") : sanitize(value);
 }
 
 /** Binds every `[data-bind-attr]` under `root` to the signal it names, and returns a disposer. @public */
@@ -68,7 +90,9 @@ export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, s
       console.warn(`[${BIND_ATTR_ATTR}] "${spec}" is not an "attribute:field" pair`);
       return undefined;
     }
-    if (isBindAttrRefused(parsed.attribute)) {
+    // The renderer judged `to`, `from` and `values` against the target it rendered; a signal that
+    // retargets the animation would carry an unjudged value into `href`.
+    if (isBindAttrRefused(parsed.attribute) || (isAnimationElement(el) && parsed.attribute.toLowerCase() === "attributename")) {
       console.warn(`[${BIND_ATTR_ATTR}] "${parsed.attribute}" may not be bound to a signal`);
       return undefined;
     }
@@ -86,7 +110,7 @@ export function bindAttr<T extends Record<string, unknown>>(root: HTMLElement, s
       const spelled = typeof value === "boolean" ? spellBoundBoolean(parsed.attribute, value) : undefined;
       if (spelled !== undefined) el.setAttribute(parsed.attribute, spelled);
       else if (value === false || value === null || value === undefined) el.removeAttribute(parsed.attribute);
-      else el.setAttribute(parsed.attribute, value === true ? "" : sanitizeBindAttrValue(parsed.attribute, String(value)));
+      else el.setAttribute(parsed.attribute, value === true ? "" : sanitizeBoundValue(el, parsed.attribute, String(value)));
     });
   });
 }

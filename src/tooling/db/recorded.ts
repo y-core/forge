@@ -12,7 +12,7 @@ export async function applyRecordedSql(run: DbRunContext, home: Home, unit: Reco
   // is appended after a terminator forge supplies rather than glued onto that statement.
   run.io.writeText(file, unit.record === null ? unit.sql : `${unit.sql.trimEnd().replace(/;?$/, ";")}\n${unit.record}`);
   try {
-    await executeFile(run.io, home, file);
+    await executeFile(run.io, home, file, unit.written);
   } finally {
     if (unit.remove) run.io.remove(file);
   }

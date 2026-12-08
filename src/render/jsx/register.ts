@@ -1,6 +1,5 @@
 import { createElement, Fragment } from "./element";
 
-/** Classic-runtime fallback factory: folds variadic children into props.children. */
 function h(type: string | ((...a: unknown[]) => unknown), props?: Record<string, unknown> | null, ...children: unknown[]) {
   const merged: Record<string, unknown> = { ...props };
   if (children.length === 1) merged.children = children[0];

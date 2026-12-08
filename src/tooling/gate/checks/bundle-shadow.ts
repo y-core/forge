@@ -48,7 +48,6 @@ export function validateBundleShadows(
   return findings;
 }
 
-/** A membership test over every `.mjs`, `.js` and `.cjs` under `root`, indexed once per top-level directory a path names. */
 function shadowingFiles(root: string): (path: string) => boolean {
   const indexed = new Map<string, ReadonlySet<string>>();
   const accept = (name: string) => SHADOWING_EXTENSIONS.some((ext) => name.endsWith(ext));

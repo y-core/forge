@@ -10,7 +10,8 @@ export const PANEL_FOOTER = "flex items-center gap-2 border-t border-border px-6
 /** A separator drawn as a filled box rather than a border, so its thickness is its size. @internal */
 export const RULE = "border-0 bg-border";
 
-const FIELD_HEIGHT = { sm: "h-control-sm", md: "h-control-md", lg: "h-control-lg" } as const;
+/** Height per control `Size`, read from the `--control-h-*` tokens. @internal */
+export const FIELD_HEIGHT = { sm: "h-control-sm", md: "h-control-md", lg: "h-control-lg" } as const;
 
 /** Type size per control `Size`, for a control that takes its own height rather than the token's. @internal */
 export const FIELD_TEXT_SIZE = { sm: "text-sm", md: "text-sm", lg: "text-base" } as const;

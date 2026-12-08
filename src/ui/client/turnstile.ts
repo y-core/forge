@@ -462,7 +462,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
       "load",
       () => {
         win.clearTimeout(scriptTimeoutId);
-        // The async script's load event means the API is initialised, so this renders directly rather
+        // The async script's load event means the API is initialized, so this renders directly rather
         // than through `turnstile.ready()`, which throws for a script loaded async or defer.
         renderWidget();
       },

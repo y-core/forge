@@ -84,6 +84,11 @@ describe("collectBindings", () => {
     );
   });
 
+  it("writes a binding name into its message as a string literal, so a quote or backslash in it cannot end the string", () => {
+    const [entry] = collectBindings({ kv_namespaces: [{ binding: 'A"B\\' }] }, OPTIONS);
+    expect(entry?.expr).toBe(`v.custom<KVNamespace>(${CHECK}, "A\\"B\\\\ must be a KV namespace binding")`);
+  });
+
   it("wraps a policy-optional binding in v.optional", () => {
     const byName = new Map(collectBindings(cfg, OPTIONS).map((e) => [e.name, e.expr]));
     expect(byName.get("RATE_LIMITER")).toBe(`v.optional(v.custom<RateLimit>(${CHECK}, "RATE_LIMITER must be a rate-limit binding"))`);
@@ -168,6 +173,19 @@ describe("collectVars", () => {
       { name: "BASE_URL", expr: "v.string()" },
       { name: "LOG_LEVEL", expr: "v.string()" },
       { name: "SESSION_SECRET", expr: "v.pipe(v.string(), v.minLength(32))" },
+    ]);
+  });
+
+  it("types a JSON object or array var as the parsed value the Worker receives, never as a string", () => {
+    const wranglerVars = { FLAGS: { beta: true }, ORIGINS: ["https://a.example"] };
+    const entries = collectVars([], wranglerVars, OPTIONS);
+    expect(entries).toEqual([
+      { name: "FLAGS", expr: "v.record(v.string(), v.unknown())" },
+      { name: "ORIGINS", expr: "v.array(v.unknown())" },
+    ]);
+    expect(collectNamedEnvVars({ env: { dev: { vars: wranglerVars } } }, new Set(), OPTIONS).map((entry) => entry.expr)).toEqual([
+      "v.optional(v.record(v.string(), v.unknown()))",
+      "v.optional(v.array(v.unknown()))",
     ]);
   });
 
@@ -412,7 +430,7 @@ describe("emit", () => {
       { name: "SETTINGS", expr: `v.custom<KVNamespace>(${CHECK}, "SETTINGS must be a KV namespace binding")` },
       { name: "BASE_URL", expr: "v.string()" },
     ];
-    expect(emit(entries, COMMAND)).toBe(`/** GENERATED — do not edit; run \`forge cf gen env --out src/app/env-schema.ts\`. */
+    expect(emit(entries, COMMAND)).toBe(`// GENERATED — do not edit; run \`forge cf gen env --out src/app/env-schema.ts\`.
 
 import { v } from "@y-core/forge/validation";
 
@@ -434,7 +452,7 @@ declare module "@y-core/forge/config" {
   const commands = ["forge cf gen env", COMMAND, "forge cf gen env --wrangler wrangler.prod.jsonc --config config/prod.env.ts"];
   for (const command of commands) {
     it(`names \`${command}\` on the first line`, () => {
-      expect(emit([], command).split("\n")[0]).toBe(`/** GENERATED — do not edit; run \`${command}\`. */`);
+      expect(emit([], command).split("\n")[0]).toBe(`// GENERATED — do not edit; run \`${command}\`.`);
     });
   }
 
@@ -465,7 +483,7 @@ declare module "@y-core/forge/config" {
 
   it("renders RATELIMITS between EnvSchema and the DeclaredEnv augmentation, one row per binding", () => {
     expect(emit([{ name: "BASE_URL", expr: "v.string()" }], COMMAND, WINDOWS))
-      .toBe(`/** GENERATED — do not edit; run \`forge cf gen env --out src/app/env-schema.ts\`. */
+      .toBe(`// GENERATED — do not edit; run \`forge cf gen env --out src/app/env-schema.ts\`.
 
 import { v } from "@y-core/forge/validation";
 

@@ -1,20 +1,18 @@
 import { base64urlDecodeOrNull } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_SUPPORTED_ALGORITHMS } from "../config";
 import type { AuthStoreError } from "../errors";
 import type { AuthAlgorithm, AuthCredential } from "../types";
 import { verifyAuthData } from "./auth-data";
 import { cborDecodeFirst } from "./cbor";
 import { verifyClientData } from "./client-data";
-import { passkeyChallengeKey } from "./options";
+import { passkeyAlgorithms, passkeyChallengeKey } from "./options";
 import { passkeyKeyImportable } from "./signature";
 import type { CborValue } from "./types";
 import type { PasskeyRegistrationInput, PasskeyRegistrationReason, PasskeyRegistrationVerifyOptions } from "./types";
 
-/** The same bound `createAuthPasskeyLabelSchema` holds a rename to, applied here so the store never sees a longer one. */
 const LABEL_MAX = 64;
-/** Six transports are defined; the list is a browser-supplied hint and is stored verbatim, so it is bounded on both axes. */
+// The transports list is a browser-supplied hint stored verbatim, so it is bounded on both axes.
 const TRANSPORTS_MAX = 8;
 const TRANSPORT_MAX = 32;
 
@@ -55,6 +53,7 @@ export async function verifyPasskeyRegistration(
   input: PasskeyRegistrationInput,
   at: number,
 ): Promise<Result<AuthCredential, PasskeyRegistrationReason | AuthStoreError>> {
+  const allowed = passkeyAlgorithms("verifyPasskeyRegistration", options.algorithms);
   // Taken before anything is judged, so every refusal below has already spent the challenge. A
   // verifier consuming it only on success leaves one challenge open to unlimited attempts.
   const taken = await options.challenges.take(passkeyChallengeKey("register", input.sessionId));
@@ -86,10 +85,10 @@ export async function verifyPasskeyRegistration(
   if (input.credential.id !== attested.credentialId) return err("credential-id-mismatch");
 
   const algorithm: AuthAlgorithm = attested.publicKey.algorithm;
-  if (!(options.algorithms ?? AUTH_SUPPORTED_ALGORITHMS).includes(algorithm)) return err("unsupported-algorithm");
+  if (!allowed.includes(algorithm)) return err("unsupported-algorithm");
 
   // The import every sign-in runs, run once here: structural decoding accepts an off-curve point,
-  // and discovering that at the first assertion enrols a credential that refuses the user for ever.
+  // and discovering that at the first assertion enrolls a credential that refuses the user for ever.
   if (!(await passkeyKeyImportable(attested.publicKey))) return err("unsupported-key");
 
   const label = input.label ?? null;

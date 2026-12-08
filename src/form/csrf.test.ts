@@ -1,6 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
+import { createRouter } from "@remix-run/fetch-router";
 import type { Middleware } from "@remix-run/fetch-router";
+import { Route } from "@remix-run/fetch-router/routes";
 
 import { Forge } from "../app/forge-app";
 import { applyMiddlewareChain } from "../app/middleware-chain";
@@ -14,10 +16,18 @@ import type { KeyRing, KeyRingResolver } from "../crypto/keyring/types";
 import { base64urlDecode, base64urlEncode, hmacSign, hmacVerify, utf8Decode, utf8Encode } from "../crypto/primitives/mod";
 import { requestLog } from "../logging/request-logger";
 import { createRequestIdMiddleware } from "../security/request-id";
-import { createTestContext } from "../testing/context";
+import { createTestContext, nullLogger } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
-import { createCsrfToken, csrfMinterCtx, createCsrfMintStage, csrfVerifyStage, issueCsrfToken, verifyCsrfToken } from "./csrf";
+import {
+  createCsrfFinalVerify,
+  createCsrfToken,
+  csrfMinterCtx,
+  createCsrfMintStage,
+  csrfVerifyStage,
+  issueCsrfToken,
+  verifyCsrfToken,
+} from "./csrf";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
 import { parseFormData } from "./parse-form-data";
 import type { CsrfFailure, CsrfPolicyOptions } from "./types";
@@ -131,7 +141,7 @@ describe("issueCsrfToken()", () => {
     const res = await app.request("/test");
     const token = await res.text();
     expect(token).not.toBe("");
-    expect(token).toContain(".");
+    expect(token.split(".").map((part) => part.length > 0)).toEqual([true, true]);
   });
 });
 
@@ -443,7 +453,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     expect(calls).toBe(0);
   });
 
-  it("a GET resolves the subject once however many tokens its handler mints", async () => {
+  it("a GET resolves the subject at each mint", async () => {
     let calls = 0;
     const app = new Forge();
     app.use(
@@ -459,7 +469,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     mapHandler(app, "GET", "/test", async (c) => Response.json([await issueCsrfToken(c, "/test"), await issueCsrfToken(c, "/other")]));
 
     const [first, second] = (await (await app.request("/test")).json()) as [string, string];
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(await verifyCsrfToken(ring, first, "/test", { subject: "session-a" })).toEqual({ ok: true });
     expect(await verifyCsrfToken(ring, second, "/other", { subject: "session-a" })).toEqual({ ok: true });
   });
@@ -478,7 +488,7 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     expect(await verifyCsrfToken(ring, token, "/test", { subject: "published-late" })).toEqual({ ok: true });
   });
 
-  it("a mutation resolves the subject once, before its handler runs", async () => {
+  it("a mutation resolves the subject before its handler runs, and again when the handler mints", async () => {
     let calls = 0;
     let callsWhenHandlerRan = -1;
     const app = new Forge();
@@ -501,7 +511,70 @@ describe("createCsrfMintStage, verified in the router's final stage", () => {
     const res = await app.request("/test", { method: "POST", headers: { "X-CSRF-Token": token } });
     expect(res.status).toBe(200);
     expect(callsWhenHandlerRan).toBe(1);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  describe("a method rewrite after the mint stage", () => {
+    const rewriteMethod: Middleware = (context, next) => {
+      const method = context.url.searchParams.get("_method");
+      if (method !== null) context.method = method;
+      return next();
+    };
+    const appWith = (order: "rewrite-first" | "mint-first", ran: string[]): Forge => {
+      const app = new Forge(nullLogger);
+      if (order === "rewrite-first") app.use("*", rewriteMethod);
+      app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
+      if (order === "mint-first") app.use("*", rewriteMethod);
+      mapHandler(app, "GET", "/t", () => {
+        ran.push("GET");
+        return new Response("get");
+      });
+      mapHandler(app, "POST", "/t", () => {
+        ran.push("POST");
+        return new Response("post");
+      });
+      return app;
+    };
+
+    it("refuses a GET rewritten to POST after the mint, so the POST handler never runs unverified", async () => {
+      const ran: string[] = [];
+      const res = await appWith("mint-first", ran).request("/t?_method=POST");
+      expect([res.status, ran]).toEqual([500, []]);
+    });
+
+    it("refuses a POST rewritten to GET after the mint, rather than verifying a request that no longer owes a token", async () => {
+      const ran: string[] = [];
+      const res = await appWith("mint-first", ran).request("/t?_method=GET", { method: "POST" });
+      expect([res.status, ran]).toEqual([500, []]);
+    });
+
+    it("lets a rewrite that keeps the request exempt through, as GET to HEAD does", async () => {
+      const ran: string[] = [];
+      const res = await appWith("mint-first", ran).request("/t?_method=HEAD");
+      expect([res.status, ran]).toEqual([200, ["GET"]]);
+    });
+
+    it("holds a GET rewritten to POST before the mint to a token, as any POST", async () => {
+      const ran: string[] = [];
+      const res = await appWith("rewrite-first", ran).request("/t?_method=POST");
+      expect([res.status, ran]).toEqual([403, []]);
+    });
+  });
+
+  it("a token minted after the handler rotates the subject binds the new subject, not the one verified", async () => {
+    let sessionId = "old-id";
+    const app = new Forge();
+    app.use("*", createCsrfMintStage({ ring: () => ring, subject: () => sessionId }));
+    mapHandler(app, "POST", "/test", async (c) => {
+      sessionId = "new-id";
+      return new Response(await issueCsrfToken(c, "/test"));
+    });
+
+    const token = await createCsrfToken(ring, "/test", { subject: "old-id" });
+    const res = await app.request("/test", { method: "POST", headers: { "X-CSRF-Token": token } });
+    expect(res.status).toBe(200);
+    const minted = await res.text();
+    expect(await verifyCsrfToken(ring, minted, "/test", { subject: "new-id" })).toEqual({ ok: true });
   });
 
   it("a GET that mints under an undefined subject warns once", async () => {
@@ -606,7 +679,7 @@ describe("createCsrfMintStage, verified in the router's final stage, with resolv
     const getRes = await app.request("/test", undefined, sharedEnv);
     expect(getRes.status).toBe(200);
     const token = await getRes.text();
-    expect(token).toContain(".");
+    expect(token.split(".").map((part) => part.length > 0)).toEqual([true, true]);
 
     const postRes = await app.request("/test", { method: "POST", headers: { "X-CSRF-Token": token } }, sharedEnv);
     expect(postRes.status).toBe(200);
@@ -638,7 +711,7 @@ describe("createCsrfMintStage, verified in the router's final stage, with resolv
 
     const getRes = await app.request("/test", undefined, envA);
     const tokenFromA = await getRes.text();
-    expect(tokenFromA).toContain(".");
+    expect(tokenFromA.split(".").map((part) => part.length > 0)).toEqual([true, true]);
 
     const postRes = await app.request("/test", { method: "POST", headers: { "X-CSRF-Token": tokenFromA } }, envB);
     expect(postRes.status).toBe(403);
@@ -682,6 +755,27 @@ describe("CSRF token", () => {
     const [payload] = token.split(".");
     const result = await verifyCsrfToken(ring, `${payload}.aGVsbG8gd29ybGQ`, "/api/contact");
     expect(result).toEqual({ ok: false, error: "invalid-signature" });
+  });
+
+  it("rejects a padded or whitespace-split respelling of a valid token as invalid-format", async () => {
+    const token = await createCsrfToken(ring, "/api/contact");
+    const dot = token.indexOf(".");
+    const respellings = [`${token}=`, `${token.slice(0, dot + 1)} ${token.slice(dot + 1)}`, `${token.slice(0, 4)} ${token.slice(4)}`];
+    const results = await Promise.all(respellings.map((respelt) => verifyCsrfToken(ring, respelt, "/api/contact")));
+    expect(results).toEqual(respellings.map(() => ({ ok: false, error: "invalid-format" })));
+  });
+
+  it("reports a forged token as invalid-signature even when its claims would also refuse it", async () => {
+    const forge = (payload: string) => `${base64urlEncode(utf8Encode(payload))}.${"A".repeat(43)}`;
+    const nonce = "aa".repeat(16);
+    const forged = [
+      forge(`${ring.activeKeyId}|/api/contact||${Date.now() - 86_400_000}|${nonce}`),
+      forge(`${ring.activeKeyId}|/api/contact||${Date.now() + 3_600_000}|${nonce}`),
+      forge(`${ring.activeKeyId}|/api/other||${Date.now()}|${nonce}`),
+      forge(`${ring.activeKeyId}|/api/contact|someone|${Date.now()}|${nonce}`),
+    ];
+    const results = await Promise.all(forged.map((token) => verifyCsrfToken(ring, token, "/api/contact", { subject: "me", maxAgeMs: 60_000 })));
+    expect(results).toEqual(forged.map(() => ({ ok: false, error: "invalid-signature" })));
   });
 
   it("rejects a malformed token with no dot separator", async () => {
@@ -1155,7 +1249,6 @@ describe("createCsrfMintStage — the refusal log", () => {
   });
 });
 
-/** What one app saw, in order: ring resolutions, body reads, refusals, handler runs. */
 function stagedWorld(resolveRing: () => KeyRing | Promise<KeyRing>) {
   const events: string[] = [];
   const options: CsrfPolicyOptions = {
@@ -1450,6 +1543,26 @@ describe("csrfVerifyStage", () => {
     });
   });
 
+  it("a later stage refuses a GET rewritten to POST after an earlier stage passed it as exempt", async () => {
+    const world = stagedWorld(() => ring);
+    const toPost: Middleware = (context, next) => {
+      context.method = "POST";
+      return next();
+    };
+    world.app.use("*", createCsrfMintStage(world.options), csrfVerifyStage(world.refuse), toPost, csrfVerifyStage(world.refuse));
+    mapHandler(world.app, "POST", "/save", () => {
+      world.events.push("handler");
+      return new Response("saved");
+    });
+
+    const res = await world.app.request("/save");
+    expect({ status: res.status, body: await res.text(), events: world.events }).toEqual({
+      status: 500,
+      body: 'Forge: context.method changed after the CSRF mint stage, from "GET" to "POST", which changes whether the request needs a CSRF token — rewrite the method before the chain\'s `csrf` policy, or in the Worker\'s fetch export.',
+      events: [],
+    });
+  });
+
   it("passes a mutation through when no mint stage armed a check", async () => {
     const world = stagedWorld(() => ring);
     world.app.use("*", csrfVerifyStage(world.refuse));
@@ -1541,6 +1654,33 @@ describe("CSRF token lifetime", () => {
     });
   }
 
+  it("stamps a token at the instant `at` names, and judges its age at the instant `at` names, not the wall clock", async () => {
+    const token = await createCsrfToken(ring, "/api/contact", { at: MINTED_AT });
+    const judgedAt = (at: number) => verifyCsrfToken(ring, token, "/api/contact", { at });
+    expect([await judgedAt(MINTED_AT + 24 * HOUR), await judgedAt(MINTED_AT + 24 * HOUR + 1), await judgedAt(MINTED_AT - 30_001)]).toEqual([
+      { ok: true },
+      EXPIRED,
+      { ok: false, error: "future-timestamp" },
+    ]);
+  });
+
+  it("createCsrfMintStage mints and ages a token by the policy's `now`, not the wall clock", async () => {
+    let clock = MINTED_AT;
+    const { app, refusals } = policyApp({ now: () => clock });
+    mapHandler(app, "GET", "/api/contact", async (c) => new Response(await issueCsrfToken(c, "/api/contact")));
+    const token = await (await app.request("/api/contact")).text();
+    const postedAfter = async (ageMs: number) => {
+      clock = MINTED_AT + ageMs;
+      const res = await app.request("/api/contact", { method: "POST", headers: { "X-CSRF-Token": token } });
+      return { status: res.status, body: await res.text() };
+    };
+    expect({ held: await postedAfter(24 * HOUR), lapsed: await postedAfter(24 * HOUR + 1), refusals }).toEqual({
+      held: { status: 200, body: "ok" },
+      lapsed: { status: 403, body: "refused: expired" },
+      refusals: [{ guard: "csrf", status: 403, reason: "expired" }],
+    });
+  });
+
   const FLOOR = "below the 1-millisecond floor — a token that never verifies refuses every mutation.";
   const knobRefusals: Array<{ maxAgeMs: number; message: string }> = [
     { maxAgeMs: 0, message: `createCsrfMintStage: maxAgeMs is 0, ${FLOOR}` },
@@ -1614,27 +1754,6 @@ describe("createCsrfMintStage — a ring over the app's Bindings", () => {
   });
 });
 
-describe("createCsrfMintStage — a ring cast past its type to read the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
-  type ContextResolver = (c: any) => Promise<KeyRing>;
-  const unconverted: { name: string; ring: ContextResolver }[] = [
-    { name: "c.env", ring: (c) => importKeyRing([c.env.CSRF_SECRET]) },
-    { name: "c.get", ring: (c) => importKeyRing([c.get("CSRF_SECRET")]) },
-  ];
-
-  for (const { name, ring } of unconverted) {
-    it(`answers the first request that mints with the rewrite, for a ring reading ${name}`, async () => {
-      const app = new Forge<{ CSRF_SECRET: string }>();
-      app.setOnError((err) => new Response(err.message, { status: 500 }));
-      app.use("*", createCsrfMintStage({ ring: ring as KeyRingResolver, subject: false }));
-      mapHandler(app, "GET", "/page", async (c) => new Response(await issueCsrfToken(c, "/save")));
-      const res = await app.request("/page", {}, { CSRF_SECRET: HEX_SECRET });
-      expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: HANDED_ENV });
-    });
-  }
-});
-
 describe("createCsrfMintStage — a ring wrapped in createKeyRingResolver", () => {
   interface AppEnv {
     readonly CSRF_SECRET: string;
@@ -1667,6 +1786,156 @@ describe("createCsrfMintStage — a ring wrapped in createKeyRingResolver", () =
   });
 });
 
+const CSRF_NO_VERIFY_AHEAD =
+  "createCsrfMintStage: nothing verifies this mutation's CSRF token after this stage — mount it with `app.use` on a forge app, whose router verifies the token, or on a router built with `createRouter` pass `verifiedInRoute: true` and call `verifyCsrfToken` in the route.";
+const CSRF_MOUNTED_AFTER_VERIFY =
+  "createCsrfMintStage: mounted in a route's `middleware`, which runs after the app's CSRF verify, so this mutation's token would go unverified — mount it with `app.use`, or use applyMiddlewareChain's `csrf` policy.";
+const CSRF_VERIFIED_IN_ROUTE_IN_APP =
+  "createCsrfMintStage: `verifiedInRoute` is for a router built with `createRouter`; a forge app's router verifies the token itself — drop `verifiedInRoute`.";
+
+describe("createCsrfMintStage — a verify must run after it", () => {
+  let ring: KeyRing;
+  beforeAll(async () => {
+    ring = await importKeyRing([HEX_SECRET]);
+  });
+
+  function bareRouter(stage: Middleware, events: string[] = []) {
+    const router = createRouter({ middleware: [stage] });
+    router.map(new Route("POST", "/save"), () => {
+      events.push("handler");
+      return new Response("saved");
+    });
+    router.map(new Route("GET", "/form"), async (context) => new Response(await issueCsrfToken(context, "/save")));
+    router.map(new Route("OPTIONS", "/save"), () => {
+      events.push("preflight");
+      return new Response(null, { status: 204 });
+    });
+    return router;
+  }
+
+  const save = (headers: Record<string, string> = {}) => new Request("http://localhost/save", { method: "POST", headers });
+
+  it("throws on a bare router's mutation, so its handler never runs", async () => {
+    const events: string[] = [];
+    const router = bareRouter(createCsrfMintStage({ ring: () => ring, subject: false }), events);
+    await expect(router.fetch(save())).rejects.toThrow(new Error(CSRF_NO_VERIFY_AHEAD));
+    expect(events).toEqual([]);
+  });
+
+  it("throws again on the next mutation, remembering nothing from the first", async () => {
+    const router = bareRouter(createCsrfMintStage({ ring: () => ring, subject: false }));
+    await expect(router.fetch(save())).rejects.toThrow(new Error(CSRF_NO_VERIFY_AHEAD));
+    await expect(router.fetch(save())).rejects.toThrow(new Error(CSRF_NO_VERIFY_AHEAD));
+  });
+
+  it("still mints on a bare router's GET, which arms nothing", async () => {
+    const router = bareRouter(createCsrfMintStage({ ring: () => ring, subject: false }));
+    const res = await router.fetch(new Request("http://localhost/form"));
+    expect(res.status).toBe(200);
+    expect(await verifyCsrfToken(ring, await res.text(), "/save")).toEqual({ ok: true });
+  });
+
+  it("lets a CORS preflight through on a bare router", async () => {
+    const events: string[] = [];
+    const router = bareRouter(createCsrfMintStage({ ring: () => ring, subject: false }), events);
+    const preflight = new Request("http://localhost/save", {
+      method: "OPTIONS",
+      headers: { Origin: "https://partner.example.com", "Access-Control-Request-Method": "POST" },
+    });
+    expect((await router.fetch(preflight)).status).toBe(204);
+    expect(events).toEqual(["preflight"]);
+  });
+
+  it("arms nothing under verifiedInRoute, leaving the route's own verifyCsrfToken to decide", async () => {
+    const router = createRouter({ middleware: [createCsrfMintStage({ ring: () => ring, subject: false, verifiedInRoute: true })] });
+    router.map(new Route("GET", "/form"), async (context) => new Response(await issueCsrfToken(context, "/save")));
+    router.map(new Route("POST", "/save"), async (context) => {
+      const verdict = await verifyCsrfToken(ring, context.request.headers.get("x-csrf-token") ?? "", "/save");
+      return verdict.ok ? new Response("saved") : new Response("refused", { status: 403 });
+    });
+    const token = await (await router.fetch(new Request("http://localhost/form"))).text();
+    const answers = [await router.fetch(save()), await router.fetch(save({ "x-csrf-token": token }))];
+    expect(await Promise.all(answers.map(async (res) => [res.status, await res.text()]))).toEqual([
+      [403, "refused"],
+      [200, "saved"],
+    ]);
+  });
+
+  it("throws in a forge route's own middleware, which runs after the app's verify", async () => {
+    const world = stagedWorld(() => ring);
+    const handled: string[] = [];
+    mapHandler(world.app, "POST", "/save", {
+      middleware: [createCsrfMintStage(world.options)],
+      handler: () => {
+        handled.push("handler");
+        return new Response("saved");
+      },
+    });
+    const res = await world.app.request("/save", { method: "POST" });
+    expect([res.status, await res.text(), handled]).toEqual([500, CSRF_MOUNTED_AFTER_VERIFY, []]);
+  });
+
+  it("refuses verifiedInRoute in a forge app on a mutation, and lets its GET through", async () => {
+    const world = stagedWorld(() => ring);
+    const handled: string[] = [];
+    world.app.use("*", createCsrfMintStage({ ...world.options, verifiedInRoute: true }));
+    mapHandler(world.app, "POST", "/save", () => {
+      handled.push("handler");
+      return new Response("saved");
+    });
+    mapHandler(world.app, "GET", "/form", () => new Response("form"));
+    const post = await world.app.request("/save", { method: "POST" });
+    expect([post.status, await post.text(), handled]).toEqual([500, CSRF_VERIFIED_IN_ROUTE_IN_APP, []]);
+    expect((await world.app.request("/form")).status).toBe(200);
+  });
+
+  describe("the window the app's router opens and closes", () => {
+    const reached = () => Promise.resolve(new Response("reached"));
+    const answer = (_c: unknown, refusal: Refusal) => new Response(refusal.guard, { status: refusal.status });
+    const postContext = () => createTestContext(new Request("http://localhost/save", { method: "POST" }));
+    const strict = () => createCsrfMintStage({ ring: () => ring, subject: false });
+    const inRoute = () => createCsrfMintStage({ ring: () => ring, subject: false, verifiedInRoute: true });
+
+    it("throws with no window open", () => {
+      const context = postContext();
+      expect(() => strict()(context, reached)).toThrow(new Error(CSRF_NO_VERIFY_AHEAD));
+    });
+
+    it("arms and calls next inside an open window", async () => {
+      const context = postContext();
+      const { open } = createCsrfFinalVerify(answer);
+      expect(await (await open(context, async () => strict()(context, reached))).text()).toBe("reached");
+    });
+
+    it("throws once the verify has closed the window", async () => {
+      const context = postContext();
+      const { open, verify } = createCsrfFinalVerify(answer);
+      await open(context, async () => verify(context, reached));
+      expect(() => strict()(context, reached)).toThrow(new Error(CSRF_MOUNTED_AFTER_VERIFY));
+    });
+
+    it("throws under verifiedInRoute inside an open window", async () => {
+      const context = postContext();
+      const { open } = createCsrfFinalVerify(answer);
+      let thrown: unknown;
+      await open(context, async () => {
+        try {
+          return await inRoute()(context, reached);
+        } catch (error) {
+          thrown = error;
+          return reached();
+        }
+      });
+      expect(thrown).toEqual(new Error(CSRF_VERIFIED_IN_ROUTE_IN_APP));
+    });
+
+    it("calls next under verifiedInRoute with no window", async () => {
+      const context = postContext();
+      expect(await (await inRoute()(context, reached)).text()).toBe("reached");
+    });
+  });
+});
+
 describe("createCsrfMintStage — the CORS preflight exemption", () => {
   let ring: KeyRing;
   beforeAll(async () => {
@@ -1678,10 +1947,9 @@ describe("createCsrfMintStage — the CORS preflight exemption", () => {
   async function runStages(method: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
     const context = createTestContext(new Request("http://localhost/any", { method: "OPTIONS", headers }));
     context.method = method;
-    const verify = csrfVerifyStage((_c, refusal) => Response.json(refusal, { status: refusal.status }));
-    const res = await createCsrfMintStage({ ring: () => ring, subject: false })(context, async () =>
-      verify(context, () => Promise.resolve(new Response("reached"))),
-    );
+    const { open, verify } = createCsrfFinalVerify((_c, refusal) => Response.json(refusal, { status: refusal.status }));
+    const stage = createCsrfMintStage({ ring: () => ring, subject: false });
+    const res = await open(context, async () => stage(context, async () => verify(context, () => Promise.resolve(new Response("reached")))));
     return { status: res.status, body: res.headers.get("content-type")?.startsWith("application/json") ? await res.json() : await res.text() };
   }
 

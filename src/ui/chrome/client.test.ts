@@ -43,7 +43,6 @@ class FakeHtml {
 class FakeStorage {
   private readonly items = new Map<string, string>();
   writes = 0;
-  /** The `DOMException` name a theme-key `getItem` or `setItem` throws, mirroring blocked or full storage. */
   throwOnRead: string | null = null;
   throwOnWrite: string | null = null;
 
@@ -94,7 +93,6 @@ class FakeScopeRoot {
     this.dataset = { scope, state: JSON.stringify(state) };
   }
 
-  /** The root doubles as its own `cycleTheme` trigger, so a click on it reaches the scope's action. */
   closest(selector: string): this | null {
     return selector === "[data-on-click]" || selector === "[data-scope]" ? this : null;
   }
@@ -393,7 +391,6 @@ describe("theme scope — one preference per document", () => {
   });
 });
 
-/** A `<details>` bar: the drawer and viewport-collapse controllers both duck-type on `open`. */
 class FakeBar extends FakeElement {
   open = true;
 }

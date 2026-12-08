@@ -21,7 +21,6 @@ const EXPOSE = { expose: { forgeResume: "./ui/client/resume", forgeSignal: "./ui
 
 const HTMX_EXPOSE = { expose: { ...EXPOSE.expose, forgeHtmx: "./ui/client/htmx" } };
 
-/** One scope root with a single `data-on-click` button, rendered through the real SSR components. */
 function scopeMarkup(name: string, action: string, state?: Record<string, unknown>): Promise<string> {
   return render(
     Resumable({
@@ -547,7 +546,6 @@ test.describe("resume — hydration", () => {
 });
 
 test.describe("resume — shadow-root discovery", () => {
-  /** Attach `html` inside a shadow root nested `depth` levels below `#host`. */
   async function nest(page: Page, html: string, depth: number, mode: ShadowRootMode = "open"): Promise<void> {
     await mount(page, `<div id="host"></div><template id="source">${html}</template>`, EXPOSE);
     await page.evaluate(
@@ -777,7 +775,7 @@ test.describe("resume — Invoker Commands bridge", { tag: "@cross-engine" }, ()
 });
 
 // An `aria-disabled` element is announced as unavailable and styled `pointer-events-none`, which
-// blocks the mouse and nothing else — the keyboard still synthesises a click on it.
+// blocks the mouse and nothing else — the keyboard still synthesizes a click on it.
 test.describe("resume — an inert element's action never runs", () => {
   test("refuses the data-on-* route", async ({ page }) => {
     const html = await render(

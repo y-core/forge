@@ -19,7 +19,6 @@ function dbConfig(over: Partial<DbConfig> = {}): DbConfig {
   };
 }
 
-/** The generated file's JSON, with the JSONC note the reader of a `.jsonc` would skip. */
 const withoutNote = (text: string): string => text.slice(text.indexOf("\n") + 1);
 
 const STANDBY_OPTIONS = { label: "standby", database: "app-db-standby", dir: "/app/.forge/standby/app-db-standby" };
@@ -148,12 +147,6 @@ describe("synthesizeHome()", () => {
   it("has no state directory when the target is deployed", () => {
     const io = fakeDbIo();
     expect(synthesizeHome(dbConfig({ target: { place: "remote", database: null } }), io, STANDBY_OPTIONS).persistTo).toBeNull();
-  });
-
-  it("takes a state directory the caller names, so a cut apply writes into the real database", () => {
-    const io = fakeDbIo();
-    const home = synthesizeHome(dbConfig(), io, { ...STANDBY_OPTIONS, persistTo: "/app/.wrangler/state" });
-    expect(home.persistTo).toBe("/app/.wrangler/state");
   });
 
   it("creates the directory it writes into", () => {

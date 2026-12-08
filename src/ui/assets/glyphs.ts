@@ -28,30 +28,36 @@ export function parseSpriteGlyphs(svgText: string, prefix = "icon-"): GlyphSourc
   return result;
 }
 
-/** The in-flight or settled read per sprite, keyed by the URL and prefix that produced it. */
 const spriteReads = new Map<string, Promise<GlyphSource>>();
+
+async function readSprite(url: string, prefix: string): Promise<GlyphSource> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return {};
+    const text = await res.text();
+    return parseSpriteGlyphs(text, prefix);
+  } catch {
+    return {};
+  }
+}
 
 // Memoized for the isolate's life, which a deploy resets; a failure is not kept, or one transient
 // error would blank every glyph until the isolate is replaced.
-/** Fetches the sprite from `url` and parses it into a `GlyphSource`, empty on any failure. */
+/** Fetches the sprite from an absolute `url` and parses it into a `GlyphSource`, empty on a fetch failure; rejects a relative `url`. */
 export async function loadSpriteGlyphs(url: string, prefix = "icon-"): Promise<GlyphSource> {
+  if (!URL.canParse(url)) throw new TypeError(`loadSpriteGlyphs: \`${url}\` is not an absolute URL, which a Worker's fetch needs`);
   const key = `${prefix}\u0000${url}`;
   const cached = spriteReads.get(key);
-  if (cached) return cached;
+  // `readSprite` never rejects, so a rejection is workerd refusing a promise whose request has ended.
+  if (cached)
+    return cached.catch(() => {
+      if (spriteReads.get(key) === cached) spriteReads.delete(key);
+      return loadSpriteGlyphs(url, prefix);
+    });
 
-  const pending = (async () => {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return {};
-      const text = await res.text();
-      return parseSpriteGlyphs(text, prefix);
-    } catch {
-      return {};
-    }
-  })();
-
+  const pending = readSprite(url, prefix);
   spriteReads.set(key, pending);
   const glyphs = await pending;
-  if (Object.keys(glyphs).length === 0) spriteReads.delete(key);
+  if (Object.keys(glyphs).length === 0 && spriteReads.get(key) === pending) spriteReads.delete(key);
   return glyphs;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
@@ -14,7 +14,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => []): [D1Client, FakeDb] {
   const db = createFakeD1(rows);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 describe("createIdentityLinkStore", () => {
@@ -37,8 +37,6 @@ describe("createIdentityLinkStore", () => {
     });
   });
 
-  // The owner is in the statement, matching `factors.remove` and `credentials.removeForUser`: a
-  // link id belonging to somebody else must remove no row, and not rest on the caller remembering.
   it("scopes the delete to the owner, so a stranger's link id unlinks nothing", async () => {
     const [client, db] = clientOf(() => []);
     await createIdentityLinkStore(client).unlink(OTHER_ID, USER_ID);

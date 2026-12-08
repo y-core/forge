@@ -1,5 +1,3 @@
-/** The markdown conventions forge's gate holds its own prose to. */
-
 import type { MarkdownCheckConfig } from "../src/tooling/gate/mod";
 
 export default {

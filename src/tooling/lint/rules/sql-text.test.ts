@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { identifier, template } from "../lint.fixture.ts";
 import type { AstNode } from "../types.ts";
-import { sqlStatementVerb, sqlTemplateText } from "./sql-text.ts";
+import { sqlStatements, sqlStatementVerb, sqlTemplateText, trackSqlTag } from "./sql-text.ts";
 
 const tagged = (tag: string, ...chunks: string[]) =>
   ({ type: "TaggedTemplateExpression", tag: identifier(tag), quasi: template(...chunks) }) as unknown as AstNode;
@@ -14,6 +14,17 @@ describe("sqlTemplateText()", () => {
 
   it("ignores every tag but sql", () => {
     expect(sqlTemplateText(tagged("html", "DELETE"))).toBeUndefined();
+  });
+
+  it("reads a tag an aliased import names, once the tracker has seen the import", () => {
+    const tag = trackSqlTag();
+    const before = sqlTemplateText(tagged("q", "DELETE FROM t"), tag.isSqlTag);
+    tag.ImportDeclaration({
+      type: "ImportDeclaration",
+      specifiers: [{ type: "ImportSpecifier", imported: identifier("sql"), local: identifier("q") }],
+    } as unknown as AstNode);
+
+    expect([before, sqlTemplateText(tagged("q", "DELETE FROM t"), tag.isSqlTag)]).toEqual([undefined, "DELETE FROM t"]);
   });
 });
 
@@ -33,5 +44,18 @@ describe("sqlStatementVerb()", () => {
     expect(sqlStatementVerb("WITH x AS (SELECT 1) /* ) */ DELETE FROM t")).toBe("DELETE");
     expect(sqlStatementVerb('WITH x AS (SELECT 1 AS ")") DELETE FROM t')).toBe("DELETE");
     expect(sqlStatementVerb("WITH x AS (SELECT 1) -- delete\nSELECT 1")).toBe("SELECT");
+  });
+});
+
+describe("sqlStatements()", () => {
+  it("splits at each `;` outside a string or comment, dropping each statement's leading noise", () => {
+    expect(sqlStatements("SELECT ';';\n-- next\nUPDATE t SET a = 1; ")).toEqual(["SELECT ';'", "UPDATE t SET a = 1"]);
+  });
+
+  it("keeps a trigger's body in the one statement that creates it", () => {
+    expect(sqlStatements("CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; END; SELECT 1")).toEqual([
+      "CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM b; END",
+      "SELECT 1",
+    ]);
   });
 });

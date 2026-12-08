@@ -4,6 +4,7 @@ import { createLogger } from "../../logging/logger";
 import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { AuthStoreError } from "../errors";
+import { lateLandingLogger } from "../factors/factors.fixture";
 import type { AuthMessage, AuthNotifier, AuthSecurityNotice } from "../types";
 import { createSecurityNotices } from "./security-notices";
 
@@ -73,5 +74,18 @@ describe("createSecurityNotices", () => {
     built.notices.send("ada@example.com", NOTICE);
     await Promise.all(built.deferred);
     expect(built.records).toEqual([]);
+  });
+
+  it("settles the deferred delivery only once its failure's log write has landed on an asynchronous channel", async () => {
+    const late = lateLandingLogger();
+    const deferred: Promise<unknown>[] = [];
+    const notices = createSecurityNotices({
+      notifier: { send: () => Promise.reject(new Error("relay down")) },
+      defer: (work) => void deferred.push(work),
+      logger: late.logger,
+    });
+    notices.send("ada@example.com", NOTICE);
+    await Promise.all(deferred);
+    expect(late.landed).toEqual(["auth.security-notice.failed"]);
   });
 });

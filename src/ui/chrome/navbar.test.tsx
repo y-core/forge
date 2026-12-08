@@ -688,6 +688,53 @@ describe("Navbar — the scope's action is typed", () => {
   });
 });
 
+describe("Navbar — an entry named as the toggle", () => {
+  const bar = (items: NavDefinition["sections"][number]["items"]): NavDefinition => ({ sections: [{ items }] });
+  const HOME = { label: "Home", href: "home" };
+
+  const refusals: { name: string; label: string; toggleLabel?: string; items: NavDefinition["sections"][number]["items"] }[] = [
+    { name: "a top-level link under the English toggle", label: "Menu", items: [{ label: "Menu", href: "home" }] },
+    { name: "a padded, lower-case link", label: " menu ", items: [{ label: " menu ", href: "home" }] },
+    { name: "a link inside a menu", label: "Menu", items: [{ label: "More", items: [{ label: "Menu", href: "home" }] }] },
+    {
+      name: "a link two menus deep",
+      label: "Menu",
+      items: [{ label: "More", items: [{ label: "Deeper", items: [{ label: "Menu", href: "home" }] }] }],
+    },
+    { name: "the label of a menu itself", label: "Menu", items: [{ label: "Menu", items: [HOME] }] },
+    { name: "a link inside a group", label: "Menu", items: [{ heading: "Site", group: [{ label: "Menu", href: "home" }] }] },
+    {
+      name: "a link inside a megamenu column",
+      label: "Menu",
+      items: [{ label: "More", groups: [{ heading: "Site", group: [{ label: "Menu", href: "home" }] }] }],
+    },
+    { name: "a slot", label: "MENU", items: [{ slot: "search", label: "MENU" }] },
+    { name: "a link sharing a translated toggle's label", label: "Menú", toggleLabel: "Menú", items: [{ label: "Menú", href: "home" }] },
+  ];
+
+  for (const { name, label, toggleLabel, items } of refusals) {
+    it(`throws at render on ${name}`, () => {
+      expect(() => render(<Navbar config={bar([HOME, ...items])} resolveHref={id} icon={icon} toggleLabel={toggleLabel} />)).toThrow(
+        `may not be labelled "${label}"`,
+      );
+    });
+  }
+
+  const acceptances: { name: string; toggleLabel?: string; items: NavDefinition["sections"][number]["items"] }[] = [
+    { name: "a label that only starts with it", items: [{ label: "Menus", href: "home" }] },
+    { name: "a label that only ends with it", items: [{ label: "Main menu", href: "home" }] },
+    { name: "a group heading, which names no control", items: [{ heading: "Menu", group: [HOME] }] },
+    { name: "the English default, under a toggle labelled otherwise", toggleLabel: "Navigation", items: [{ label: "Menu", href: "home" }] },
+  ];
+
+  for (const { name, toggleLabel, items } of acceptances) {
+    it(`renders ${name}`, async () => {
+      const html = await render(<Navbar config={bar(items)} resolveHref={id} icon={icon} toggleLabel={toggleLabel} />);
+      expect(readAttribute(html, "aria-label", 'data-slot="navbar-toggle"')).toBe(toggleLabel ?? LABEL_DEFAULTS.navbarToggle);
+    });
+  }
+});
+
 describe("Navbar — toggleLabel", () => {
   const A: NavDefinition = { sections: [{ items: [{ label: "A", href: "a" }] }] };
 

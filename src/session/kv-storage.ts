@@ -3,7 +3,6 @@ import { createSession } from "@remix-run/session";
 
 import type { KVSessionStorageOptions, SessionKVBinding } from "./types";
 
-/** The `[values, flash]` tuple `Session` persists — not exported upstream, so derived. */
 type SessionData = NonNullable<Parameters<typeof createSession>[1]>;
 
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 365;

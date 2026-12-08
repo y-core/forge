@@ -67,7 +67,6 @@ async function runDev(argv: string[], cwd = app): Promise<{ exits: number[]; err
   return { exits, err, out };
 }
 
-/** The arguments `forge cf dev` passes after its `--env-file` for the dev profile served from `root`'s wrangler.jsonc. */
 const devTail = (root: string, port = 8787): string[] => [
   `--config=${join(root, "wrangler.jsonc")}`,
   "--env=dev",
@@ -80,7 +79,6 @@ const devTail = (root: string, port = 8787): string[] => [
   `--var=SITE_ORIGIN:https://127.0.0.1:${port}`,
 ];
 
-/** The same for the tests profile `--tests` serves. */
 const testsTail = (root: string): string[] => [
   `--config=${join(root, "wrangler.jsonc")}`,
   "--env=dev",
@@ -343,7 +341,6 @@ afterEach(() => {
   }
 });
 
-/** An app declaring one key root and one provided secret, its config as `config` says, with `provided.json` holding the provided value unless told otherwise. */
 function securedApp(config: object = READY_CONFIG, options: { provided?: Record<string, string> | null } = {}): string {
   const root = mkdtempSync(join(tmpdir(), "forge-dev-secured-"));
   secured.push(root);
@@ -366,7 +363,6 @@ function plant(path: string, content: string, mode = 0o600): void {
   chmodSync(path, mode);
 }
 
-/** An app with a wrangler config holding `extra` and no secrets declaration, removed after the test. */
 function plainApp(extra: object = {}): string {
   const root = mkdtempSync(join(tmpdir(), "forge-dev-plain-"));
   secured.push(root);
@@ -374,7 +370,6 @@ function plainApp(extra: object = {}): string {
   return root;
 }
 
-/** A state directory under `root` holding one marker file, as an earlier `wrangler dev` would leave it. */
 function plantState(root: string, dir: string): void {
   mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(join(root, dir, "marker"), "state");
@@ -385,7 +380,6 @@ const generatedOf = (root: string): Record<string, string> =>
 
 const modeOf = (path: string): number => statSync(path).mode & 0o777;
 
-/** Every value among `values` that the command printed on either stream. */
 function printedOf(run: { out: string[]; err: string[] }, values: readonly string[]): string[] {
   const printed = [...run.out, ...run.err].join("\n");
   return values.filter((value) => value !== "" && printed.includes(value));
@@ -395,7 +389,6 @@ function report(root: string): SecretStatusReport {
   return assessLocalSecrets({ configPath: join(root, "wrangler.jsonc"), definitions: DEFINITIONS, config: READY_CONFIG as WranglerConfig });
 }
 
-/** The status report `forge cf dev` prints on a refusal, as `forge cf secret status` renders it for this app now. */
 function statusReport(root: string): string {
   return renderSecretStatus(report(root), { width: readTerminalWidth() });
 }
@@ -1032,7 +1025,6 @@ describe("createDevCommand — .forge/settings.json", () => {
 });
 
 describe("createDevCommand — the tests state directory", () => {
-  /** Records, at each spawn, whether `rel` exists under `root`. */
   function recordAtSpawn(root: string, rel: string): boolean[] {
     const seen: boolean[] = [];
     spawn.mockImplementation(() => {

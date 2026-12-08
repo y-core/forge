@@ -37,7 +37,7 @@ function closingParen(tokens: readonly SqlToken[], open: number): number {
   return tokens.length;
 }
 
-// A column's own `NOT NULL` and `PRIMARY KEY` are never parenthesised; a CHECK body, a `DEFAULT (…)` and an `AS (…)` are.
+// A column's own `NOT NULL` and `PRIMARY KEY` are never parenthesized; a CHECK body, a `DEFAULT (…)` and an `AS (…)` are.
 function depthZero(tokens: readonly SqlToken[]): SqlToken[] {
   const out: SqlToken[] = [];
   for (let i = 0; i < tokens.length; i += 1) {

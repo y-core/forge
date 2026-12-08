@@ -552,7 +552,7 @@ The key decides _what_ is throttled. Pick it for the abuse you are defending aga
 
 | Strategy | Key | When |
 | --- | --- | --- |
-| Per-IP — the default, under the chain's `trustCfHeaders: true` | `CF-Connecting-IP` | Anonymous endpoints behind Cloudflare. Coarse: NAT users share an IP, and botnets rotate them |
+| Per-IP — the default, under the chain's `trustCfHeaders: true` | `CF-Connecting-IP`: the IPv4 address, or the IPv6 /64 prefix | Anonymous endpoints behind Cloudflare. Coarse: NAT users share an IP, one /64 shares a budget, and botnets rotate them |
 | Per-session | `(c) => sessionCtx.get(c).id` | Session-bearing apps — throttles the actor rather than the network |
 | Route-scoped composite | `keySuffix: (c) => new URL(c.request.url).pathname`, keyed `<ip>:<pathname>` | One binding shared across several routes, each with an independent budget per client |
 | Per-route pattern | `keySuffix: deriveRouteKeySuffix`, keyed `<ip>:<pattern>` | A route with ids in its URL, where a per-pathname key would mint a budget per id |

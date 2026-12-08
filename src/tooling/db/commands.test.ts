@@ -498,7 +498,6 @@ describe("the README's script table", () => {
     expect(/^\| `deploy` \| `([^`]+)`/.exec(deployRow ?? "")?.[1]).toBe("forge cf apply --commit");
   });
 
-  /** The verb a row's command resolves to, and the flags it passes. */
   function resolveRow(command: string): { verb: CommandBase | undefined; words: string[]; flags: string[] } {
     const rest = command.split(" ").slice(2);
     const first = rest.findIndex((word) => word.startsWith("-"));

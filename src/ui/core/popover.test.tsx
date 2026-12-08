@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, findTag, findElement, readInnerMarkup } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Popover } from "./popover";
 
@@ -215,14 +215,14 @@ describe("Popover.Content — the name a reader entering the panel gets", () => 
 
 describe("Popover — content model", () => {
   it("renders its root and its content as divs, which hold the flow content a panel carries", async () => {
-    expect(await render(<Popover />)).toStartWith("<div");
-    expect(
-      await render(
-        <Popover.Content id='p' label='Tips'>
-          Body
-        </Popover.Content>,
-      ),
-    ).toStartWith("<div");
+    const root = await render(<Popover />);
+    const content = await render(
+      <Popover.Content id='p' label='Tips'>
+        Body
+      </Popover.Content>,
+    );
+
+    expect([findElement(root, "div"), findElement(content, "div")]).toEqual([root, content]);
   });
 
   it("renders a trigger as a button, which a paragraph holds without the root around it", async () => {
@@ -232,7 +232,7 @@ describe("Popover — content model", () => {
       </p>,
     );
 
-    expect(html).toStartWith("<p>See the <button");
-    expect(html).not.toContain("<div");
+    expect(findElement(html, "p")).toBe(html);
+    expect(readInnerMarkup(html)).toBe(`See the ${findElement(html, "button")}.`);
   });
 });

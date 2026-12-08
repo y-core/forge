@@ -5,13 +5,13 @@ import type { Refusal } from "../context/types";
 import { assertUnwrappedKeyRing, createKeyRingResolver } from "../crypto/keyring/resolver";
 import { signWithKeyRing, verifyWithKeyRing } from "../crypto/keyring/sign";
 import type { KeyRing } from "../crypto/keyring/types";
-import { base64urlDecode, base64urlEncode, bytesToHex, randomBytes, utf8Decode, utf8Encode } from "../crypto/primitives/mod";
+import { base64urlDecodeCanonicalOrNull, base64urlEncode, bytesToHex, randomBytes, utf8Decode, utf8Encode } from "../crypto/primitives/mod";
 import { err, ok } from "../result/result";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "./config";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "./constants";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
 import { isFormCapConflict, parseFormData } from "./parse-form-data";
-import type { CsrfPolicyOptions, CsrfResult, CsrfTokenOptions, CsrfVerifyOptions, ParseFormDataOptions } from "./types";
+import type { CsrfMintStageOptions, CsrfPolicyOptions, CsrfResult, CsrfTokenOptions, CsrfVerifyOptions, ParseFormDataOptions } from "./types";
 
 const CLOCK_SKEW_MS = 30_000;
 const CSRF_PURPOSE = "csrf";
@@ -27,7 +27,7 @@ export async function createCsrfToken(ring: KeyRing, path: string, options: Csrf
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
   if (path.includes("|")) throw new Error("CSRF path must not contain '|'");
-  const timestamp = Date.now().toString();
+  const timestamp = (options.at ?? Date.now()).toString();
   const nonce = bytesToHex(randomBytes(16));
   const payload = `${kid}|${path}|${subject}|${timestamp}|${nonce}`;
   const payloadEncoded = base64urlEncode(utf8Encode(payload));
@@ -39,25 +39,21 @@ export async function createCsrfToken(ring: KeyRing, path: string, options: Csrf
 /** Verifies a CSRF token. @public */
 export async function verifyCsrfToken(ring: KeyRing, token: string, path: string, options: CsrfVerifyOptions = {}): Promise<CsrfResult> {
   const maxAgeMs = options.maxAgeMs ?? CSRF_MAX_AGE_MS_DEFAULT;
+  const at = options.at ?? Date.now();
 
   if (!token) return err("missing-token");
 
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0 || dotIdx === token.length - 1) return err("invalid-format");
 
-  const payloadEncoded = token.slice(0, dotIdx);
-  const sigEncoded = token.slice(dotIdx + 1);
-
-  let sigBytes: Uint8Array<ArrayBuffer>;
-  try {
-    sigBytes = base64urlDecode(sigEncoded);
-  } catch {
-    return err("invalid-format");
-  }
+  // Canonical spellings only, so one token has one wire form and a padded or `+`/`/` respelling is malformed.
+  const sigBytes = base64urlDecodeCanonicalOrNull(token.slice(dotIdx + 1));
+  const payloadBytes = base64urlDecodeCanonicalOrNull(token.slice(0, dotIdx));
+  if (sigBytes === null || payloadBytes === null) return err("invalid-format");
 
   let payloadStr: string;
   try {
-    payloadStr = utf8Decode(base64urlDecode(payloadEncoded));
+    payloadStr = utf8Decode(payloadBytes);
   } catch {
     return err("invalid-format");
   }
@@ -66,20 +62,21 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
   if (parts.length !== 5) return err("invalid-format");
 
   const [kid, tokenPath, tokenSubject, timestampStr] = parts as [string, string, string, string, string];
+  // The signature before the claims: a forged token is reported as forged, never as an expired or misrouted one.
+  const verdict = await verifyWithKeyRing("verifyCsrfToken", ring, CSRF_PURPOSE, kid, payloadStr, sigBytes);
+  if (verdict === "no-key") return err("unknown-key");
+  if (verdict === "forged") return err("invalid-signature");
+
   const timestamp = Number(timestampStr);
   if (!Number.isInteger(timestamp)) return err("expired");
-  if (timestamp > Date.now() + CLOCK_SKEW_MS) return err("future-timestamp");
-  if (Date.now() - timestamp > maxAgeMs) return err("expired");
+  if (timestamp > at + CLOCK_SKEW_MS) return err("future-timestamp");
+  if (at - timestamp > maxAgeMs) return err("expired");
 
   if (tokenPath !== path) return err("path-mismatch");
 
   if (options.subject !== undefined && tokenSubject !== options.subject) {
     return err("subject-mismatch");
   }
-
-  const verdict = await verifyWithKeyRing("verifyCsrfToken", ring, CSRF_PURPOSE, kid, payloadStr, sigBytes);
-  if (verdict === "no-key") return err("unknown-key");
-  if (verdict === "forged") return err("invalid-signature");
 
   return ok();
 }
@@ -111,7 +108,6 @@ export function assertCsrfRing<Bindings>(operation: string, ring: CsrfPolicyOpti
   if (ring !== undefined) assertUnwrappedKeyRing(operation, ring);
 }
 
-/** One request's CSRF work under one policy: publishing the minter, and verifying a mutation's token. */
 interface CsrfRequest {
   publish(): void;
   verify(): Promise<CsrfPolicyRefusal | null>;
@@ -119,7 +115,24 @@ interface CsrfRequest {
 
 type CsrfPolicyRefusal = Extract<Refusal, { guard: "csrf" }>;
 
-const csrfArmedCtx = createContextVar<(() => Promise<CsrfPolicyRefusal | null>) | null>("csrfArmed");
+interface CsrfArming {
+  readonly mintedMethod: string;
+  readonly verify: (() => Promise<CsrfPolicyRefusal | null>) | null;
+}
+
+const csrfArmedCtx = createContextVar<CsrfArming>("csrfArmed");
+
+const csrfVerifyAheadCtx = createContextVar<boolean>("csrfVerifyAhead");
+
+/** Set by a middleware chain built with no `csrf` policy, so the router's final stage refuses a mutation no mint stage recorded. @internal */
+export const csrfPolicyRequiredCtx = createContextVar<true>("csrfPolicyRequired");
+
+const CSRF_NO_VERIFY_AHEAD =
+  "createCsrfMintStage: nothing verifies this mutation's CSRF token after this stage — mount it with `app.use` on a forge app, whose router verifies the token, or on a router built with `createRouter` pass `verifiedInRoute: true` and call `verifyCsrfToken` in the route.";
+const CSRF_MOUNTED_AFTER_VERIFY =
+  "createCsrfMintStage: mounted in a route's `middleware`, which runs after the app's CSRF verify, so this mutation's token would go unverified — mount it with `app.use`, or use applyMiddlewareChain's `csrf` policy.";
+const CSRF_VERIFIED_IN_ROUTE_IN_APP =
+  "createCsrfMintStage: `verifiedInRoute` is for a router built with `createRouter`; a forge app's router verifies the token itself — drop `verifiedInRoute`.";
 
 // Narrower than RFC 9110's safe set (`isSafeHttpMethod`): an app can route OPTIONS or TRACE to a handler of its own, so only GET,
 // HEAD and a CORS preflight, which a browser sends without a token, skip the verify; any other OPTIONS is held to one.
@@ -136,7 +149,7 @@ function csrfRequests<Bindings>(
   isUnbound: (target: URL) => boolean,
   // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
 ): (context: RequestContext<any, any>) => CsrfRequest {
-  const { tokenField = CSRF_FIELD_DEFAULT, headerName = CSRF_HEADER_DEFAULT } = options;
+  const { tokenField = CSRF_FIELD_DEFAULT, headerName = CSRF_HEADER_DEFAULT, now = () => Date.now() } = options;
   const parseOptions: ParseFormDataOptions = options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {};
 
   assertUnwrappedKeyRing("createCsrfMintStage", options.ring);
@@ -159,13 +172,10 @@ function csrfRequests<Bindings>(
   };
 
   return (context) => {
-    let resolved: { subject: string | undefined } | undefined;
     const subjectOf = (): string | undefined => {
-      if (resolved === undefined) {
-        resolved = { subject: resolveSubject ? resolveSubject(context) : undefined };
-        if (resolveSubject && resolved.subject === undefined) warnUnbound();
-      }
-      return resolved.subject;
+      const subject = resolveSubject ? resolveSubject(context) : undefined;
+      if (resolveSubject && subject === undefined) warnUnbound();
+      return subject;
     };
 
     return {
@@ -173,7 +183,7 @@ function csrfRequests<Bindings>(
         csrfMinterCtx.set(context, async (path: string) => {
           const ring = await resolveRing(context);
           const subject = isUnbound(new URL(path, context.url)) ? undefined : subjectOf();
-          return createCsrfToken(ring, path, subject !== undefined ? { subject } : {});
+          return createCsrfToken(ring, path, { ...(subject !== undefined ? { subject } : {}), at: now() });
         });
         csrfFieldCtx.set(context, tokenField);
         csrfHeaderCtx.set(context, headerName);
@@ -203,6 +213,7 @@ function csrfRequests<Bindings>(
         const result = await verifyCsrfToken(ring, token ?? "", context.url.pathname, {
           ...(subject !== undefined ? { subject } : {}),
           ...(options.maxAgeMs !== undefined ? { maxAgeMs: options.maxAgeMs } : {}),
+          at: now(),
         });
         return result.ok ? null : { guard: "csrf", status: 403, reason: result.error };
       },
@@ -212,29 +223,73 @@ function csrfRequests<Bindings>(
 
 /** Publishes the minter, field and header, and on a mutation arms this policy's verification for `csrfVerifyStage` to run; a token whose target `isUnbound` answers true is path-only. @public */
 export function createCsrfMintStage<Bindings = Record<string, unknown>>(
-  options: CsrfPolicyOptions<Bindings>,
+  options: CsrfMintStageOptions<Bindings>,
   isUnbound: (target: URL) => boolean = () => false,
 ): Middleware {
   assertCsrfMaxAge("createCsrfMintStage", options.maxAgeMs);
+  const verifiedInRoute = options.verifiedInRoute === true;
   const requestFor = csrfRequests(options, isUnbound);
   return (context, next) => {
     const request = requestFor(context);
     request.publish();
-    if (!isCsrfExempt(context.method, context.request.headers)) csrfArmedCtx.set(context, () => request.verify());
+    if (isCsrfExempt(context.method, context.request.headers)) {
+      csrfArmedCtx.set(context, { mintedMethod: context.method, verify: null });
+      return next();
+    }
+    const ahead = csrfVerifyAheadCtx.getOptional(context);
+    if (verifiedInRoute) {
+      if (ahead !== undefined) throw new Error(CSRF_VERIFIED_IN_ROUTE_IN_APP);
+      return next();
+    }
+    if (ahead !== true) throw new Error(ahead === false ? CSRF_MOUNTED_AFTER_VERIFY : CSRF_NO_VERIFY_AHEAD);
+    csrfArmedCtx.set(context, { mintedMethod: context.method, verify: () => request.verify() });
     return next();
   };
 }
 
-/** Runs the verification a `createCsrfMintStage` armed on this request, at most once, answering a refusal with `answer`; a no-op when nothing is armed. @internal */
+function exemptionChangedError(mintedMethod: string, method: string): Error {
+  return new Error(
+    `Forge: context.method changed after the CSRF mint stage, from "${mintedMethod}" to "${method}", which changes whether the request needs a CSRF token — rewrite the method before the chain's \`csrf\` policy, or in the Worker's fetch export.`,
+  );
+}
+
+/** Runs the verification a `createCsrfMintStage` armed on this request, at most once, answering a refusal with `answer`, and throws when the method changed whether a token is owed since the mint; a no-op when no mint stage ran. @internal */
 export function csrfVerifyStage(
   // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
   answer: (context: RequestContext<any, any>, refusal: Refusal) => Response | Promise<Response>,
 ): Middleware {
   return async (context, next) => {
     const armed = csrfArmedCtx.getOptional(context);
-    if (!armed) return next();
-    csrfArmedCtx.set(context, null);
-    const refusal = await armed();
+    if (armed === undefined) return next();
+    const headers = context.request.headers;
+    if (isCsrfExempt(armed.mintedMethod, headers) !== isCsrfExempt(context.method, headers)) {
+      throw exemptionChangedError(armed.mintedMethod, context.method);
+    }
+    if (armed.verify === null) return next();
+    csrfArmedCtx.set(context, { mintedMethod: armed.mintedMethod, verify: null });
+    const refusal = await armed.verify();
     return refusal === null ? next() : answer(context, refusal);
+  };
+}
+
+/** The forge app router's CSRF window: `open` lets a later `createCsrfMintStage` arm a mutation, and `verify` closes it and runs what was armed. @internal */
+export function createCsrfFinalVerify(
+  // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+  answer: (context: RequestContext<any, any>, refusal: Refusal) => Response | Promise<Response>,
+): { readonly open: Middleware; readonly verify: Middleware } {
+  const verifyArmed = csrfVerifyStage(answer);
+  return {
+    open: (context, next) => {
+      csrfVerifyAheadCtx.set(context, true);
+      return next();
+    },
+    verify: (context, next) => {
+      csrfVerifyAheadCtx.set(context, false);
+      const unrecorded = csrfArmedCtx.getOptional(context) === undefined && csrfPolicyRequiredCtx.getOptional(context) === true;
+      if (unrecorded && !isCsrfExempt(context.method, context.request.headers)) {
+        return answer(context, { guard: "csrf", status: 403, reason: "no-policy" });
+      }
+      return verifyArmed(context, next);
+    },
   };
 }

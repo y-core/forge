@@ -13,26 +13,31 @@ import type { AuthSigninFlow, AuthSigninNotice, AuthSigninOptions, AuthSigninRea
 export function redactSigninReason(reason: AuthSigninReason): AuthSigninNotice {
   if (reason === "unavailable") return "unavailable";
   if (reason === "unusable") return "unusable";
+  if (reason === "locked" || reason === "lock-started") return "locked";
   if (reason === "too-many-attempts" || reason === "too-soon") return "throttled";
-  return "unrecognised";
+  return "unrecognized";
 }
 
 // A known-but-throttled address answering `too-many-attempts` where an unknown one answers
-// `unrecognised` is an enumeration oracle; `stepUp` keeps the true reason, being already identified.
+// `unrecognized` is an enumeration oracle; `stepUp` keeps the true reason, being already identified.
 function redactMembership(reason: AuthSigninReason): AuthSigninReason {
-  return reason === "too-many-attempts" || reason === "too-soon" ? "unrecognised" : reason;
+  const tells = reason === "too-many-attempts" || reason === "too-soon" || reason === "locked" || reason === "lock-started";
+  return tells ? "unrecognized" : reason;
 }
 
 /** Builds the signin flow. It produces no `Response` and touches no `Session` — `auth/web` owns both. @public */
 export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
-  const decoy: AuthDecoyStores = { keys: options.keys, users: options.users, state: options.state, nonces: options.nonces };
+  const decoy: AuthDecoyStores = { keys: options.keys, state: options.state };
   const logger = options.logger ?? createLogger("auth/flows");
 
-  function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
-    return work.catch((error: unknown) => {
+  // The flush is inside the deferred promise, so `defer` keeps the context alive until the failure's log write lands.
+  async function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
+    const outcome = await work.catch((error: unknown) => {
       logger.error("auth.signin.issue.failed", { thrown: summarizeAuthFailure(error) });
-      return "unavailable";
+      return "unavailable" as const;
     });
+    await logger.flush();
+    return outcome;
   }
 
   async function issue(email: string, at: number, caller: AuthFactorCaller): Promise<AuthIssueOutcome> {
@@ -49,7 +54,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
   async function loadActive(userId: string): Promise<Result<AuthUser, AuthSigninReason>> {
     const found = await options.users.findById(userId);
     if (!found.ok) return err("unavailable");
-    if (!found.data) return err("unrecognised");
+    if (!found.data) return err("unrecognized");
     if (found.data.deactivatedAt !== null) return err("deactivated");
     return ok(found.data);
   }
@@ -82,7 +87,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
       // alone bins an address list by latency, which is the enumeration `request` already refuses.
       if (!user || user.deactivatedAt !== null) {
         await verifyAuthDecoy(decoy, at);
-        return err(user ? "deactivated" : "unrecognised");
+        return err(user ? "deactivated" : "unrecognized");
       }
 
       const verified = await options.factors.primary.verifyChallenge(user.id, presented, at, caller);
@@ -97,7 +102,8 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
 
       const resolution = await options.factors.resolve(user.id);
       if (!resolution.ok) return err("unavailable");
-      return ok({ user: signedIn, kind: options.factors.primary.kind, resolution: resolution.data });
+      const { guessed } = verified.data;
+      return ok({ user: signedIn, kind: options.factors.primary.kind, resolution: resolution.data, ...(guessed === undefined ? {} : { guessed }) });
     },
 
     async requestStepUp(userId, kind, at, caller) {

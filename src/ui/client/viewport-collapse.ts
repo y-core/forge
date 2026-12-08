@@ -24,7 +24,6 @@ export function mountViewportCollapse(options: ViewportCollapseOptions = {}): ()
   const initialOpen = el.open;
   let userOwned = false;
   let ownWrites = 0;
-  /** Whether the disclosure is shut *because of this controller* — the only state it may undo. */
   let closedByController = false;
 
   const write = (open: boolean) => {
@@ -40,7 +39,7 @@ export function mountViewportCollapse(options: ViewportCollapseOptions = {}): ()
       write(false);
       return;
     }
-    // The guard, not an optimisation: without it the controller would open every disclosure the
+    // The guard, not an optimization: without it the controller would open every disclosure the
     // server rendered closed the moment the viewport went wide.
     if (!closedByController) return;
     closedByController = false;

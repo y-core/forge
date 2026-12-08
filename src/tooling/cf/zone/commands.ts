@@ -25,7 +25,6 @@ import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
 import { checkWorkerRoutes } from "./routes";
 import type { PhasePlan, RemoteZoneRule, RouteFinding, RouteReport, ZoneReport, ZoneRuleAction, ZoneRun } from "./types";
 
-/** The API-token permission each phase needs, named in the failure row. @internal */
 const PHASE_PERMISSIONS: Record<string, string> = {
   http_request_firewall_custom: "Zone → Zone WAF: Edit",
   http_request_dynamic_redirect: "Zone → Dynamic Redirect: Edit",
@@ -126,7 +125,6 @@ function isBuilderRedirect(rule: RemoteZoneRule, built: ZoneRule): boolean {
   );
 }
 
-/** The label each rule action reads as in the table. @internal */
 const RULE_ACTION_LABELS: Record<ZoneRuleAction, string> = {
   "in-sync": "in sync",
   create: "create on --commit",
@@ -140,7 +138,6 @@ const RULE_ACTION_LABELS: Record<ZoneRuleAction, string> = {
   adopted: "adopted",
 };
 
-/** Renders a rule action's label in its outcome class's color, as `styleAction` does for account rows. */
 function styleRuleAction(action: ZoneRuleAction | "error", style: Colorize): string {
   if (action === "error") return style.red("error");
   const label = RULE_ACTION_LABELS[action];
@@ -162,12 +159,10 @@ function styleRuleAction(action: ZoneRuleAction | "error", style: Colorize): str
   }
 }
 
-/** Whether forge's own rules in this phase differ from the config; foreign rules never count. @internal */
 function phaseDrifted(plan: PhasePlan): boolean {
   return plan.error === undefined && plan.inSync === false;
 }
 
-/** Renders a phase as one report row per rule, or one error row. @internal */
 function phaseRows(plan: PhasePlan, style: Colorize): TableRow[] {
   if (plan.error !== undefined) return [{ Phase: plan.phase, Rule: "", Owner: "", Action: styleRuleAction("error", style), Detail: plan.error }];
   return (plan.rows ?? []).map((row) => ({
@@ -352,14 +347,12 @@ async function runSyncZone(flags: LooseFlags, ctx?: CliContext): Promise<void> {
   else if (flags.check === true && run.plans.some(phaseDrifted)) process.exitCode = 1;
 }
 
-/** Merges the phase's desired rules into what was read, or records why forge refuses to. @internal */
 function merge(plan: PhasePlan): PhasePlan {
   const merged = planPhaseRules(plan.desired, plan.remote ?? [], plan.adoptable, plan.lookalike);
   if (!merged.ok) return { ...plan, error: "adoption refused — more than one candidate", errorDetail: `${plan.phase}: ${merged.error}` };
   return { ...plan, ...merged.data };
 }
 
-/** Why a phase could not be read or written: a short row reason, and Cloudflare's own words below. @internal */
 function describeFailure(error: CfApiClientError, phase: string): { error: string; errorDetail: string } {
   const kind = classifyCfError(error);
   const codes = error.cfErrors?.map((e) => e.code) ?? [];

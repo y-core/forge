@@ -2,6 +2,7 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
 import type { AUTH_IDENTIFYING_FACTORS, AUTH_SECOND_FACTORS } from "../config";
+import type { AuthDeferral } from "../flows/types";
 import type { AuthNotifier } from "../types";
 import type { NonceStore } from "../types";
 import type { OtpStateStore } from "../types";
@@ -23,7 +24,6 @@ export interface AuthFactorCaller {
   readonly keep: Uint8Array<ArrayBuffer> | null;
 }
 
-/** The parts of a factor contract every factor has, whatever its enrolment story. @public */
 interface FactorServiceBase<kind extends AuthFactorKind = AuthFactorKind> {
   readonly kind: kind;
   readonly capabilities: AuthFactorCapabilities;
@@ -40,7 +40,7 @@ interface FactorServiceBase<kind extends AuthFactorKind = AuthFactorKind> {
   readonly attemptWindowMs?: number;
   createChallenge(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>>;
   verifyChallenge(userId: string, presented: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorVerified, AuthFactorReason>>;
-  listEnrolments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>>;
+  listEnrollments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>>;
 }
 
 /** @public */
@@ -51,12 +51,22 @@ export interface EmailOtpOptions {
   notifier: AuthNotifier;
   /** The address a code is sent to, given the identity it is issued for. */
   address: (userId: string) => AuthStoreResult<string> | Promise<AuthStoreResult<string>>;
+  /** The link an unlock mail carries, given the token that clears the account's emailed-code lock. */
+  unlockUrl: (token: string) => string;
+  /** Where the unlock mail a lock-starting guess sends is handed, so that guess answers as fast as any refusal. */
+  defer: AuthDeferral;
   logger?: Logger;
   digits?: number;
   ttlMs?: number;
   maxAttempts?: number;
   guessWindowMs?: number;
   cooldownMs?: number;
+}
+
+/** What an emailed-code unlock link names: the account, and the lock it was minted against. @internal */
+export interface AuthOtpUnlockLink {
+  readonly userId: string;
+  readonly lockedAt: number;
 }
 
 /** How a user is shown in the authenticator's own account picker. @public */
@@ -93,7 +103,7 @@ export interface PasskeyFactorOptions {
   ttlSeconds?: number;
 }
 
-/** What a factor may be used for. Enrolment is not here — it is the service's own discriminant. @public */
+/** What a factor may be used for. Enrollment is not here — it is the service's own discriminant. @public */
 export interface AuthFactorCapabilities {
   readonly stepUp: boolean;
 }
@@ -110,6 +120,8 @@ export interface AuthFactorVerified {
   readonly kind: AuthFactorKind;
   readonly userId: string;
   readonly verifiedAt: number;
+  /** The wrong codes `factorKind` took since its last success, present only where they reached its floor and this verification recorded `factor-guesses`. */
+  readonly guessed?: { readonly factorKind: AuthFactorKind; readonly guesses: number };
 }
 
 /** Why a factor refused. Uniform at the surface — never echoed to a client. @public */
@@ -120,9 +132,11 @@ export type AuthFactorReason =
   | "not-enrolled"
   | "too-many-attempts"
   | "too-soon"
-  | "unrecognised"
+  | "locked"
+  | "lock-started"
+  | "unrecognized"
   | "unavailable"
-  /** The enrolment stands, but the key its secret needs is missing or no longer opens it. */
+  /** The enrollment stands, but the key its secret needs is missing or no longer opens it. */
   | "unusable";
 
 /** An opened TOTP secret, with `stale` set where the key that sealed it is no longer the ring's active one. @internal */
@@ -131,19 +145,19 @@ export interface TotpSecretOpened {
   readonly stale: boolean;
 }
 
-/** A factor whose enrolment is a side effect of something else — a verified email is the enrolment. @public */
+/** A factor whose enrollment is a side effect of something else — a verified email is the enrollment. @public */
 export interface ImplicitFactorService<kind extends AuthFactorKind = AuthFactorKind> extends FactorServiceBase<kind> {
-  readonly enrolment: "implicit";
+  readonly enrollment: "implicit";
 }
 
-/** A factor a user enrols in deliberately, through a ceremony of its own. @public */
+/** A factor a user enrolls in deliberately, through a ceremony of its own. @public */
 export interface EnrollableFactorService<kind extends AuthFactorKind = AuthFactorKind> extends FactorServiceBase<kind> {
-  readonly enrolment: "explicit";
-  beginEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge, AuthFactorReason>>;
-  completeEnrolment(userId: string, presented: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactor, AuthFactorReason>>;
+  readonly enrollment: "explicit";
+  beginEnrollment(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>>;
+  completeEnrollment(userId: string, presented: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactor, AuthFactorReason>>;
 }
 
-/** One factor's whole contract. Test `service.enrolment` to reach the enrolment ceremony. @public */
+/** One factor's whole contract. Test `service.enrollment` to reach the enrollment ceremony. @public */
 export type AuthFactorService<kind extends AuthFactorKind = AuthFactorKind> = EnrollableFactorService<kind> | ImplicitFactorService<kind>;
 
 /** A factor kind that identifies the visitor, and so may be offered as primary. @public */
@@ -155,10 +169,10 @@ export type AuthIdentifyingFactorService = ImplicitFactorService<AuthIdentifying
 /** A factor kind that may be offered as a second factor. @public */
 export type AuthSecondFactorKind = (typeof AUTH_SECOND_FACTORS)[number];
 
-/** A factor service a user may enrol as their second factor. @public */
+/** A factor service a user may enroll as their second factor. @public */
 export type AuthSecondFactorService = EnrollableFactorService<AuthSecondFactorKind>;
 
-/** Whether every user must hold a second factor of this kind, or may enrol it by choice. @public */
+/** Whether every user must hold a second factor of this kind, or may enroll it by choice. @public */
 export type AuthSecondFactorRequirement = "mandatory" | "optional";
 
 /** One offered second factor and what this deployment demands of it. @public */
@@ -181,12 +195,12 @@ export interface AuthFactorsOptions {
   readonly second?: AuthSecondFactorOffering;
 }
 
-/** What a second factor demands of this sign-in. `enrolment-required` is an outcome, not a failure. @public */
+/** What a second factor demands of this sign-in. `enrollment-required` is an outcome, not a failure. @public */
 export type AuthFactorResolution =
   | { readonly status: "satisfied" }
   | { readonly status: "step-up-required"; readonly kinds: readonly AuthFactorKind[] }
   | {
-      readonly status: "enrolment-required";
+      readonly status: "enrollment-required";
       /** The mandatory kinds not yet held, in offer order. */
       readonly kinds: readonly AuthFactorKind[];
       /** The confirmed second kinds that must be passed before enrolling. */
@@ -211,26 +225,26 @@ export interface AuthFactorRegistry {
 export interface TotpAppFactorOptions {
   keys: KeyRing;
   factors: FactorStore;
-  /** Holds a replacement secret, sealed and bound to the session that asked for it, until a code from it confirms the swap. */
+  /** Binds a pending enrollment to the session that began it, and holds a replacement secret sealed for the session that asked for it, until a code confirms either. */
   challenges: ChallengeStore;
   issuer: string;
-  /** The account label a provisioning URI shows for the identity it enrols. */
+  /** The account label a provisioning URI shows for the identity it enrolls. */
   account: (userId: string) => string | Promise<string>;
   digits?: number;
   period?: number;
   secretBytes?: number;
-  /** Wrong codes this enrolment admits before it refuses every one, until an accepted code or `lockoutMs` clears them. */
+  /** Wrong codes this enrollment admits before it refuses every one, until an accepted code or `lockoutMs` clears them. */
   maxAttempts?: number;
   /** How long a spent budget stays refused before a new guess reopens it. Defaults to `AUTH_TOTP_LOCKOUT_MS`. */
   lockoutMs?: number;
 }
 
-/** The authenticator-app factor, which can show the enrolment it has pending without changing it. @public */
+/** The authenticator-app factor, which can show the enrollment it has pending without changing it. @public */
 export interface TotpAppFactorService extends EnrollableFactorService<"totp-app"> {
-  peekEnrolment(userId: string, at: number): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>>;
+  peekEnrollment(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>>;
 }
 
-/** The authenticator-app factor, which can also swap a confirmed enrolment's secret for a new one in place. @public */
+/** The authenticator-app factor, which can also swap a confirmed enrollment's secret for a new one in place. @public */
 export interface TotpReplaceableFactorService extends TotpAppFactorService {
   /** Resumes the replacement this session has pending, or mints one; the live secret keeps verifying until `completeReplacement` commits. */
   beginReplacement(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge, AuthFactorReason>>;
@@ -239,8 +253,8 @@ export interface TotpReplaceableFactorService extends TotpAppFactorService {
   peekReplacement(userId: string, at: number, caller: AuthFactorCaller): Promise<Result<AuthFactorChallenge | null, AuthFactorReason>>;
 }
 
-/** What an enrolment shows once and never again — the base32 secret and the `otpauth://` URI carrying it. @public */
-export type TotpAppEnrolment = { readonly secret: string; readonly uri: string };
+/** The base32 secret an enrollment or a replacement shows, and the `otpauth://` URI carrying it — shown again only to the session that began it, until a code confirms it or it lapses. @public */
+export type TotpAppEnrollment = { readonly secret: string; readonly uri: string };
 
 /** What the constant-time primitive answered, in the order a factor asked it. @internal */
 export type TimingProbe = { compared: boolean[] };
@@ -252,7 +266,9 @@ export type TimingProbeHandle = { probe: TimingProbe; restore: () => void };
 export interface RecoveryCodeFactorOptions {
   factors: FactorStore;
   codes: RecoveryCodeStore;
-  /** Wrong codes this factor admits before it refuses every one, until an accepted code or `lockoutMs` clears them. */
+  /** Holds the guesses a newly issued set's confirmation has spent, apart from the live codes' budget. */
+  challenges: ChallengeStore;
+  /** Wrong codes this factor admits before it refuses every one, until an accepted code or `lockoutMs` clears them; an issued set's confirmation gets as many of its own. */
   maxAttempts?: number;
   /** How long a spent budget stays refused before a new guess reopens it. Defaults to `AUTH_TOTP_LOCKOUT_MS`. */
   lockoutMs?: number;

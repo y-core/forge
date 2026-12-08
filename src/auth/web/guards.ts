@@ -24,26 +24,29 @@ import type { AuthFactorResolution } from "../factors/types";
 import { authLimit } from "../limits";
 import type { AuthAccessToken, AuthFactorKind } from "../types";
 import { authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
-import { APPROVAL_RETURN_PARAM, authEnrolTarget } from "./paths";
+import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_ROUTE_GROUPS } from "./routes";
 import type { AccessTokenGuardOptions, Approval, AuthIdentity } from "./types";
 import type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
 import type {
   AuthAdminGuardOptions,
-  AuthEnrolmentGuardOptions,
-  AuthEnrolmentPaths,
+  AuthEnrollmentGuardOptions,
+  AuthEnrollmentPaths,
   AuthGuardChainOptions,
   AuthGuardOptions,
   AuthRouteMaps,
+  AuthWebOptions,
 } from "./types";
 
 const NOT_SIGNED_IN = "Not signed in.";
-const ENROLMENT_OWED = "This account still owes a factor enrolment.";
+const ENROLLMENT_OWED = "This account still owes a factor enrollment.";
 const STEP_UP_OWED = "This account owes a step-up verification.";
-const STEP_UP_STALE = "This change needs a fresh verification.";
 
-const NOTHING_OWED = "This account owes no factor enrolment.";
+/** What a state-changing request whose step-up is outside the fresh window is refused with. @internal */
+export const AUTH_STEP_UP_STALE = "This change needs a fresh verification.";
+
+const NOTHING_OWED = "This account owes no factor enrollment.";
 const UNAVAILABLE = "Service Unavailable";
 const NOT_FOUND = "Not Found";
 const APPROVAL_OWED = "This needs an administrator's approval.";
@@ -91,11 +94,25 @@ function returnToPath(context: Parameters<Middleware>[0]): string | null {
   return sanitizeRedirectPath(`${page.pathname}${page.search}`, "/");
 }
 
-function redirectWithReturn(context: Parameters<Middleware>[0], path: string, returnParam: string): Response {
+// An enrollment page is itself a detour, so the return-to it hands on is the one it was handed.
+function forwardedReturnPath(context: Parameters<Middleware>[0], returnParam: string): string | null {
+  const forwarded = sanitizeRedirectPath(context.url.searchParams.get(returnParam), "");
+  return forwarded === "" ? null : forwarded;
+}
+
+function withReturn(
+  context: Parameters<Middleware>[0],
+  path: string,
+  returnParam: string,
+  returnTo: string | null = returnToPath(context),
+): string {
   const target = new URL(path, context.url);
-  const returnTo = returnToPath(context);
   if (returnTo !== null) target.searchParams.set(returnParam, returnTo);
-  return createAuthRedirect(context, `${target.pathname}${target.search}`, replayableMethod(context) ? 302 : 303);
+  return `${target.pathname}${target.search}`;
+}
+
+function redirectWithReturn(context: Parameters<Middleware>[0], path: string, returnParam: string): Response {
+  return createAuthRedirect(context, withReturn(context, path, returnParam), replayableMethod(context) ? 302 : 303);
 }
 
 function notFound(medium: AuthMedium | undefined): Response {
@@ -121,12 +138,12 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
     establish(context, identity, options);
 
     // The session is established before the second factor is proved, so without this the owed
-    // step-up is only enforced by the groups that happen to list an enrolment guard.
+    // step-up is only enforced by the groups that happen to list an enrollment guard.
     if (options.clearsStepUp !== true) {
       const resolved = await resolveFactorDemand(context, identity, options);
       if (resolved === undefined) return unavailable(options.medium);
       if (authStepUpOwed(resolved, identity.stepUpAt, stepUpWindow(options))) {
-        return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, options.stepUpPath));
+        return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam)));
       }
     }
 
@@ -194,13 +211,13 @@ export function signoutCsrfRecovery<Bindings = Record<string, unknown>>(signoutP
     refusal.guard === "csrf" &&
     refusal.status === 403 &&
     refusal.reason !== "unbound-subject" &&
+    refusal.reason !== "no-policy" &&
     c.method.toUpperCase() === "POST" &&
     c.url.pathname === signoutPath
       ? createAuthRedirect(c, confirmPath)
       : undefined;
 }
 
-/** `onRefuse` behind the sign-out recovery, for the group whose own routes hold `auth`'s sign-out and its confirm page. */
 function withSignoutRecovery<Bindings>(
   auth: RouteMap | undefined,
   routes: readonly Route[],
@@ -298,7 +315,7 @@ export function requireBearer<Scope extends string, Bindings = Record<string, un
 
 type AuthDemand =
   | { readonly status: "none" }
-  | { readonly status: "enrolment"; readonly kinds: readonly AuthFactorKind[] }
+  | { readonly status: "enrollment"; readonly kinds: readonly AuthFactorKind[] }
   | { readonly status: "step-up" }
   | { readonly status: "unknown" };
 
@@ -315,7 +332,7 @@ function assertStepUpMaxAge(operation: string, option: string, requested: number
 }
 
 function assertServices<Bindings>(operation: string, services: AuthGuardOptions<Bindings>["services"] | undefined): void {
-  if (typeof services === "function") return;
+  if (typeof services?.sessions === "function") return;
   throw new Error(
     `${operation}: no \`services\` resolver, so no session could be resolved and every visitor would pass as anonymous — pass the \`createAuthRequestServices\` resolver the pages use.`,
   );
@@ -348,7 +365,7 @@ function stepUpWindow(options: { readonly stepUpMaxAgeMs?: number | null; readon
 }
 
 // The verify page reads the window of the guard that established the identity rather than a setting
-// of its own: were the two to judge a mark differently, a stale one would bounce between verify and enrol.
+// of its own: were the two to judge a mark differently, a stale one would bounce between verify and enroll.
 /** The window the guard that established this request's identity measures a mark against, or `undefined` when no guard did. @internal */
 export function authStepUpWindow(context: Parameters<Middleware>[0]): AuthStepUpWindow | undefined {
   return stepUpWindowCtx.getOptional(context);
@@ -363,14 +380,14 @@ export function authFreshStepUpWindow(context: Parameters<Middleware>[0]): AuthS
 
 /** Whether `resolved` demands a second factor that a session marked `stepUpAt` has not proved inside `window`; no window proves nothing. @internal */
 export function authStepUpOwed(resolved: AuthFactorResolution, stepUpAt: number | null, window: AuthStepUpWindow | undefined): boolean {
-  const demanded = resolved.status === "step-up-required" || (resolved.status === "enrolment-required" && resolved.stepUpKinds.length > 0);
+  const demanded = resolved.status === "step-up-required" || (resolved.status === "enrollment-required" && resolved.stepUpKinds.length > 0);
   return demanded && (window === undefined || !stepUpHolds(stepUpAt, window.maxAgeMs, window.now));
 }
 
 async function resolveFactorDemand<Bindings>(
   context: Parameters<Middleware>[0],
   identity: AuthIdentity,
-  options: Pick<AuthEnrolmentGuardOptions<Bindings>, "factors">,
+  options: Pick<AuthEnrollmentGuardOptions<Bindings>, "factors">,
 ): Promise<AuthFactorResolution | undefined> {
   const held = authDemandCtx.getOptional(context);
   if (held !== undefined) return held;
@@ -384,49 +401,52 @@ async function resolveFactorDemand<Bindings>(
 async function resolveAuthDemand<Bindings>(
   context: Parameters<Middleware>[0],
   identity: AuthIdentity,
-  options: AuthEnrolmentGuardOptions<Bindings>,
+  options: AuthEnrollmentGuardOptions<Bindings>,
 ): Promise<AuthDemand> {
   const resolved = await resolveFactorDemand(context, identity, options);
   if (resolved === undefined) return { status: "unknown" };
   // `resolve` reads confirmed factor rows and nothing else, so it answers `step-up-required` on
   // every request of a session that has already verified. The session's own mark is the memory it has not got.
   if (authStepUpOwed(resolved, identity.stepUpAt, stepUpWindow(options))) return { status: "step-up" };
-  if (resolved.status === "enrolment-required") return { status: "enrolment", kinds: resolved.kinds };
+  if (resolved.status === "enrollment-required") return { status: "enrollment", kinds: resolved.kinds };
   return { status: "none" };
 }
 
 // A throw and not a redirect: a kind nothing can be enrolled on has no page to send anyone to, so
 // redirecting is the loop this exists to prevent.
-function enrolmentTarget<Bindings>(options: AuthEnrolmentGuardOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
-  const target = authEnrolTarget(options.enrolmentPaths, kinds);
+function enrollmentTarget<Bindings>(options: AuthEnrollmentGuardOptions<Bindings>, kinds: readonly AuthFactorKind[]): string {
+  const target = authEnrollTarget(options.enrollmentPaths, kinds);
   if (target !== undefined) return target;
   throw new Error(
-    `auth/web guard: this account owes an enrolment in ${kinds.join(", ") || "no offered factor"}, and \`enrolmentPaths.kinds\` names a page for none of them — ` +
-      "add one per offered enrollable kind, or spell the whole record `listAuthEnrolmentPaths(paths.auth)`.",
+    `auth/web guard: this account owes an enrollment in ${kinds.join(", ") || "no offered factor"}, and \`enrollmentPaths.kinds\` names a page for none of them — ` +
+      "add one per offered enrollable kind, or spell the whole record `listAuthEnrollmentPaths(paths.auth)`.",
   );
 }
 
-function assertEnrolmentPaths(operation: string, paths: AuthEnrolmentPaths): void {
+function assertEnrollmentPaths(operation: string, paths: AuthEnrollmentPaths): void {
   if (Object.values(paths.kinds).some((path) => path !== undefined)) return;
   throw new Error(
-    `${operation}: \`enrolmentPaths.kinds\` names no enrolment page, so every owed enrolment would be refused with nowhere to go — spell it \`listAuthEnrolmentPaths(paths.auth)\`.`,
+    `${operation}: \`enrollmentPaths.kinds\` names no enrollment page, so every owed enrollment would be refused with nowhere to go — spell it \`listAuthEnrollmentPaths(paths.auth)\`.`,
   );
 }
 
-/** Sends a signed-in user who still owes a factor enrolment or a step-up to the page that clears it. @public */
-export function requireEnrolment<Bindings = Record<string, unknown>>(options: AuthEnrolmentGuardOptions<Bindings>): Middleware {
-  assertStepUpMaxAge("requireEnrolment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
-  assertEnrolmentPaths("requireEnrolment", options.enrolmentPaths);
+/** Sends a signed-in user who still owes a factor enrollment or a step-up to the page that clears it. @public */
+export function requireEnrollment<Bindings = Record<string, unknown>>(options: AuthEnrollmentGuardOptions<Bindings>): Middleware {
+  assertStepUpMaxAge("requireEnrollment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
+  assertEnrollmentPaths("requireEnrollment", options.enrollmentPaths);
+  const returnParam = options.returnParam ?? "next";
 
   return async (context, next) => {
-    const identity = establishedIdentity(context, "requireEnrolment");
+    const identity = establishedIdentity(context, "requireEnrollment");
 
     const demand = await resolveAuthDemand(context, identity, options);
-    if (demand.status === "enrolment") {
-      const target = enrolmentTarget(options, demand.kinds);
-      return refuse(options.medium, ENROLMENT_OWED, 403, () => createAuthRedirect(context, target));
+    if (demand.status === "enrollment") {
+      const target = enrollmentTarget(options, demand.kinds);
+      return refuse(options.medium, ENROLLMENT_OWED, 403, () => createAuthRedirect(context, withReturn(context, target, returnParam)));
     }
-    if (demand.status === "step-up") return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, options.stepUpPath));
+    if (demand.status === "step-up") {
+      return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam)));
+    }
     // Refused rather than redirected: an unknown demand cannot pick a remedy, and every remedy page
     // asks the same unavailable store, so a redirect here is a loop.
     if (demand.status === "unknown") return unavailable(options.medium);
@@ -434,30 +454,44 @@ export function requireEnrolment<Bindings = Record<string, unknown>>(options: Au
   };
 }
 
-/** Admits a signed-in user only while they genuinely owe an enrolment, so an owed step-up cannot be enrolled around. @public */
-export function requirePendingEnrolment<Bindings = Record<string, unknown>>(options: AuthEnrolmentGuardOptions<Bindings>): Middleware {
-  assertStepUpMaxAge("requirePendingEnrolment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
-  assertEnrolmentPaths("requirePendingEnrolment", options.enrolmentPaths);
+/** Admits a signed-in user only while they genuinely owe an enrollment, so an owed step-up cannot be enrolled around. @public */
+export function requirePendingEnrollment<Bindings = Record<string, unknown>>(options: AuthEnrollmentGuardOptions<Bindings>): Middleware {
+  assertStepUpMaxAge("requirePendingEnrollment", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
+  assertEnrollmentPaths("requirePendingEnrollment", options.enrollmentPaths);
+  const returnParam = options.returnParam ?? "next";
+  const freshMaxAgeMs = freshStepUpMaxAge("requirePendingEnrollment", options);
 
   return async (context, next) => {
-    const identity = establishedIdentity(context, "requirePendingEnrolment");
+    // The enrollment handlers measure a step-up, or a sign-in, against the window the account pages use.
+    freshStepUpWindowCtx.set(context, { maxAgeMs: freshMaxAgeMs ?? undefined, now: guardNow(options) });
+    const identity = establishedIdentity(context, "requirePendingEnrollment");
 
     const demand = await resolveAuthDemand(context, identity, options);
-    if (demand.status === "enrolment") return next();
+    if (demand.status === "enrollment") return next();
+    const returnTo = forwardedReturnPath(context, returnParam);
     // The whole point of this guard: a session owing a step-up may not mint the second factor that
-    // would satisfy it, so it is sent to verify rather than admitted to enrol.
-    if (demand.status === "step-up") return refuse(options.medium, STEP_UP_OWED, 403, () => createAuthRedirect(context, options.stepUpPath));
+    // would satisfy it, so it is sent to verify rather than admitted to enroll.
+    if (demand.status === "step-up") {
+      return refuse(options.medium, STEP_UP_OWED, 403, () =>
+        createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam, returnTo)),
+      );
+    }
     if (demand.status === "unknown") return unavailable(options.medium);
-    return refuse(options.medium, NOTHING_OWED, 403, () => createAuthRedirect(context, options.settledPath));
+    return refuse(options.medium, NOTHING_OWED, 403, () => createAuthRedirect(context, returnTo ?? options.settledPath));
   };
+}
+
+function freshStepUpMaxAge(operation: string, options: Pick<AuthEnrollmentGuardOptions, "freshStepUpMaxAgeMs">): number | null {
+  const maxAgeMs = options.freshStepUpMaxAgeMs === null ? null : (options.freshStepUpMaxAgeMs ?? AUTH_FRESH_STEP_UP_MS);
+  assertStepUpMaxAge(operation, "freshStepUpMaxAgeMs", maxAgeMs);
+  return maxAgeMs;
 }
 
 // Only a state-changing request is held to it: reading the page that offers the action is not the
 // action, and gating the `GET` would leave a visitor unable to reach the form that clears the demand.
 /** Demands a step-up inside the window on every state-changing request. @public */
-export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: AuthEnrolmentGuardOptions<Bindings>): Middleware {
-  const maxAgeMs = options.freshStepUpMaxAgeMs === null ? null : (options.freshStepUpMaxAgeMs ?? AUTH_FRESH_STEP_UP_MS);
-  assertStepUpMaxAge("requireFreshStepUp", "freshStepUpMaxAgeMs", maxAgeMs);
+export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: AuthEnrollmentGuardOptions<Bindings>): Middleware {
+  const maxAgeMs = freshStepUpMaxAge("requireFreshStepUp", options);
 
   return (context, next) => {
     const fresh: AuthStepUpWindow = { maxAgeMs: maxAgeMs ?? undefined, now: guardNow(options) };
@@ -467,11 +501,11 @@ export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: 
 
     const identity = establishedIdentity(context, "requireFreshStepUp");
     // Asked of a user holding no second factor too, who re-proves with the primary factor: without
-    // it, a session cookie alone could move the address or enrol a factor.
+    // it, a session cookie alone could move the address or enroll a factor.
     if (stepUpHolds(identity.stepUpAt, fresh.maxAgeMs, fresh.now)) return next();
 
     // 303 always: this is a mutation, and a 302 would have the browser replay it at the step-up page.
-    return refuse(options.medium, STEP_UP_STALE, 403, () => createAuthRedirect(context, options.stepUpPath));
+    return refuse(options.medium, AUTH_STEP_UP_STALE, 403, () => createAuthRedirect(context, options.stepUpPath));
   };
 }
 
@@ -491,7 +525,6 @@ function ownRoutes(routeMap: RouteMap): Route[] {
   return Object.values(routeMap).filter((value): value is Route => value instanceof Route);
 }
 
-/** Index of the `)` closing the `(` at `open`. */
 function closingParen(source: string, open: number): number {
   let depth = 0;
   for (let index = open; index < source.length; index += 1) {
@@ -501,7 +534,6 @@ function closingParen(source: string, open: number): number {
   throw new Error(`createAuthGuards: the route pattern \`${source}\` opens an optional segment it never closes.`);
 }
 
-/** Every form `source` serves, each optional segment both kept and dropped, nested ones in every combination. */
 function optionalForms(source: string): string[] {
   const open = source.indexOf("(");
   if (open === -1) return [source];
@@ -511,12 +543,10 @@ function optionalForms(source: string): string[] {
   return [...optionalForms(source.slice(open + 1, close)), ""].flatMap((inner) => tails.map((tail) => `${head}${inner}${tail}`));
 }
 
-/** `form` with each `:param` and `*wildcard` filled with its own name, and a nameless `*` with `_`. */
 function filled(form: string): string {
   return form.replaceAll(/[:*](\w+)/g, "$1").replaceAll("*", "_");
 }
 
-/** Sample URLs for every leaf of `routeMap`, nested maps included: one per form an optional segment gives, each capture filled with a sample. */
 function sampleUrls(routeMap: RouteMap): string[] {
   return Object.values(routeMap).flatMap((value) => (value instanceof Route ? optionalForms(value.pattern.source).map(filled) : sampleUrls(value)));
 }
@@ -530,7 +560,7 @@ function assertGuardOrder(group: AuthRouteGroup): void {
   for (const [index, guard] of group.guards.entries()) {
     if (guard === "require-auth" || guard === "resolve-auth" || guard === "require-approval" || (auth !== -1 && auth < index)) continue;
     throw new Error(
-      `createAuthGuards: group \`${group.path.join(".")}\` lists \`${guard}\` without \`require-auth\` before it — that guard reads the identity \`requireAuth\` establishes, so in this order every request to the group fails instead of being authorised.`,
+      `createAuthGuards: group \`${group.path.join(".")}\` lists \`${guard}\` without \`require-auth\` before it — that guard reads the identity \`requireAuth\` establishes, so in this order every request to the group fails instead of being authorized.`,
     );
   }
 }
@@ -559,7 +589,6 @@ function coversNothing(table: readonly AuthRouteGroup[], group: AuthRouteGroup):
 
 const ELEVATE_GROUP = "admin.elevate";
 
-/** Every map under `routeMap` holding a route of its own, as its key path and its first leaf's key and pattern. */
 function leafHolders(routeMap: RouteMap, path: readonly string[]): { path: readonly string[]; leaf: string; pattern: string }[] {
   const entries = Object.entries(routeMap);
   const own = entries.find((entry): entry is [string, Route] => entry[1] instanceof Route);
@@ -614,7 +643,7 @@ function inheritedLimit<Bindings>(limit: AuthGroupLimit<Bindings>): AuthGroupLim
 
 function guardMiddleware<Bindings>(
   name: AuthGuardName,
-  options: Pick<AuthGuardChainOptions<Bindings>, "auth" | "enrolment" | "approval" | "onRefuse">,
+  options: Pick<AuthGuardChainOptions<Bindings>, "auth" | "enrollment" | "web" | "approval" | "onRefuse">,
   group: AuthRouteGroup,
 ): Middleware {
   const medium = group.medium;
@@ -622,25 +651,39 @@ function guardMiddleware<Bindings>(
     return resolveAuth({
       services: options.auth.services,
       ...(options.auth.now === undefined ? {} : { now: options.auth.now }),
-      ...(options.enrolment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrolment.stepUpMaxAgeMs }),
+      ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
     });
   if (name === "require-auth")
     return requireAuth({
       ...options.auth,
-      factors: options.enrolment.factors,
-      stepUpPath: options.enrolment.stepUpPath,
-      ...(options.enrolment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrolment.stepUpMaxAgeMs }),
+      ...webReturnParam(options.web),
+      factors: options.enrollment.factors,
+      stepUpPath: options.enrollment.stepUpPath,
+      ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
       ...(group.clearsStepUp === true ? { clearsStepUp: true } : {}),
       medium,
     });
   if (name === "require-admin") return requireAdmin<Bindings>({ onRefuse: options.onRefuse });
-  if (name === "require-pending-enrolment") return requirePendingEnrolment({ ...options.enrolment, medium });
-  if (name === "require-fresh-step-up") return requireFreshStepUp({ ...options.enrolment, medium });
+  if (name === "require-pending-enrollment") return requirePendingEnrollment({ ...deriveEnrollmentOptions(options), medium });
+  if (name === "require-fresh-step-up") return requireFreshStepUp({ ...deriveEnrollmentOptions(options), medium });
   if (name === "require-approval") {
     const { approval } = options;
     return approval === undefined ? () => notFound(medium) : requireApproval(approval, { medium });
   }
-  return requireEnrolment({ ...options.enrolment, medium });
+  return requireEnrollment({ ...deriveEnrollmentOptions(options), medium });
+}
+
+/** The web options' `returnParam` as a guard option, or nothing where they name none. @internal */
+export function webReturnParam<Bindings>(web: Pick<AuthWebOptions<Bindings>, "returnParam">): { readonly returnParam?: string } {
+  return web.returnParam === undefined ? {} : { returnParam: web.returnParam };
+}
+
+/** The enrollment guards' options with the web options' `returnParam`, so they hand on the return-to under the parameter the pages read. @internal */
+export function deriveEnrollmentOptions<Bindings>(options: {
+  readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
+  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
+}): AuthEnrollmentGuardOptions<Bindings> {
+  return { ...options.enrollment, ...webReturnParam(options.web) };
 }
 
 /** The contribution wiring the guard stack the group table declares for every group, plus the configured origin protection on every group that mutates and the rate limit `rateLimit` keys it or its nearest keyed ancestor, keyed per route when inherited, which must cover every group holding a route of its own once passed; every map holding a route needs a group of its own, and an `admin` one `require-admin` unless it sets `admitsNonAdmins` or is `admin.elevate`; it needs the session cookie to outlive `auth.services`' absolute lifetime, and every group carries as `csrfCovers` every route `routes` maps. @public */

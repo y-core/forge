@@ -14,7 +14,7 @@ describe("resolveSitemapEntries", () => {
     ]);
   });
 
-  it("drops parameterised and wildcard patterns, which stand for no single URL", () => {
+  it("drops parameterized and wildcard patterns, which stand for no single URL", () => {
     const entries = resolveSitemapEntries(["/", "/case/:id", "/docs/*", "/files/(a)"], { origin });
     expect(entries.map((e) => e.path)).toEqual(["/"]);
   });
@@ -33,7 +33,7 @@ describe("resolveSitemapEntries", () => {
     expect(resolveSitemapEntries(["/fica", "/fica/", "/fica"], { origin }).map((e) => e.path)).toEqual(["/fica"]);
   });
 
-  it("normalises a missing leading slash and a trailing slash, but leaves the root alone", () => {
+  it("normalizes a missing leading slash and a trailing slash, but leaves the root alone", () => {
     expect(resolveSitemapEntries(["privacy/", "/"], { origin }).map((e) => e.loc)).toEqual(["https://example.com/", "https://example.com/privacy"]);
   });
 
@@ -65,7 +65,7 @@ describe("renderSitemapXml", () => {
     );
   });
 
-  it("carries no excluded or parameterised path", () => {
+  it("carries no excluded or parameterized path", () => {
     const xml = renderSitemapXml(resolveSiteConfig(config));
     expect(xml.includes("/api/")).toBe(false);
     expect(xml.includes(":id")).toBe(false);
@@ -73,11 +73,21 @@ describe("renderSitemapXml", () => {
 
   it("escapes XML metacharacters in a location", () => {
     const xml = renderSitemapXml(resolveSiteConfig({ ...config, pages: ["/a&b"], sitemap: undefined }));
-    expect(xml.includes("<loc>https://example.com/a&amp;b</loc>")).toBe(true);
+    expect(xml).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        "  <url>\n    <loc>https://example.com/a&amp;b</loc>\n  </url>\n" +
+        "</urlset>\n",
+    );
   });
 
   it("renders a two-decimal priority when one decimal would lose precision", () => {
     const xml = renderSitemapXml(resolveSiteConfig({ ...config, pages: ["/fica"], sitemap: { entries: { "/fica": { priority: 0.75 } } } }));
-    expect(xml.includes("<priority>0.75</priority>")).toBe(true);
+    expect(xml).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        "  <url>\n    <loc>https://example.com/fica</loc>\n    <priority>0.75</priority>\n  </url>\n" +
+        "</urlset>\n",
+    );
   });
 });

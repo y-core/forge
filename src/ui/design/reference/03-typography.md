@@ -14,7 +14,7 @@ wide, and how tight.
 ## 0. Quick Reference
 
 - §1 Pick sizes that are obviously different: three or four steps with distance between them, and the responsive headline
-- §2 At most two weights: one normal, one heavier, and what forge's primitives already set
+- §2 At most two weights: normal and `font-semibold` for text, and the control layer's `font-medium` the budget leaves out
 - §2a Before / after — a card heading: three weights and a 2px gap, against the untouched pair
 - §3 Measure targets a readable line: the 45–75 character band `max-w-prose` lands inside
 - §4 Leading runs inverse to size: which leading each size takes, and where forge already sets it
@@ -42,8 +42,8 @@ any width the pair counts as the one step it resolves to.
 ## 2. At most two weights
 
 <!-- rule:forge-ui-type-two-weights --> Forge's primitives already choose the heavier weights. `resolveButtonClasses`, `Badge`,
-`FIELD_LABEL_CLASSES` and `Alert.Title` set `font-medium` for the control layer, and `Card.Title` sets `font-semibold`. A surface that adopts
-`font-semibold` as its emphasis weight adds no weight that the primitives do not already set.
+`FIELD_LABEL_CLASSES` and `Alert.Title` set `font-medium` for the control layer, which the budget does not count, and `Card.Title` sets
+`font-semibold`. A surface that adopts `font-semibold` as its emphasis weight adds no weight that the primitives do not already set.
 
 <!-- rule:forge-ui-type-weight-over-size --> A larger size inside a run of body copy adds a step to the surface's scale, which
 `forge-ui-type-scale-jump` counts, and it raises the line box of the line it sits on, which breaks the leading that §4 sets. Weight and
@@ -60,8 +60,8 @@ import { Card } from "@y-core/forge/ui/core";
 </Card.Header>;
 ```
 
-The first version costs the header its hierarchy. It has three weights (`bold`, `semibold`, and the `medium` that the primitives set elsewhere) and
-a 2px size difference, so the description competes with the title instead of supporting it.
+The first version costs the header its hierarchy. Its text carries three weights — `bold`, `semibold`, and the body's normal weight — and a 2px
+size difference, so the description competes with the title instead of supporting it.
 
 ```tsx
 import { Card } from "@y-core/forge/ui/core";

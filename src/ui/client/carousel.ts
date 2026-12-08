@@ -1,18 +1,17 @@
+import { CAROUSEL_STRIP_SLOT } from "../contracts/carousel-contract";
 import { applyStateToElement, STATE_ATTRS } from "../contracts/state-attrs";
 import { mountFragmentObserver } from "./fragment-observer";
 import type { FragmentEntry } from "./types";
 import type { CarouselDotsOptions } from "./types";
 
-/** The marker `Carousel.Dots` renders on the current dot, matching what its SSR half emitted. */
 // `location`, never `page`: the reader moved within a page that never navigated, which is the same
 // ruling `scroll-spy.ts` follows for a spied section.
 const CURRENT_ATTR = "aria-current";
 const CURRENT_VALUE = "location";
 
-const STRIP_SELECTOR = "[data-slot~='carousel-strip']";
+const STRIP_SELECTOR = `[data-slot~='${CAROUSEL_STRIP_SLOT}']`;
 const DEFAULT_DOT_SELECTOR = "a[href^='#']";
 
-/** Enough steps that the strip's most-visible slide is distinguishable mid-scroll, not just at rest. */
 const THRESHOLDS = [0, 0.25, 0.5, 0.75, 1];
 
 const mountedDots = new WeakMap<Element, () => void>();

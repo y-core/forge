@@ -66,7 +66,7 @@ would admit arbitrary attributes to a component whose whole value is its closed 
 interchangeable.
 
 **Reach for `Resumable` when the server hands the browser values to rehydrate; render the scope root by hand when the server hands it a contract to
-act on.** The passkey ceremony is that case — `AuthPasskeyScope` in `src/auth/web/views/passkey-enrol.tsx` stamps `auth`'s `PASSKEY_*` data
+act on.** The passkey ceremony is that case — `AuthPasskeyScope` in `src/auth/web/views/passkey-enroll.tsx` stamps `auth`'s `PASSKEY_*` data
 ([`NAMESPACES.md`][n-5h] §5h).
 
 ### 2b. Theme controller and FOUC prevention
@@ -438,9 +438,10 @@ first disposes every scope still active in the document — a lazily-resumed sco
 to teardown.
 
 **One scope's `setup` cannot take the page down.** A throw from an eager `setup` is reported against the scope's name and the loop continues, so
-later scopes still resume and a subsequent `resume()` re-attempts the one that threw. `hydrateState` therefore _throws_ on malformed
-`data-island-state` rather than degrading to `{}` — that markup is server-authored and a silent `{}` would produce a scope whose every signal is
-missing.
+later scopes still resume and a subsequent `resume()` re-attempts the one that threw. The htmx entry runs the same eager pass over the content a
+swap introduces: a throw there is reported and passed too, and a lazy scope swapped in waits for its first interaction. `hydrateState` therefore
+_throws_ on malformed `data-island-state` rather than degrading to `{}` — that markup is server-authored and a silent `{}` would produce a scope
+whose every signal is missing.
 
 **A removal is not a resume, so the htmx entry sweeps after every swap.** Detached scopes are otherwise swept only once per `resume()` call and as a
 lazy scope first resumes, so a swap that removes scoped markup and introduces none never reaches the sweep — and a retained scope keeps its
@@ -487,6 +488,10 @@ to, so a CSP that requires Trusted Types can name it, and it refuses a request w
 evaluate ([`HTMX.md`][h-7a] §7a). The CSP recipe, why a pass-through policy is acceptable, the fail-closed path and what enforcement forbids in
 markup are [`SECURITY_HARDENING.md`][sh-2g] §2g's.
 
+**An htmx `extensions` allowlist that leaves `forge-htmx` out is reported, not refused.** The entry logs an error and htmx runs without the policy
+and without the `js:` refusal, so the renderer's refusal of a `js:` request value ([`HTMX.md`][h-7a] §7a) and the CSP are the layers left. A throw
+from a side-effect import would stop every module imported after it, so the page would lose more than htmx.
+
 **htmx's indicator stylesheet is removed because it would outrank forge's.** htmx adopts an unlayered constructed stylesheet for its indicator class
 when it is imported, before any later code can set its config, so the entry filters that sheet out of `document.adoptedStyleSheets` instead. An
 unlayered rule beats every `@layer` rule, so it would override `forge-ui.css`'s layered indicator rules and any caller class on the element; those
@@ -499,7 +504,8 @@ rules replace it, and also hide an indicator on a page whose script never ran.
 ### 4a. Which responses swap: HTML 4xx and marked 5xx
 
 **A 4xx `text/html` response swaps into its target, and so does a 5xx carrying `FAILURE_FRAGMENT_HEADER`; no other failure does.** An unmarked 5xx
-never swaps, even when it sends `HX-Reswap`, and a 4xx of any other type swaps nothing and has its text spoken on the `failure` channel (§2m).
+never swaps, even when it sends `HX-Reswap`, and a 4xx of any other type swaps nothing, `HX-Reswap` or not, and has its text spoken on the `failure`
+channel (§2m) — for an `application/problem+json` body, its `title`.
 
 **An HTML 4xx swaps because forge answers a refused submission with a fragment written for the target**: `defineAction`'s 422 of validation errors,
 and the `auth` actions' form re-rendered at 422 with a `FieldError`. Suppressing it would leave the reader no word of what was wrong.

@@ -2,8 +2,9 @@ import { describe, expect, it, spyOn } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
 import { createController } from "@remix-run/fetch-router";
-import { createRoutes, Route } from "@remix-run/fetch-router/routes";
-import { createMultiMatcher } from "@remix-run/route-pattern/match";
+import { createRoutes, get, Route } from "@remix-run/fetch-router/routes";
+import { createMultiMatcher, MatcherResourceError } from "@remix-run/route-pattern/match";
+import type { MatcherResourceErrorDetails } from "@remix-run/route-pattern/match";
 
 import { setPendingHeader } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
@@ -14,8 +15,6 @@ import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, LogRecord, Logger } from "../logging/types";
 import { isPartial, readHxRequest } from "../render/htmx/htmx-headers";
 import { isHxRequest } from "../render/htmx/hx-request";
-import { get, MatcherResourceError } from "../router/mod";
-import type { MatcherResourceErrorDetails } from "../router/mod";
 import { createCors } from "../security/cors";
 import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { cfHeadersTrustedCtx } from "../security/request-id";
@@ -27,7 +26,6 @@ import { createHandlerFactory } from "./handler-factory";
 
 const { definePage } = createHandlerFactory();
 
-/** The `executionCtx` every `fetch` call in this file passes, since the argument is required. */
 const ctx = (): ExecutionContext => collectExecutionContext().executionCtx;
 
 function capturingLogger(records: Partial<LogRecord>[]): Logger {
@@ -259,6 +257,17 @@ describe("Forge.map", () => {
     mapHandler(app, "GET", "/admin/late", () => new Response("late"));
     const res = await app.request("/admin/late");
     expect([res.status, await res.text()]).toEqual([403, "blocked"]);
+  });
+
+  it('guards only the root for a use() path of "/", leaving every other path unguarded', async () => {
+    const app = new Forge();
+    app.use("/", () => new Response("blocked", { status: 403 }));
+    mapHandler(app, "GET", "/", () => new Response("root"));
+    mapHandler(app, "GET", "/page", () => new Response("page"));
+    mapHandler(app, "GET", "/page/child", () => new Response("child"));
+
+    const statuses = await Promise.all(["/", "/?q=1", "/page", "/page/child"].map(async (path) => (await app.request(path)).status));
+    expect(statuses).toEqual([403, 403, 200, 200]);
   });
 });
 
@@ -691,10 +700,9 @@ describe("Forge — an abort mid-request", () => {
 // Without `limits` every call below still answers, just under route-pattern's own looser defaults.
 // So each test names the limit the refusal cites rather than the answer it produced.
 describe("Forge — the matcher resource budget", () => {
-  /** Over forge's 4096-byte ceiling, under route-pattern's own 64 KiB default. */
+  // Over forge's 4096-byte ceiling, under route-pattern's own 64 KiB default.
   const oversized = `/${"a".repeat(5000)}`;
 
-  /** The structured refusal, or `null` if the call was allowed through. */
   function refusal(attempt: () => void): MatcherResourceErrorDetails | null {
     try {
       attempt();
@@ -888,7 +896,6 @@ describe("Forge — the matched route pattern", () => {
 });
 
 describe("Forge — the matched route pattern, resolved before app.use middleware", () => {
-  /** A guard on every path that records the pattern it saw before calling `next()`. */
   function recordingGuard(seen: (string | undefined)[]): Middleware {
     return (c, next) => {
       seen.push(matchedRoutePattern.getOptional(c));
@@ -1033,7 +1040,6 @@ describe("Forge — the matched route pattern, resolved before app.use middlewar
 });
 
 describe("Forge — a context.url rewritten after route resolution", () => {
-  /** Counts the route matcher's own `matchAll` runs, which the memoizing wrapper answers from cache when it can. */
   function spyMatchAll() {
     return spyOn(Object.getPrototypeOf(createMultiMatcher()) as { matchAll: () => unknown }, "matchAll");
   }
@@ -1045,7 +1051,6 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     };
   }
 
-  /** An app whose `/admin/*` guard and handlers record what ran, behind a `"*"` middleware applying `rewrite`. */
   function adminApp(rewrite: (c: Parameters<Middleware>[0]) => void) {
     const ran: string[] = [];
     const records: Partial<LogRecord>[] = [];
@@ -1077,7 +1082,6 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     logged: [{ message: "Unhandled error", detail: refusalMessage(from, to) }],
   });
 
-  /** Serves one request through an app `setup` builds, reporting what ran and what the error boundary logged. */
   async function serve(setup: (app: Forge, ran: string[]) => void, path: string, init?: RequestInit) {
     const ran: string[] = [];
     const records: Partial<LogRecord>[] = [];

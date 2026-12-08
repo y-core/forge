@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS auth_factors (
   last_verified_at INTEGER,
   confirmed_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  failed_total INTEGER NOT NULL DEFAULT 0,
+  locked_at INTEGER
 ) STRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS auth_factors_user_kind ON auth_factors (user_id, kind);
@@ -94,10 +96,10 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   expires_at INTEGER NOT NULL,
   step_up_at INTEGER,
   step_up_kind TEXT,
-  CHECK (length(token_hash) = 32 AND expires_at > signed_in_at)
+  CHECK (length(token_hash) = 32 AND expires_at > signed_in_at),
+  UNIQUE (id)
 ) STRICT;
 
-CREATE UNIQUE INDEX IF NOT EXISTS auth_sessions_id ON auth_sessions (id);
 CREATE INDEX IF NOT EXISTS auth_sessions_user_id ON auth_sessions (user_id);
 CREATE INDEX IF NOT EXISTS auth_sessions_expires_at ON auth_sessions (expires_at);
 
@@ -113,6 +115,17 @@ CREATE TABLE IF NOT EXISTS auth_security_events (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS auth_security_events_user_id ON auth_security_events (user_id, id);
+
+CREATE TABLE IF NOT EXISTS auth_user_tombstones (
+  seq INTEGER PRIMARY KEY,
+  user_id BLOB NOT NULL,
+  deleted_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS auth_users_tombstone AFTER DELETE ON auth_users
+BEGIN
+  INSERT INTO auth_user_tombstones (user_id, deleted_at) VALUES (OLD.id, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+END;
 
 CREATE TABLE IF NOT EXISTS auth_recovery_codes (
   id BLOB PRIMARY KEY NOT NULL,
@@ -138,7 +151,9 @@ CREATE TABLE IF NOT EXISTS auth_otp_budget (
   user_id BLOB PRIMARY KEY NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,
   last_issued_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
-  window_started_at INTEGER
+  window_started_at INTEGER,
+  failed_total INTEGER NOT NULL DEFAULT 0,
+  locked_at INTEGER
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS auth_challenges (

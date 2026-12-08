@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import { sql } from "../../storage/db/sql";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
-import { createAccessTokenStore } from "./access-tokens";
+import { accessTokenRevocation, createAccessTokenStore } from "./access-tokens";
 
 const USER_ID = generateUuidv7();
 const TOKEN_ID = generateUuidv7();
@@ -17,7 +18,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(rowsWritten: (sql: string, params: unknown[]) => number): [D1Client, FakeDb] {
@@ -28,8 +29,8 @@ function failingWith(message: string): D1Client {
   return clientOf(undefined, { failOn: () => new Error(message) })[0];
 }
 
-function normalized(sql: string | undefined): string {
-  return (sql ?? "").replace(/\s+/g, " ").trim();
+function normalized(text: string | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim();
 }
 
 function tokenRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -173,5 +174,25 @@ describe("createAccessTokenStore — listByUser", () => {
     const [client, db] = clientOf(() => [tokenRow()]);
     expect(await createAccessTokenStore(client).listByUser("u9")).toEqual({ ok: true, data: [] });
     expect(db.calls).toEqual([]);
+  });
+});
+
+describe("accessTokenRevocation", () => {
+  const key = convertUuidToBytes(USER_ID);
+
+  it("revokes every unrevoked token the owner holds, stamping the instant", () => {
+    const statement = accessTokenRevocation(key, 7_000);
+    expect({ text: normalized(statement.text), params: statement.params }).toEqual({
+      text: "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+      params: [7_000, key],
+    });
+  });
+
+  it("runs only where the guard holds, binding the guard's params after its own", () => {
+    const statement = accessTokenRevocation(key, 7_000, sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key} AND email_verified_at = ${7_000})`);
+    expect({ text: normalized(statement.text), params: statement.params }).toEqual({
+      text: "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND email_verified_at = ?)",
+      params: [7_000, key, key, 7_000],
+    });
   });
 });

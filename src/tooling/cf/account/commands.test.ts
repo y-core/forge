@@ -37,7 +37,6 @@ const isGridLine = (line: string) => /^[┌│├└]/.test(line.trimStart());
 
 const CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } as const;
 
-/** Runs `body` with both credential variables exported, restoring whatever the environment held. */
 async function withCredentials<T>(body: () => Promise<T>): Promise<T> {
   const saved = Object.keys(CREDENTIALS).map((name) => [name, process.env[name]] as const);
   Object.assign(process.env, CREDENTIALS);
@@ -51,7 +50,6 @@ async function withCredentials<T>(body: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The note a section prints on the line under its title. */
 const noteUnder = (lines: readonly string[], title: string) => lines[lines.indexOf(title) + 1]?.trim();
 
 describe("createSyncAccountCommand()", () => {
@@ -924,7 +922,6 @@ export default defineSecrets({
 });
 `;
 
-  /** An app under `sub/` of a fresh directory: a wrangler config with `dev` and `staging` environments, the declaration unless `declared` is false, and a provided.json. */
   function makeApp(declared = true): string {
     const sub = join(mkdtempSync(join(tmpdir(), "forge-cli-")), "sub");
     roots.push(join(sub, ".."));
@@ -944,7 +941,6 @@ export default defineSecrets({
 
   class ExitSignal extends Error {}
 
-  /** Runs `forge cf sync account --resources <resources>` through `execute` from the repository root, outside a workspace, each Worker holding the names `deployed` gives it, none by default. */
   async function runSync(
     argv: readonly string[],
     options: { deployed?: Record<string, readonly string[]>; resources?: string } = {},
@@ -1177,7 +1173,6 @@ interface SyncRun {
   before: string;
 }
 
-/** Runs `cf sync` over `config` against a fake account holding `holdings`, with IS_SANDBOX set to `sandbox` or unset, recording every request. */
 async function runAgainstAccount(config: object, flags: Record<string, unknown>, holdings: AccountHoldings, sandbox?: string): Promise<SyncRun> {
   const cmd = createSyncAccountCommand();
   type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
@@ -1254,13 +1249,18 @@ describe("cf sync — orphans", () => {
     expect([orphanRowsOf(run), deletesOf(run)]).toEqual([[["PROJ_OLD", "remote-only"]], []]);
   });
 
-  it("deletes a namespace --prune-resource names under --commit", async () => {
-    const run = await runAgainstAccount({ name: "proj" }, { ...KV, commit: true, "prune-resource": ["PROJ_OLD"] }, kvOrphan);
+  it("deletes a namespace --prune-resource names under --commit --prune-data", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, commit: true, "prune-resource": ["PROJ_OLD"], "prune-data": true }, kvOrphan);
     expect([orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([
       [["PROJ_OLD", "deleted"]],
       [{ method: "DELETE", path: "/client/v4/accounts/acc/storage/kv/namespaces/ns-old" }],
       0,
     ]);
+  });
+
+  it("refuses a KV orphan without --prune-data and exits 1", async () => {
+    const run = await runAgainstAccount({ name: "proj" }, { ...KV, commit: true, "prune-resource": ["PROJ_OLD"] }, kvOrphan);
+    expect([orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([[["PROJ_OLD", "refused"]], [], 1]);
   });
 
   it("refuses a D1 orphan without --prune-data and exits 1", async () => {

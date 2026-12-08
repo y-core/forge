@@ -295,7 +295,7 @@ function createNormalizer() {
   return { feed, verbatim, result: () => output };
 }
 
-/** Normalises HTML the way cmark's `test/normalize.py` does, so insignificant differences compare equal. */
+/** Normalizes HTML the way cmark's `test/normalize.py` does, so insignificant differences compare equal. */
 export function normalizeHtml(html: string): string {
   const normalizer = createNormalizer();
   let pending = "";

@@ -106,7 +106,6 @@ function namedChanges<T extends { name: string; normalized: string }>(baseline: 
 const REHEARSE = "rehearse it on `standby` first";
 const TABLE_CHECK = /^(CONSTRAINT \S+ )?CHECK\s*\(/i;
 
-/** Each column-level CHECK clause in a normalized column definition, to its balanced close paren. */
 function checksOf(definition: string): string[] {
   const out: string[] = [];
   const pattern = /\bCHECK\s*\(/gi;
@@ -127,7 +126,6 @@ function checksOf(definition: string): string[] {
 /** A declared column type with case and runs of whitespace folded, so two spellings of one type compare equal. @internal */
 export const columnTypeKey = (type: string): string => type.toUpperCase().replace(/\s+/g, " ").trim();
 
-/** What a rebuild of this table asks of the rows already in it. */
 function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common: readonly string[]): DataDependentStep[] {
   const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), column]));
   const after = new Map(desired.columns.map((column) => [sqlIdentifierKey(column.name), column]));

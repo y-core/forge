@@ -7,19 +7,7 @@ import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import { PASSKEY, PASSKEY_SCOPE } from "../../passkey-contract";
-import type { AuthFactorCell } from "../types";
-import {
-  attrOf,
-  attrsOf,
-  authFactorGrid,
-  elementOf,
-  elementsOf,
-  HOSTILE_TEXT,
-  HOSTILE_TEXT_ESCAPED,
-  tagOf,
-  textOf,
-  valuesOf,
-} from "../web.fixture";
+import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
 import { SigninView } from "./signin";
 import type { SigninViewProps } from "./types";
 
@@ -29,7 +17,6 @@ const BUTTON_BASE =
   "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap " +
   "focus-ring motion-safe:transition-colors h-control-md px-4 text-sm ";
 
-/** The exact class a `primary`/`solid` control carries — compared whole, never as a substring. */
 const PRIMARY_CLASS =
   `${BUTTON_BASE}[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)] ` +
   "[--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)] " +
@@ -84,6 +71,17 @@ describe("SigninView", () => {
     );
   });
 
+  it("says the account's codes were unlocked in a titled success alert, only where it was", async () => {
+    const unlocked = await signin({ unlocked: true });
+    expect({
+      alert: elementsOf(unlocked, "div", 'data-ref="signin-unlocked"').length,
+      tone: attrOf(unlocked, 'data-ref="signin-unlocked"', "data-tone"),
+      title: textOf(unlocked, "div", 'data-slot="alert-title"'),
+      plain: elementsOf(await signin(), "div", 'data-ref="signin-unlocked"').length,
+      refused: elementsOf(await signin({ unlocked: false }), "div", 'data-ref="signin-unlocked"').length,
+    }).toEqual({ alert: 1, tone: "success", title: "Sign-in codes unlocked", plain: 0, refused: 0 });
+  });
+
   it("merges the CSRF token into `hx-headers` and renders exactly one hidden field for it", async () => {
     const html = await signin();
     expect(tagOf(html, 'data-slot="form"')).toBe(
@@ -94,66 +92,17 @@ describe("SigninView", () => {
   });
 });
 
-// The visible half of the factor design: what a consumer's configuration puts on the sign-in page.
-describe("SigninView across the factor matrix", () => {
-  const grid = authFactorGrid();
-
-  function renderCell(_cell: AuthFactorCell): Promise<string> {
-    return signin();
-  }
-
-  // Unlike a prop a test can pass, this cannot be kept green from the outside: with one possible
-  // primary there is no passkey affordance on this page in any deployment.
-  it("offers no passkey affordance on the sign-in page, in any cell", async () => {
-    for (const cell of grid) {
-      const html = await renderCell(cell);
-      expect({
-        cell: cell.label,
-        scope: tagOf(html, `data-scope="${PASSKEY_SCOPE}"`),
-        trigger: tagOf(html, `data-ref="${PASSKEY.trigger}"`),
-      }).toEqual({ cell: cell.label, scope: "", trigger: "" });
-    }
-  });
-
-  it("renders the address field in every cell, whatever else the deployment offers", async () => {
-    const rendered: string[] = [];
-    for (const cell of grid) {
-      const html = await renderCell(cell);
-      rendered.push(`${cell.label} => ${tagOf(html, 'id="field-email"') === "" ? "no-email-field" : "email-field"}`);
-    }
-    expect(rendered).toEqual([
-      "none / optional => email-field",
-      "passkey / optional => email-field",
-      "passkey / mandatory:passkey => email-field",
-      "totp-app / optional => email-field",
-      "totp-app / mandatory:totp-app => email-field",
-      "passkey+totp-app / optional => email-field",
-      "passkey+totp-app / mandatory:passkey => email-field",
-      "passkey+totp-app / mandatory:totp-app => email-field",
-      "passkey+totp-app / mandatory:passkey+totp-app => email-field",
-    ]);
-  });
-
-  it("draws exactly one primary control in every cell, whichever factor is primary", async () => {
-    for (const cell of grid) {
-      const html = await renderCell(cell);
-      const primaries = valuesOf(html, "class").filter((cls) => cls === PRIMARY_CLASS || cls === `${PRIMARY_CLASS} w-full`);
-      expect({ cell: cell.label, primaries: primaries.length }).toEqual({ cell: cell.label, primaries: 1 });
-    }
-  });
-
-  it("offers no authenticator-app affordance on the sign-in page, in any cell", async () => {
-    for (const cell of grid) {
-      const html = await renderCell(cell);
-      expect({ cell: cell.label, totpNamed: /authenticator/.test(html) }).toEqual({ cell: cell.label, totpNamed: false });
-    }
-  });
-
-  it("heads the page the same in every cell", async () => {
-    for (const cell of grid) {
-      const html = await renderCell(cell);
-      expect({ cell: cell.label, heading: textOf(html, "h1", 'class="text-xl"') }).toEqual({ cell: cell.label, heading: "Sign in" });
-    }
+describe("SigninView, whose props carry no factor configuration", () => {
+  it("draws the address field and one primary control, and no passkey or authenticator-app affordance", async () => {
+    const html = await signin();
+    expect({
+      emailField: tagOf(html, 'id="field-email"') !== "",
+      primaries: valuesOf(html, "class").filter((cls) => cls === PRIMARY_CLASS || cls === `${PRIMARY_CLASS} w-full`).length,
+      passkeyScope: tagOf(html, `data-scope="${PASSKEY_SCOPE}"`),
+      passkeyTrigger: tagOf(html, `data-ref="${PASSKEY.trigger}"`),
+      authenticatorNamed: /authenticator/.test(html),
+      heading: textOf(html, "h1", 'class="text-xl"'),
+    }).toEqual({ emailField: true, primaries: 1, passkeyScope: "", passkeyTrigger: "", authenticatorNamed: false, heading: "Sign in" });
   });
 });
 

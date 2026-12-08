@@ -242,7 +242,7 @@ it would make each a hostage of the other's changes.
 
 **`spacing-scale-only` reports an arbitrary value only where a scale step states that exact length.** `p-[8px]` is reported because `p-2` is the
 same eight pixels; `p-[7px]` is not, because no step is seven. The promise worth making is a suggestion the author can act on. A rule that also
-flagged the off-scale value would be a different rule, arguing that off-scale lengths are wrong in themselves — a case the corpus does not make and
+flagged the off-scale value would be a different rule, arguing that off-scale lengths are wrong in themselves — a case the Floor does not make and
 this one does not pretend to.
 
 **A class list bound to a module-scope `const` is judged where the name is used**, because forge writes most of its recipes that way and a plugin
@@ -368,7 +368,7 @@ Forge ratifies three dials, each on a 1–10 scale, and sets its app-UI defaults
 | --- | --- | --- |
 | Density | 5 | How much information occupies a given area, and how tight the spacing scale runs |
 | Variance | 4 | How much a surface departs from the plainest arrangement that works |
-| Motion | 3 | How much movement the interface carries, via the `@y-core/forge/ui/client` transition states |
+| Motion | 3 | How much movement the interface carries, in the CSS transitions and animations its classes declare |
 
 These are deliberately restrained relative to the design sources the corpus credits, and the reason is a difference in target rather than a
 disagreement about taste. Most published design guidance is shaped by marketing surfaces — a page seen once, where variance earns attention and

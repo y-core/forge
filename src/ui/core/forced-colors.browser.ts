@@ -119,7 +119,6 @@ test.describe("forced colors — author-painted controls keep a visible on/off s
   });
 });
 
-/** The computed outline width and style of the element `selector` names. */
 function outline(page: Page, selector: string): Promise<{ width: string; style: string }> {
   return page.evaluate((sel) => {
     const style = getComputedStyle(document.querySelector(sel) as Element);
@@ -135,14 +134,12 @@ async function focusByKey(page: Page, id: string): Promise<void> {
   expect(await page.evaluate(() => document.activeElement?.id)).toBe(id);
 }
 
-/** The PNG of the pixels within 4px of the element `selector` names, as plain bytes the page can decode. */
 async function surround(page: Page, selector: string): Promise<number[]> {
   const box = await page.locator(selector).boundingBox();
   if (box === null) throw new Error(`${selector} has no box`);
   return Array.from(await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } }));
 }
 
-/** The largest change any color channel of any pixel makes between two same-sized PNGs. */
 function strongestChange(page: Page, before: number[], after: number[]): Promise<number> {
   return page.evaluate(
     async (pngs) => {

@@ -23,7 +23,6 @@ export function readHead(checkout: string, spawn: SpawnSync): CheckoutHead {
   return { checkout, sha: headSha(checkout, spawn), changes };
 }
 
-/** Where rounds write their results; a result left uncommitted is not part of the tree a run measures, so the next round may start beside it. */
 const RESULTS_PREFIX = "tests/evals/results/";
 
 /** Refuses a checkout that had any change against HEAD when it was read, a round's result aside, since a run measures a commit and the tree it starts from is built from HEAD. */

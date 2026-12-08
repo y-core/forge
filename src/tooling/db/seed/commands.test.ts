@@ -28,7 +28,6 @@ function appRoot(): string {
   return root;
 }
 
-/** The deployed home `minimalWranglerConfig` resolves to, which the fake REST API answers through the rule table by its id. */
 const REMOTE_HOME: Home = {
   label: "remote",
   database: "app-db",

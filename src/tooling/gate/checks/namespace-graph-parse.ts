@@ -16,19 +16,15 @@ import type {
   TsconfigPaths,
 } from "./types";
 
-/** Filler for masked comment and literal interiors: same length, never a quote, never whitespace. */
 const MASK = "\u0001";
 
-/** Extensions a specifier may carry that must be stripped before namespace attribution. */
 const SPECIFIER_EXTENSIONS = [".ts", ".tsx", ".js"];
 
-/** Characters an import/export clause may contain between the keyword and its `from`. */
 const CLAUSE = `[A-Za-z0-9_$,{}\\s*${MASK}]*?`;
 
-/** What may separate `from` from its specifier: whitespace, or a masked comment. */
 const GAP = `[\\s${MASK}]*`;
 
-/** The import and export forms, each capturing the opening quote because literal interiors are masked. */
+// Each captures the opening quote because literal interiors are masked.
 const SITE_PATTERNS = [
   new RegExp(`\\bimport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
   new RegExp(`\\bexport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
@@ -36,23 +32,18 @@ const SITE_PATTERNS = [
   /\bimport\s*\(\s*()(["'`])/dg,
 ];
 
-/** Index of the pattern producing dynamic `import(…)` sites, which are always value edges. */
 const DYNAMIC_PATTERN = 3;
 
-/** Punctuation after which a `/` opens a regex literal rather than dividing. */
 const REGEX_PRECEDERS = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "~", "^", "<", ">"]);
 
 // Without these keywords `return /["']/` reads as a division followed by an unterminated string.
-/** Keywords after which a `/` opens a regex literal. */
 const REGEX_KEYWORDS = new Set(["return", "typeof", "instanceof", "case", "in", "of", "do", "else", "yield", "await", "delete", "void", "new"]);
 
-/** The masked source plus the text of every string literal, keyed by its opening quote's index. */
 interface MaskedSource {
   masked: string;
   literals: Map<number, string>;
 }
 
-/** Whether the `/` at `index` opens a regex literal, judged from the preceding significant token. */
 function opensRegex(text: string, index: number): boolean {
   let i = index - 1;
   while (i >= 0 && /\s/.test(text[i] ?? "")) i--;
@@ -143,14 +134,12 @@ export function maskSource(source: string): MaskedSource {
 }
 
 // `{ type as t }` imports a binding *named* `type` under an alias, so the `as` form is excluded.
-/** Whether a single brace member is type-only. */
 function isTypeMember(member: string): boolean {
   if (/^type\s+as\b/.test(member)) return false;
   return /^type\s+\S/.test(member);
 }
 
 // A mixed `import { type A, B }` still emits a runtime import, so it is not a type edge.
-/** The kind of one static site, from its clause text. */
 function clauseKind(clause: string): EdgeKind {
   const text = clause.trim();
   if (/^type\b/.test(text)) return "type";
@@ -166,7 +155,6 @@ function clauseKind(clause: string): EdgeKind {
   return members.every(isTypeMember) ? "type" : "value";
 }
 
-/** One `from → to` edge as a Set key. */
 function edgeKey(from: string, to: string): string {
   // The separator is written as an escape, never a literal NUL: a literal makes `file` report this source as binary and `grep` skip it.
   return `${from}\u0000${to}`;
@@ -294,7 +282,6 @@ function recordEdge(graph: Map<string, Map<string, ObservedEdge>>, from: string,
   if (!existing || (existing.kind === "type" && edge.kind === "value")) targets.set(to, edge);
 }
 
-/** Sorted keys, so a findings list is a function of the graph and not of insertion order. */
 function sortedKeys<T>(record: Record<string, T>): string[] {
   return Object.keys(record).sort();
 }
@@ -481,18 +468,14 @@ export function diffEdgeModules(
   return findings;
 }
 
-/** The header row of the enumeration table that `EDGES` replaced. */
 const COMPOSES_TABLE = /^\|\s*Namespace\s*\|\s*Composes\s*\|/;
 
-/** A catalog header row carrying leaf/integration or side-effect status as a column. */
 const CLASSIFICATION_COLUMN = /^\|.*\|\s*(?:Category|Classification)\s*\|/;
 
-/** A regex source matching `text` literally. */
 function escapeRegex(text: string): string {
   return text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
 
-/** A matcher for a line naming a namespace's source directory or package subpath, or `null` for an empty set. */
 function namespacePathPattern(namespaces: readonly string[], sourceDir: string): RegExp | null {
   if (namespaces.length === 0) return null;
   const alternatives = [...namespaces]

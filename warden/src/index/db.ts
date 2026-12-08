@@ -50,7 +50,7 @@ export function writeMeta(db: Database, key: string, value: string): void {
   db.run("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [key, value]);
 }
 
-/** Stamps the schema version a database of another shape is recognised by. @public */
+/** Stamps the schema version a database of another shape is recognized by. @public */
 export function writeSchemaVersion(db: Database): void {
   writeMeta(db, "schema_version", SCHEMA_VERSION);
 }

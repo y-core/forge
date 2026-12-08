@@ -65,15 +65,6 @@ const doc = {
 };
 ```
 
-The remaining components each do one thing:
-
-- `Spacer` leaves empty vertical room.
-- `Divider` rules a line across the width of its box.
-- `PageBreak` starts a new page, unless the page it is on holds nothing yet.
-- `TickList` sets a list of tick lines, two to a row.
-- `OptionGroup` sets a question and the boxes that answer it.
-- `SignatureRow` sets a row of signature cells, each a label over an answer or a rule to write one on.
-
 **A heading keeps its section with it.** Everything after a `Heading` travels with it to the next page, so the head is never stranded at the foot
 of a page. A section taller than a page breaks across pages.
 
@@ -253,13 +244,15 @@ createPdfRenderer({ tagged: true, lang: "en-ZA" });
 **`tagged` defaults to on wherever `fonts` carries a face** ([`NAMESPACES.md`][n-5j] §5j). Name `tagged` to override the default in either
 direction.
 
-**The tree follows the components you wrote**: a heading becomes an `H2`, a paragraph a `P`, and a rule an artifact outside the reading order.
+**The tree follows the components you wrote**: a heading becomes an `H1` and a sub-heading an `H2`, a paragraph a `P`, and a rule an artifact
+outside the reading order.
 
 **A drawing enters the tree only with the words a reader announces in its place.** `alt` on an image, a path or a letterhead's mark makes it a
 `/Figure`. A drawing without `alt` is an artifact, not a figure that a reader reaches and cannot describe. A tick box announces its own state.
 
-`lang` defaults to `DEFAULT_PDF_LANG`. An explicit `tagged: false` writes no structure object at all: no marked content, no `/StructTreeRoot` and
-no `/StructParents`. The file then makes no accessibility claim, rather than a partial one.
+`lang` defaults to `DEFAULT_PDF_LANG`; one holding a character outside WinAnsi refuses the render with kind `"tagged"`. An explicit
+`tagged: false` writes no structure object at all: no marked content, no `/StructTreeRoot` and no `/StructParents`. The file then makes no
+accessibility claim, rather than a partial one.
 
 ---
 
@@ -282,8 +275,9 @@ import { Link, Text } from "@y-core/forge/render/pdf";
 </>
 ```
 
-A destination is an address outside the document or a page inside it. `LINK_SCHEMES` lists the schemes an address may use, and any other scheme
-refuses the render with kind `"link"`. In a tagged document a link is **reachable as well as clickable**: its
+A destination is an address outside the document or a page inside it. A page is named by its 0-based index, so `{ page: 2 }` above opens the
+third page, and an index that names no laid-out page refuses the render with kind `"link"`. `LINK_SCHEMES` lists the schemes an address may
+use, and any other scheme refuses the render with kind `"link"`. In a tagged document a link is **reachable as well as clickable**: its
 structure element carries an object reference to its own annotation, and a screen reader follows that reference.
 
 ---

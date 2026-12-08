@@ -16,7 +16,6 @@ const SIGNED_IN_AT = 1_000;
 const LIFETIME_MS = 600_000;
 const EXPIRES_AT = SIGNED_IN_AT + LIFETIME_MS;
 
-/** An idle bound well inside the absolute lifetime, so a session can go idle while it is still unexpired. */
 const IDLE_BOUNDED = { absoluteLifetimeMs: 3_600_000, idleTimeoutMs: 600_000 };
 
 let db: TestD1;
@@ -288,7 +287,6 @@ test("setDeactivated(true) deletes the user's sessions and leaves another user's
 test.describe("revocation", () => {
   const AT = SIGNED_IN_AT + 10_000;
 
-  /** The owner holding the current session and two others, and another user holding one, each with a known public id. */
   async function scene() {
     const owner = await account();
     const other = await account();

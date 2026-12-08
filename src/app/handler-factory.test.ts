@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { createController } from "@remix-run/fetch-router";
+import { get, post, route } from "@remix-run/fetch-router/routes";
+
 import { createConfig } from "../config/config";
 import type { AppContext } from "../context/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
-import { createController, get, post, route } from "../router/mod";
 import { mapHandler } from "../testing/route";
 import { v } from "../validation/validation";
 import { createApp } from "./app";

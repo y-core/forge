@@ -6,12 +6,10 @@ import { join } from "node:path";
 
 import { buildSprites } from "./sprites";
 
-/** The pin a caller would write into config for `content`. */
 function pin(content: string): string {
   return createHash("sha256").update(content).digest("hex");
 }
 
-/** Every file under `dir`, relative to it, so a test can assert on a whole tree at once. */
 function walk(dir: string, prefix = ""): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -227,6 +225,27 @@ describe("buildSprites()", () => {
       expect(existsSync(join(tmpDir, "sprite", "cursors.svg"))).toBe(true);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a sibling group whose target extends this group's stem (ui.brand.svg beside ui.svg), hashed and unhashed", async () => {
+    for (const hash of [false, true]) {
+      const tmpDir = join(tmpdir(), `forge-sprites-overlap-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const srcDir = join(tmpDir, "svg-src");
+      mkdirSync(srcDir, { recursive: true });
+      writeFileSync(join(srcDir, "arrow.svg"), `<svg viewBox="0 0 24 24"><path d="M0 0"/></svg>`);
+      try {
+        const sprites = {
+          brand: { target: "sprite/ui.brand.svg", sources: [{ path: srcDir, files: ["arrow.svg"] }] },
+          ui: { target: "sprite/ui.svg", sources: [{ path: srcDir, files: ["arrow.svg"] }] },
+        };
+        const { mapping } = await buildSprites(sprites, join(tmpDir, "public"), { hash });
+
+        const outputs = [mapping["sprite/ui.brand.svg"]!, mapping["sprite/ui.svg"]!];
+        expect(outputs.map((path) => existsSync(join(tmpDir, "public", path)))).toEqual([true, true]);
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 

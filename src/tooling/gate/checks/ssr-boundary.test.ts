@@ -245,6 +245,62 @@ describe("checkSsrBoundary() — the walk and its vacuity refusal", () => {
     ]);
   });
 
+  it("reports a server component importing a registration entry point, which loads the browser runtime one hop further", () => {
+    const root = fixtureRoot({
+      "src/ui/client/htmx.ts": "export const htmx = 1;\n",
+      "src/ui/core/client.ts": 'import "../client/htmx";\nexport const registered = true;\n',
+      "src/ui/server/panel.tsx": 'import { registered } from "../core/client";\nexport const panel = registered;\n',
+    });
+
+    expect(checkSsrBoundary(config(root)).findings).toEqual([
+      createFailure("SSR boundary crossed", {
+        file: "src/ui/server/panel.tsx",
+        detail: [
+          "a `.tsx` file renders on the server, so it may never import the browser runtime",
+          "line 1: `../core/client` loads the browser runtime through `src/ui/core/client.ts` → `src/ui/client/htmx.ts`",
+        ],
+      }),
+    ]);
+  });
+
+  it("follows the chain through a module outside `sources`, which still carries the runtime into its importer", () => {
+    const root = fixtureRoot({
+      "src/ui/client/dom.ts": "export const dom = 1;\n",
+      "src/lib/client.ts": 'export { dom } from "../ui/client/dom";\n',
+      "src/lib/relay.ts": 'export { dom } from "./client";\n',
+      "src/ui/server/panel.ts": 'import { dom } from "../../lib/relay";\nexport const panel = dom;\n',
+    });
+
+    expect(checkSsrBoundary(config(root)).findings.map((finding) => [finding.file, finding.detail?.at(-1)])).toEqual([
+      [
+        "src/ui/server/panel.ts",
+        "line 1: `../../lib/relay` loads the browser runtime through `src/lib/relay.ts` → `src/lib/client.ts` → `src/ui/client/dom.ts`",
+      ],
+    ]);
+  });
+
+  it("passes a server file importing a `client.ts` that never reaches the browser runtime, such as a database client", () => {
+    const root = fixtureRoot({
+      "src/ui/client/dom.ts": "export const dom = 1;\n",
+      "src/storage/db/client.ts": "export const db = 1;\n",
+      "src/ui/server/panel.tsx": 'import { db } from "../../storage/db/client";\nexport const panel = db;\n',
+    });
+
+    expect(checkSsrBoundary(config(root)).findings).toEqual([]);
+  });
+
+  it("honours a `!` exclusion, so a whole-tree walk can leave the build-time tree out", () => {
+    const root = fixtureRoot({
+      "src/ui/client/dom.ts": "export const dom = 1;\n",
+      "src/ui/server/panel.ts": "export const panel = 1;\n",
+      "src/tooling/probe.ts": 'import { dom } from "../ui/client/dom";\nexport const probe = dom;\n',
+    });
+
+    const result = checkSsrBoundary({ ...config(root), sources: ["src", "!src/tooling"] });
+
+    expect([result.ok, result.summary]).toEqual([true, "2 files respect the src/ui/client boundary"]);
+  });
+
   it("passes the same nested file when the crossing import is type-only, which is erased at emit", () => {
     const root = fixtureRoot({
       "src/ui/client/signal.ts": "export type Signal = number;\n",

@@ -29,7 +29,6 @@ const MIGRATE_FLAGS = {
   prefix: { type: "string" as const, description: "With --rehearse: the prefix forge db backup was given. Defaults to d1-backups" },
 };
 
-/** What `db migrate apply` does, which the bare `db migrate` runs too. */
 async function applyMigrations(
   flags: ResolvedFlags<typeof MIGRATE_FLAGS>,
   ctx: CliContext | undefined,
@@ -59,7 +58,6 @@ async function applyMigrations(
   });
 }
 
-/** The `forge db migrate apply` verb: forward-only, linted, checksummed, and locked while it runs. */
 function createApplyCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "apply",
@@ -69,7 +67,6 @@ function createApplyCommand(overrides: DbContextOverrides): CommandBase {
   });
 }
 
-/** The `forge db migrate compose` verb, which writes the next file composed from the desired state. */
 function createComposeCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "compose",
@@ -112,7 +109,6 @@ function createComposeCommand(overrides: DbContextOverrides): CommandBase {
   });
 }
 
-/** The `forge db migrate status` verb, whose `--check` is the CI gate. */
 function createStatusCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "status",
@@ -133,7 +129,6 @@ function createStatusCommand(overrides: DbContextOverrides): CommandBase {
   });
 }
 
-/** The `forge db lint` verb, over the migrations the target does not hold yet, or over the seeds. */
 function createLintCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "lint",
@@ -141,7 +136,7 @@ function createLintCommand(overrides: DbContextOverrides): CommandBase {
       "Check the migrations the target does not hold yet — the stamp, the lint rules, and every drop or rename against the target's schema — or, with --seeds, the seeds",
     flags: {
       ...SHARED_DB_FLAGS,
-      dir: { type: "string" as const, description: "With --seeds: check just this directory's seeds" },
+      dir: { type: "string" as const, description: "With --seeds: check just this one of the declared seeds directories" },
       seeds: {
         type: "boolean" as const,
         description: "Check the seeds instead: an INSERT that is not safe to run twice, and the destructive rules",
@@ -179,7 +174,6 @@ function createLintCommand(overrides: DbContextOverrides): CommandBase {
   });
 }
 
-/** The `forge db migrate` group: its three verbs, and `apply` again as the group's own run, so the bare verb still applies. */
 function createMigrateCommand(overrides: DbContextOverrides): CommandBase {
   const migrate = createCommand({
     name: "migrate",

@@ -21,7 +21,6 @@ const EXPOSE = { expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "
 const POLITE = `[data-slot='${ANNOUNCER_REGION_SLOTS.polite}']`;
 const ASSERTIVE = `[data-slot='${ANNOUNCER_REGION_SLOTS.assertive}']`;
 
-/** A layout holding the page's `<Announcer />` and a toast stack, with `children` rendered into the stack. */
 function layout(...children: JSXNode[]): Promise<string> {
   return render(jsx("div", { children: [Toast.Container({ id: "toasts", children }), Announcer({})] }));
 }
@@ -34,7 +33,6 @@ interface AxNode {
   childIds?: string[];
 }
 
-/** Every live region in Chromium's accessibility tree, with the politeness it exposes and the text it holds. */
 async function liveRegions(page: Page): Promise<Array<{ live: unknown; text: string }>> {
   const session = await page.context().newCDPSession(page);
   const { nodes } = (await session.send("Accessibility.getFullAXTree")) as { nodes: AxNode[] };

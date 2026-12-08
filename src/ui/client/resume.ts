@@ -111,12 +111,8 @@ export function resume(within?: Node): () => void {
       continue;
     }
     if (!def.eager) continue;
-    try {
-      if (!resumed.has(el)) mine.push(el);
-      ensureResumed(el, def);
-    } catch (error) {
-      console.error(`[resume] scope "${name}" failed to set up; the rest of the page continues`, error);
-    }
+    if (!resumed.has(el)) mine.push(el);
+    setUpReporting(el, name, def);
   }
 
   let released = false;
@@ -131,6 +127,23 @@ export function resume(within?: Node): () => void {
     }
     delegation.remove();
   };
+}
+
+/** Runs `setup` for every registered eager scope at or below `root`, reporting a throw and going on to the next. @internal */
+export function resumeEagerScopesIn(root: HTMLElement): void {
+  for (const el of findScopes(root as unknown as ParentNode)) {
+    const name = el.dataset.scope ?? "";
+    const def = scopes.get(name);
+    if (def?.eager) setUpReporting(el, name, def);
+  }
+}
+
+function setUpReporting(el: HTMLElement, name: string, def: ScopeDefinition): void {
+  try {
+    ensureResumed(el, def);
+  } catch (error) {
+    console.error(`[resume] scope "${name}" failed to set up; the rest of the page continues`, error);
+  }
 }
 
 /** The tree the eager pass scans: a document fragment or document is honoured as the walk root, anything else scans the whole document. @internal */

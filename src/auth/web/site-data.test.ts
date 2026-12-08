@@ -9,7 +9,6 @@ import { clearSiteDataOwedCookie, hasSiteDataOwedCookie, markSiteDataOwedCookie 
 const MARKED = "__Host-auth-site-data-owed=MQ==; HttpOnly; Max-Age=300; Path=/; SameSite=Lax; Secure";
 const CLEARED = "__Host-auth-site-data-owed=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure";
 
-/** An app answering whether the request carries the mark, after `queue` has run on it. */
 function app(queue: (c: ReturnType<typeof getAppContext>) => Promise<void> = async () => undefined): Forge {
   const forge = new Forge();
   mapHandler(forge, "GET", "/", async (context) => {

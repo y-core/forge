@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttribute, readAttributes, readClasses, diffClasses, findElement, readInnerMarkup } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Stack } from "./stack";
 
@@ -34,7 +34,7 @@ describe("Stack", () => {
 
     expect(readClasses(html).at(0)).toBe("grid");
     expect(readClasses(html).filter((token) => token.startsWith("[&amp;&gt;*]"))).toEqual(["[&amp;&gt;*]:w-full", "[&amp;&gt;*]:[grid-area:1/1]"]);
-    expect(html).toEndWith("<span>a</span><span>b</span></div>");
+    expect([findElement(html, "div"), readInnerMarkup(html)]).toEqual([html, "<span>a</span><span>b</span>"]);
   });
 
   it("names the direction it fans in, so a variant is readable without reading a class list", async () => {

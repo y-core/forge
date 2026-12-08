@@ -598,7 +598,6 @@ export declare namespace JSX {
     props: {};
   }
 
-  /** Allows `key` on any JSX element without it being an excess property. */
   interface IntrinsicAttributes {
     key?: unknown | undefined;
   }

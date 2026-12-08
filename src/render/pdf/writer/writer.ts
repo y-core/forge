@@ -15,7 +15,6 @@ import { PACKED_PER_STREAM, objectStreamBody, xrefRows } from "./xref";
 
 // `/GTS_PDFA1` is the subtype every PDF/A part names, the `1` being the registry entry and not the
 // part number — an A-2 file declares it exactly as an A-1 file would.
-/** The one output intent an archival file declares, with the profile it is explained by. @internal */
 async function outputIntent(manager: PdfObjectManager, compact: boolean): Promise<string> {
   const profile = srgbProfile();
   const bytes = compact ? await deflate(profile) : profile;
@@ -27,7 +26,6 @@ async function outputIntent(manager: PdfObjectManager, compact: boolean): Promis
   );
 }
 
-/** Each attachment as an embedded stream and its file specification, as the catalog entries naming them. @internal */
 async function attachedFiles(manager: PdfObjectManager, attachments: readonly PdfAttachment[], compact: boolean): Promise<string> {
   if (attachments.length === 0) return "";
   const specs: { name: string; key: string; id: number }[] = [];

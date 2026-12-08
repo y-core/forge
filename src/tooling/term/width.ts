@@ -91,7 +91,6 @@ function metrics(options: WidthOptions | undefined): Metrics {
   return { tab: options?.tabWidth ?? 8, emoji: options?.emojiWidth ?? 2, wide: options?.wideWidth ?? 2, regular: options?.regularWidth ?? 1 };
 }
 
-/** Where an OSC 8 hyperlink ends, and the text it displays — or `null` if it is not one. */
 function readLink(input: string, index: number): { text: string; end: number } | null {
   if (!input.startsWith(OSC8, index)) return null;
   const paramsEnd = input.indexOf(BEL, index + OSC8.length);

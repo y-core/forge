@@ -22,6 +22,7 @@ import type { AuthSecondFactorKind } from "../factors/types";
 import type { AuthSecondFactorRequirement } from "../factors/types";
 import type { AuthDeferral } from "../flows/types";
 import type { AuthEmailChangeFlow } from "../flows/types";
+import type { AuthOtpUnlockFlow } from "../flows/types";
 import type { AuthSecurityNotices } from "../flows/types";
 import type { AuthSigninFlow } from "../flows/types";
 import type { AuthSignupFlow } from "../flows/types";
@@ -50,23 +51,32 @@ import type { AuthSignoutProps } from "./views/types";
 import type { AuthSiteDataProps } from "./views/types";
 import type { EmailChangeViewProps } from "./views/types";
 import type { PasskeyEditViewProps } from "./views/types";
-import type { PasskeyEnrolViewProps } from "./views/types";
+import type { PasskeyEnrollViewProps } from "./views/types";
 import type { PasskeyListViewProps } from "./views/types";
 import type { RecoveryCodesViewProps } from "./views/types";
 import type { SessionListViewProps } from "./views/types";
 import type { SigninViewProps } from "./views/types";
 import type { SignoutConfirmViewProps } from "./views/types";
 import type { SignupViewProps } from "./views/types";
-import type { TotpEnrolViewProps } from "./views/types";
+import type { UnlockViewProps } from "./views/types";
+import type { TotpEnrollViewProps } from "./views/types";
 import type { VerifyViewProps } from "./views/types";
 
 /** Builds one of a guard's dependencies from the request it is guarding. @public */
 export type AuthGuardResolver<Bindings, T> = (c: AppContext<Bindings>) => T | Promise<T>;
 
+/** The part of this request's services the identity guards read: `createAuthRequestServices`' resolver, or a session store held elsewhere. @public */
+export interface AuthGuardServices<Bindings = Record<string, unknown>> {
+  /** The one session store the guards resolve the session through, so a demotion or deactivation lands on the next request rather than the next sign-in. */
+  readonly sessions: AuthGuardResolver<Bindings, Pick<AuthSessionStore, "resolve">>;
+  /** How long a session lasts from sign-in, in milliseconds, which `createAuthGuards` holds the session cookie to outlive. */
+  readonly absoluteLifetimeMs: number;
+}
+
 /** What `requireAuth` needs to turn a session into an identity, and to refuse one owing a required second factor. @public */
 export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
-  /** This request's services, whose one session store the guard resolves the session through, so a demotion or deactivation lands on the next request rather than the next sign-in. */
-  readonly services: AuthRequestServicesResolver<Bindings>;
+  /** Where the guard resolves the session: the `createAuthRequestServices` resolver the pages use, or a session store held elsewhere. */
+  readonly services: AuthGuardServices<Bindings>;
   /** Where an anonymous request is sent — read off `createAuthPaths`, never written as a literal. */
   readonly signinPath: string;
   // Required, not optional: a session that owes a second factor is a session that has not finished
@@ -87,28 +97,30 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   readonly now?: () => number;
 }
 
-/** Where an owed enrolment is sent: each enrollable kind's own page. @public */
-export interface AuthEnrolmentPaths {
+/** Where an owed enrollment is sent: each enrollable kind's own page. @public */
+export interface AuthEnrollmentPaths {
   readonly kinds: Partial<Record<AuthFactorKind, string>>;
 }
 
-/** What the enrolment guards need to tell an owed enrolment from an owed step-up from neither. @public */
-export interface AuthEnrolmentGuardOptions<Bindings = Record<string, unknown>> {
+/** What the enrollment guards need to tell an owed enrollment from an owed step-up from neither. @public */
+export interface AuthEnrollmentGuardOptions<Bindings = Record<string, unknown>> {
   /** Built per request, since the registry is assembled from Worker bindings. */
   readonly factors: AuthGuardResolver<Bindings, Pick<AuthFactorRegistry, "resolve">>;
-  /** Where a user who still owes an enrolment is sent — spell it `listAuthEnrolmentPaths(paths.auth)`. */
-  readonly enrolmentPaths: AuthEnrolmentPaths;
+  /** Where a user who still owes an enrollment is sent — spell it `listAuthEnrollmentPaths(paths.auth)`. */
+  readonly enrollmentPaths: AuthEnrollmentPaths;
   /** Where a user who owes a step-up is sent — read off `createAuthPaths`. */
   readonly stepUpPath: string;
-  /** Where a user with nothing outstanding is sent off an enrolment page — read off `createAuthPaths`. */
+  /** Where a user with nothing outstanding is sent off an enrollment page — read off `createAuthPaths`. */
   readonly settledPath: string;
+  /** Query parameter carrying the return-to path onto the page that clears the demand. Defaults to `next`; the guard factories pass `AuthWebOptions.returnParam`. */
+  readonly returnParam?: string;
   /** How long a completed step-up satisfies a later demand, in milliseconds. Defaults to `AUTH_STEP_UP_MAX_MS`; `null` and it lasts the session. */
   readonly stepUpMaxAgeMs?: number | null;
   /** How recent a step-up a state-changing request must carry, in milliseconds. Defaults to `AUTH_FRESH_STEP_UP_MS`; `null` and `requireFreshStepUp` demands nothing. */
   readonly freshStepUpMaxAgeMs?: number | null;
   /** How this group answers. A `json` group is refused with a body rather than redirected. Defaults to `html`. */
   readonly medium?: AuthMedium;
-  /** This request's clock, which the absolute session lifetime is measured against. Defaults to `Date.now`. */
+  /** This request's clock, which the age of the session's step-up mark is measured against. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
 
@@ -136,8 +148,10 @@ export interface AuthAdminGuardOptions<Bindings = Record<string, unknown>> {
 /** What `createAuthGuards` needs to wire `AUTH_ROUTE_GROUPS` onto a middleware chain. @public */
 export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthRouteMaps;
-  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp">;
-  readonly enrolment: AuthEnrolmentGuardOptions<Bindings>;
+  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "returnParam">;
+  readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam">;
+  /** The options the pages are registered with, whose `returnParam` every guard writes the return-to under; pass the same object `registerAuth` gets. */
+  readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
   /** Group table to wire. Defaults to `AUTH_ROUTE_GROUPS`. */
   readonly groups?: readonly AuthRouteGroup[];
   /** Origin/Referer allowlist for every group carrying a mutating leaf; forge cannot pick your origins, so omitting it throws rather than mounting one unchecked. */
@@ -208,14 +222,15 @@ export interface AuthRequestServices {
   readonly credentials: CredentialStore;
   readonly factors: AuthFactorRegistry;
   /** The one `FactorStore` the registry and the factors are built over, which the account pages read every factor's state from and delete through. */
-  readonly enrolments: FactorStore;
+  readonly enrollments: FactorStore;
   readonly signin: AuthSigninFlow;
   readonly signup: AuthSignupFlow;
   readonly emailChange: AuthEmailChangeFlow;
+  readonly otpUnlock: AuthOtpUnlockFlow;
   /** Where an action that changed an account's security tells its holder; build it with `createSecurityNotices`. */
   readonly notices: AuthSecurityNotices;
   // The store, not the service forge builds from it: the service is the administrative surface, and
-  // handing one in leaves the consumer able to substitute a surface the write path never authorised.
+  // handing one in leaves the consumer able to substitute a surface the write path never authorized.
   /** The administrative store; forge builds `AdminUserService` over it, per request. */
   readonly admin: AdminUserStore;
 }
@@ -259,8 +274,10 @@ export interface AuthRequestServicesOptions<Bindings = Record<string, unknown>> 
   readonly notifier: (c: AppContext<Bindings>) => AuthNotifier;
   /** `executionCtx.waitUntil` or an equivalent, never inline. */
   readonly defer: (c: AppContext<Bindings>) => AuthDeferral;
-  /** The link an email-change confirmation carries, given the token that authorises it. */
+  /** The link an email-change confirmation carries, given the token that authorizes it. */
   readonly confirmUrl: (c: AppContext<Bindings>, token: string) => string;
+  /** The absolute link an emailed-code unlock mail carries, given its token — forge's own `auth.unlock` route on your origin. */
+  readonly unlockUrl: (c: AppContext<Bindings>, token: string) => string;
   /** Absent, and nothing here can re-authenticate. */
   readonly secondFactors?: AuthSecondFactorOffers<Bindings> | undefined;
   /** The one lifetime the guards and the pages hold a session to. */
@@ -279,6 +296,7 @@ export interface AuthRequestServicesResolver<Bindings = Record<string, unknown>>
   readonly sessions: (c: AppContext<Bindings>) => Promise<AuthSessionStore>;
   /** How long a session lasts from sign-in, in milliseconds: `sessionOptions.absoluteLifetimeMs`, or `AUTH_SESSION_MAX_MS`. */
   readonly absoluteLifetimeMs: number;
+  readonly idleTimeoutMs: number | null;
 }
 
 /** The href maps every loader and action reads its targets off, so no path literal is written twice. @public */
@@ -368,15 +386,16 @@ export interface AuthViewProps {
   readonly signin: SigninViewProps;
   readonly signup: SignupViewProps;
   readonly signoutConfirm: SignoutConfirmViewProps;
+  readonly unlock: UnlockViewProps;
   readonly verify: VerifyViewProps;
-  readonly enrolPasskey: PasskeyEnrolViewProps;
-  readonly enrolTotp: TotpEnrolViewProps;
+  readonly enrollPasskey: PasskeyEnrollViewProps;
+  readonly enrollTotp: TotpEnrollViewProps;
   readonly accountPasskeys: PasskeyListViewProps;
-  readonly accountPasskeyEnrol: PasskeyEnrolViewProps;
+  readonly accountPasskeyEnroll: PasskeyEnrollViewProps;
   readonly accountPasskey: PasskeyListViewProps;
   readonly accountPasskeyEdit: PasskeyEditViewProps;
-  readonly accountTotp: TotpEnrolViewProps;
-  readonly accountTotpReplace: TotpEnrolViewProps;
+  readonly accountTotp: TotpEnrollViewProps;
+  readonly accountTotpReplace: TotpEnrollViewProps;
   readonly accountEmailChange: EmailChangeViewProps;
   readonly accountFactors: AuthFactorsViewProps;
   readonly accountRecoveryCodes: RecoveryCodesViewProps;
@@ -417,16 +436,18 @@ export interface AuthVerifyDemand {
   /** The signed-in identity owing a step-up, or `null` when this is the second half of a sign-in. */
   readonly identity: AuthIdentity | null;
   /** What the resolution demanded of an established identity; `null` when there is no identity to demand of. */
-  readonly owed: "step-up" | "enrolment" | "unknown" | null;
-  /** The kinds an owed enrolment may be completed with, or an owed step-up's choices; empty for any other `owed`. */
+  readonly owed: "step-up" | "enrollment" | "unknown" | null;
+  /** The kinds an owed enrollment may be completed with, or an owed step-up's choices; empty for any other `owed`. */
   readonly kinds: readonly AuthFactorKind[];
+  /** Whether `factor` is a held factor its guesses have locked, which the page says before any code is sent. */
+  readonly locked: boolean;
   /** The resolution this demand was read from, or `null` when there was no identity or the read failed. */
   readonly resolution: AuthFactorResolution | null;
 }
 
 /** Where one account stands on recovery codes, as the code pages and the step-up that follows read it. @internal */
 export interface AuthRecoveryStanding {
-  /** Whether a confirmed enrolment of an `AUTH_SECOND_FACTORS` kind stands, which is what codes exist to recover. */
+  /** Whether a confirmed enrollment of an `AUTH_SECOND_FACTORS` kind stands, which is what codes exist to recover. */
   readonly recoverable: boolean;
   /** Whether a set of codes has been typed back and so replaced any before it. */
   readonly confirmed: boolean;
@@ -455,13 +476,16 @@ export interface AuthViewRequest<Name extends AuthViewName> {
 /** The body a route group answers with. @public */
 export type AuthMedium = "html" | "json";
 
+/** Why an owed enrollment of one kind is refused this request: the kind is not owed, or the proof behind the session is not fresh. @internal */
+export type AuthOnboardingRefusal = "unavailable" | "not-owed" | "step-up" | "signin";
+
 /** A guard carried by a route group's middleware stack. @public */
 export type AuthGuardName =
   | "resolve-auth"
   | "require-auth"
   | "require-admin"
-  | "require-enrolment"
-  | "require-pending-enrolment"
+  | "require-enrollment"
+  | "require-pending-enrollment"
   | "require-fresh-step-up"
   | "require-approval";
 
@@ -501,7 +525,7 @@ export interface AuthFactorChoices {
   readonly primary: AuthFactorKind;
   /** Factors that can satisfy a step-up, in offered order. */
   readonly stepUp: readonly AuthFactorKind[];
-  /** Factors a user enrols in deliberately, in offered order. */
+  /** Factors a user enrolls in deliberately, in offered order. */
   readonly enrollable: readonly AuthFactorKind[];
 }
 

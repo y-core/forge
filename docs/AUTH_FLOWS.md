@@ -1,6 +1,6 @@
 ---
 title: Auth Flows
-description: "What each auth flow does once mounted — signup, sign-in, factors, email change, admin, sessions and security events, recovery from a lost value — and this release's limits."
+description: "What each auth flow does once mounted — signup, sign-in, factors, email change, admin, sessions, recovery — and this release's limits."
 audience: consumer
 ---
 
@@ -8,7 +8,8 @@ audience: consumer
 
 > Owns what each flow does once the capability is mounted — the credential each one issues, what the visitor is told, and where a resolution sends
 > them. Owns what a user can see of their sessions and what an account's security record holds (§7), the limits this release carries (§8), and how
-> an account recovers when a key, a device or a code is lost (§9), and how a personal access token is checked (§10).
+> an account recovers when a key, a device or a code is lost (§9), and how a personal access token is checked (§10). How central mode signs
+> every app in from one Worker is [`AUTH_CENTRAL.md`][ac].
 >
 > A visitor is whoever is at a page, signed in or not. A user is the holder of an account.
 >
@@ -26,7 +27,8 @@ audience: consumer
 - §1 Sign-up challenges an address, never refuses it: address in, code out, and when an unanswered account is deleted
 - §2 Sign-in is a request, then a verification: the request/verify pair and what each second factor's requirement demands
 - §2a What each requirement demands: one way in, each second factor mandatory or optional, and the minimum read per factor
-- §2b What the visitor is told: the closed set of notices, the reasons folded into them, and the status each answers
+- §2b What the visitor is told: the closed set of notices, the reasons folded into them, the status each answers, and a locked account's
+  unchanged request
 - §2c Where a resolution sends the visitor: the first owed enrollment page, step-up, or the return path, and a 503 for a failed read
 - §3 Passkey ceremonies take two endpoints: a CSRF token for each, and the contract the browser half reads
 - §3a Enrollment covers every owed factor: offer order, the registration ceremony, the pending-enrollment gate, and the account's own ceremony
@@ -39,12 +41,13 @@ audience: consumer
 - §7 Sessions and security events: the session list, what each event row holds, who is told, and how long rows are kept
 - §8 Limits in this release: what does not work yet, stated plainly
 - §9 Recovery never locks out or weakens an account: what the user sees, and the way back from each loss
-- §9a Choosing a factor at step-up: every confirmed second factor is offered, and the URL names the one presented
+- §9a Choosing a factor at step-up: every confirmed second factor is offered, a locked app is passed over, and the URL names the one presented
 - §9b A held factor is passed before any enrollment: why an owed enrollment waits for a step-up, and the purge that keeps it rare
 - §9c Recovery codes sit beside second factors: who may be issued them, shown once and never downloadable, the staged set, single use
 - §9d A code lands on the repair page: what a step-up by recovery code shows the user
-- §9e The administrator's reset is the last resort: what it clears, and why it is the one path below the minimum
-- §10 Personal access tokens: why a bearer token is checked with no timing-safe compare
+- §9e The administrator's reset is the last resort: the clear-lock that keeps every factor, what the reset clears, and why it is the one path
+  below the minimum
+- §10 Personal access tokens: why a bearer token is checked with no timing-safe compare, and what revokes every token a user holds
 
 ---
 
@@ -66,8 +69,10 @@ working, so knowing an address is not enough to cancel the owner's pending code.
 browser's, and live in `auth_otp_budget` (§8).
 
 **An account whose address never answers is deleted.** Sign-up writes an account for any new address it is given, so `purgeAuthEphemera` deletes one
-still unverified `AUTH_UNVERIFIED_USER_TTL_MS` after it was created. Accounts go last, so an app table's foreign key that refuses their delete costs
-only the accounts: the report names `users` in `blocked` ([`src/auth/README.md`][auth-readme]'s "Clearing expired challenges, nonces and sessions").
+still unverified `AUTH_UNVERIFIED_USER_TTL_MS` after it was created. It spares an administrator: the last-admin guard (§6) counts an unverified
+admin, so deleting one would leave a deployment with none through a write the guard never saw. Accounts go last, so an app table's foreign key that
+refuses their delete costs only the accounts: the report names `users` in `blocked` ([`src/auth/README.md`][auth-readme]'s "Clearing expired
+challenges, nonces and sessions").
 
 ---
 
@@ -76,6 +81,11 @@ only the accounts: the report names `users` in `blocked` ([`src/auth/README.md`]
 Sign-in is a request and a verification, and they are separate requests. `defineAuthRoutes`' `signinSubmit` defers the issue and redirects to
 `verify.show`; `verify.submit` completes it. **An address with no account gets a decoy** — the same token work, the same shape of response, nothing
 delivered — so the two cases cannot be told apart by timing or by what comes back.
+
+**The decoy's write fails, and nothing at the default log level says so.** `auth_otp_state.user_id` references `auth_users`, and the decoy's user
+id names no row, so where D1 enforces foreign keys its batch is refused. The sign-in flow logs only a thrown issue, and the D1 client records a
+failed statement as `d1.query` at `debug`, below the `warn` its default logger keeps. A deployment that keeps `debug` for `storage/db` sees one
+failed `d1.query` per unknown-address sign-in and none for a known one, so keep that level off in production.
 
 Completion refuses a deactivated user at the same point it refuses an unknown one, and on success resolves the offered factors before deciding where
 the visitor goes.
@@ -98,16 +108,17 @@ user's choosing": a deployment that wants every user to hold a second factor nam
 mandatory for everyone or optional, and `resolve` takes the user's id alone. An offering carrying a requirement of its own, rather than one per
 offer, is a type error, and `createFactorRegistry` throws on it for a caller casting past the type.
 
-**`resolve` answers in order.** A user missing a mandatory kind is `enrolment-required`: its `kinds` are the mandatory kinds they lack, in `offered`
-order, and its `stepUpKinds` are the offered second factors they hold, with `recovery-code` where they hold codes (§9b). Otherwise a user holding
-any offered second factor is `step-up-required`. Anyone else is `satisfied`, and a deployment with no `second` is `satisfied` without a store read.
+**`resolve` answers in order.** A user missing a mandatory kind is `enrollment-required`: its `kinds` are the mandatory kinds they lack, in
+`offered` order, and its `stepUpKinds` are the offered second factors they hold, with `recovery-code` where they hold codes (§9b). Otherwise a user
+holding any offered second factor is `step-up-required`. Anyone else is `satisfied`, and a deployment with no `second` is `satisfied` without a
+store read.
 
 **The minimum is read per factor: a mandatory kind's last confirmed factor cannot be removed, and an optional kind's can** (§3c). Recovery codes
 count toward neither (§9c), **replacing a factor in place is not a removal** (§3c), and only the administrator's reset goes below it (§9e).
 
-**An optional factor is added from the account pages.** `require-pending-enrolment` admits only a visitor who owes a mandatory kind, so where
-nothing is mandatory the `defineAuthRoutes` `enrol` pages never open. A user adds a passkey from `defineAccountRoutes`' `passkeys` page (§3a) and an
-authenticator app from its `totp` page (§4); without `defineAccountRoutes` mounted, there is nowhere to add an optional one.
+**An optional factor is added from the account pages.** `require-pending-enrollment` admits only a visitor who owes a mandatory kind, so where
+nothing is mandatory the `defineAuthRoutes` `enroll` pages never open. A user adds a passkey from `defineAccountRoutes`' `passkeys` page (§3a) and
+an authenticator app from its `totp` page (§4); without `defineAccountRoutes` mounted, there is nowhere to add an optional one.
 
 ### 2b. What the visitor is told
 
@@ -120,10 +131,19 @@ an `AuthTokenReason`, an `AccessTokenReason` or an `AuthStoreError`, has no noti
 **A step-up adds one notice: that method cannot be checked right now.** It is the `unusable` reason, answered when a factor's stored secret will not
 open, and it tells the user to choose another method (§9a). It says nothing about membership, because only a signed-in user reaches a step-up.
 
-**On the primary path, throttled folds in too.** A known-but-throttled address answering "you are throttled" where an unknown one answers "that did
-not match" is the same membership answer, so `complete` reports both `too-many-attempts` and `too-soon` as `unrecognised` there. `stepUp` and
-`requestStepUp` keep the true reason: the visitor is already signed in, so there is no membership left to leak, and being told to wait is what makes
-a lockout comprehensible.
+**A step-up adds a second notice: that method is locked.** It covers the `locked` and `lock-started` reasons, answered once an authenticator app
+(§4) or the account's emailed codes (§8) have reached their guess ceiling. For an authenticator app it tells the user to choose another method, or
+to ask an administrator if they have none (§9). For emailed codes it tells them to open the unlock link mailed to them, or to ask for a code to
+have the link sent again. Verify re-renders at `422` with no `Retry-After`, because the lock does not lapse with time.
+
+**On the primary path, throttled and locked fold in too.** A known-but-throttled address answering "you are throttled" where an unknown one answers
+"that did not match" is the same membership answer, so `complete` reports `too-many-attempts`, `too-soon`, `locked` and `lock-started` as
+`unrecognized` there. `stepUp` and `requestStepUp` keep the true reason: the visitor is already signed in, so there is no membership left to leak,
+and being told to wait is what makes a lockout comprehensible.
+
+**A sign-in or step-up request for an account whose emailed codes are locked answers exactly what every request answers.** It issues no code and,
+under the cooldown, mails the unlock link again instead (§8). The visitor gets the usual redirect and "we sent you a code" page, and the decoy for
+an unknown address runs the same statements, so a lock tells an observer nothing about the account.
 
 **A throttle the visitor is told about answers `429`; one folded into "that did not match" answers what that notice answers.** The status is part of
 the membership answer as much as the copy is, so the primary path's folded throttle keeps the `422` an unrecognized code gets. The step-up's
@@ -133,7 +153,7 @@ reported throttle answers `429` with the same re-rendered page and `Retry-After`
 ### 2c. Where a resolution sends the visitor
 
 A resolution that is not `satisfied` is **a successful outcome of a correct sign-in**, not a refusal of one, so it is a page to visit rather than a
-4xx. `enrolment-required` redirects to the enrollment page of the first kind it names — or to the verify page first, while the user holds a second
+4xx. `enrollment-required` redirects to the enrollment page of the first kind it names — or to the verify page first, while the user holds a second
 factor or recovery codes they have not yet passed (§9b). Once that kind is confirmed, the next owed kind's page follows, in `offered` order.
 `step-up-required` goes back to the verify page, and `satisfied` to the return path: the `?next=` value reduced to a same-origin path, or your
 `settledPath`. The guards and the sign-in actions both pick the page from the resolution's `kinds`.
@@ -151,8 +171,7 @@ user the primary factor is the whole proof.
 kind above another, so a step-up by recovery code satisfies a demand exactly as a passkey step-up of the same age does.
 
 **A user owing no second factor re-proves with an emailed code, and arriving at the verify page mails nothing.** When `require-fresh-step-up` sends
-such a user to verify, the page offers to send a code, and only that `POST` issues one: a `GET` with a side effect is one a cross-site navigation
-can trigger.
+them to verify, the page offers a code, and only that `POST` sends one: a `GET` with a side effect is one a cross-site navigation can trigger.
 
 <!-- rule:forge-auth-d1-outage-503 --> A failed D1 read is an outage everywhere in auth, never a guess: the session, the factor store, where the
 user stands after a sign-in, step-up or enrollment, and the user's enrollments. A redirect on an unknown demand loops, and a page drawn as though
@@ -173,20 +192,22 @@ rather than failing after the visitor has committed.
 
 ### 3a. Enrollment covers every owed factor
 
-`defineAuthRoutes`' `enrol.passkey` and `enrol.totp` pages are guarded by `require-pending-enrolment`, which admits **only** a visitor who owes an
-enrollment. **Nothing is chosen, because every owed kind is enrolled**, in `offered` order (§2c). An owed step-up cannot be enrolled around, so a
+`defineAuthRoutes`' `enroll.passkey` and `enroll.totp` pages are guarded by `require-pending-enrollment`, which admits **only** a visitor who owes
+an enrollment. **Nothing is chosen, because every owed kind is enrolled**, in `offered` order (§2c). An owed step-up cannot be enrolled around, so a
 visitor who owes one, or holds a factor they have not passed (§9b), is sent to verify first; one who owes nothing goes to the settled path.
 
-The ceremony posts to `enrol.ceremony.begin` for options and `enrol.ceremony.finish` with the credential. Registration excludes the credentials the
-user already has, so re-enrolling one authenticator is refused by the browser, not by a later database conflict. `finish` writes no session state:
-enrollment does not sign anyone in.
+The ceremony posts to `enroll.ceremony.begin` for options and `enroll.ceremony.finish` with the credential. Registration excludes the credentials
+the user already has, so re-enrolling one authenticator is refused by the browser, not by a later database conflict. `finish` writes no session
+state: enrollment does not sign anyone in.
 
-**A settled user adds a passkey through the account, never through `enrol.passkey`.** `defineAccountRoutes`' `passkeyEnrol` page runs the same
+**A settled user adds a passkey through the account, never through `enroll.passkey`.** `defineAccountRoutes`' `passkeyEnroll` page runs the same
 ceremony against `passkeyCeremony.begin` and `passkeyCeremony.finish`, behind the `account` guards instead of the pending-enrollment one
 ([`AUTH_MOUNTING.md`][am-2] §2). When the last step-up has fallen outside the fresh window — single-factor users included — the page sends them to
-verify and back before it renders, because `require-fresh-step-up` admits every `GET`. The ceremony's own 403 is the backstop. `finish` lands on the
-`passkeys` list, or on the recovery-codes page when the user holds no unused codes (§9c). A user who still owes an enrollment is sent to the `enrol`
-pages instead (§2c), because `require-enrolment` refuses them the whole `account` group.
+verify and back before it renders, because `require-fresh-step-up` admits every `GET`, and both ceremony endpoints answer `403`. The page and both
+endpoints measure the step-up in the handler too, so where no fresh window was set, because the `account` group does not mount
+`require-fresh-step-up`, they refuse it as stale rather than run. `finish` lands on the `passkeys` list, or on the recovery-codes page when the
+user holds no unused codes (§9c). A user who still owes an enrollment is sent to the `enroll` pages instead (§2c), because `require-enrollment`
+refuses them the whole `account` group.
 
 ### 3b. A passkey never starts a sign-in
 
@@ -197,6 +218,10 @@ in any deployment, and no discoverable endpoint answers.
 
 <!-- rule:forge-auth-passkey-user-verification --> A passkey only ever runs as a step-up or an enrollment, and a fresh human gesture is the point of
 one. The second half of a sign-in runs the same step-up pair as any other step-up (§2c).
+
+**A signature counter that goes back is refused.** A stored counter above zero followed by a presented zero is refused as `sign-count-reused`,
+before anything is written, because a counter that went back is the cloned-authenticator signal. Only both counters at zero means the
+authenticator keeps no counter.
 
 ### 3c. Managing passkeys from the account page
 
@@ -267,15 +292,15 @@ not hold. So the factor asks for step-up salts only when the user has credential
 
 TOTP is **step-up only**: an authenticator app proves possession, not who you are, so the registry refuses it as a primary factor at construction.
 
-The page is mounted **twice**, and the two are not interchangeable. `defineAuthRoutes`' `enrol.totp` is where a visitor who _owes_ the enrollment
+The page is mounted **twice**, and the two are not interchangeable. `defineAuthRoutes`' `enroll.totp` is where a visitor who _owes_ the enrollment
 clears it (§3a). `defineAccountRoutes`' `totp` is the settled user's management page, and only it offers removal (`totpRemove`) and replacement
 (`totpReplace`, §3c), because there is nothing to remove or replace until something is enrolled.
 
-**Opening either page writes nothing.** It shows a pending secret this account already holds, and otherwise a button whose `POST` (`enrol.totpBegin`
-or `totpBegin`) creates one, so a cross-site link cannot rotate it. Either mount renders the secret twice — as base32 to type, and as an
-`otpauth://` URI to paste. **Forge renders no QR code**; the URI is the seam for one, and drawing it is yours. Submitting the code
-(`enrol.totpEnrol` or `totpEnrol`) confirms the enrollment, accepting one step of clock drift either way and advancing the stored counter so a code
-cannot be replayed inside its own step. A code sent after the pending secret has lapsed finds nothing to confirm, so the page offers to start
+**Opening either page writes nothing.** It shows a pending secret this account already holds, and otherwise a button whose `POST`
+(`enroll.totpBegin` or `totpBegin`) creates one, so a cross-site link cannot rotate it. Either mount renders the secret twice — as base32 to type,
+and as an `otpauth://` URI to paste. **Forge renders no QR code**; the URI is the seam for one, and drawing it is yours. Submitting the code
+(`enroll.totpEnroll` or `totpEnroll`) confirms the enrollment, accepting one step of clock drift either way and advancing the stored counter so a
+code cannot be replayed inside its own step. A code sent after the pending secret has lapsed finds nothing to confirm, so the page offers to start
 again and tells the user to remove the entry they added, as the replacement page does (§3c).
 
 **A wrong code costs a guess, spent before it is compared.** `failed_attempts` is incremented by the statement that admits the guess, so parallel
@@ -287,14 +312,32 @@ the first guess made more than `lockoutMs` after the one that hit the cap — th
 `AUTH_TOTP_LOCKOUT_MS`, configurable on `TotpAppFactorOptions` up to `MAX_LOCKOUT_MS`, because a longer window is the permanent lock this exists to
 prevent. A refused guess writes nothing, so the window runs from the moment the cap was hit rather than from the last attempt, and hammering the
 factor cannot hold it shut. Without the window a user who mistypes `maxAttempts` times loses the factor for good — and, as their only second factor,
-the whole account. The ceiling holds on the enrollment ceremony too, which answers the same secret.
+the whole account. The cap holds on the enrollment ceremony too, which answers the same secret.
+
+**Wrong codes also add up across windows, and a confirmed factor locks at `AUTH_FACTOR_GUESS_CEILING` (`src/auth/config.ts`).** The window bounds
+how fast a factor is guessed, not for how long, so an attacker with a session that owes a step-up could otherwise guess again every window, unseen.
+Each spent guess adds one to `failed_total` in the statement that spends it. Only an accepted code, a replacement (§3c), a step-up by passkey, a
+spent recovery code (§9c), and the administrator's clear-lock or reset (§9e) clear the count. A count that reached `maxAttempts` is recorded as it
+clears (§7). The ceiling is a constant, not an option, because it is the bound that keeps the configurable `maxAttempts` and `lockoutMs` safe. It
+sits above the widest budget one window can grant (`MAX_MAX_ATTEMPTS` in `src/auth/factors/totp-app.ts`), so typos inside one window never lock the
+factor.
+
+**The lock starts on the first guess refused at the ceiling, never on the last one admitted**, because that guess may carry the right code. That
+refusal stamps `locked_at`, writes one `factor-locked` event and sends the account holder a notice (§7); later refusals write nothing. While the
+factor is locked, every code is refused, a correct one too, and the lock does not lapse: the user steps up another way (§9). An unconfirmed
+enrollment at the ceiling is refused as throttled and never locked. A begin from another session replaces it at once, and any begin replaces it
+after its pending secret lapses. Either replacement removes the pending row only while it is still unconfirmed, so a begin racing another
+session's confirm answers `already-enrolled` and leaves the confirmed factor and its sessions in place.
 
 The secret is stored sealed under a per-purpose subkey with the user's own identity as associated data, so a secret lifted from one row cannot be
 replanted on another.
 
-**Re-opening an unfinished enrollment shows the same secret again, not a new one.** A mistyped code re-renders the page, and a page that rotated the
-secret would hand back one the visitor's authenticator does not hold. The row is rebuilt only when the stored secret will not open, which is a
-rotated key rather than an abandoned attempt.
+**Re-opening an unfinished enrollment shows the same secret again, not a new one, in the session that began it.** A mistyped code re-renders the
+page, and a page that rotated the secret would hand back one the visitor's authenticator does not hold. The row is rebuilt only when the stored
+secret will not open, which is a rotated key rather than an abandoned attempt. Any other session of the account sees no secret and may not
+confirm it, so it spends none of that session's guesses; its begin mints a new secret that replaces the pending one. A step-up moves the session
+onto a new token, so after re-verifying a session starts again too. On the account's `totp` page, a session whose step-up is outside the fresh
+window is sent to verify while an enrollment is pending, whoever began it.
 
 **The code width and step follow the factor**, read off `codeDigits` and `codePeriodSeconds` rather than assumed, so a configured `digits` or
 `period` is what the enrollment page states, what the `otpauth://` URI carries, and what the verify page sizes its field and schema to.
@@ -333,13 +376,12 @@ neither the nonce store nor the account. `confirm` decodes it, burns it through 
 — and only then acts on the stage it read. An `approve` token defers the second mail and answers `forwarded`, whose `sentTo` names the new address
 the second link went to. A `move` token writes the address and marks it verified in one statement, answering `moved`.
 
-**Each link names the request it belongs to, so a newer request or a completed change retires it.** The token carries, beside its stage, user
-and address, the address key the account held and the `email_change_requested_at` stamp the request's cooldown claim wrote, each field
-base64url-encoded so no value can shift another. An `approve` token is refused as `stale` unless the account still holds both, and the `move`
-stage's `changeEmail` writes only `WHERE email_key = ? AND email_change_requested_at = ?`, so a row that has moved on changes nothing and answers
-`stale` too. A newer request rewrites the stamp, and a completed move rewrites the key; either one retires every link minted before it, with the
-same mails and the same clicks. `stale` is internal like every other reason: the confirm page maps it to copy telling the visitor to use the
-latest email.
+**Each link names the request it belongs to, so a newer request or a completed change retires it.** The token carries, beside its stage, user and
+address, the address key the account held and the `email_change_requested_at` stamp the request's cooldown claim wrote, each field base64url-encoded
+so no value can shift another. An `approve` token is refused as `stale` unless the account still holds both, and the `move` stage's `changeEmail`
+writes only `WHERE email_key = ? AND email_change_requested_at = ?`, so a row that has moved on changes nothing and answers `stale` too. A newer
+request rewrites the stamp, and a completed move rewrites the key; either one retires every link minted before it, with the same mails and the same
+clicks. Like every reason, `stale` is internal: the confirm page tells the visitor to use the latest email.
 
 **Forge renders the form, and the pages around it are yours.** `EmailChangeConfirmView` is the `POST` form for the stage `inspect` read. The
 pages around it render in the app's own document shell, because that shell belongs to the app rather than to the mount
@@ -356,8 +398,9 @@ say one step is left reads approval as completion, and the visitor never opens t
 header, corporate link scanners and proxy logs; a signed cleartext token hands the address to every one of them.
 
 **A completed move signs every session out, this one included.** The address is the account's identity, so the `move` stage deletes every session
-row the account holds in the batch that writes the address, and spares none: the confirmation link is opened from whatever browser answered the
-mail, which is not necessarily one the account was signed in on. Render the `moved` page as a page that asks the visitor to sign in again.
+row the account holds, and revokes every personal access token it holds (§10), in the batch that writes the address. It spares no session: the
+confirmation link is opened from whatever browser answered the mail, which is not necessarily one the account was signed in on. Render the `moved`
+page as a page that asks the visitor to sign in again.
 
 ---
 
@@ -376,10 +419,16 @@ admit it — so both controls are disabled on the page with their own reason, an
 <!-- rule:forge-auth-last-admin-atomic --> Two concurrent demotions then leave one admin standing rather than none; the count the page displays is
 never what a write is trusted against.
 
-Deleting a user removes its children first, in one batch that rolls back whole. A row in an app table that still references the user refuses the
-delete, and the page answers **409** with the outcome `referenced`: the app's own records go first.
+Deleting a user is one `DELETE` on `auth_users`, guarded so that it never takes the last active admin. Every forge row that names the user goes with
+it through `ON DELETE CASCADE`. A row in an app table that still references the user refuses the delete, which then removes nothing, and the page
+answers **409** with the outcome `referenced`: the app's own records go first.
+
+**A deletion leaves no record in forge, and that is accepted.** The account's security events go with it (§7), and no row names the administrator
+who deleted it, because an event row references its user and goes in the same delete. An app that needs that record writes it before the
+delete, to a table of its own that holds no reference to the user.
 
 **An account's factors page carries the reset control (§9e)**, the last resort for a user who has lost every second factor and every recovery code.
+**It also carries the clear-lock control (§9e)**, which lifts a lock and keeps every factor.
 
 **Elevation is the first-admin bootstrap, which is why it is not admin-gated.** A signed-in, enrollment-satisfied visitor may claim the role only
 while there is no admin at all, and the count is re-read **at write time**. The check on the page is a courtesy, and the one at the write is what
@@ -414,8 +463,10 @@ own id, which only sign-out ends. The factors page links the list, and adding it
 fixed table of browser and platform names, and is absent where neither is recognized. Neither the user agent nor an IP address is stored.
 
 **Sign-ins, step-ups and changes to an account's security each write one `auth_security_events` row.** `AuthSecurityEventType` in
-`src/auth/types.ts` is the list: a sign-in, a step-up, sessions signed out, and every change to a factor, the recovery codes, the address, the
-administrator role or the account's status. `createSecurityEventStore` reads an account's rows, newest first.
+`src/auth/types.ts` is the list: a sign-in, a step-up, sessions signed out, every change to a factor, the recovery codes, the address, the
+administrator role or the account's status, a code accepted after many wrong ones (`factor-guesses`, below), and the lock on the account's
+emailed codes (`otp-locked`) and its clearing (`locks-cleared`, §8, §9e).
+`createSecurityEventStore` reads an account's rows, newest first.
 
 **A row holds the event type, the factor kind, the acting session's public id, the acting administrator and the time.** It never holds an address,
 an IP address, a user agent, a code, a token or a token's hash.
@@ -423,10 +474,20 @@ an IP address, a user agent, a code, a token or a token's hash.
 **The row is written in the same batch as the change it records.** A refused write leaves no row, and a failed batch rolls the row back with the
 change, so a row exists exactly where its change landed.
 
-**The account holder is told about changes, not about sign-ins.** After a factor is added, removed or replaced, recovery codes are issued or one is
-spent, the administrator role is granted or revoked, the factors are reset, or the account is deactivated or reactivated, the account's address is
-sent a `security-event` message through your `AuthNotifier`. A sign-in, a step-up and a sessions sign-out send nothing; `AuthNotifiedEventType` is
-the list. **An address change is told to the old address**, because the new one belongs to whoever moved the account.
+**The account holder is told about changes, not about sign-ins.** After a factor is added, removed, replaced or locked (§4), a code is accepted
+after many wrong ones (below), a lock is cleared (§8, §9e), recovery codes are issued or one is spent, the administrator role is granted or revoked,
+the factors are reset, or the account is deactivated or reactivated, the account's address is sent a `security-event` message through your
+`AuthNotifier`. A sign-in, a step-up and a sessions sign-out send nothing; `AuthNotifiedEventType` is the list. **An address change is told to the
+old address**, because the new one belongs to whoever moved the account.
+
+**A lock on the account's emailed codes is told by the `otp-unlock` message, not by a `security-event` notice**, because the message carries the
+unlock link (§8). That is why `AuthNotifiedEventType` excludes `otp-locked`.
+
+**A code accepted after many wrong ones is recorded and told.** When an authenticator-app code or an emailed code is accepted after at least the
+factor's `maxAttempts` wrong ones since its last success, the batch that clears the count writes one `factor-guesses` row. The account holder is
+sent a `factor-guesses` notice, which alone carries the number, as `guesses`. A step-up by passkey and a spent recovery code clear the
+authenticator app's count too, and record it the same way (§8). Fewer wrong codes write nothing, and neither does confirming an enrollment. The
+count still resets on the success, so typos never add up to a lock (§4); the row is how guessing below the ceiling stays visible.
 
 **A notice is best-effort, and the event row is the durable record.** The notice is sent after the response through your `AuthDeferral`. A delivery
 that fails is logged as `auth.security-notice.failed`, and is neither retried nor thrown. No notice is sent for a write whose row did not land.
@@ -463,13 +524,40 @@ credential outright is right for a high-assurance tenant and wrong for a consume
 
 **A new set of recovery codes has no print view.** The user copies it from the codes page; that it is never a download is a ruling (§9c).
 
-**Federated identity is not here.** An OIDC relying party or OAuth2 provider is a subpath of its own under the same one-way rule
-([`NAMESPACES.md`][n-5h] §5h).
+**Central mode serves only apps in the auth host's Cloudflare account.** An app outside it has no service binding to call, and neither half is a
+public OIDC relying party or OAuth2 provider ([`AUTH_CENTRAL.md`][ac-8] §8).
 
 **Anyone who knows an address can spend its emailed-code guesses.** A code is bound to the browser that asked for it (§1), but the attempt budget
-belongs to the account. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
-account's guesses there. Until the guess window (`AUTH_OTP_GUESS_WINDOW_MS`) reopens, the owner's own code is refused, and sign-in tells them only
-that it did not match (§2b).
+belongs to the account: `AUTH_OTP_MAX_ATTEMPTS` (3) guesses per `AUTH_OTP_GUESS_WINDOW_MS` (15 minutes), whichever browser guesses, and a new code
+does not reopen it. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
+account's guesses there. Until the window reopens, the owner's own code is refused, and sign-in tells them only that it did not match (§2b).
+
+**Wrong codes also add up across windows, and the account's emailed codes lock at `AUTH_OTP_GUESS_CEILING` (30).** Each admitted guess adds one to
+`failed_total` in `auth_otp_budget`, across windows and new codes, so the ceiling takes at least 10 windows, 2.5 hours. A guess matches a code of
+`AUTH_OTP_DIGITS` (6) digits with a chance of one in a million, so an attacker's chance of success per lock cycle is at most 30 × 10⁻⁶. Only a
+correct code, the unlock link, and the administrator's clear-lock or reset (§9e) clear the count; withdrawing a code whose mail failed does not. A
+correct code after at least the email factor's `maxAttempts` wrong ones also records `factor-guesses` (§7). The ceiling is a constant, not an
+option.
+
+**The lock starts on the first guess refused at the ceiling**, as an authenticator app's does (§4), so an account at exactly 30 failures can still
+be mailed one code. That refusal stamps `locked_at`, writes one `otp-locked` event (§7) and mails the owner a single-use unlock link, valid for
+`AUTH_OTP_UNLOCK_TTL_MS` and bound to that lock. While the codes are locked, every guess is refused, a correct one too, and the lock does not lapse.
+A sign-in or step-up request mails the link again in place of a code, at most once per cooldown, and looks like any other request (§2b).
+
+**The unlock link opens a page, and only its button unlocks.** `defineAuthRoutes`' `unlock` page reads the link and spends nothing, because a mail
+scanner opens a link before its owner does (§5). Its `POST` to `unlockSubmit` spends the link, clears `failed_total` and `locked_at`, writes one
+`locks-cleared` event and tells the owner where it cleared a lock, and sends the visitor to sign-in to ask for a code. It signs nobody in. A link
+from an earlier lock clears nothing. The unlock does not reopen a spent guess window, so an owner who unlocks within one window of the last guess
+can meet that throttle once.
+
+**A passkey step-up or a spent recovery code measures the authenticator app's wrong codes against the default budget.** Each clears the app's
+count (§4), and records `factor-guesses` (§7) where the count reached `AUTH_TOTP_MAX_ATTEMPTS` (`src/auth/config.ts`), the factor's default
+`maxAttempts`. Neither path holds the options the authenticator-app factor was built with. So where that factor is built with another
+`maxAttempts`, a code the factor accepts is measured against that value, and these two paths against the default.
+
+**The ceiling trades an unbounded guessing attack for a lock an attacker can force.** Anyone who knows an address can lock its codes with 30
+wrong guesses, each behind its own Turnstile solve, and can lock them again after every unlock. The owner is mailed each time and is one click from
+recovery. An attacker's chance of success is therefore bounded by how often the owner unlocks, not by how long the attack runs.
 
 **One account's codes share one cooldown and one cap, whichever browser asks.** A request inside the cooldown (`AUTH_OTP_COOLDOWN_MS` by default)
 of the account's last code is refused from every browser, so no number of sessions sends more mail than one. A request from a new browser is also
@@ -493,6 +581,8 @@ through a second factor the user still holds. The one exception is the administr
 | What was lost | What the user sees | How they get back in |
 | --- | --- | --- |
 | The ring key an authenticator-app secret is sealed under, or a secret that will not open under it | The verify page says the method cannot be checked right now, and offers their other methods | Step up with a passkey or a recovery code, then replace the app in place (§3c). Putting the key back in the ring instead makes the old enrollment work again |
+| An authenticator app locked by repeated wrong codes (§4) | The verify page says the method is locked, and offers their other methods | Step up with a passkey or a recovery code, which clears the lock. If the user did not enter the wrong codes, they replace the app in place (§3c). With neither, an administrator clears the lock (§9e) |
+| The account's emailed codes, locked by repeated wrong codes (§8) | Sign-in and step-up requests look as usual, and the email holds an unlock link instead of a code. A step-up's verify page says codes are locked once a code is submitted | Open the link and press its button, which signs nobody in, then ask for a code. If the link lapsed, ask for a code to be mailed a new link. An administrator's clear-lock or reset also clears it (§9e) |
 | An authenticator-app row `purgeStaleTotpSecrets` dropped | The verify page, not the enrollment page | Step up with another second factor or a recovery code, then enroll the app again, since the purge runs only where it is mandatory (§9b) |
 | The phone or security key itself | The verify page | Choose a recovery code, then replace the lost factor from the repair page (§9d) |
 | The session secret | A signed-out session | Sign in again with the address and the second factor |
@@ -501,9 +591,13 @@ through a second factor the user still holds. The one exception is the administr
 
 ### 9a. Choosing a factor at step-up
 
-**The verify page offers every second factor the user has confirmed, recovery codes included.** It presents the first in `offered` order and links
-each of the others. The link names the kind as `?factor=<kind>` and keeps the return path, and the form posts to the same query. The server presents
-the named kind only when it is one this user's resolution offers, so a forged value falls back to the first.
+**The verify page offers every second factor the user has confirmed, recovery codes included.** It presents the first in `offered` order that is not
+locked, and links each of the others. The link names the kind as `?factor=<kind>` and keeps the return path, and the form posts to the same query.
+The server presents the named kind only when it is one this user's resolution offers, so a forged value falls back to the default.
+
+**An authenticator app its wrong codes locked (§4) is passed over for another held second factor**, never for recovery codes, which are not one
+(§9c). Asked for by name, or held as the only second factor, it is presented with the notice that it is locked, before any code is sent, beside
+the other choices. A submitted code still answers 422 `locked`. If the read of the user's factors fails, the page answers 503.
 
 **A factor whose stored secret cannot be opened answers `unusable`, and costs no guess.** The authenticator-app factor opens the secret before it
 spends an attempt, and the enrollment stays confirmed, so a key put back in the ring makes it work again. Verify re-renders at 422 with the notice
@@ -512,9 +606,9 @@ of §2b and the other methods, and logs `auth.factor.unusable` at warn with the 
 
 ### 9b. A held factor is passed before any enrollment
 
-**A user who owes an enrollment while holding a second factor or recovery codes passes one first.** `resolve` answers `enrolment-required` with
+**A user who owes an enrollment while holding a second factor or recovery codes passes one first.** `resolve` answers `enrollment-required` with
 `stepUpKinds`, which names the offered second factors this user holds, and `recovery-code` when they hold codes. While that list is not empty and
-the session holds no step-up mark inside `stepUpMaxAgeMs`, sign-in, verify, `require-auth` and `require-pending-enrolment` all send the user to
+the session holds no step-up mark inside `stepUpMaxAgeMs`, sign-in, verify, `require-auth` and `require-pending-enrollment` all send the user to
 verify. A mark dated in the future counts as none. Verify measures the mark against the same window as the guards, so the two cannot bounce a user
 between them. After the step-up they go on to the enrollment page.
 
@@ -525,6 +619,13 @@ factor or an unused recovery code, and keeps the row of anyone who holds neither
 
 <!-- rule:forge-auth-last-verified-stamp --> The purge measures staleness by `last_verified_at`: left NULL, the first run drops every long-standing
 user's factor; stamped on a merely spent guess, it reaches no one.
+
+**The enrollment pages take only an owed kind, and only on a fresh proof.** Every `/auth/enroll/*` page, begin and confirmation, the passkey
+ceremony included, checks both in the handler. A kind the account does not owe is a 404, or a refusal in the ceremony's JSON. A user holding a
+factor must have stepped up inside the window `require-fresh-step-up` measures the account pages with, 15 minutes by default. A user holding none
+has no step-up to give, so their sign-in must fall inside that window instead. `require-pending-enrollment` records the window, so both mounts use
+the same one. A stale proof is sent to verify, or to sign in for a user holding no factor, and brought back to the page. Without this, a stolen
+cookie could enroll the thief's own passkey or app while an enrollment is owed.
 
 ### 9c. Recovery codes sit beside second factors
 
@@ -545,16 +646,28 @@ window exists and the handler sends the user to verify every time. The window is
 **A new set replaces the old one only when the user types one of the new codes back.** Generating a set stages it, and the old set keeps working
 until the confirmation, so a set the user never saved costs them nothing.
 
+**Wrong confirming codes spend the new set's own budget**, `maxAttempts`, held in the challenge store beside it, and never the live codes'. As with
+an app replacement (§3c), a run of typos cannot lock the user out of the codes they still hold. The confirmation that reaches the limit drops the
+new set, and so does an hour without one. The user then generates a set again.
+
 <!-- rule:forge-auth-recovery-codes-no-file --> **A set is shown once, laid out for copying.** The codes page presents a new set in one block the
 user can copy whole, and tells them to keep it somewhere safe now, because it will not be shown again. Only the SHA-256 of each code is stored, and
 the page is sent `no-store`.
 
-**Each code works once.** Using one spends it and clears the factor's spent guesses in the same batch. A wrong code spends a guess, against the same
-`maxAttempts` and `lockoutMs` budget the authenticator app uses. Spaces, dashes and letter case are ignored.
+**Each code works once.** Using one spends it and, in the same batch, clears the user's spent guesses and any authenticator-app lock (§4). It also
+revokes every personal access token the user holds (§10), in that batch, since a spent code is how a user takes an account back. A wrong code
+spends a guess, against the same `maxAttempts` and `lockoutMs` budget the authenticator app uses. Spaces, dashes and letter case are ignored.
+
+**Codes share the app's window but not its guess ceiling, and never lock.** A code is too long to guess, so a ceiling would protect nothing. A
+lockable code would let whoever holds the mailbox and a session shut the way back too, leaving only the administrator's reset (§9e).
 
 **A user who holds no unused codes is sent to generate them.** After every step-up or enrollment, a user holding a confirmed second factor and no
 unused codes is redirected to the codes page. Enrolling is not a step-up, so after a first enrollment the user proves the new factor once on verify
 before the codes page lets them generate.
+
+**A user can hold a second factor without confirmed recovery codes**, between the enrollment and the first step-up that sends them to the codes
+page, or after leaving it unconfirmed. That is accepted. Such a user who loses or locks the factor recovers through the administrator's
+clear-lock or reset (§9e).
 
 **Removing the last second factor removes the codes with it**, in the same batch, so no account is left holding codes alone.
 
@@ -568,9 +681,15 @@ code is spent on getting in, so the repair is the next thing the user is shown.
 
 ### 9e. The administrator's reset is the last resort
 
-**The reset deletes the user's factors, passkeys, recovery codes and sessions, and revokes every bearer token they hold, in one batch.** The
-control is on the account's admin factors page and posts to `defineAdminRoutes`' `users.resetFactors`, which sits in `admin.users`, so
-`require-fresh-step-up` admits only an administrator who stepped up recently.
+**The reset deletes the user's factors, passkeys, recovery codes and sessions, revokes every bearer token they hold, and clears the lock on their
+emailed codes (§8), in one batch.** The control is on the account's admin factors page and posts to `defineAdminRoutes`'
+`users.resetFactors`, which sits in `admin.users`, so `require-fresh-step-up` admits only an administrator who stepped up recently.
+
+**The clear-lock control lifts a lock and keeps everything else.** It sits on the same page and posts to `defineAdminRoutes`' `users.clearLocks`,
+in `admin.users` behind `require-fresh-step-up` as the reset is. In one batch it clears `failed_total` and `locked_at` on a locked authenticator
+app and on locked emailed codes, writes one `locks-cleared` event naming the administrator, and tells the account holder. It writes nothing where
+nothing is locked, and leaves a count that has not locked as it is. A user who lost the factor itself, rather than had it locked, still needs the
+reset. This is also the way back for a user holding a second factor without confirmed recovery codes (§9c).
 
 **This is the one path below the second-factor minimum (§3c), and the one that lets an account in on less than it needed before.** It is for a user
 who has lost every device and every code; a user with a recovery code left replaces a lost authenticator app in place instead (§3c). They sign in
@@ -578,7 +697,8 @@ with the address alone. Where a second factor is mandatory, they reach nothing u
 mailbox, and are then sent to generate codes. Where none is, zero is already the minimum, and they are signed in. That is why the reset takes an
 administrator rather than anything the user can do.
 
-**An administrator cannot reset their own account.** The request answers 409 with the outcome `self`, and an unknown user answers 404.
+**An administrator cannot reset their own account or clear its locks.** The request answers 409 with the outcome `self`, and an unknown user
+answers 404.
 
 ---
 
@@ -588,6 +708,13 @@ administrator rather than anything the user can do.
 hash. Each token carries `ACCESS_TOKEN_SECRET_BYTES` random bytes ([`src/auth/tokens/codec.ts`](../src/auth/tokens/codec.ts)), so how long the
 lookup takes tells an attacker about the hash of a value they chose, and nothing about any token they do not already hold.
 
+**A confirmed address change, a spent recovery code and the administrator's reset each revoke every token the user holds.** Each revokes them in the
+batch of the change (§5, §9c, §9e), and only where the change landed, so a refused move or a wrong code revokes nothing. A token stolen before the
+change would otherwise outlive it. No event or notice of its own records the revocation: the change's `email-changed`, `recovery-code-used` or
+`factors-reset` row and notice stand for it, so notice copy for those types may say the tokens were revoked.
+
+[ac]: ./AUTH_CENTRAL.md
+[ac-8]: ./AUTH_CENTRAL.md#8-central-mode-signs-no-token
 [am]: ./AUTH_MOUNTING.md
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards

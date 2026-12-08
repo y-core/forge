@@ -28,7 +28,6 @@ const EXPOSE = {
   },
 };
 
-/** The real bound group: `controls/ToggleGroup` inside a `Resumable` scope. */
 function groupMarkup(type: "single" | "multiple", pressed: number[] = []): Promise<string> {
   return render(
     Resumable({
@@ -44,7 +43,6 @@ function groupMarkup(type: "single" | "multiple", pressed: number[] = []): Promi
   );
 }
 
-/** An eager scope whose whole setup is `bindControls`, then start the runtime. */
 async function install(page: Page, initial: unknown): Promise<void> {
   await page.evaluate((seed) => {
     const signals = window.forgeSignals.createSignalRecord({ choice: seed });
@@ -57,12 +55,10 @@ async function install(page: Page, initial: unknown): Promise<void> {
   }, initial);
 }
 
-/** Whether each item's own input is checked — the state a native group actually carries. */
 function pressedState(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("[data-slot~='toggle-group-input']")].map((el) => el.checked));
 }
 
-/** `aria-pressed` and `data-pressed`, for the button surrogates the repaint test builds by hand. */
 function surrogateState(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-slot~='toggle-group-item']")].map((el) => ({
@@ -72,12 +68,10 @@ function surrogateState(page: Page) {
   );
 }
 
-/** Clicks an item by its label: the input itself is `sr-only`, so it is the label a user hits. */
 function clickItem(page: Page, index: number): Promise<void> {
   return page.click(`label:has(#i${index})`);
 }
 
-/** Moves the rendered group into a chain of `depth` open shadow roots hung under the scope root. */
 async function intoShadow(page: Page, depth = 1): Promise<void> {
   await page.evaluate((levels) => {
     const group = document.querySelector("[data-slot~='toggle-group']") as HTMLElement;
@@ -92,7 +86,6 @@ async function intoShadow(page: Page, depth = 1): Promise<void> {
   }, depth);
 }
 
-/** `pressedState`, read through however many open shadow roots the fixture nested the group behind. */
 function shadowPressedState(page: Page) {
   return page.evaluate(() => {
     let tree: ParentNode = document;
@@ -103,7 +96,6 @@ function shadowPressedState(page: Page) {
   });
 }
 
-/** Clicks an element that the shadow chain hides from `page.click`'s own retargeting. */
 async function clickInShadow(page: Page, selector: string): Promise<void> {
   await page.evaluate((target) => {
     let tree: ParentNode = document;
@@ -500,7 +492,6 @@ test.describe("bindControls — the signal is the state and the DOM is a paint o
   });
 });
 
-/** Binds the `demo` scope's `name` field directly, keeping the signal on `window` for {@link nameAgreement}. */
 function bindName(page: Page): Promise<void> {
   return page.evaluate(() => {
     window.nameSignals = window.forgeSignals.createSignalRecord({ name: "ada" });

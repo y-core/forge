@@ -22,6 +22,10 @@ const EVERY_TYPE = [
   "factor-added",
   "factor-removed",
   "factor-replaced",
+  "factor-locked",
+  "factor-guesses",
+  "otp-locked",
+  "locks-cleared",
   "recovery-codes-issued",
   "recovery-code-used",
   "email-changed",
@@ -86,6 +90,16 @@ describe("SecurityEventListView", () => {
     }).toEqual({ listed: true, rows: EVERY_TYPE.length, blank: [], slugs: [], distinct: EVERY_TYPE.length });
   });
 
+  it("names an emailed-code lock and the unlock that clears it in words of their own", async () => {
+    const html = await render(
+      <SecurityEventListView rows={[event({ id: "a", type: "otp-locked" }), event({ id: "b", type: "locks-cleared", at: AT + 1 })]} />,
+    );
+    expect(rowsOf(html).map((row) => row.replace(/<[^>]+>/g, ""))).toEqual([
+      "Sign-in codes lockedEmailed code2025-01-01",
+      "Locks clearedEmailed code2025-01-01",
+    ]);
+  });
+
   it("names every factor kind in the words the factors panel uses for it", async () => {
     const html = await render(<SecurityEventListView rows={EVERY_FACTOR.map((factorKind, index) => event({ id: `f${index}`, factorKind }))} />);
     expect({ listed: EVERY_FACTOR_LISTED, factors: rowsOf(html).map((row) => textOf(row, "span", 'data-ref="security-event-factor"')) }).toEqual({
@@ -119,6 +133,16 @@ describe("SecurityEventListView", () => {
       "Administrator role grantedEmailed code2025-01-01 by an administrator",
       "Signed inEmailed code2025-01-01",
     ]);
+  });
+
+  it("names a lock started by repeated wrong codes as a locked factor, with the factor it locked", async () => {
+    const html = await render(<SecurityEventListView rows={[event({ type: "factor-locked", factorKind: "totp-app", sessionId: null })]} />);
+    expect(rowsOf(html).map((row) => row.replace(/<[^>]+>/g, ""))).toEqual(["Factor lockedAuthenticator app2025-01-01"]);
+  });
+
+  it("names many wrong codes before a success, with the factor they were entered against", async () => {
+    const html = await render(<SecurityEventListView rows={[event({ type: "factor-guesses", factorKind: "totp-app", sessionId: null })]} />);
+    expect(rowsOf(html).map((row) => row.replace(/<[^>]+>/g, ""))).toEqual(["Many wrong codes enteredAuthenticator app2025-01-01"]);
   });
 
   it("never prints a session id or an administrator id, in text or in any attribute", async () => {

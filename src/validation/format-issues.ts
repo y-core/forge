@@ -14,7 +14,6 @@ export function describeValidationField(path: readonly string[]): string {
   return bounded.length === 0 ? UNNAMED_FIELD : bounded.join(".");
 }
 
-/** The path segments of one issue, as strings. */
 function issuePathSegments(issue: v.BaseIssue<unknown>): string[] {
   // Filtering rather than stringifying keeps a hostile `toString` off the path and the submission out of the refusal.
   return (issue.path ?? [])

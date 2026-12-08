@@ -209,7 +209,7 @@ describe("AdminUserEditView paths", () => {
     expect(elementsOf(html, "form", 'hx-headers="{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}"').length).toBe(3);
   });
 
-  it("keeps the hidden token on the two updates and drops it from the delete, which htmx would serialise into its URL", async () => {
+  it("keeps the hidden token on the two updates and drops it from the delete, which htmx would serialize into its URL", async () => {
     expect(valuesOf(await account(), "name").filter((name) => name === "_csrf").length).toBe(2);
     expect(elementsOf(await account(), "form", 'hx-delete="/admin/users/u1"')[0]).not.toContain('name="_csrf"');
   });

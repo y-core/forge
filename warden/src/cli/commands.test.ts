@@ -52,7 +52,6 @@ function emptyRepo(): string {
   return root;
 }
 
-/** Every agent the corpus ships for `kind`, by the name `CLAUDE.md` has to name it under. */
 function agentNames(kind: "libs" | "apps"): string[] {
   return shipped(kind)
     .filter((file) => file.startsWith(".claude/agents/"))
@@ -60,7 +59,6 @@ function agentNames(kind: "libs" | "apps"): string[] {
     .sort();
 }
 
-/** A git repository synced, ignoring what the fleet ignores and carrying the agent roster `CLAUDE.md` owes the corpus. */
 async function syncedRepo(kind: "libs" | "apps" = "libs"): Promise<string> {
   const root = emptyRepo();
   spawnSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
@@ -70,7 +68,6 @@ async function syncedRepo(kind: "libs" | "apps" = "libs"): Promise<string> {
   return root;
 }
 
-/** Every file the corpus would place in a repository, as a repository-relative path. */
 function shipped(kind: "libs" | "apps"): string[] {
   return [
     ...syncTrees(CLAUDE_ROOT, kind).flatMap(({ tree, from }) => [...mergeLayeredTree(from, "forge").keys()].map((file) => `${tree}/${file}`)),

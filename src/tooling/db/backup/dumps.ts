@@ -20,8 +20,11 @@ import type { BackupPorts, CensusDatabase, DumpSource } from "./types";
 /** The R2 binding the dumps are in when no --bucket names one. @internal */
 export const DEFAULT_BACKUP_BINDING = "BACKUPS";
 
-/** The database id a dump of the run's target is kept under: the deployed id, or locally the binding's configured id or name. @internal */
+/** The database id a dump of the run's target is kept under: the deployed id, the standby's name after `standby:`, which no D1 id or name can hold, or locally the binding's configured id or name. @internal */
 export function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
+  // The standby's generated config carries the app's own binding and id, so keyed by those its dumps
+  // would pass for the live database's, and a reset of one would rely on a dump of the other.
+  if (run.home.place === "standby") return `standby:${run.home.database}`;
   return run.home.databaseId ?? run.config.entry.databaseId ?? run.config.entry.databaseName;
 }
 

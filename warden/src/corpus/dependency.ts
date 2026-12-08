@@ -33,7 +33,6 @@ export function resolveLibraryRoot(repoRoot: string): string | undefined {
   }
 }
 
-/** Audiences already read, keyed by the file's identity rather than its path alone. */
 const AUDIENCES = new Map<string, Audience | undefined>();
 
 function cachedAudience(file: string): Audience | undefined {
@@ -45,7 +44,6 @@ function cachedAudience(file: string): Audience | undefined {
   return audience;
 }
 
-/** Where the library's per-namespace READMEs live, relative to its root. */
 const SOURCE_DIR = "src";
 
 /** The installed library's consumer-facing documents: its `docs/` and its namespace READMEs. @public */

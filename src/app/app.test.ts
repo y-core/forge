@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { createController } from "@remix-run/fetch-router";
-import { createRoutes, Route } from "@remix-run/fetch-router/routes";
+import { createRoutes, get, Route } from "@remix-run/fetch-router/routes";
+import { MatcherResourceError } from "@remix-run/route-pattern/match";
 
 import { createConfig } from "../config/config";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { createCsrfMintStage } from "../form/csrf";
 import type { SerializedError } from "../logging/types";
-import { get, MatcherResourceError } from "../router/mod";
 import { createSecurityHeaders } from "../security/headers";
 import { createRateLimiter } from "../security/rate-limit";
 import { createRequestIdMiddleware } from "../security/request-id";
@@ -21,7 +21,6 @@ const { definePage } = createHandlerFactory();
 
 const UNEXPECTED = "An unexpected error occurred.";
 
-/** The baseline 500 document `Forge` renders for an error that never reached the middleware chain. */
 const boundary = (detail: string, reference?: string): string =>
   `<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>${detail}</p>${reference ? `<p>Reference: ${reference}</p>` : ""}</body></html>`;
 

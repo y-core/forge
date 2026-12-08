@@ -89,7 +89,7 @@ export function codePointAt(source: string, at: number): number {
   return at >= source.length ? LINE_FEED : (source.codePointAt(at) ?? LINE_FEED);
 }
 
-/** Normalises a link label for matching: Unicode case fold, then trimmed and with internal whitespace runs collapsed to one space. @internal */
+/** Normalizes a link label for matching: Unicode case fold, then trimmed and with internal whitespace runs collapsed to one space. @internal */
 export function normalizeLabel(label: string): string {
   return label.replace(LABEL_WHITESPACE, " ").replace(LABEL_EDGE_SPACE, "").toLowerCase().toUpperCase();
 }

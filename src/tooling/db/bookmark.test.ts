@@ -50,7 +50,6 @@ function ioAnswering(reply: Response): FakeDbIo {
 
 const infoReplying = (bookmark: string) => ioAnswering(cfEnvelope({ bookmark }));
 
-/** Splits a printed command the way a POSIX shell would, honouring single quotes. */
 function splitArgs(command: string): string[] {
   return [...command.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map((match) => (match[1] ?? match[2] ?? "").replaceAll("'\\''", "'"));
 }
@@ -163,7 +162,6 @@ describe("captureTimeTravelBookmark()", () => {
 
 const AFTER_GAP = "that bookmark was read just before the restore, so an undo to it loses any write that landed in between";
 
-/** Answers the pre-read with `before` and the restore with `restore`, routed by path. */
 function restoreIo(restore: () => Response, before: () => Response = () => cfEnvelope({ bookmark: BEFORE })): FakeDbIo {
   const io = fakeDbIo({});
   io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/time_travel/bookmark"), reply: before });

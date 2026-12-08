@@ -124,7 +124,7 @@ import { createConsoleChannel, createKvLogChannel, LOG_LEVELS, parseLogLevels, w
 // Failures only on the console; the KV history stays complete.
 const channels = [withLevels(createConsoleChannel(), ["warn", "error"]), createKvLogChannel(c.env.LOGS_KV)];
 
-// LOG_LEVEL="warn,error" → failures only; "none" → silent; unset or unrecognised → the fallback.
+// LOG_LEVEL="warn,error" → failures only; "none" → silent; unset or unrecognized → the fallback.
 const fromEnv = [withLevels(createConsoleChannel(), parseLogLevels(c.env.LOG_LEVEL, LOG_LEVELS))];
 ```
 
@@ -353,8 +353,9 @@ export const logsPage = definePage(routes.logs, {
 out with the greppable literal `"allow-unauthenticated"`. `basePath` is the URL the viewer is mounted at, and what its own HTMX requests target.
 
 The loader answers every path itself — the page, the filtered `<tbody>`, the next page of rows, the expanded detail row — in the order
-[`STRUCTURED_LOGGING.md`][sl-5a] §5a sets out. A channel with no `read` renders an empty table rather than an error, and a `read` that _rejects_ is
-drawn in place as an alert with a retry, the reason withheld because a channel error can name a binding or a key prefix.
+[`STRUCTURED_LOGGING.md`][sl-5a] §5a sets out, each marked `Cache-Control: no-store`. A channel with no `read` renders an empty table rather than
+an error, and a `read` that _rejects_ is drawn in place as an alert with a retry, the reason withheld because a channel error can name a binding or
+a key prefix.
 
 The viewer renders into the shell you registered with `createApp({ shell })` ([`ROUTING_AND_MIDDLEWARE.md`][ram-6] §6) and builds no document of its
 own, so it sits inside your nav and your theme. Its root is a `<div>`: the shell supplies the `<main>` landmark around it, and the skip link's
@@ -413,7 +414,9 @@ lists a page, applies `level` and `q` to that page, and returns `complete` plus 
 `level` or `q` may match nothing on page one. Follow the cursor. The viewer's empty state says this rather than claiming there were no
 matches.
 
-**`flush()` settles the writes already started — it is not a barrier.** Anything dispatched after it belongs to the next flush.
+**`flush()` settles the writes already started — it is not a barrier.** Anything dispatched after it belongs to the next flush. It covers at most
+the newest 1,000 pending writes; an older one is evicted, still runs and still reports a failure to `onChannelError`, but nothing holds the
+isolate open for it ([`STRUCTURED_LOGGING.md`][sl-2f] §2f).
 
 **A selected purge is inside the `write` promise, not detached**, so `flush()` and `waitUntil()` hold the isolate open until the sweep finishes. On
 the small fraction of writes that trigger one, that window covers a `list` and a series of delete batches, post-response under `waitUntil`. A

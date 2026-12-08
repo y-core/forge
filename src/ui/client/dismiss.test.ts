@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { programmaticStop, removeRehomingFocus } from "./dismiss";
 import { fakeTree } from "./dom.fixture";
 
-/** A panel holding a button, beside a sibling that can take focus after the panel goes. */
 function tree() {
   const { doc, el } = fakeTree();
   const panel = el("DIV", { id: "panel" });

@@ -43,7 +43,6 @@ function describeAuthFailure(e: CfApiClientError, permission: CfTokenPermission)
   ].join("");
 }
 
-/** An "other" failure rendered from structure alone — no upstream text. */
 function describeRedacted(e: CfApiClientError): string {
   const code = e.cfErrors?.[0]?.code;
   const parts = [

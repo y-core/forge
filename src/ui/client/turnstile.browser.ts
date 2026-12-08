@@ -55,7 +55,6 @@ declare global {
   }
 }
 
-/** Stands in for Cloudflare's `api.js`: installs a recording `window.turnstile` and nothing else. */
 const FAKE_SCRIPT = `
   window.turnstileCalls = { renders: [], resets: 0, removes: 0, executes: 0, params: null };
   window.turnstile = {
@@ -79,7 +78,6 @@ const FAKE_SCRIPT = `
   };
 `;
 
-/** The real SSR markup: a form with a field to focus and the `<Turnstile>` widget inside it, beside the page's `<Announcer />`. */
 function formMarkup(load: "eager" | "focus" = "focus"): Promise<string> {
   return render(
     jsx("div", {
@@ -94,7 +92,6 @@ function formMarkup(load: "eager" | "focus" = "focus"): Promise<string> {
   );
 }
 
-/** The same form with a second field. */
 function twoFieldFormMarkup(): Promise<string> {
   return render(
     jsx("form", {
@@ -108,7 +105,6 @@ function twoFieldFormMarkup(): Promise<string> {
   );
 }
 
-/** A form that submits itself with htmx. */
 function htmxFormMarkup(): Promise<string> {
   return render(
     jsx("form", {
@@ -119,7 +115,6 @@ function htmxFormMarkup(): Promise<string> {
   );
 }
 
-/** A form declaring no htmx verb: the button carries the submission, the select a reshape request. */
 function controlSubmissionMarkup(): Promise<string> {
   return render(
     jsx("form", {
@@ -134,7 +129,6 @@ function controlSubmissionMarkup(): Promise<string> {
   );
 }
 
-/** An htmx form whose challenge is deferred to the press; the options are the shapes htmx's validation gate turns on. */
 function submitModeMarkup(
   options: {
     appearance?: "execute" | "interaction-only";
@@ -176,7 +170,6 @@ function submitModeMarkup(
   );
 }
 
-/** The `htmx:config:request` htmx fires before a request, carrying the issuing `sourceElement` and the pressed `submitter`. */
 const pressSubmit = (page: Page, options: { elt?: string; submitter?: string } = {}) =>
   page.evaluate((opts) => {
     if (window.turnstileReplayed === undefined) {
@@ -203,7 +196,6 @@ const pressSubmit = (page: Page, options: { elt?: string; submitter?: string } =
     return { prevented: event.defaultPrevented, executes: window.turnstileCalls.executes };
   }, options);
 
-/** What Cloudflare does when the deferred challenge passes: write the token input, then call back. */
 const completeChallenge = (page: Page) =>
   page.evaluate(() => {
     const input = document.createElement("input");
@@ -214,7 +206,6 @@ const completeChallenge = (page: Page) =>
     ((window.turnstileCalls.params ?? {}).callback as (token: string) => void)("token-1");
   });
 
-/** What the reader can see of the held window: the released requests, and the state of the button. */
 const submitState = (page: Page) =>
   page.evaluate(() => {
     const button = document.querySelector<HTMLButtonElement>("#submit");
@@ -227,7 +218,6 @@ const submitState = (page: Page) =>
     };
   });
 
-/** The callbacks the controller wired, sorted. */
 const callbackKeys = (page: Page) =>
   page.evaluate(() =>
     Object.keys(window.turnstileCalls.params ?? {})
@@ -235,18 +225,15 @@ const callbackKeys = (page: Page) =>
       .sort(),
   );
 
-/** Fires one of the render params Cloudflare would have called, with the arguments it would pass. */
 const fireCallback = (page: Page, name: string, code?: number) =>
   page.evaluate(({ key, arg }) => ((window.turnstileCalls.params ?? {})[key] as (value?: number) => unknown)(arg), { key: name, arg: code });
 
-/** Two independent forms, each with its own `<Turnstile>` — what a page with two widgets renders. */
 function twoFormsMarkup(): Promise<string> {
   const form = (id: string, field: string, siteKey: string, size: "compact" | "normal") =>
     jsx("form", { id, "hx-post": "/contact", children: [jsx("input", { id: field, name: "email" }), Turnstile({ siteKey, size, load: "focus" })] });
   return render(jsx("div", { children: [form("form", "field", "key-a", "normal"), form("form-b", "field-b", "key-b", "compact")] }));
 }
 
-/** The same, with the focus grab Cloudflare's widget performs as it mounts. */
 const FAKE_SCRIPT_STEALING_FOCUS = `${FAKE_SCRIPT}
   var render = window.turnstile.render;
   window.turnstile.render = function (el, params) {
@@ -259,7 +246,6 @@ const FAKE_SCRIPT_STEALING_FOCUS = `${FAKE_SCRIPT}
   };
 `;
 
-/** Grabs focus into the widget `delay` ms after `render` returned, recording whether the grab landed. */
 const stealsFocusAfter = (delay: number) => `${FAKE_SCRIPT}
   window.turnstileFocusActs = [];
   var renderThenSteal = window.turnstile.render;
@@ -276,13 +262,10 @@ const stealsFocusAfter = (delay: number) => `${FAKE_SCRIPT}
   };
 `;
 
-/** The grab Cloudflare's widget performs a tick after `render` has already returned. */
 const FAKE_SCRIPT_STEALING_FOCUS_ASYNC = stealsFocusAfter(50);
 
-/** The same grab, arriving long after the guard window has closed. */
 const FAKE_SCRIPT_STEALING_FOCUS_LATE = stealsFocusAfter(TURNSTILE_FOCUS_GUARD_MS + 1000);
 
-/** Drops focus asynchronously instead of taking it, which lands the document on `body`. */
 const FAKE_SCRIPT_BLURRING_FOCUS_ASYNC = `${FAKE_SCRIPT}
   window.turnstileFocusActs = [];
   var renderThenBlur = window.turnstile.render;
@@ -297,7 +280,6 @@ const FAKE_SCRIPT_BLURRING_FOCUS_ASYNC = `${FAKE_SCRIPT}
   };
 `;
 
-/** Grabs focus into the widget only when the test asks. */
 const FAKE_SCRIPT_STEALING_FOCUS_ON_CUE = `${FAKE_SCRIPT}
   window.turnstileFocusActs = [];
   var renderThenWait = window.turnstile.render;
@@ -314,7 +296,6 @@ const FAKE_SCRIPT_STEALING_FOCUS_ON_CUE = `${FAKE_SCRIPT}
   };
 `;
 
-/** A `render` that throws, and a `remove` that throws — the Cloudflare calls forge wraps. */
 const FAKE_SCRIPT_THROWING_ON_RENDER = `${FAKE_SCRIPT}
   window.turnstile.render = function () { throw new Error('render failed'); };
 `;
@@ -346,7 +327,6 @@ const FAKE_SCRIPT_BODIES: Record<Exclude<ScriptOutcome, "abort" | "hang">, strin
   "blurs-focus-async": FAKE_SCRIPT_BLURRING_FOCUS_ASYNC,
 };
 
-/** Serve the fake Cloudflare script. */
 async function serveScript(page: Page, outcome: ScriptOutcome = "ok"): Promise<void> {
   // A URL predicate, not the exact URL: the controller injects `?render=explicit`, and some cases
   // plant a bare-URL script of their own to stand in for one an app already loaded.
@@ -361,7 +341,6 @@ async function serveScript(page: Page, outcome: ScriptOutcome = "ok"): Promise<v
   );
 }
 
-/** Reset the recorder before the script has a chance to define it. */
 async function seedRecorder(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.turnstileCalls = { renders: [], resets: 0, removes: 0, executes: 0, params: null };
@@ -382,22 +361,18 @@ async function mountController(page: Page, selector = "#form"): Promise<void> {
   );
 }
 
-/** Every dropped press the page was told about, in order. */
 const abandonments = (page: Page) => page.evaluate(() => window.turnstileAbandoned ?? []);
 
-/** What one control says about itself while a press is held. */
 const buttonState = (page: Page, selector: string) =>
   page.evaluate((one) => {
     const button = document.querySelector<HTMLButtonElement>(one);
     return { disabled: button?.disabled ?? null, busy: button?.getAttribute("aria-busy") };
   }, selector);
 
-/** Real engagement: a bubbling `focusin` from the form's own field, which is what gates the load. */
 async function engage(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelector("#field")?.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
 }
 
-/** Records the form's listener balance per type, observer disconnects, and every timer armed and cleared. */
 async function recordTeardown(page: Page, selector = "#form"): Promise<void> {
   await page.evaluate((root) => {
     window.turnstileTeardown = { listeners: {}, disconnects: 0, timers: [], cleared: [] };
@@ -450,15 +425,12 @@ async function recordTeardown(page: Page, selector = "#form"): Promise<void> {
 
 const EXPOSE = { expose: { forgeTurnstile: "./ui/client/turnstile" } };
 
-/** The wiring a consuming app actually has: the core registrations plus `resume()`, no mount call. */
 const EXPOSE_SCOPE = { expose: { forgeCoreClient: "./ui/core/client", forgeResume: "./ui/client/resume" } };
 
-/** Count of `<script>` tags for Cloudflare's API, however the URL is parameterised. */
 function scriptCount(page: Page): Promise<number> {
   return page.evaluate((src) => document.querySelectorAll(`script[src^="${src}"]`).length, TURNSTILE_SCRIPT_SRC);
 }
 
-/** Counts `setTimeout` firings, not merely its scheduling; install after `mount` and after `page.clock.install()`. */
 async function countTimerFirings(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.forgeTimers = { scheduled: [], fired: [] };
@@ -477,7 +449,6 @@ async function countTimerFirings(page: Page): Promise<void> {
   });
 }
 
-/** Delays equal to `ms`, counted on both sides of the wrapper. */
 function timersAt(page: Page, ms: number): Promise<{ scheduled: number; fired: number }> {
   return page.evaluate((delay) => {
     const at = (delays: number[]) => delays.filter((each) => each === delay).length;
@@ -485,7 +456,6 @@ function timersAt(page: Page, ms: number): Promise<{ scheduled: number; fired: n
   }, ms);
 }
 
-/** Counts reads of `window.turnstile`, installed after `mount`; the `set` trap is mandatory, a getter-only accessor throwing on assignment. */
 async function countTurnstileReads(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.forgeTurnstileReads = { count: 0 };
@@ -503,7 +473,6 @@ async function countTurnstileReads(page: Page): Promise<void> {
   });
 }
 
-/** Zero the read counter. */
 async function zeroTurnstileReads(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.forgeTurnstileReads.count = 0;
@@ -768,13 +737,13 @@ test.describe("mountTurnstile — rendering", () => {
 
   test("renders with the pinned language and the iframe tabindex the widget declared", async ({ page }) => {
     await serveScript(page);
-    const localised = await render(
+    const localized = await render(
       jsx("form", {
         id: "form",
         children: [jsx("input", { id: "field", name: "email" }), Turnstile({ siteKey: "site-key", load: "focus", language: "en-US", tabindex: 3 })],
       }),
     );
-    await mount(page, localised, EXPOSE);
+    await mount(page, localized, EXPOSE);
     await mountController(page);
     await engage(page);
     await page.waitForFunction(() => window.turnstileCalls?.renders.length === 1);
@@ -1017,7 +986,6 @@ test.describe("mountTurnstile — the post-render focus guard", () => {
 });
 
 test.describe("mountTurnstile — the reset is scoped to the form's own submission", () => {
-  /** The `htmx:finally:request` htmx fires on completion, naming the issuing element on `ctx.sourceElement`. */
   const finallyRequest = (page: Page, options: { status?: number; from?: string }) =>
     page.evaluate(({ status, from }) => {
       const field = document.querySelector<HTMLInputElement>("#field");
@@ -1548,7 +1516,6 @@ test.describe("mountTurnstile — the challenge runs at submit under challenge='
 test.describe("mountTurnstile — challenge='submit' against real htmx", { tag: "@cross-engine" }, () => {
   const EXPOSE_HTMX = { expose: { forgeTurnstile: "./ui/client/turnstile", forgeHtmx: "./ui/client/htmx" } };
 
-  /** Mounts `markup` under htmx itself, answering `/contact` with 200 and recording every request body it is sent. */
   async function mountUnderHtmx(page: Page, markup: string): Promise<string[]> {
     const posts: string[] = [];
     await serveScript(page);
@@ -1663,7 +1630,7 @@ test.describe("mountTurnstile — challenge='submit' against real htmx", { tag: 
     expect(posts).toEqual([]);
   });
 
-  test("recognises an hx-action form: no false warning, the press is held, one POST carries the token, and the widget resets", async ({ page }) => {
+  test("recognizes an hx-action form: no false warning, the press is held, one POST carries the token, and the widget resets", async ({ page }) => {
     const warnings: string[] = [];
     page.on("console", (message) => {
       if (message.text().startsWith("[turnstile]")) warnings.push(message.text());
@@ -1699,7 +1666,6 @@ test.describe("mountTurnstile — challenge='submit' against real htmx", { tag: 
   });
 });
 
-/** A form whose submit button sits directly below a `load="focus"` widget, under the Tailwind build its classes compile to. */
 function reservedBoxMarkup(): Promise<string> {
   return render(
     jsx("form", {
@@ -1749,7 +1715,6 @@ test.describe("mountTurnstile — the reserved box", { tag: "@cross-engine" }, (
 });
 
 test.describe("the turnstile scope — the capability arrives with the component", () => {
-  /** Exactly what a consuming app's client entry does: side-effect import, then `resume()`. */
   const resumeOnly = (page: Page) => page.evaluate(() => window.forgeResume.resume());
 
   test("mounts with no mount call at all, from the widget's own data-scope", async ({ page }) => {
@@ -1802,7 +1767,6 @@ test.describe("the turnstile scope — the capability arrives with the component
 });
 
 test.describe("mountTurnstile — scoped to the node it is given", () => {
-  /** A bubbling `focusin` from the named field, which is what gates that form's load. */
   const engageField = (page: Page, id: string) =>
     page.evaluate((field) => document.querySelector(`#${field}`)?.dispatchEvent(new FocusEvent("focusin", { bubbles: true })), id);
 
@@ -2072,7 +2036,6 @@ test.describe("mountTurnstile — the teardown surface", () => {
 
 const TT_ORIGIN = "http://forge.test";
 
-/** Serves the eager form as a real page under `csp`, its bundle an external script, and records violations and console errors. */
 async function openTrustedTypesPage(page: Page, csp: string): Promise<string[]> {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

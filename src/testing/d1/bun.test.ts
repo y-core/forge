@@ -51,6 +51,7 @@ describe("openBunD1()", () => {
   });
 
   it("is the function the testing/d1/bun subpath hands a bun test", async () => {
+    // oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published subpath: only the package specifier proves the export map resolves to this function
     const published = (await import("@y-core/forge/testing/d1/bun")) as { openBunD1: unknown };
     expect(published.openBunD1).toBe(openBunD1);
   });
@@ -91,6 +92,18 @@ describe("openBunD1()", () => {
       { rows: [], changes: 1 },
       { rows: [{ id: 1, email: "a@example.com" }], changes: 0 },
     ]);
+  });
+
+  it("counts a trigger's rows and a cascade's rows in meta.changes, as the workerd D1 does", async () => {
+    const { binding } = db;
+    await binding.exec(
+      "CREATE TABLE parents (id INTEGER PRIMARY KEY);\nCREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parents (id) ON DELETE CASCADE);\nCREATE TABLE audit (parent_id INTEGER NOT NULL);\nCREATE TRIGGER parents_audit AFTER INSERT ON parents BEGIN INSERT INTO audit (parent_id) VALUES (NEW.id); END;",
+    );
+    const inserted = await binding.prepare("INSERT INTO parents (id) VALUES (1)").run();
+    await binding.prepare("INSERT INTO children (id, parent_id) VALUES (10, 1), (11, 1)").run();
+    const deleted = await binding.prepare("DELETE FROM parents WHERE id = 1").run();
+
+    expect([inserted.meta.changes, deleted.meta.changes]).toEqual([2, 3]);
   });
 
   it("reads one column with first(column), and refuses a column the row does not carry as D1 does", async () => {

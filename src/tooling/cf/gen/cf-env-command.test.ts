@@ -202,7 +202,7 @@ describe("createGenEnv — run handler end-to-end", () => {
 
     await execute(createGenEnvCommand(mockSpawnSync), argv);
 
-    expect(readFileSync(outPath, "utf-8").split("\n")[0]).toBe(`/** GENERATED — do not edit; run \`forge cf gen env ${argv.join(" ")}\`. */`);
+    expect(readFileSync(outPath, "utf-8").split("\n")[0]).toBe(`// GENERATED — do not edit; run \`forge cf gen env ${argv.join(" ")}\`.`);
   });
 
   it("follows the top-level entries with named-env-only vars, then policy-only optional vars", async () => {

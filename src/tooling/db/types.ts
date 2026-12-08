@@ -120,6 +120,8 @@ export interface RecordedUnit {
   readonly record: string | null;
   /** Removes the staged file afterwards, which text carrying expanded environment values needs. */
   readonly remove: boolean;
+  /** The text as its author wrote it, quoted in a refusal in place of `sql` when that holds substituted values. */
+  readonly written?: string | undefined;
 }
 
 /** One migration file, identified by content as well as by name. @public */
@@ -158,6 +160,7 @@ export type LintRule =
   | "pragma-unsupported"
   | "table-too-wide"
   | "auth-key-blocks-delete"
+  | "auth-key-without-auth-schema"
   | "generated-edited"
   | "seed-insert-not-idempotent";
 
@@ -313,7 +316,7 @@ export interface StandbyResetOutcome {
 
 /** What `composeSeedFixture` writes: where the file goes, the tables in load order, and the rows each holds. @public */
 export interface SeedFixtureOptions {
-  /** The file to write, under a seeds directory `config/db.config.ts` declares. */
+  /** The file to write, under a seeds directory `config/db.config.ts` declares; a relative path is resolved against the root. */
   readonly path: string;
   /** The tables to emit, in load order, so a foreign key points at a row already in. */
   readonly tables: readonly string[];
@@ -340,7 +343,7 @@ export interface DeclaredPath {
 }
 
 /** A schema forge ships, which `deriveForgeSchemaSpecifier` names for `DbHostConfig.schemas`. @public */
-export type ForgeSchemaName = "auth";
+export type ForgeSchemaName = "auth" | "auth/issuer" | "auth/relying";
 
 /** The `config/db.config.ts` default export: every position `forge db` reads, each named on purpose. @public */
 export interface DbHostConfig {
@@ -397,10 +400,8 @@ export interface DbConfigRequest {
 export interface SynthesizeOptions {
   label: string;
   database: string;
-  /** Where the config is written, with local state under it unless `persistTo` says otherwise. */
+  /** Where the config is written, with local state under it. */
   dir: string;
-  /** Overrides the state directory, so a `--to` cut applies into the real database. */
-  persistTo?: string | undefined;
 }
 
 /** The undo a remote apply is given before it runs. @public */

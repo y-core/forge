@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { AUTH_OTP_GUESS_CEILING } from "../../src/auth/config";
 import { createOtpStateStore } from "../../src/auth/stores/otp-state";
 import { createUserStore } from "../../src/auth/stores/users";
 import type { OtpStateStore, UserStore } from "../../src/auth/types";
@@ -13,6 +14,8 @@ const WINDOW_MS = 900_000;
 const COOLDOWN_MS = 60_000;
 const MAX_PENDING = 5;
 const OPENED_AT = 1_700_000_000_000;
+const BUDGET = { maxAttempts: MAX_ATTEMPTS, windowMs: WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
+const NO_ORIGIN = { keep: null };
 const CODE = { token: "sealed-code-1", attempts: 0, issuedAt: OPENED_AT, expiresAt: OPENED_AT + 10 * WINDOW_MS };
 
 let db: TestD1;
@@ -35,7 +38,7 @@ test.beforeEach(() => db.reset());
 
 async function issued(binding: Uint8Array<ArrayBuffer>): Promise<string> {
   const userId = await signedUp(db, OPENED_AT);
-  expect(await otp.issue(userId, CODE, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
+  expect(await otp.issue(userId, CODE, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: { status: "issued" } });
   return userId;
 }
 
@@ -48,8 +51,8 @@ async function window(userId: string): Promise<{ attempts: number; window_starte
 
 async function spend(userId: string, binding: Uint8Array<ArrayBuffer>, count: number): Promise<void> {
   for (let guess = 0; guess < count; guess += 1) {
-    const spent = await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + guess, WINDOW_MS, binding);
-    if (!spent.ok || spent.data === null) throw new Error(`guess ${guess} was refused while setting up`);
+    const spent = await otp.countAttempt(userId, OPENED_AT + guess, BUDGET, binding, NO_ORIGIN);
+    if (!spent.ok || spent.data.state === null) throw new Error(`guess ${guess} was refused while setting up`);
   }
 }
 
@@ -57,9 +60,15 @@ test.describe("countAttempt", () => {
   test("the first guess opens the window at its own instant, and each later one counts against it", async () => {
     const binding = tokenHash();
     const userId = await issued(binding);
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT, WINDOW_MS, binding)).toEqual({ ok: true, data: { ...CODE, attempts: 1 } });
+    expect(await otp.countAttempt(userId, OPENED_AT, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: { ...CODE, attempts: 1 }, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: 1, window_started_at: OPENED_AT, token: CODE.token });
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + 1, WINDOW_MS, binding)).toEqual({ ok: true, data: { ...CODE, attempts: 2 } });
+    expect(await otp.countAttempt(userId, OPENED_AT + 1, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: { ...CODE, attempts: 2 }, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: 2, window_started_at: OPENED_AT, token: CODE.token });
   });
 
@@ -67,7 +76,10 @@ test.describe("countAttempt", () => {
     const binding = tokenHash();
     const userId = await issued(binding);
     await spend(userId, binding, MAX_ATTEMPTS);
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + WINDOW_MS - 1, WINDOW_MS, binding)).toEqual({ ok: true, data: null });
+    expect(await otp.countAttempt(userId, OPENED_AT + WINDOW_MS - 1, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: null, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: MAX_ATTEMPTS, window_started_at: OPENED_AT, token: CODE.token });
   });
 
@@ -76,7 +88,10 @@ test.describe("countAttempt", () => {
     const userId = await issued(binding);
     await spend(userId, binding, MAX_ATTEMPTS);
     const boundary = OPENED_AT + WINDOW_MS;
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, boundary, WINDOW_MS, binding)).toEqual({ ok: true, data: { ...CODE, attempts: 1 } });
+    expect(await otp.countAttempt(userId, boundary, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: { ...CODE, attempts: 1 }, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: 1, window_started_at: boundary, token: CODE.token });
   });
 
@@ -85,7 +100,10 @@ test.describe("countAttempt", () => {
     const userId = await issued(binding);
     await spend(userId, binding, 1);
     const boundary = OPENED_AT + WINDOW_MS;
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, boundary, WINDOW_MS, binding)).toEqual({ ok: true, data: { ...CODE, attempts: 1 } });
+    expect(await otp.countAttempt(userId, boundary, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: { ...CODE, attempts: 1 }, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: 1, window_started_at: boundary, token: CODE.token });
   });
 
@@ -95,8 +113,11 @@ test.describe("countAttempt", () => {
     await spend(userId, binding, MAX_ATTEMPTS);
     const reissuedAt = OPENED_AT + COOLDOWN_MS;
     const reissue = { ...CODE, token: "sealed-code-2", issuedAt: reissuedAt };
-    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, reissuedAt + 1, WINDOW_MS, binding)).toEqual({ ok: true, data: null });
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: { status: "issued" } });
+    expect(await otp.countAttempt(userId, reissuedAt + 1, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: null, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: MAX_ATTEMPTS, window_started_at: OPENED_AT, token: reissue.token });
   });
 
@@ -107,8 +128,11 @@ test.describe("countAttempt", () => {
     expect(await otp.discard(userId, CODE.token)).toEqual({ ok: true, data: undefined });
     expect(await otp.read(userId, OPENED_AT + 1, binding)).toEqual({ ok: true, data: null });
     const reissue = { ...CODE, token: "sealed-code-2", issuedAt: OPENED_AT + 1 };
-    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: true });
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + 2, WINDOW_MS, binding)).toEqual({ ok: true, data: null });
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, binding, MAX_PENDING)).toEqual({ ok: true, data: { status: "issued" } });
+    expect(await otp.countAttempt(userId, OPENED_AT + 2, BUDGET, binding, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: null, lockStarted: false, lockedAt: null },
+    });
     expect(await window(userId)).toEqual({ attempts: MAX_ATTEMPTS, window_started_at: OPENED_AT, token: reissue.token });
   });
 
@@ -116,7 +140,10 @@ test.describe("countAttempt", () => {
     const binding = tokenHash();
     const userId = await issued(binding);
     await spend(userId, binding, 1);
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, OPENED_AT + 1, WINDOW_MS, tokenHash())).toEqual({ ok: true, data: null });
+    expect(await otp.countAttempt(userId, OPENED_AT + 1, BUDGET, tokenHash(), NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: null, lockStarted: false, lockedAt: null },
+    });
     expect(await otp.read(userId, OPENED_AT + 1, tokenHash())).toEqual({ ok: true, data: null });
     expect(await window(userId)).toEqual({ attempts: 1, window_started_at: OPENED_AT, token: CODE.token });
   });
@@ -140,11 +167,17 @@ test.describe("countAttempt", () => {
     const userId = await issued(first);
     await spend(userId, first, MAX_ATTEMPTS - 1);
     const reissue = { ...CODE, token: "sealed-code-2", issuedAt: OPENED_AT + COOLDOWN_MS };
-    expect(await otp.issue(userId, reissue, COOLDOWN_MS, second, MAX_PENDING)).toEqual({ ok: true, data: true });
+    expect(await otp.issue(userId, reissue, COOLDOWN_MS, second, MAX_PENDING)).toEqual({ ok: true, data: { status: "issued" } });
     const at = OPENED_AT + COOLDOWN_MS;
     expect(await otp.read(userId, at, first)).toEqual({ ok: true, data: { ...CODE, attempts: MAX_ATTEMPTS - 1 } });
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, at, WINDOW_MS, second)).toEqual({ ok: true, data: { ...reissue, attempts: MAX_ATTEMPTS } });
-    expect(await otp.countAttempt(userId, MAX_ATTEMPTS, at, WINDOW_MS, first)).toEqual({ ok: true, data: null });
+    expect(await otp.countAttempt(userId, at, BUDGET, second, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: { ...reissue, attempts: MAX_ATTEMPTS }, lockStarted: false, lockedAt: null },
+    });
+    expect(await otp.countAttempt(userId, at, BUDGET, first, NO_ORIGIN)).toEqual({
+      ok: true,
+      data: { state: null, lockStarted: false, lockedAt: null },
+    });
   });
 });
 

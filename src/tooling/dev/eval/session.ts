@@ -98,7 +98,6 @@ export function assertCodeModeAccepted(claudeJson: string, fs: SessionFs = NODE_
   }
 }
 
-/** What a Claude Code session sets for the processes it starts; inherited, they make the driven session a child of this one, which saves no transcript. */
 const PARENT_SESSION_MARKERS = new Set([
   "CLAUDECODE",
   "CLAUDE_CODE_CHILD_SESSION",

@@ -569,7 +569,7 @@ describe("Field ids — an empty or whitespace-only name is no name at all", () 
   });
 });
 
-/** U+00A0 — a legal id character that no parser treats as a token separator. */
+// U+00A0 — a legal id character that no parser treats as a token separator.
 const NBSP = "\u00a0";
 
 const ASCII_WS_CHARS: ReadonlyArray<readonly [label: string, ws: string]> = [

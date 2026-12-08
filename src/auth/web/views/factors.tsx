@@ -24,7 +24,6 @@ export const FACTOR_LABEL: Readonly<Record<AuthFactorKind, string>> = {
   "totp-app": "Authenticator app",
 };
 
-/** What each factor does, in the one line a reader needs to tell them apart. */
 const FACTOR_NOTE: Readonly<Record<AuthFactorKind, string>> = {
   "email-otp": "How you sign in: a single-use code sent to the address on this account.",
   passkey: "A second factor: the screen lock or security key held by a registered device.",
@@ -36,12 +35,19 @@ const UNNAMED_CREDENTIAL = "Unnamed passkey";
 
 const HEADING_ID = "auth-factors-heading";
 
+/** The factors panel's root, which the administrator's reset and clear-locks forms swap their answer over. @public */
+export const AUTH_FACTORS_ID = "auth-factors";
+
+const PANEL_SWAP = { target: `#${AUTH_FACTORS_ID}`, swap: "outerHTML" } as const;
+
 const RESET_NOTE =
   "Remove every second factor and recovery code on this account, and sign it out everywhere. The holder then signs in with an emailed code and adds any mandatory second factor before reaching anything else.";
 
+const CLEAR_LOCKS_NOTE =
+  "Unlock an authenticator app or emailed sign-in codes that too many wrong codes locked. Every factor stays as it is, and the holder is told.";
+
 const RESET_CONFIRM = "Remove every second factor and recovery code on this account? This cannot be undone.";
 
-/** The badge each enrolment state earns — a tone, and the word beside it, never the tone alone. */
 const STATE_BADGE: Readonly<Record<AuthFactorRow["state"], { readonly tone: "success" | "warning" | "neutral"; readonly label: string }>> = {
   always: { tone: "success", label: "Always available" },
   enrolled: { tone: "success", label: "Enrolled" },
@@ -60,7 +66,6 @@ export const AuthFactorsTrigger: FC<AuthFactorsTriggerProps> = ({ loadPath, labe
   </Button>
 );
 
-/** Where the account holder manages one factor, or `undefined` for a factor with no page and for an administrator. */
 function factorManagePath(kind: AuthFactorKind, manage: AuthFactorsViewProps["manage"]): string | undefined {
   if (manage === undefined) return undefined;
   if (kind === "passkey") return manage.passkeys();
@@ -69,7 +74,6 @@ function factorManagePath(kind: AuthFactorKind, manage: AuthFactorsViewProps["ma
   return undefined;
 }
 
-/** One factor's row: what it is, whether it is enrolled, and when that happened. */
 const AuthFactorItem: FC<{ row: AuthFactorRow; manage: string | undefined }> = ({ row, manage }) => {
   const badge = STATE_BADGE[row.state];
   return (
@@ -98,8 +102,6 @@ const AuthFactorItem: FC<{ row: AuthFactorRow; manage: string | undefined }> = (
   );
 };
 
-// Design Read: the account's holder or an administrator, checking which factors it holds; the one action
-// is managing a factor, offered only to the holder; failure is a down store, which the resolver answers.
 /** One account's factors and registered passkeys, identical whoever is reading them. @public */
 export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
   factors,
@@ -108,6 +110,8 @@ export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
   recovered,
   replaceAppPath,
   reset,
+  clearLocks,
+  error,
   icon: AppIcon,
   class: cls,
   level,
@@ -117,10 +121,16 @@ export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
   const nested = nestedHeadingLevel(own);
   const Subheading = `h${nested}` as "h2";
   return (
-    <section data-ref='factors' aria-labelledby={HEADING_ID} class={cn("mx-auto flex w-full max-w-2xl flex-col gap-6", cls)}>
+    <section id={AUTH_FACTORS_ID} data-ref='factors' aria-labelledby={HEADING_ID} class={cn("mx-auto flex w-full max-w-2xl flex-col gap-6", cls)}>
       <Heading id={HEADING_ID} class='text-lg font-semibold text-foreground'>
         Factors
       </Heading>
+      {error === undefined ? null : (
+        <Alert tone='destructive' data-ref='factors-refusal'>
+          <Alert.Title>That change was refused</Alert.Title>
+          <Alert.Description>{error}</Alert.Description>
+        </Alert>
+      )}
       {recovered === undefined ? null : (
         <Alert tone='info' data-ref='factors-recovered'>
           <AppIcon name='key' class='size-4' />
@@ -186,6 +196,22 @@ export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
           ))}
         </ul>
       )}
+      {clearLocks === undefined ? null : (
+        <>
+          <Separator />
+          <Form
+            action={clearLocks.path}
+            csrfToken={clearLocks.csrfToken}
+            csrfHeader={clearLocks.csrfHeader}
+            {...createHxAttrs({ post: clearLocks.path, ...PANEL_SWAP })}
+            class='flex flex-col gap-2'>
+            <p class='max-w-prose text-sm text-pretty text-muted-foreground'>{CLEAR_LOCKS_NOTE}</p>
+            <Button type='submit' tone='neutral' class='self-start' data-ref='factors-clear-locks'>
+              Clear locks
+            </Button>
+          </Form>
+        </>
+      )}
       {reset === undefined ? null : (
         <>
           <Separator />
@@ -193,7 +219,7 @@ export const AuthFactorsView: FC<AuthFactorsViewProps> = ({
             action={reset.path}
             csrfToken={reset.csrfToken}
             csrfHeader={reset.csrfHeader}
-            {...createHxAttrs({ post: reset.path, confirm: RESET_CONFIRM })}
+            {...createHxAttrs({ post: reset.path, confirm: RESET_CONFIRM, ...PANEL_SWAP })}
             class='flex flex-col gap-2'>
             <p class='max-w-prose text-sm text-pretty text-muted-foreground'>{RESET_NOTE}</p>
             <Button type='submit' tone='destructive' class='self-start' data-ref='factors-reset'>

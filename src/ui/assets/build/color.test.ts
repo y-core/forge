@@ -128,6 +128,23 @@ describe("parseColor()", () => {
     expect(g).toBe(r);
     expect(b).toBe(r);
   });
+
+  it("reads an rgb() percentage channel as a share of 255", () => {
+    expect(parseColor("rgb(100% 0% 50%)")).toEqual([1, 0, 0.5, 1]);
+  });
+
+  it("reads an oklch() chroma percentage against 0.4 and a hue in turns", () => {
+    expect(parseColor("oklch(60% 40% 0.5turn)")).toEqual(parseColor("oklch(0.6 0.16 180)"));
+  });
+
+  it("refuses an oklch() hue in a unit CSS does not define", () => {
+    expect(parseColor("oklch(0.6 0.1 250dog)")).toBeNull();
+  });
+
+  it("gives an achromatic color-mix operand the other operand's hue, which is what CSS mixes", () => {
+    const mixed = parseColor("color-mix(in oklch, oklch(0.6 0.2 250) 50%, oklch(1 0 0))");
+    expect(convertRgbToHex(mixed!)).toBe(convertRgbToHex(parseColor("oklch(0.8 0.1 250)")!));
+  });
 });
 
 describe("convertRgbToHex()", () => {

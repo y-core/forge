@@ -55,14 +55,12 @@ const ORIGIN = "https://app.example";
 
 const ADMITTING: RateLimit = { limit: async () => ({ success: true }) };
 
-/** `app` answering every request it is handed no bindings for under `{ LIMITER: limiter }`. */
 function limitedBy<App extends Forge>(app: App, counter: RateLimit): App {
   const request = app.request.bind(app);
   app.request = (path: string, init?: RequestInit, env?: Record<string, unknown>) => request(path, init, env ?? { LIMITER: counter });
   return app;
 }
 
-/** The prompt mounted for `approval` with its contribution in the chain, a deterministic CSRF minter, and `/admin/users` behind its guard. */
 function approvalApp(
   approval: Approval = postingApproval(),
   warnings: unknown[] = [],
@@ -91,6 +89,7 @@ function approvalApp(
   });
   applyMiddlewareChain(app, {
     securityHeaders: {},
+    csrf: false,
     ...chain,
     rateLimits: FAKE_RATE_LIMITS,
     contributions: [mintFaked(approval.contribution), fakeLimiterContribution],
@@ -101,7 +100,6 @@ function approvalApp(
   return app;
 }
 
-/** `contribution` asking no CSRF policy to cover its path, for an app whose minter is faked in place of one. */
 function mintFaked(contribution: MiddlewareContribution): MiddlewareContribution {
   return { ...contribution, csrfCovers: undefined };
 }
@@ -114,13 +112,11 @@ function presented(fields: Record<string, string>, cookie?: string): RequestInit
   };
 }
 
-/** `presented(fields, cookie)` carrying a token siteverify answers as solved for the prompt's action on `hostname`. */
 function solvedPresented(fields: Record<string, string>, cookie?: string, hostname?: string): RequestInit {
   fakeAuthSiteverify(solvedTurnstile(APPROVAL_TURNSTILE_ACTION, hostname));
   return presented({ ...fields, ...SOLVED_TURNSTILE_FIELD }, cookie);
 }
 
-/** `fakeApproval(overrides)` under ordinary Turnstile keys, which a presented code verifies against the stubbed siteverify. */
 function postingApproval(overrides: Partial<ApprovalOptions> = {}): Approval {
   return fakeApproval({ turnstile: FAKE_TURNSTILE, ...overrides });
 }
@@ -270,9 +266,8 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
 });
 
 describe("defineApproval — a ring cast past its type to read the request context", () => {
-  const HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
   const APPROVAL_SECRET = "3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
+  // oxlint-disable-next-line typescript/no-explicit-any -- a resolver typed against the request context rather than the env it is handed
   type ContextResolver = (c: any) => ReturnType<typeof importKeyRing>;
   const unconverted: { name: string; resolve: ContextResolver }[] = [
     { name: "c.env", resolve: (c) => importKeyRing([c.env.APPROVAL_SECRET]) },
@@ -280,14 +275,13 @@ describe("defineApproval — a ring cast past its type to read the request conte
   ];
 
   for (const { name, resolve } of unconverted) {
-    it(`answers the right code with the rewrite and stamps nothing, for a ring reading ${name}`, async () => {
+    it(`fails the right code closed and stamps nothing, for a ring reading ${name}`, async () => {
       const app = approvalApp(postingApproval({ ring: resolve as KeyRingResolver }));
       app.setOnError((err) => new Response(err.message, { status: 500 }));
       const env = { LIMITER: ADMITTING, APPROVAL_SECRET };
       const answered = await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }), env);
-      const body = await answered.text();
       const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } }, env);
-      expect({ status: answered.status, body, after: after.status }).toEqual({ status: 500, body: HANDED_ENV, after: 302 });
+      expect({ status: answered.status, after: after.status }).toEqual({ status: 500, after: 302 });
     });
   }
 });
@@ -295,7 +289,6 @@ describe("defineApproval — a ring cast past its type to read the request conte
 describe("registerApproval — mounted through the app's own csrf policy", () => {
   const session = createAnonymousSession({ ring: () => fakeWebRing, storage: "cookie" });
 
-  /** A chain minting under `csrf`, or under none when omitted, with `approval`'s contribution behind a bindings-only one. */
   function chainFor(approval: Approval, csrf?: { exclude?: readonly string[]; paths?: readonly string[] }): Forge {
     const app = limitedBy(new Forge(), ADMITTING);
     applyMiddlewareChain(app, {
@@ -388,7 +381,7 @@ describe("registerApproval — the prompt page", () => {
       ...solvedPresented({ code: FAKE_APPROVAL_CODE }),
       headers: { origin: "https://evil.example" },
     });
-    expect(res.status).toBe(403);
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
   });
 
   it("is held to the definition's rate limit on both methods", async () => {
@@ -423,21 +416,17 @@ describe("registerApproval — the prompt page", () => {
 });
 
 describe("registerApproval — without its contribution in the chain", () => {
-  for (const { name, register } of [
-    { name: "answers 500 on both methods, failing closed", register: (app: Forge, approval: Approval) => registerApproval(app, approval) },
-  ]) {
-    it(name, async () => {
-      const app = new Forge();
-      app.setOnError((error) => new Response(error.message, { status: 500 }));
-      register(app, postingApproval());
-      const answers = [await app.request("/approve"), await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }))];
-      const unguarded = {
-        status: 500,
-        body: "auth/web approval: the prompt ran without its origin check and rate limit — pass `approval.contribution` to `applyMiddlewareChain`'s `contributions`.",
-      };
-      expect(await Promise.all(answers.map(async (res) => ({ status: res.status, body: await res.text() })))).toEqual([unguarded, unguarded]);
-    });
-  }
+  it("answers 500 on both methods, failing closed", async () => {
+    const app = new Forge();
+    app.setOnError((error) => new Response(error.message, { status: 500 }));
+    registerApproval(app, postingApproval());
+    const answers = [await app.request("/approve"), await app.request("/approve", solvedPresented({ code: FAKE_APPROVAL_CODE }))];
+    const unguarded = {
+      status: 500,
+      body: "auth/web approval: the prompt ran without its origin check and rate limit — pass `approval.contribution` to `applyMiddlewareChain`'s `contributions`.",
+    };
+    expect(await Promise.all(answers.map(async (res) => ({ status: res.status, body: await res.text() })))).toEqual([unguarded, unguarded]);
+  });
 });
 
 describe("registerApproval — without session middleware", () => {
@@ -447,6 +436,7 @@ describe("registerApproval — without session middleware", () => {
     app.setOnError((error) => new Response(error.message, { status: 500 }));
     applyMiddlewareChain(app, {
       securityHeaders: {},
+      csrf: false,
       rateLimits: FAKE_RATE_LIMITS,
       contributions: [mintFaked(approval.contribution), fakeLimiterContribution],
     });
@@ -615,11 +605,23 @@ describe("registerApproval — presenting the code", () => {
     });
   });
 
-  it("refuses an empty code the same way, so an empty field is never compared as a guess", async () => {
-    expect(await refusal(await approvalApp().request("/approve", solvedPresented({ code: "" })))).toEqual(
-      await refusal(await approvalApp().request("/approve", solvedPresented({ code: "wrong" }))),
-    );
-  });
+  for (const [name, code] of [
+    ["an empty code", ""],
+    ["a code of only spaces", "   "],
+    ["a code over the field's bound", "x".repeat(513)],
+  ] as const) {
+    it(`refuses ${name} as a bad submission before comparing it, with the answer a wrong one gets, stamping nothing`, async () => {
+      const warnings: unknown[] = [];
+      const app = approvalApp(postingApproval(), warnings);
+      const refused = await app.request("/approve", solvedPresented({ code }));
+      const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(refused) } });
+      expect({ answer: await refusal(refused), after: after.status, warnings }).toEqual({
+        answer: await refusal(await approvalApp().request("/approve", solvedPresented({ code: "wrong" }))),
+        after: 302,
+        warnings: [["auth.approval.refused", { refusal: "submission" }]],
+      });
+    });
+  }
 
   it("answers a body over the auth form cap at 413 in the too-large copy, and stamps nothing", async () => {
     const app = approvalApp();
@@ -635,7 +637,6 @@ describe("registerApproval — presenting the code", () => {
 });
 
 describe("registerApproval — presenting the code over htmx", () => {
-  /** `init` sent as htmx sends the prompt's form. */
   const hx = (init: RequestInit): RequestInit => ({
     ...init,
     headers: { ...(init.headers as Record<string, string>), "HX-Request": "true", "HX-Request-Type": "partial" },
@@ -666,7 +667,6 @@ describe("registerApproval — presenting the code over htmx", () => {
 });
 
 describe("registerApproval — the form cap behind a 1 MiB parse", () => {
-  /** The right code, padded to exactly `bytes` in the CSRF field the approval drops before it validates. */
   function presentedOfBytes(bytes: number): RequestInit {
     const prefix = `${new URLSearchParams({ code: FAKE_APPROVAL_CODE, ...SOLVED_TURNSTILE_FIELD }).toString()}&_csrf=`;
     return { ...solvedPresented({}), body: `${prefix}${"x".repeat(bytes - prefix.length)}` };
@@ -718,9 +718,13 @@ describe("registerApproval — behind a Turnstile challenge", () => {
       expect(attrOf(html, 'data-sitekey="site-from-env"', "data-action")).toBe(APPROVAL_TURNSTILE_ACTION);
     });
 
-    for (const { outcome, hostname, status } of [
-      { outcome: "admits a challenge solved for the request's own hostname", hostname: "app.example", status: 303 },
-      { outcome: "refuses a challenge solved for another hostname", hostname: "elsewhere.example", status: 422 },
+    for (const { outcome, hostname, answer } of [
+      { outcome: "admits a challenge solved for the request's own hostname", hostname: "app.example", answer: { status: 303, error: "" } },
+      {
+        outcome: "refuses a challenge solved for another hostname",
+        hostname: "elsewhere.example",
+        answer: { status: 422, error: "Approval failed. Please try again." },
+      },
     ]) {
       it(outcome, async () => {
         fakeAuthSiteverify({ success: true, hostname, action: APPROVAL_TURNSTILE_ACTION });
@@ -729,7 +733,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
           presented({ code: FAKE_APPROVAL_CODE, "cf-turnstile-response": "t" }),
           ENV,
         );
-        expect(res.status).toBe(status);
+        expect(await refusal(res)).toEqual(answer);
       });
     }
   });

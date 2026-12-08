@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { convertFormToObject } from "./to-object";
 import type { ReadonlyFormData } from "./types";
 
-/** A `ReadonlyFormData` over a fixed entry list, which unlike Bun's `FormData` yields the very `File` instance it was seeded with. */
+// Unlike Bun's `FormData`, this yields the very `File` instance it was seeded with.
 function fakeFormData(entries: readonly [string, FormDataEntryValue][]): ReadonlyFormData {
   const matching = (name: string): FormDataEntryValue[] => entries.filter(([key]) => key === name).map(([, value]) => value);
   const fake: ReadonlyFormData = {

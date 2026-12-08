@@ -49,6 +49,16 @@ export function declaredSchemas(run: DbRunContext): DeclaredPath[] {
   return (run.host.schemas ?? []).map((declared) => declaredPath(run.config.root, declared));
 }
 
+/** Whether the app composes `auth/relying`, which makes it a central-mode app whose accounts live in the auth host's database. @internal */
+export function composesRelyingAuth(run: DbRunContext): boolean {
+  return (run.host.schemas ?? []).includes(deriveForgeSchemaSpecifier("auth/relying"));
+}
+
+/** Every desired-state file the app declares by its own path, leaving out each one a package ships. @internal */
+export function declaredAppSchemas(run: DbRunContext): DeclaredPath[] {
+  return (run.host.schemas ?? []).filter((declared) => !declared.startsWith("@")).map((declared) => declaredPath(run.config.root, declared));
+}
+
 /** Every seeds directory the app runs, in the order `config/db.config.ts` names them. @internal */
 export function declaredSeeds(run: DbRunContext): DeclaredPath[] {
   return (run.host.seeds ?? []).map((declared) => declaredPath(run.config.root, declared));

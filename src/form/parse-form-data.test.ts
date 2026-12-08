@@ -63,7 +63,6 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
   });
 }
 
-/** A context over a request whose body is a stream, so it carries no `Content-Length` to refuse on. */
 function streamedContext(text: string): Parameters<typeof parseFormData>[0] {
   const request = new Request("http://localhost/test", {
     method: "POST",

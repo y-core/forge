@@ -26,7 +26,6 @@ export function formatUsage(command: CommandBase): string {
   return `Usage:\n  ${parts.join(" ")}`;
 }
 
-/** One flag's left-hand column: the short gutter, the long name, and the type placeholder. */
 function flagTerm(name: string, def: FlagDef): string {
   const gutter = def.short ? `-${def.short}, ` : "    ";
   const placeholder = def.type === "string" ? " <string>" : "";

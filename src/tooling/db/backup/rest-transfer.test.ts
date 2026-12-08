@@ -4,7 +4,7 @@ import { D1_WRITE_PERMISSION } from "../../cf/api/endpoints";
 import { CliError } from "../../cli/errors";
 import { fakeDbIo } from "../db.fixture";
 import { exportReply } from "./backup.fixture";
-import { readImportState, restTransfer } from "./rest-transfer";
+import { D1_TRANSFER_DEADLINE_MS, readImportState, restTransfer } from "./rest-transfer";
 import type { D1Transfer } from "./types";
 
 const TOKEN = "tkn-Zq9xW2vLp7";
@@ -100,6 +100,19 @@ describe("restTransfer() — the export", () => {
       [1000, 1000],
       [0, 1, 2, 2],
     ]);
+  });
+
+  it("stops waiting on an export D1 still reports running at the deadline, downloading nothing", async () => {
+    const { transfer, calls, slept } = wire(() => exportReply({ status: "active", at_bookmark: "B" }));
+
+    const error = await failure(transfer.openExport("B"));
+
+    expect([error.kind, error.message]).toEqual([
+      "external",
+      "D1 still reports the export running after 60 minutes, so nothing was stored — run the backup again",
+    ]);
+    expect(slept.reduce((total, ms) => total + ms, 0)).toBe(D1_TRANSFER_DEADLINE_MS);
+    expect(calls.some((call) => call.url === SIGNED)).toBe(false);
   });
 
   it("refuses a signed URL that is not HTTPS", async () => {
@@ -376,6 +389,24 @@ describe("restTransfer() — the import", () => {
     );
     expect(await transfer.pollImport(TARGET, "B-import")).toEqual({ status: "complete", bookmark: "B-final", queries: 2 });
     expect([slept, sleptBefore, JSON.parse(String(calls[0]?.init?.body))]).toEqual([[1000], [1], { action: "poll", current_bookmark: "B-import" }]);
+  });
+
+  it("stops waiting on an import D1 still reports running at the deadline, counted from its start", async () => {
+    const { transfer, slept } = wire(() => exportReply({ success: true, status: "active", at_bookmark: "B-import" }));
+    expect(await transfer.startImport(TARGET, tracked())).toEqual({ status: "active", bookmark: "B-import" });
+
+    let error: unknown = null;
+    while (error === null)
+      error = await transfer.pollImport(TARGET, "B-import").then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as CliError).message).toBe(
+      "D1 still reports the import into db running after 60 minutes, and it may yet finish — restore again into a new or empty database, never this one",
+    );
+    expect(slept.reduce((total, ms) => total + ms, 0)).toBe(D1_TRANSFER_DEADLINE_MS);
   });
 
   it("names the token's permission when D1 refuses the import's credentials", async () => {

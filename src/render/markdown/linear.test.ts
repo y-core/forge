@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { DIALECT_HANDLERS, parseDialect } from "./dialect.fixture";
-import { defineMarkdownSyntax, parseMarkdown, renderMarkdownHtml, walkMarkdown } from "./mod";
-import type { MarkdownExtensionInline, MarkdownSyntax } from "./mod";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
 import { atSize, PATHOLOGICAL_SHAPES } from "./pathological.fixture";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
-import { MAX_CONSTRUCT_LENGTH } from "./syntax";
+import { defineMarkdownSyntax, MAX_CONSTRUCT_LENGTH } from "./syntax";
+import type { MarkdownExtensionInline, MarkdownSyntax } from "./types";
+import { walkMarkdown } from "./walk";
 
 const SMALL = 8 * 1024;
 const GROWTH = 8;

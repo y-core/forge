@@ -1,14 +1,19 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { AuthStoreError } from "../errors";
 import type { AuthUser } from "../types";
+import { createAccessTokenStore } from "./access-tokens";
 import { eventParams, securityEventText } from "./events.fixture";
+import { openAuthSqlite } from "./schema.fixture";
+import type { AuthSqlite } from "./schema.fixture";
+import { createAuthSessionStore } from "./sessions";
+import { ACTING_SESSION, OTHER_SESSION } from "./sessions.fixture";
 import { createUserStore } from "./users";
 
 const USER_ID = generateUuidv7();
@@ -18,7 +23,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(
@@ -107,8 +112,6 @@ describe("createUserStore — writes", () => {
     });
   });
 
-  // Answering the mailed link is the verification, so a second statement to stamp it is a write that
-  // can fail on its own and leave the account holding an address it cannot prove.
   it("stamps the new address verified in the statement that moves it", async () => {
     const [client, db] = writerOf(() => 1);
     expect(await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD)).toEqual({
@@ -127,7 +130,7 @@ describe("createUserStore — writes", () => {
     expect(db.calls[0]?.params.slice(4)).toEqual([convertUuidToBytes(USER_ID), "aurora@example.test", 5_000]);
   });
 
-  it("records `email-changed` directly after the move and deletes every session the user holds, in the batch that moves the address", async () => {
+  it("records `email-changed` directly after the move, deletes every session and revokes every access token the user holds, in the batch that moves the address", async () => {
     const [client, db] = writerOf(() => 1);
     const batches: string[][] = [];
     const batch = db.batch;
@@ -136,16 +139,19 @@ describe("createUserStore — writes", () => {
       return batch(statements);
     };
     await createUserStore(client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, HELD);
-    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params }).toEqual({
+    const key = convertUuidToBytes(USER_ID);
+    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params, revoked: db.calls[3]?.params }).toEqual({
       batches: [
         [
           "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
           securityEventText({ guard: "changes() > 0" }),
           "DELETE FROM auth_sessions WHERE user_id = ? AND changes() > 0",
+          "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND email_verified_at = ?)",
         ],
       ],
-      event: ["event-id", convertUuidToBytes(USER_ID), "email-changed", null, null, 9_000],
-      deleted: [convertUuidToBytes(USER_ID)],
+      event: ["event-id", key, "email-changed", null, null, 9_000],
+      deleted: [key],
+      revoked: [9_000, key, key, "new@example.test", 5_000, 9_000],
     });
   });
 
@@ -185,6 +191,112 @@ describe("createUserStore — writes", () => {
     const [present] = writerOf(() => 1);
     expect(await createUserStore(missing).markEmailVerified(USER_ID, 1)).toEqual({ ok: true, data: false });
     expect(await createUserStore(present).markEmailVerified(USER_ID, 1)).toEqual({ ok: true, data: true });
+  });
+});
+
+describe("createUserStore — changeEmail against SQLite", () => {
+  const OTHER_ID = generateUuidv7();
+  const OTHER_USER_SESSION = new Uint8Array(32).fill(3);
+  const held = { emailKey: `${USER_ID}@example.test`, requestedAt: 5_000 };
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    await sqlite.signUp(OTHER_ID);
+    await sqlite.d1.binding.prepare("UPDATE auth_users SET email_change_requested_at = 5000").run();
+    const tokens = createAccessTokenStore(sqlite.client);
+    const issue = (userId: string, label: string, fill: number, at: number) =>
+      tokens.create({ userId, tokenHash: new Uint8Array(32).fill(fill), label, scopes: [], expiresAt: null }, at);
+    await issue(USER_ID, "first", 1, 1_000);
+    await issue(USER_ID, "second", 2, 1_000);
+    const revoked = await issue(USER_ID, "revoked", 3, 1_000);
+    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500);
+    await issue(OTHER_ID, "other", 4, 1_000);
+    const sessions = createAuthSessionStore(sqlite.client);
+    for (const [userId, tokenHash] of [
+      [USER_ID, ACTING_SESSION],
+      [USER_ID, OTHER_SESSION],
+      [OTHER_ID, OTHER_USER_SESSION],
+    ] as const) {
+      await sessions.create({ tokenHash, userId, signedInAt: 1_000, signedInWith: "email-otp" }, null);
+    }
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const state = async () => {
+    const tokens = await sqlite.d1.rows<{ label: string; revoked_at: number | null }>(
+      "SELECT label, revoked_at FROM auth_access_tokens ORDER BY label",
+    );
+    const sessions = await sqlite.d1.rows<{ user_id: Uint8Array; n: number }>("SELECT user_id, COUNT(*) AS n FROM auth_sessions GROUP BY user_id");
+    const sessionsOf = (userId: string) =>
+      sessions.find((row) => new Uint8Array(row.user_id).toString() === convertUuidToBytes(userId).toString())?.n ?? 0;
+    const events = await sqlite.d1.binding
+      .prepare("SELECT COUNT(*) AS n FROM auth_security_events WHERE type = 'email-changed'")
+      .first<number>("n");
+    return {
+      tokens: Object.fromEntries(tokens.map((row) => [row.label, row.revoked_at])),
+      sessions: { user: sessionsOf(USER_ID), other: sessionsOf(OTHER_ID) },
+      events,
+    };
+  };
+
+  const untouched = { tokens: { first: null, other: null, revoked: 1_500, second: null }, sessions: { user: 2, other: 1 }, events: 0 };
+
+  it("revokes every live access token the user holds when the move lands, sparing an earlier stamp and another user's tokens", async () => {
+    const store = createUserStore(sqlite.client);
+    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held)).toEqual({ ok: true, data: true });
+    expect(await state()).toEqual({
+      tokens: { first: 9_000, other: null, revoked: 1_500, second: 9_000 },
+      sessions: { user: 0, other: 1 },
+      events: 1,
+    });
+  });
+
+  it("revokes nothing for a stale link, whose request stamp the row no longer holds", async () => {
+    const store = createUserStore(sqlite.client);
+    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, { ...held, requestedAt: 4_000 })).toEqual({
+      ok: true,
+      data: false,
+    });
+    expect(await state()).toEqual(untouched);
+  });
+
+  it("revokes nothing when the new address is another user's, refusing the move as a `conflict`", async () => {
+    const taken = `${OTHER_ID}@example.test`;
+    const moved = await createUserStore(sqlite.client).changeEmail(USER_ID, taken, taken, 9_000, held);
+    expect({ code: !moved.ok && moved.error.code, state: await state() }).toEqual({ code: "conflict", state: untouched });
+  });
+
+  it("leaves the address unmoved and every session in place when the revocation fails", async () => {
+    await sqlite.d1.binding
+      .prepare("CREATE TRIGGER refuse_token_revoke BEFORE UPDATE ON auth_access_tokens BEGIN SELECT RAISE(ABORT, 'refused'); END")
+      .run();
+    const moved = await createUserStore(sqlite.client).changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held);
+    const user = await createUserStore(sqlite.client).findById(USER_ID);
+    expect({
+      failure: !moved.ok && `${moved.error.code} ${moved.error.operation}`,
+      emailKey: user.ok && user.data?.emailKey,
+      state: await state(),
+    }).toEqual({ failure: "unavailable users.changeEmail", emailKey: held.emailKey, state: untouched });
+  });
+
+  it("revokes nothing on a replay of a link already answered, leaving a token issued since live", async () => {
+    const store = createUserStore(sqlite.client);
+    await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_000, held);
+    await createAccessTokenStore(sqlite.client).create(
+      { userId: USER_ID, tokenHash: new Uint8Array(32).fill(5), label: "since", scopes: [], expiresAt: null },
+      9_200,
+    );
+    expect(await store.changeEmail(USER_ID, "new@example.test", "new@example.test", 9_500, held)).toEqual({ ok: true, data: false });
+    expect((await state()).tokens).toEqual({ first: 9_000, other: null, revoked: 1_500, second: 9_000, since: null });
   });
 });
 

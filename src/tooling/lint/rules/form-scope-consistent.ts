@@ -3,20 +3,17 @@ import { attributeNamed, enclosingElement, openingTag, statedString } from "../j
 import { defineLintRule } from "../report.ts";
 import type { AstNode, IdentifierNode, JsxAttributeNode, LiteralNode, PropertyNode } from "../types.ts";
 
-/** The compound members of each root that derive an id from their own `scope` prop. */
 const MEMBERS: Readonly<Record<string, ReadonlySet<string>>> = {
   FormField: new Set(["Label", "Description", "Error"]),
   CheckboxGroup: new Set(["Item", "Description", "Error"]),
   RadioGroup: new Set(["Item", "Description", "Error"]),
 };
 
-/** A group root takes `scope` itself; `FormField`'s root renders a `<fieldset>` and takes none. */
 const ROOT_TAKES_SCOPE = new Set(["CheckboxGroup", "RadioGroup"]);
 
 type ObjectNode = AstNode & { properties?: readonly AstNode[] };
 type ValuedProperty = PropertyNode & { value?: AstNode };
 
-/** One place a scope is stated, or left out, and what it states. */
 interface Participant {
   node: AstNode;
   label: string;
@@ -24,7 +21,6 @@ interface Participant {
   scope: string | null;
 }
 
-/** What a scope expression states, comparable across members — a literal's text or a bare name. */
 function scopeKey(value: AstNode | null | undefined): string {
   const stated = statedString(value);
   if (stated !== undefined) return `"${stated}"`;
@@ -33,13 +29,11 @@ function scopeKey(value: AstNode | null | undefined): string {
   return inner?.type === "Identifier" ? (inner as IdentifierNode).name : "?";
 }
 
-/** The scope an element's `scope` attribute states. */
 function attributeScope(opening: AstNode): string | null {
   const attribute = attributeNamed(opening, "scope");
   return attribute === undefined ? null : scopeKey((attribute as JsxAttributeNode).value);
 }
 
-/** The scope a control's `field={{ … }}` descriptor states, or `undefined` when `field` is no object literal. */
 function descriptorScope(opening: AstNode): string | null | undefined {
   const value = attributeNamed(opening, "field")?.value;
   const object = value?.type === "JSXExpressionContainer" ? (value as { expression?: AstNode }).expression : undefined;
@@ -51,7 +45,6 @@ function descriptorScope(opening: AstNode): string | null | undefined {
   return null;
 }
 
-/** Every opening element under `node`, not descending into another compound root, which is judged on its own. */
 function openingsWithin(node: AstNode, own: AstNode, out: Set<AstNode> = new Set()): Set<AstNode> {
   for (const child of childrenOf(node)) {
     if (child === own || out.has(child)) continue;
@@ -66,7 +59,6 @@ function openingsWithin(node: AstNode, own: AstNode, out: Set<AstNode> = new Set
   return out;
 }
 
-/** The root and each member and control descriptor inside it that a `scope` reaches. */
 function participants(root: string, opening: AstNode, element: AstNode): Participant[] {
   const found: Participant[] = ROOT_TAKES_SCOPE.has(root) ? [{ node: opening, label: `<${root}>`, scope: attributeScope(opening) }] : [];
   const members = MEMBERS[root] ?? new Set<string>();

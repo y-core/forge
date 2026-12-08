@@ -103,7 +103,7 @@ describe("formatSummary()", () => {
     ).toBe("✗ verify — failed at `test` (step 5 of 7, 2 skipped, 4.2s)");
   });
 
-  it("builds the green line from the steps that passed, pluralising one step correctly", () => {
+  it("builds the green line from the steps that passed, pluralizing one step correctly", () => {
     expect(formatSummary({ gate: "check", passed: 7, skipped: 0, selected: 7, total: 7, scoped: false, ms: 4200 })).toBe(
       "✓ check — 7 steps passed (4.2s)",
     );
@@ -304,6 +304,9 @@ describe("formatReuseMiss()", () => {
 
   it("says there is no work tree when the hash is undefined", () => {
     expect(formatReuseMiss({ tree: undefined, tier: "runtime" })).toBe("○ not a git work tree — no receipt to reuse; running the gate");
+    expect(formatReuseMiss({ tree: "abc123", tier: "runtime", recorded: false })).toBe(
+      "○ this step table keeps no receipt — no receipt to reuse; running the gate",
+    );
   });
 });
 

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
+import { readAttributes, readClasses, diffClasses, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { EmptyState } from "./empty-state";
 
@@ -45,8 +45,7 @@ describe("EmptyState", () => {
     for (const level of [1, 2, 3, 4, 5, 6] as const) {
       const heading = await render(<EmptyState.Title level={level}>t</EmptyState.Title>);
 
-      expect(heading).toStartWith(`<h${level} `);
-      expect(heading).toEndWith(`</h${level}>`);
+      expect(findElement(heading, `h${level}`)).toBe(heading);
       expect(readAttributes(heading)).toEqual(readAttributes(atThree));
       expect(diffClasses(heading, atThree)).toEqual({ added: [], dropped: [] });
     }

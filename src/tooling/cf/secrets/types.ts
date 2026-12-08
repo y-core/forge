@@ -19,7 +19,8 @@ export type LocalSecretsProblem =
   | { readonly kind: "loose-permissions"; readonly path: string; readonly mode: number }
   | { readonly kind: "undeclared-provided"; readonly path: string; readonly key: string }
   | { readonly kind: "malformed"; readonly path: string; readonly key: string | null }
-  | { readonly kind: "tracked" | "unignored"; readonly path: string };
+  | { readonly kind: "tracked" | "unignored"; readonly path: string }
+  | { readonly kind: "git-failed"; readonly path: string; readonly reason: string };
 
 /** Why `adoptGeneratedSlot` wrote nothing: the slot holds a key, the key equals its sibling, or a local file is at fault. @internal */
 export type LocalAdoptRefusal =
@@ -45,7 +46,8 @@ export type SecretStatusState =
   | "stale"
   | "drift"
   | "tracked"
-  | "unignored";
+  | "unignored"
+  | "git-failed";
 
 /** One row of `forge cf secret status`: a secret binding or a file, its state and the steps that would make it ready, never a value. @public */
 export interface SecretStatusRow {

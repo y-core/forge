@@ -113,7 +113,7 @@ describe("the forge-htmx config-request hook", () => {
       const host = fakeHtmx();
       registerHtmxSecurity(host, fakeWindow());
       expect(configRequest(host, action)).toBe(false);
-      expect(errors).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls).toEqual([["[htmx] refused a script request URL on <button>; htmx would evaluate it as JavaScript", ELEMENT]]);
     });
   }
 

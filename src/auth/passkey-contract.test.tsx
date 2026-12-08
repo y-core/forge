@@ -8,14 +8,14 @@ import { render } from "../testing/render";
 import { FakeElement } from "../ui/client/dom.fixture";
 import { readPasskeyContract } from "./client/passkey";
 import { PASSKEY, PASSKEY_CSRF_HEADER_DEFAULT, PASSKEY_MODE_ATTR, PASSKEY_REDIRECT_FALLBACK, PASSKEY_SCOPE } from "./passkey-contract";
-import { PasskeyEnrolView } from "./web/views/passkey-enrol";
+import { PasskeyEnrollView } from "./web/views/passkey-enroll";
 import type { AuthPasskeyContract } from "./web/views/types";
 import { attrsOf, elementOf, fakeAuthIcon, valuesOf } from "./web/web.fixture";
 
 const CONTRACT: AuthPasskeyContract = {
   mode: "registration",
-  optionsPath: "/auth/enrol/passkey/register/begin",
-  verifyPath: "/auth/enrol/passkey/register/finish",
+  optionsPath: "/auth/enroll/passkey/register/begin",
+  verifyPath: "/auth/enroll/passkey/register/finish",
   optionsToken: "opt-tok",
   verifyToken: "ver-tok",
 };
@@ -24,7 +24,7 @@ const SCOPE_SELECTOR = `data-scope="${PASSKEY_SCOPE}"`;
 
 async function enrolled(contract: AuthPasskeyContract): Promise<{ html: string; root: FakeElement }> {
   const html = await render(
-    <PasskeyEnrolView
+    <PasskeyEnrollView
       contract={contract}
       exit={{ kind: "signout", path: "/auth/signout", csrfToken: "csrf-signout" }}
       email='ada@example.com'
@@ -34,7 +34,6 @@ async function enrolled(contract: AuthPasskeyContract): Promise<{ html: string; 
   return { html, root: new FakeElement("DIV", attrsOf(html, SCOPE_SELECTOR)) };
 }
 
-/** The scope root as the controller receives it, minus one attribute the view emitted. */
 function without(root: FakeElement, name: string): FakeElement {
   return new FakeElement("DIV", Object.fromEntries([...root.attrs].filter(([key]) => key !== name)));
 }

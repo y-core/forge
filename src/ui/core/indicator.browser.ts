@@ -18,7 +18,7 @@ async function indicatorIn(dir: "ltr" | "rtl", placement: IndicatorPlacement): P
   return `<div dir="${dir}" id="${dir}">${indicator}</div>`;
 }
 
-async function measureItemCentre(page: Page, dir: "ltr" | "rtl"): Promise<{ x: number; y: number; width: number }> {
+async function measureItemCenter(page: Page, dir: "ltr" | "rtl"): Promise<{ x: number; y: number; width: number }> {
   return page.evaluate((id) => {
     const root = document.querySelector(`#${id} [data-slot~='indicator']`);
     const item = document.querySelector(`#${id} [data-slot~='indicator-item']`);
@@ -34,8 +34,8 @@ test.describe("Indicator — an item in rtl sits at the mirror of its ltr corner
     test(`mirrors the ${placement} placement`, async ({ page }) => {
       await mount(page, await withCompiledCss((await indicatorIn("ltr", placement)) + (await indicatorIn("rtl", placement))));
 
-      const ltr = await measureItemCentre(page, "ltr");
-      const rtl = await measureItemCentre(page, "rtl");
+      const ltr = await measureItemCenter(page, "ltr");
+      const rtl = await measureItemCenter(page, "rtl");
 
       expect(Math.abs(rtl.x - (rtl.width - ltr.x))).toBeLessThanOrEqual(1);
       expect(Math.abs(rtl.y - ltr.y)).toBeLessThanOrEqual(1);

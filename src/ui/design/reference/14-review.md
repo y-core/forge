@@ -48,9 +48,9 @@ answers to, so its boundaries sit where they are checkable rather than where the
 
 | Severity | Definition | Examples |
 | --- | --- | --- |
-| **P0** | A Floor violation, **or** a surface that cannot be used | Any rule in `floor.md`; a control unreachable by keyboard; an invisible focus ring; a pair that fails `forge-ui-contrast-floor`; a target that fails `forge-ui-hit-target`; a fabricated metric |
-| **P1** | A state that does not exist, or a hierarchy inversion | No empty state on a collection that starts empty; no error rendering on a form that can fail; three `primary` buttons; a `destructive` `Alert` on a routine confirmation |
-| **P2** | A Default violation with a real, nameable cost | An arbitrary spacing value; a `Card` per row in a dense list; a `Badge default` on every row; an FAQ built from stacked cards |
+| **P0** | A Floor violation, **or** a surface that cannot be used | Any rule in `floor.md`; a control unreachable by keyboard; an invisible focus ring; a pair that fails `forge-ui-contrast-floor`; a target that fails `forge-ui-hit-target`; no empty state on a collection that starts empty; a `p-[8px]` where `p-2` states the length; a fabricated metric |
+| **P1** | A Default state that does not exist, or a hierarchy inversion | No loading state on a region that waits for data; no retry beside an error that retrying fixes; three `primary` buttons; a `destructive` `Alert` on a routine confirmation |
+| **P2** | A Default violation with a real, nameable cost | An off-scale spacing length such as `p-[7px]`; a `Card` per row in a dense list; a `Badge default` on every row; an FAQ built from stacked cards |
 | **P3** | A taste note, correct but costless | A `gap-3` that would read better at `gap-4`; a heading that could be one step larger |
 
 <!-- rule:forge-ui-review-floor-is-p0 --> A Floor finding stays at P0 when the surface looks fine, when the brief asked for the violation, and when
@@ -81,7 +81,8 @@ around it:
 
 ```text
 P0  forge-ui-focus-ring        src/routes/settings.tsx:84   Close button sets `outline-none` with no replacement ring — focus is invisible when tabbing.   Add `focus-visible:ring-2 focus-visible:ring-ring`.
-P1  forge-ui-empty-state       src/routes/jobs.tsx:31       Job list renders nothing when the collection is empty on first load.   Render `EmptyState` with an `EmptyState.Description` and one `Button` in `EmptyState.Actions` that starts a job.
+P0  forge-ui-empty-state       src/routes/jobs.tsx:31       Job list renders nothing when the collection is empty on first load.   Render `EmptyState` with an `EmptyState.Description` and one `Button` in `EmptyState.Actions` that starts a job.
+P1  forge-ui-hierarchy-one-primary src/routes/jobs.tsx:9     Retry, Export and Archive all render at the default `primary` tone.   Keep Retry primary; give Export and Archive `tone='neutral' appearance='outline'`.
 P2  forge-ui-density-gap-scale src/routes/jobs.tsx:47        Row padding is `p-[7px]`.   Use `p-2`.
 P3  <rule-id>                  src/routes/jobs.tsx:12        …   …
 ```

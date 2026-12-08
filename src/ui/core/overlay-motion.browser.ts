@@ -231,14 +231,14 @@ const opacityOf = (page: Page, selector: string) =>
 const CONSUMER_MOTION_UNPAINTED =
   "translate-y-0 opacity-100 not-open:translate-y-2 not-open:opacity-0 motion-safe:transition-[opacity,translate] motion-safe:transition-discrete motion-safe:duration-300 motion-safe:ease-linear motion-safe:starting:open:translate-y-2 motion-safe:starting:open:opacity-0";
 
-const CENTRED_FIXTURE = `<style>
+const CENTERED_FIXTURE = `<style>
   body { margin: 0; }
   [data-slot~="popover-trigger"] { position: fixed; top: 300px; left: 240px; }
   [data-slot~="menu-trigger"] { position: fixed; top: 300px; left: 620px; }
   [data-slot~="tooltip"] { position: fixed; top: 300px; left: 1000px; }
 </style>`;
 
-function centredSlides(): Promise<string> {
+function centeredSlides(): Promise<string> {
   return render([
     Popover({
       children: [
@@ -404,14 +404,14 @@ test.describe("forge's default popup motion, with no consumer classes", { tag: "
   });
 
   for (const { name, trigger, popup } of POPUPS) {
-    test(`a custom slide on a centre-aligned ${name} moves it along the inline axis as it exits`, async ({ page, browserName }) => {
+    test(`a custom slide on a center-aligned ${name} moves it along the inline axis as it exits`, async ({ page, browserName }) => {
       test.skip(
         browserName === "firefox",
         "Firefox implements neither overlay nor a display transition, so a closing popup leaves the top layer and stops rendering at once",
       );
       test.skip(browserName === "webkit", "WebKit does not implement overlay, so a closing popup leaves the top layer and stops rendering at once");
-      const html = await centredSlides();
-      await mount(page, `${CENTRED_FIXTURE}<style>${await compiledCss(renderedClasses(html))}</style>${html}`, CLIENT);
+      const html = await centeredSlides();
+      await mount(page, `${CENTERED_FIXTURE}<style>${await compiledCss(renderedClasses(html))}</style>${html}`, CLIENT);
       await page.evaluate(() => window.forgeResume.resume());
       await clickAndRead(page, trigger, popup);
       await expect.poll(() => runningOn(page, popup)).toBe(0);
@@ -505,7 +505,7 @@ test.describe("the scale grows from the anchor side", { tag: "@cross-engine" }, 
     expect(await originOf(page, "#tips")).toMatchObject({ x: 0, y: 0 });
   });
 
-  test("a centre-aligned tooltip nested in a bottom/start popover scales from its own centre, not the popover's corner", async ({ page }) => {
+  test("a center-aligned tooltip nested in a bottom/start popover scales from its own center, not the popover's corner", async ({ page }) => {
     await mountOrigins(
       page,
       await render(
@@ -588,7 +588,7 @@ test.describe("the scale grows from the anchor side", { tag: "@cross-engine" }, 
     expect(await originOf(page, "#ctx")).toMatchObject({ x: 0, y: 0 });
   });
 
-  test("a Dialog stays centred", async ({ page }) => {
+  test("a Dialog stays centered", async ({ page }) => {
     await mountOrigins(
       page,
       await render([

@@ -50,6 +50,8 @@ export interface AuthFactor {
   readonly secret: Uint8Array<ArrayBuffer> | null;
   readonly lastCounter: number | null;
   readonly failedAttempts: number;
+  readonly failedTotal: number;
+  readonly lockedAt: number | null;
   /** When a code was last accepted — `updated_at` also moves on a spent guess, so it cannot say this. */
   readonly lastVerifiedAt: number | null;
   readonly confirmedAt: number | null;
@@ -154,6 +156,10 @@ export type AuthSecurityEventType =
   | "factor-added"
   | "factor-removed"
   | "factor-replaced"
+  | "factor-locked"
+  | "factor-guesses"
+  | "otp-locked"
+  | "locks-cleared"
   | "recovery-codes-issued"
   | "recovery-code-used"
   | "email-changed"
@@ -183,19 +189,24 @@ export interface AuthSecurityEventStore {
 }
 
 /** The event types a user is told about. @public */
-export type AuthNotifiedEventType = Exclude<AuthSecurityEventType, "signed-in" | "stepped-up" | "sessions-revoked">;
+export type AuthNotifiedEventType = Exclude<AuthSecurityEventType, "signed-in" | "stepped-up" | "sessions-revoked" | "otp-locked">;
 
-/** What a security notice tells the account holder happened. @public */
-export interface AuthSecurityNotice {
-  readonly type: AuthNotifiedEventType;
-  readonly factorKind: AuthFactorKind | null;
-  readonly at: number;
-}
+/** What a security notice tells the account holder happened; a `factor-guesses` notice also counts the wrong codes. @public */
+export type AuthSecurityNotice =
+  | { readonly type: Exclude<AuthNotifiedEventType, "factor-guesses">; readonly factorKind: AuthFactorKind | null; readonly at: number }
+  | {
+      readonly type: "factor-guesses";
+      readonly factorKind: AuthFactorKind;
+      readonly at: number;
+      /** The wrong codes entered since the factor last succeeded. */
+      readonly guesses: number;
+    };
 
 /** What an `AuthNotifier` is asked to deliver. @public */
 export type AuthMessage =
   | { readonly to: string; readonly kind: "otp"; readonly code: string; readonly expiresAt: number }
   | { readonly to: string; readonly kind: "email-change"; readonly url: string; readonly expiresAt: number }
+  | { readonly to: string; readonly kind: "otp-unlock"; readonly url: string; readonly expiresAt: number }
   | { readonly to: string; readonly kind: "security-event"; readonly notice: AuthSecurityNotice };
 
 /** Reads and writes a sign-in service is allowed to make. @public */
@@ -206,7 +217,7 @@ export interface UserStore {
   create(input: AuthUserInput, at: number): Promise<AuthStoreResult<AuthUser>>;
   setWebAuthnIdIfAbsent(id: string, webauthnId: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthUser | null>>;
   markEmailVerified(id: string, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Moves the address, marks it verified, records `email-changed` and deletes every session the user holds, in one batch, only while the row holds `held`. */
+  /** Moves the address, marks it verified, records `email-changed`, deletes every session the user holds and revokes every access token they hold, in one batch, only while the row holds `held`. */
   changeEmail(
     id: string,
     email: string,
@@ -248,8 +259,23 @@ export interface AdminUserStore {
   /** Deactivating deletes every session the user holds in the same batch, so reactivating revives none; either records which `adminId` did so where the state changed, and `unchanged` is a row already in it. */
   setDeactivated(id: string, deactivated: boolean, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
   remove(id: string): Promise<AuthStoreResult<AdminUserOutcome>>;
-  /** Deletes every factor, credential and recovery code the user holds, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */
+  /** Deletes every factor, credential and recovery code the user holds, clears the email-code lock, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */
   resetFactors(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  /** Clears the guess count and the lock on each of the user's locked authenticator-app factors and on their locked emailed codes, recording `locks-cleared` by `adminId` in the same batch only where something was locked; `unchanged` is nothing locked. */
+  clearLocks(id: string, at: number, adminId: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+}
+
+/** What one spent guess may cost: the per-window budget, and the count across windows that locks the factor, or `null` for none. @public */
+export interface AuthGuessBudget {
+  readonly maxAttempts: number;
+  readonly lockoutMs: number;
+  readonly ceiling: number | null;
+}
+
+/** What spending a guess answered: the factor it was spent against, or `null` when refused, and whether this guess began the lock. @public */
+export interface AuthGuessSpent {
+  readonly factor: AuthFactor | null;
+  readonly lockStarted: boolean;
 }
 
 /** @public */
@@ -258,24 +284,26 @@ export interface FactorStore {
   find(userId: string, kind: AuthFactorKind): Promise<AuthStoreResult<AuthFactor | null>>;
   /** The kinds among `kinds` the user holds a confirmed row of, read without any secret. */
   listConfirmedKinds(userId: string, kinds: readonly AuthFactorKind[]): Promise<AuthStoreResult<readonly AuthFactorKind[]>>;
-  enrol(input: AuthFactorInput, at: number): Promise<AuthStoreResult<AuthFactor>>;
+  enroll(input: AuthFactorInput, at: number): Promise<AuthStoreResult<AuthFactor>>;
   /** Confirms an unconfirmed factor, recording `factor-added` from `origin` and deleting every other session the user holds in the same batch for any kind but `passkey`, whose credential does both; `false` when no unconfirmed row matched. */
   confirm(id: string, userId: string, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
-  /** Finds the factor, spends one guess against it and returns it, reopening a budget spent more than `lockoutMs` ago — all in the one statement; `null` is no such factor, or the budget refusing. */
+  /** Finds the factor, spends one guess against it and returns it, reopening a window spent more than `budget.lockoutMs` ago, all in one statement; a confirmed row refused at `budget.ceiling` is locked and `factor-locked` recorded from `origin` once, in the same batch. A `null` factor is no such row, or a refusal. */
   countAttempt(
     userId: string,
     kind: AuthFactorKind,
-    maxAttempts: number,
     at: number,
-    lockoutMs: number,
-  ): Promise<AuthStoreResult<AuthFactor | null>>;
-  /** Records an accepted step above the last one on the row still holding `frame`, the sealed secret the code was checked against, clears the spent guesses that led to it, stamps `last_verified_at` — which nothing but this and `replaceSecret` may write — and stores `resealed` in its place where one is passed. */
+    budget: AuthGuessBudget,
+    origin: AuthWriteOrigin,
+  ): Promise<AuthStoreResult<AuthGuessSpent>>;
+  /** Records an accepted step above the last one on the row still holding `frame`, the sealed secret the code was checked against, clears the spent guesses that led to it, stamps `last_verified_at` — which nothing but this and `replaceSecret` may write — records `factor-guesses` from `origin` in the same batch where the write landed and `guesses` is not `null`, and stores `resealed` in its place where one is passed. */
   recordVerification(
     id: string,
     userId: string,
     counter: number,
     at: number,
     frame: Uint8Array<ArrayBuffer>,
+    guesses: number | null,
+    origin: AuthWriteOrigin,
     resealed?: Uint8Array<ArrayBuffer>,
   ): Promise<AuthStoreResult<boolean>>;
   /** Swaps a confirmed `totp-app` row's sealed secret for `secret`, recording `counter` as the accepted step that confirmed it, clearing the spent guesses, recording `factor-replaced` from `origin` and deleting every other session the user holds, in one batch; `false` when no confirmed row of the user's matched. */
@@ -306,8 +334,15 @@ export interface RecoveryCodeStore {
   holdsStaged(userId: string, hash: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<boolean>>;
   /** Swaps the staged set in for the live one, confirms `factorId`, clearing its spent guesses, records `recovery-codes-issued` from `origin` and deletes every other session the user holds, in one batch; `false`, writing nothing, when the staged set no longer holds `hash` — the code the user confirmed. */
   commit(userId: string, factorId: string, hash: Uint8Array<ArrayBuffer>, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
-  /** Spends one live code, clears `factorId`'s spent guesses, records `recovery-code-used` from `origin` and deletes every other session the user holds, in one batch; `false` is no unused live code matching. */
-  consume(userId: string, factorId: string, hash: Uint8Array<ArrayBuffer>, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
+  /** Spends one live code, clears `factorId`'s spent guesses and its owner's factor guess count and lock, records `recovery-code-used` from `origin` — and `factor-guesses` where the cleared authenticator-app count reached `guessFloor`, answering that count — deletes every other session the user holds and revokes every access token they hold, in one batch; `consumed: false` is no unused live code matching. */
+  consume(
+    userId: string,
+    factorId: string,
+    hash: Uint8Array<ArrayBuffer>,
+    at: number,
+    guessFloor: number,
+    origin: AuthWriteOrigin,
+  ): Promise<AuthStoreResult<{ readonly consumed: boolean; readonly guesses: number | null }>>;
   /** Counts the live codes not yet used. */
   remaining(userId: string): Promise<AuthStoreResult<number>>;
 }
@@ -318,7 +353,15 @@ export interface CredentialStore {
   findByCredentialId(credentialId: string): Promise<AuthStoreResult<AuthCredential | null>>;
   /** Inserts the credential, records `factor-added` from `origin` and deletes every other session the owner holds, in one batch. */
   create(input: AuthCredentialInput, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<AuthCredential>>;
-  recordUse(id: string, signCount: number, backedUp: boolean, at: number): Promise<AuthStoreResult<boolean>>;
+  /** Advances the credential's sign count and clears its owner's factor guess count and lock, recording `factor-guesses` from `origin` where the cleared authenticator-app count reached `guessFloor` and answering that count, in one batch; `used: false` is no credential row written. */
+  recordUse(
+    id: string,
+    signCount: number,
+    backedUp: boolean,
+    at: number,
+    guessFloor: number,
+    origin: AuthWriteOrigin,
+  ): Promise<AuthStoreResult<{ readonly used: boolean; readonly guesses: number | null }>>;
   relabel(id: string, userId: string, label: string | null, at: number): Promise<AuthStoreResult<boolean>>;
   /** Deletes the credential unless it is the owner's last and `floor` holds `passkey`, with every session they hold except the one `origin.keep` names, recording `factor-removed`, in one batch. */
   removeForUser(
@@ -374,7 +417,7 @@ export interface AuthSessionRecord {
   readonly lastSeenAt: number;
   readonly stepUpAt: number | null;
   readonly stepUpKind: AuthFactorKind | null;
-  /** The coarse browser-and-platform label recorded at sign-in, or `null` where none was recognised. */
+  /** The coarse browser-and-platform label recorded at sign-in, or `null` where none was recognized. */
   readonly device: string | null;
 }
 
@@ -438,29 +481,52 @@ export interface OtpState {
   readonly expiresAt: number;
 }
 
+/** What issuing a code answered: written, refused by the cooldown or the pending cap, or claimed on a locked account, which is sent the unlock link and no code. @public */
+export type AuthOtpIssue =
+  | { readonly status: "issued" }
+  | { readonly status: "refused" }
+  | { readonly status: "locked"; readonly lockedAt: number };
+
+/** What one emailed-code guess may cost: the per-window budget, and the count across windows that locks the account's codes. @public */
+export interface AuthOtpGuessBudget {
+  readonly maxAttempts: number;
+  readonly windowMs: number;
+  readonly ceiling: number;
+}
+
+/** What spending an emailed-code guess answered: the code it was spent against, or `null` when refused, whether this guess began the lock, and the lock's stamp. @public */
+export interface AuthOtpGuessSpent {
+  readonly state: OtpState | null;
+  readonly lockStarted: boolean;
+  readonly lockedAt: number | null;
+}
+
 /** The live email code for one identity — the conditional writes the factor rests on. @public */
 export interface OtpStateStore {
-  /** Writes the code bound to the `binding` digest unless the identity was issued one under any binding within `cooldownMs`, or `maxPending` other bindings hold live codes; `false` is either refusing. */
+  /** Writes the code bound to the `binding` digest unless the identity was issued one under any binding within `cooldownMs`, `maxPending` other bindings hold live codes, or its codes are locked; `locked` is the claim landing on a locked account. */
   issue(
     userId: string,
     state: OtpState,
     cooldownMs: number,
     binding: Uint8Array<ArrayBuffer>,
     maxPending: number,
-  ): Promise<AuthStoreResult<boolean>>;
-  /** Spends one guess against the identity's window, opening a new one where `windowMs` has passed since the last opened, and returns the code it was spent against; `null` when there is none bound to `binding` to spend. */
+  ): Promise<AuthStoreResult<AuthOtpIssue>>;
+  /** Spends one guess against the identity's window and its count across windows, opening a new window where `budget.windowMs` has passed, and returns the code it was spent against; an unlocked account refused at `budget.ceiling` is locked and `otp-locked` recorded from `origin` once, in the same batch. */
   countAttempt(
     userId: string,
-    maxAttempts: number,
     at: number,
-    windowMs: number,
+    budget: AuthOtpGuessBudget,
     binding: Uint8Array<ArrayBuffer>,
-  ): Promise<AuthStoreResult<OtpState | null>>;
+    origin: AuthWriteOrigin,
+  ): Promise<AuthStoreResult<AuthOtpGuessSpent>>;
   /** The live code bound to `binding` without spending a guess — how a refused attempt is told from an expired one. */
   read(userId: string, at: number, binding: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<OtpState | null>>;
   /** Drops one named code, so an undelivered issue gives its cooldown back without wiping a racing successful one. */
   discard(userId: string, token: string): Promise<AuthStoreResult<void>>;
-  clear(userId: string): Promise<AuthStoreResult<void>>;
+  /** Drops every code and the budget row, first recording `factor-guesses` from `origin` with the wrong guesses since the last correct code where they reach `guessFloor`; answers that count, or `null` where none was recorded. */
+  clear(userId: string, at: number, guessFloor: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<number | null>>;
+  /** Clears the guess count and the lock only while the lock is the one stamped at `lockedAt`, recording `locks-cleared` in the same batch where it was; `false` is no such lock. */
+  unlock(userId: string, lockedAt: number, at: number): Promise<AuthStoreResult<boolean>>;
 }
 
 /** Why a store operation failed: a unique index, a CHECK the value broke, a foreign key, or the backend itself. @public */
@@ -476,10 +542,10 @@ export interface AuthLimit {
   ceiling?: string;
 }
 
-/** Which ceremony the scope root runs: enrolling a new credential, or signing in with one. @public */
+/** Which ceremony the scope root runs: enrolling a new credential, or stepping up with one the signed-in user holds. @public */
 export type PasskeyMode = "registration" | "authentication";
 
-/** Why a ceremony ended without a signed-in visitor. @public */
+/** Why a ceremony ended without enrolling a credential or completing the step-up. @public */
 export type PasskeyFailureReason = "unsupported" | "declined" | "already-enrolled" | "options-failed" | "ceremony-failed" | "verification-failed";
 
 /** `detail` of `PASSKEY_OUTCOME_EVENT`; `reason` is absent exactly when the ceremony succeeded, and `status` is the status a guard refused a step with. @public */

@@ -45,10 +45,30 @@ export function authSessionBounds(options: AuthSessionStoreOptions = {}): AuthSe
   return { absoluteLifetimeMs, idleTimeoutMs, touchIntervalMs };
 }
 
+/** The owner and session columns `readAuthSession` reads, off `auth_sessions` joined to `auth_users`. @internal */
+export const AUTH_SESSION_RESOLVED_COLUMNS: SqlFragment = sql`auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device`;
+
+/** The condition an `auth_sessions` row joined to its `auth_users` owner meets while it resolves at `at` under `bounds`. @internal */
+export function authSessionLive(bounds: AuthSessionBounds, at: number): SqlFragment {
+  const idle = bounds.idleTimeoutMs === null ? sql`` : sql` AND auth_sessions.last_seen_at > ${at - bounds.idleTimeoutMs}`;
+  return sql`auth_sessions.expires_at > ${at} AND auth_users.deactivated_at IS NULL${idle}`;
+}
+
+/** Whether a row last seen at `lastSeenAt` is stale enough under `bounds` for a resolve at `at` to write a fresher one. @internal */
+export function isAuthSessionTouchDue(bounds: AuthSessionBounds, lastSeenAt: number, at: number): boolean {
+  return at - lastSeenAt >= bounds.touchIntervalMs;
+}
+
+/** The statement moving the `auth_sessions` row `match` names to `last_seen_at = at`, writing nothing while it is fresher than `bounds` allows. @internal */
+export function authSessionTouch(bounds: AuthSessionBounds, match: SqlFragment, at: number): SqlFragment {
+  return sql`UPDATE auth_sessions SET last_seen_at = ${at} WHERE ${match} AND last_seen_at <= ${at - bounds.touchIntervalMs}`;
+}
+
 /** The statement moving the session `rotation.replaces` names onto `rotation.tokenHash` in place, recording `stepUp` where given, run only where `guard` holds. @internal */
-export function authSessionRotation(rotation: AuthSessionRotation, stepUp?: AuthSessionStepUp, guard: SqlFragment = sql``): SqlFragment[] {
+export function authSessionRotation(rotation: AuthSessionRotation, stepUp?: AuthSessionStepUp, guard?: SqlFragment): SqlFragment[] {
   const stamp = stepUp === undefined ? sql`` : sql`, step_up_at = ${stepUp.at}, step_up_kind = ${stepUp.kind}`;
-  return [sql`UPDATE auth_sessions SET token_hash = ${rotation.tokenHash}${stamp} WHERE token_hash = ${rotation.replaces}${guard}`];
+  const guarded = guard === undefined ? sql`` : sql` AND ${guard}`;
+  return [sql`UPDATE auth_sessions SET token_hash = ${rotation.tokenHash}${stamp} WHERE token_hash = ${rotation.replaces}${guarded}`];
 }
 
 /** The statement deleting every session `ownerKey` holds except the one `keep` names, run only where `guard` holds. @internal */
@@ -59,7 +79,6 @@ export function authSessionRevocation(ownerKey: Uint8Array<ArrayBuffer>, keep: U
   return sql`DELETE FROM auth_sessions WHERE user_id = ${ownerKey}${spared}${guarded}`;
 }
 
-/** Runs `revocation`, recording `sessions-revoked` in its batch only where it deleted a row, and answers how many went. */
 async function revokeSessions(
   db: D1Client,
   operation: string,
@@ -80,7 +99,8 @@ async function revokeSessions(
 
 /** Creates the `AuthSessionStore` over a SQL database — rows keyed by token hash, revoked by deletion, and dead past `options`' absolute or idle lifetime. @public */
 export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreOptions): AuthSessionStore {
-  const { absoluteLifetimeMs, idleTimeoutMs, touchIntervalMs } = authSessionBounds(options);
+  const bounds = authSessionBounds(options);
+  const { absoluteLifetimeMs, idleTimeoutMs } = bounds;
   return {
     async create(input, replaces) {
       const owner = uuidKey(input.userId);
@@ -102,18 +122,15 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
     },
 
     async resolve(tokenHash, at) {
-      const idle = idleTimeoutMs === null ? sql`` : sql` AND auth_sessions.last_seen_at > ${at - idleTimeoutMs}`;
       const outcome = await db.queryOne<AuthSessionRow>(
-        sql`SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device
+        sql`SELECT ${AUTH_SESSION_RESOLVED_COLUMNS}
             FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id
-            WHERE auth_sessions.token_hash = ${tokenHash} AND auth_sessions.expires_at > ${at} AND auth_users.deactivated_at IS NULL${idle}`,
+            WHERE auth_sessions.token_hash = ${tokenHash} AND ${authSessionLive(bounds, at)}`,
       );
       if (!outcome.ok) return err(storeError("sessions.resolve", outcome.error));
       const found = readMaybe("sessions.resolve", outcome.data, readAuthSession);
-      if (found.ok && found.data !== null && at - found.data.session.lastSeenAt >= touchIntervalMs) {
-        await db.execute(
-          sql`UPDATE auth_sessions SET last_seen_at = ${at} WHERE token_hash = ${tokenHash} AND last_seen_at <= ${at - touchIntervalMs}`,
-        );
+      if (found.ok && found.data !== null && isAuthSessionTouchDue(bounds, found.data.session.lastSeenAt, at)) {
+        await db.execute(authSessionTouch(bounds, sql`token_hash = ${tokenHash}`, at));
       }
       return found;
     },

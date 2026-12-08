@@ -22,7 +22,6 @@ afterEach(() => {
   for (const root of apps.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** An app with a wrangler config and, at `path`, a fixtures module whose source is `source`. */
 function app(source: string | null, path = "src/app/secrets.fixtures.ts"): string {
   const root = mkdtempSync(join(tmpdir(), "forge-secret-fixtures-"));
   apps.push(root);

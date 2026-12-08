@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { findElement } from "../../testing/markup";
 import { MAX_TABLE_COLUMNS } from "./block";
-import { parseMarkdown, renderMarkdownHtml } from "./mod";
-import type { HtmlSchema } from "./mod";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
+import type { HtmlSchema } from "./types";
 
 const FOOTNOTE_SCHEMA: HtmlSchema = {
   ...SPEC_SCHEMA,
@@ -37,8 +39,9 @@ function delimiter(cells: number): string {
 describe("table width", () => {
   test(`reads a delimiter row of ${MAX_TABLE_COLUMNS} columns as a table and one of ${MAX_TABLE_COLUMNS + 1} as paragraph text`, () => {
     expect(MAX_TABLE_COLUMNS).toBe(128);
-    expect(render(row(128) + delimiter(128))).toStartWith("<table>");
-    expect(render(row(129) + delimiter(129))).toStartWith("<p>");
+    const table = render(row(128) + delimiter(128));
+    const paragraph = render(row(129) + delimiter(129));
+    expect([findElement(table, "table"), findElement(paragraph, "p")]).toEqual([table, paragraph]);
   });
 
   test("pads short rows only while the padding stays within one cell per source character", () => {

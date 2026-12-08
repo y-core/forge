@@ -161,7 +161,7 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
 
 | `guard` | `status` | What else it carries | forge's default body |
 | --- | --- | --- | --- |
-| `csrf` | `403` | `reason`: the token failure, or `unbound-subject` | `Forbidden` |
+| `csrf` | `403` | `reason`: the token failure, `unbound-subject`, or `no-policy` (a chain with no `csrf` policy, [`ROUTING_AND_MIDDLEWARE.md`][ram-3f] §3f) | `Forbidden` |
 | `csrf` | `413` | `reason: "too-large"` | `Payload Too Large` |
 | `csrf` | `400` | `reason: "unreadable-body"` | `Bad Request` |
 | `origin` | `403` | `reason`: the `OriginRefusal` | `Forbidden` |
@@ -293,7 +293,9 @@ an error boundary as a global middleware, at two depths: one innermost, one wrap
   | `Referrer-Policy` | `no-referrer` |
   | `X-Request-Id` | this request's id — **only when `createRequestIdMiddleware` already ran** |
 
-  On the in-chain path `mergePendingHeaders` set-overwrites these with the consumer's policy. No error path ships an unprotected response.
+  On the in-chain path `mergePendingHeaders` set-overwrites these with the consumer's policy. An `onError` page, `createErrorPage` included,
+  gets each of the three it does not set itself, so a CSP of its own survives. `createErrorPage` sets `default-src 'none'; style-src 'self'`,
+  so its stylesheet loads from the app's own origin. No error path ships an unprotected response.
 
 - **The `404` and, under `methodMismatch: "advertise"`, the `405`** are not errors, but they are forge-built responses carrying the baseline headers
   above. Both are built in-chain — the `405` by the innermost middleware, which replaces the one fetch-router would otherwise return unhardened
@@ -365,7 +367,7 @@ A missing or malformed binding is a **deployment defect**, not a runtime conditi
 of returning `Result`:
 
 - `Config.get` and config `resolve` (`config`)
-- `validateEnv` and the `validateBindings` middleware (`app`)
+- `validateEnv` and the `validateBindings` middleware (`context`)
 - `resolveKVStore`, `resolveD1Client`, `resolveObjectStore` (`storage/*`)
 - `Forge.fetch` on a missing `executionCtx` (`app`)
 

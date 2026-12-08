@@ -110,6 +110,20 @@ async function readEnvelope(
   return ok({ envelope, status: res.status });
 }
 
+const WITHHELD_TOKEN = "[CLOUDFLARE_API_TOKEN withheld]";
+
+// A transport's thrown text and Cloudflare's error text can both echo the token, and a refusal is printed into CI logs.
+function withholdToken(error: CfApiClientError, token: string): CfApiClientError {
+  const echoed = (text: string): boolean => token !== "" && text.includes(token);
+  if (!echoed(error.message) && !(error.cfErrors ?? []).some((cfError) => echoed(cfError.message))) return error;
+  const scrub = (text: string): string => text.replaceAll(token, WITHHELD_TOKEN);
+  return new CfApiClientError(error.kind, scrub(error.message), {
+    ...(error.statusCode === undefined ? {} : { statusCode: error.statusCode }),
+    ...(error.cfErrors === undefined ? {} : { cfErrors: error.cfErrors.map((cfError) => ({ ...cfError, message: scrub(cfError.message) })) }),
+    ...(error.retryAfter === undefined ? {} : { retryAfter: error.retryAfter }),
+  });
+}
+
 function waitOnRealClock(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -185,7 +199,8 @@ export function createCfClient(
     body?: unknown,
   ): Promise<Result<CfReply, CfApiClientError>> {
     for (let tried = 1; ; tried += 1) {
-      const reply = await attemptEnvelope(method, path, operation, body);
+      const attempt = await attemptEnvelope(method, path, operation, body);
+      const reply = attempt.ok ? attempt : err(withholdToken(attempt.error, auth.apiToken));
       if (reply.ok || operation.idempotent !== true || !isTransientFailure(reply.error)) return reply;
       if (tried >= RETRY_ATTEMPTS) return err(refuseAfterRetries(operation.name, reply.error));
       await sleep(retryDelayMs(tried, readRetryAfterMs(reply.error.retryAfter ?? null, Date.now())));

@@ -10,6 +10,7 @@ import { worktreeChanges } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import type { ChangelogParse } from "../gate/types";
+import { stripAnsi } from "../term/ansi";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
 import {
@@ -48,8 +49,17 @@ const RELEASE_FLAGS = {
   "allow-unverified": { type: "boolean" as const, description: "Release without running the verification gate first" },
 };
 
+const isControl = (char: string): boolean => {
+  const code = char.codePointAt(0) ?? 0;
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+};
+
+// A subject is whatever a commit's author wrote, so it reaches the terminal as text only: no sequence
+// in it retitles the window, writes the clipboard or moves the cursor.
+const printableSubject = (subject: string): string => [...stripAnsi(subject)].filter((char) => !isControl(char)).join("");
+
 function becauseRow(evidence: BumpEvidence, previous: string | null): string {
-  if (evidence.commit) return `${evidence.commit.sha} ${evidence.commit.subject}`;
+  if (evidence.commit) return `${evidence.commit.sha} ${printableSubject(evidence.commit.subject)}`;
   const commits = `${evidence.commitCount} commit${evidence.commitCount === 1 ? "" : "s"}`;
   return `no major:/minor: subject in ${commits} since ${previous ?? "the initial commit"}`;
 }
@@ -107,7 +117,6 @@ function isNewer(version: string, previous: string | null): boolean {
   return next !== null && prev !== null && isGreaterThan(next, prev);
 }
 
-/** Whether `version`'s body still has the digest the sections manifest recorded for it, i.e. nothing edited it since forge wrote both. */
 function bodyMatchesManifest(changelog: ChangelogParse, manifest: string | null, version: string): boolean {
   if (!changelog.ok || manifest === null) return false;
   const body = changelog.data.versions.find((heading) => heading.version === version)?.body;
@@ -436,19 +445,19 @@ export function createReleaseCommand(
 
       const committedTarget = committedRelease(version, message, head, working);
 
+      const releaseOwned = new Set([...releaseFiles, ...(stageFiles ?? [])]);
+      const uncarried = working.filter((path) => !releaseOwned.has(path));
       if (!dry && !allowDirty && !deps.isWorkingTreeClean(cwd)) {
-        const allowed = new Set([...releaseFiles, ...(stageFiles ?? [])]);
-        const strays = working.filter((path) => !allowed.has(path));
         if (working.length === 0) {
           throw new ReleaseError(
             "working-tree-dirty",
             "Working tree is not clean. Commit the changes or have the user set them aside, or run the release with --allow-dirty.",
           );
         }
-        if (strays.length > 0) {
+        if (uncarried.length > 0) {
           throw new ReleaseError(
             "working-tree-dirty",
-            `Working tree changes ${strays.join(", ")}, which the ${version} release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.`,
+            `Working tree changes ${uncarried.join(", ")}, which the ${version} release does not carry. Commit them or have the user set them aside, or run the release with --allow-dirty.`,
           );
         }
       }
@@ -579,7 +588,11 @@ export function createReleaseCommand(
 
       if (state === "fresh") write();
 
-      if (gatePassed) {
+      // A gate run over changes the release does not carry passed on a tree nothing commits, so it
+      // vouches for no later run, whose tree may have set them aside.
+      if (gatePassed && uncarried.length > 0) {
+        console.log(`  (the gate ran with ${uncarried.join(", ")} changed, which the release does not carry, so it is not recorded)`);
+      } else if (gatePassed) {
         try {
           deps.writeGateRecord(cwd, tag, { version, ...snapshot(), gateCommand: [...gateCommand], passedAt: deps.now().toISOString() });
         } catch (err) {

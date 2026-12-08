@@ -1,4 +1,5 @@
 import { createAssetsCommands } from "../assets/commands";
+import { createAuthCommands } from "../auth/commands";
 import { createCfCommands } from "../cf/commands";
 import { findInstalledAppRoot } from "../cli/app-root";
 import { addCommand, createCommand } from "../cli/command";
@@ -32,6 +33,7 @@ export async function createRootCommand(root?: string): Promise<CommandBase> {
   addCommand(tree, createCfCommands({ migrate: createDeployedMigrate() }));
   addCommand(tree, createAssetsCommands());
   addCommand(tree, createDbCommands());
+  addCommand(tree, createAuthCommands());
 
   const appRoot = root ?? findInstalledAppRoot();
   if (appRoot === undefined) return tree;

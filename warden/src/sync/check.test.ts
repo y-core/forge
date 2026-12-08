@@ -29,7 +29,6 @@ function git(cwd: string, ...args: string[]): void {
   if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${cwd}`);
 }
 
-/** A git repository holding `files`, with `.gitignore` ignoring every path the fleet requires unless `files` sets its own. */
 function gitRepo(files: Record<string, string>, prefix: string): string {
   const root = tree({ ".gitignore": `${MUST_IGNORE.join("\n")}\n`, ...files }, prefix);
   git(root, "init", "-q");

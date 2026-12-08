@@ -46,7 +46,6 @@ function inRun<T>(root: string, body: (run: DbRunContext) => Promise<T>): Promis
   return withDbRun(flags, undefined, { host: { schemas: ["schema.sql"], seeds: ["seeds"] } }, body);
 }
 
-/** The extended code of every statement the seed check's copy refused while judging the seeds on disk. */
 function refusalsOnCopy(root: string): Promise<string[]> {
   return inRun(root, async (run) => {
     const refused: string[] = [];

@@ -122,7 +122,6 @@ function writeFailure(error: CfApiClientError): SecretsWriteFailure {
   return code === undefined ? { kind: "api", step: "write", error } : { kind: "version-not-deployed", code };
 }
 
-/** Uploads a deny-all stub under the target's name, then turns its `workers.dev` route and preview URLs off. */
 async function draftWorker(client: CfClient, accountId: string, target: SecretsTarget): Promise<Result<void, SecretsWriteFailure>> {
   const form = new FormData();
   form.set(

@@ -95,7 +95,7 @@ describe("Accordion.Trigger glyph typing", () => {
     expect(textNodes(html)).toEqual(["Section"]);
   });
 
-  it("rejects an iconName outside the sheet the trigger is parameterised with", async () => {
+  it("rejects an iconName outside the sheet the trigger is parameterized with", async () => {
     const html = await render(
       <Accordion.Trigger<"phone">
         icon={narrowIcon}

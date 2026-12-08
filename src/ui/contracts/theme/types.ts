@@ -108,7 +108,7 @@ export interface SchemePreset {
 }
 
 // `solid` is kept beside `oklch` rather than derived from it: the ratios and the preview both work
-// in the byte-quantised sRGB the hex names.
+// in the byte-quantized sRGB the hex names.
 /** Both families, both modes — everything a scheme declares. @public */
 export interface GeneratedTheme {
   readonly gray: Readonly<Record<Mode, { solid: Scale<string>; oklch: Scale<string> }>>;

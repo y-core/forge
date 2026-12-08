@@ -74,7 +74,6 @@ export function operatorsFor(
   }
 }
 
-/** Every page's content stream, in document order, before any filter is applied. @internal */
 function contentStreams(
   pages: readonly PdfPage[],
   paper: PdfResolvedPage,

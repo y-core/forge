@@ -296,7 +296,7 @@ export interface ResolvedConfig {
   securityHeaders: SecurityHeadersOptions;
 }
 
-/** What `loadConfig` needs to find and normalise a config file. @public */
+/** What `loadConfig` needs to find and normalize a config file. @public */
 export interface LoadConfigOptions {
   root: string;
   configPath?: string;

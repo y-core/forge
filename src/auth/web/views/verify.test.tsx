@@ -59,8 +59,6 @@ describe("VerifyView", () => {
     );
   });
 
-  // The field sized off a constant while the factor's width was configurable is the second half of
-  // the same defect the schema had: a correct eight-digit code typed into a six-cell field.
   it("sizes the field to the presented factor's width, and describes that width in words", async () => {
     const html = await verify({ codeDigits: 8 });
     const editor = attrsOf(html, 'id="field-code"');
@@ -155,8 +153,6 @@ describe("VerifyView per factor", () => {
     expect(elementsOf(html, "form", 'action="/auth/verify/resend"')).toEqual([]);
   });
 
-  // The CSRF policy binds a token to the path it was minted for, and this page posts to two. The
-  // resend form borrowing `csrfToken` made every "send another code" a 403 with nothing to see.
   it("gives the resend form its own token rather than the submit path's", async () => {
     const html = await verify();
     const tokenOf = (action: string) => attrOf(elementOf(html, "form", `action="${action}"`), 'name="_csrf"', "value");
@@ -207,9 +203,9 @@ describe("VerifyView per factor", () => {
 });
 
 // The half of the factor design the guards decide and the views must not blur: owing a step-up and
-// owing an enrolment are different states, and they land on different pages.
-describe("VerifyView and the step-up/enrolment distinction", () => {
-  it("is the page for a step-up demand, and renders a code field rather than an enrolment ceremony", async () => {
+// owing an enrollment are different states, and they land on different pages.
+describe("VerifyView and the step-up/enrollment distinction", () => {
+  it("is the page for a step-up demand, and renders a code field rather than an enrollment ceremony", async () => {
     const cell = authFactorGrid(["totp-app"]).find((entry) => entry.label === "totp-app / mandatory:totp-app");
     expect(await factorDemand(cell as never)).toEqual({ status: "step-up-required", kinds: ["totp-app"] });
 
@@ -219,7 +215,7 @@ describe("VerifyView and the step-up/enrolment distinction", () => {
     expect(tagOf(html, `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
   });
 
-  it("never renders the enrolment page's heading, so the two demands cannot read the same", async () => {
+  it("never renders the enrollment page's heading, so the two demands cannot read the same", async () => {
     for (const factor of ["email-otp", "totp-app", "passkey", "recovery-code"] as AuthFactorKind[]) {
       const html = await verify({ factor, passkey: PASSKEY_CONTRACT });
       expect({ factor, heading: textOf(html, "h1", 'class="text-xl"') }).toEqual({ factor, heading: "Confirm it&#39;s you" });

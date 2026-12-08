@@ -1,5 +1,3 @@
-/** The design rules `src/ui/design/` argues, which `config/rules.config.ts` registers ahead of forge's own. */
-
 import type { RuleEntry } from "../../../warden/src/rules/types";
 
 /** Every `forge-ui-*` rule whose marker sits in the design corpus. */
@@ -193,7 +191,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   },
   {
     id: "forge-ui-spacing-scale-only",
-    statement: "Spacing shall use Tailwind's default spacing scale.",
+    statement: "An author shall not write an arbitrary spacing length that a step of the spacing scale states, such as `p-[8px]` for `p-2`.",
     detectors: [{ kind: "lint", key: "forge/spacing-scale-only" }],
   },
   {
@@ -402,13 +400,13 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-type-two-weights",
     statement:
-      "Default: a surface should use at most two font weights — a normal weight for body copy and one heavier weight for emphasis — unless a brief specifies a display face with its own weight range.",
+      "Default: a surface's text should use at most two font weights — a normal weight for body copy and `font-semibold`, the weight `Card.Title` sets, for headings and emphasis — beside the `font-medium` that forge's primitives give the control layer, unless a brief specifies a display face with its own weight range.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-type-weight-over-size",
     statement:
-      "Default: emphasis within body copy should be achieved by raising weight or changing to `--muted-foreground`, never by increasing size, unless the emphasised text is a heading that outranks the surrounding copy.",
+      "Default: emphasis within body copy should be achieved by raising weight or changing to `--muted-foreground`, never by increasing size, unless the emphasized text is a heading that outranks the surrounding copy.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -480,7 +478,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-color-scale-ramp-only",
     statement:
-      "Default: a shade should come from a declared step of the scale, or from a semantic token built on one, and is never generated on the fly — no `color-mix` against an arbitrary percentage, no one-off opacity faking an intermediate grey — unless a brief introduces a brand hue, which is then declared as steps in a theme file like every other.",
+      "Default: a shade should come from a declared step of the scale, or from a semantic token built on one — a state shade that `forge-ui-platform-color-mix` mixes from its own token included — and is never generated on the fly as an intermediate grey no token names, by an opacity modifier or by a `color-mix` of two arbitrary values, unless a brief introduces a brand hue, which is then declared as steps in a theme file like every other.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -531,7 +529,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-color-semantic-accent-interactive",
     statement:
-      "Default: interactive feedback — hover, open, selected — should be expressed with `--accent` and its paired foreground, as `resolveButtonClasses` does for `secondary` and `ghost`, unless the element's resting state is already `--accent`, in which case it moves to `--primary`.",
+      "Default: interactive feedback — hover, open, selected — should be expressed with `--accent` and its paired foreground, as `resolveButtonClasses` does for a `neutral` `outline` or `ghost` button, unless the element's resting state is already `--accent`, in which case it moves to `--primary`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -558,13 +556,16 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`["'\x60\s]dark:[a-z]`,
+        pattern: String.raw`["'\x60\s:]dark:[a-z]`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/ui/core/alert.tsx", 'const PANEL = "bg-card dark:bg-muted";']],
+          hits: [
+            ["src/ui/core/alert.tsx", 'const PANEL = "bg-card dark:bg-muted";'],
+            ["src/ui/core/alert.tsx", 'const PANEL = "bg-card md:dark:bg-muted";'],
+          ],
           passes: [["src/ui/core/alert.tsx", 'const PANEL = "bg-(--status-danger-subtle)";']],
         },
       },
@@ -862,7 +863,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-state-spinner-scope",
     statement:
-      "Default: a `Spinner` should mark a wait inside a control or a wait of unknown shape, never a region whose layout you can already draw, unless the wait in a known-shape region is very short, where a skeleton flash is more disruptive than a small spinner.",
+      "Default: a visible `Spinner` should mark a wait inside a control or a wait of unknown shape, never a region whose layout you can already draw — a `Spinner` hidden with `sr-only` to announce a `Skeleton` region's wait marks nothing, and is the region's announcer rather than its indicator — unless the wait in a known-shape region is very short, where a skeleton flash is more disruptive than a small spinner.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -896,7 +897,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-state-one-indicator",
     statement:
-      "Default: a surface should show one loading indicator per loading region, unless two genuinely independent requests are in flight in two regions.",
+      "Default: a surface should show one visible loading indicator per loading region — a `Spinner` hidden with `sr-only` beside a `Skeleton` announces the wait and is not a second indicator — unless two genuinely independent requests are in flight in two regions.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1440,7 +1441,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-htmx-disable-inflight",
     statement:
-      "Default: an author should disable the initiating control for the duration with `disable`, and prefer the pattern helper that already does it — unless the interaction is deliberately repeatable in flight.",
+      'Default: an author should keep a repeated submit from sending a second request, with `hx-sync="this:drop"`, which `createFormSubmitAttrs` writes, and mark the initiating control busy with `disable` — `"find [type=submit]"` on a form, where the helper\'s default `"this"` disables nothing — unless the interaction is deliberately repeatable in flight.',
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1596,7 +1597,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-marketing-no-invented-proof",
     statement:
-      "Default: a proof element — a metric, a quote, a customer name, an `Avatar` — should render only when the real value is supplied in the brief, and otherwise be omitted entirely rather than filled with a placeholder, unless the brief asks for a wireframe, where each placeholder is labeled as one per `forge-ui-marketing-omit-unfilled-section`.",
+      "Default: a proof element — a metric, a quote, a customer name, an `Avatar` — should render only when the real value is supplied in the brief, and otherwise be omitted entirely rather than filled with a placeholder, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer quote]`, and holds no sample of it, per `forge-ui-marketing-omit-unfilled-section`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1608,7 +1609,7 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-marketing-omit-unfilled-section",
     statement:
-      "Default: a section that has no real content yet should be left out of the page rather than rendered with sample content, unless the brief asks for a wireframe, in which case every placeholder is labeled as one in the surrounding copy.",
+      "Default: a section that has no real content yet should be left out of the page rather than rendered with sample content, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer quote]`, and holds no sample of it.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2122,19 +2123,19 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   {
     id: "forge-ui-tell-invented-metric",
     statement:
-      "Default: an author should not fill a number-sized slot with an invented metric, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the slot holds a placeholder labeled as one.",
+      "Default: an author should not fill a number-sized slot with an invented metric, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the slot names the value it awaits, such as `[Metric]`, and holds no sample of it.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-placeholder-identity",
     statement:
-      'Default: an author should not fill a name, company or address slot with a placeholder identity such as "John Doe", the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each placeholder is labeled as one per `forge-ui-marketing-omit-unfilled-section`.',
+      'Default: an author should not fill a name, company or address slot with a placeholder identity such as "John Doe", the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer name]`, and holds no sample of it, per `forge-ui-marketing-omit-unfilled-section`.',
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-invented-testimonial",
     statement:
-      "Default: an author should not fill a testimonial section with a quote from an invented person, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the quote is a placeholder labeled as one per `forge-ui-marketing-omit-unfilled-section`.",
+      "Default: an author should not fill a testimonial section with a quote from an invented person, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer quote]`, and holds no sample of it, per `forge-ui-marketing-omit-unfilled-section`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2181,17 +2182,20 @@ export const UI_DESIGN_RULES: readonly RuleEntry[] = [
   },
   {
     id: "forge-ui-no-h-screen",
-    statement: "A component shall size a full-height surface with a `dvh` unit, not `h-screen` or `w-screen`.",
+    statement: "A component shall size a full-height surface with a `dvh` unit, not `h-screen`, `min-h-screen` or `w-screen`.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(?<![\w-])[hw]-screen\b`,
+        pattern: String.raw`(?<![\w-])(?:min-)?[hw]-screen\b`,
         paths: ["src/"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
         level: "fail",
         examples: {
-          hits: [["src/ui/chrome/shell.tsx", '<main class="h-screen">']],
+          hits: [
+            ["src/ui/chrome/shell.tsx", '<main class="h-screen">'],
+            ["src/ui/chrome/shell.tsx", '<main class="min-h-screen">'],
+          ],
           passes: [["src/ui/chrome/shell.tsx", '<main class="min-h-dvh max-h-screen">']],
         },
       },

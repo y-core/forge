@@ -3,7 +3,9 @@ import { sql } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
 import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { RecoveryCodeStore } from "../types";
+import { accessTokenRevocation } from "./access-tokens";
 import { authSecurityEventStatement } from "./events";
+import { authFactorGuessesRecorded, authFactorGuessStatements } from "./factors";
 import { storeError, unknownOwner, uuidKey } from "./rows";
 import { authSessionRevocation } from "./sessions";
 
@@ -62,25 +64,29 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("recoveryCodes.commit", outcome.error));
     },
 
-    async consume(userId, factorId, hash, at, origin) {
+    async consume(userId, factorId, hash, at, guessFloor, origin) {
       const owner = uuidKey(userId);
       const key = uuidKey(factorId);
-      if (!owner || !key) return ok(false);
-      // The reset is conditioned on this call's own stamp, so a code already spent clears no guesses.
-      const outcome = await db.batch([
+      if (!owner || !key) return ok({ consumed: false, guesses: null });
+      const used = generateUuidv7Bytes();
+      const spentHere = sql`EXISTS (SELECT 1 FROM auth_security_events WHERE id = ${used})`;
+      const outcome = await db.batch<{ guesses: number }>([
         sql`UPDATE auth_recovery_codes SET used_at = ${at}
             WHERE user_id = ${owner} AND code_hash = ${hash} AND staged = 0 AND used_at IS NULL`,
         authSecurityEventStatement(
-          { userKey: owner, type: "recovery-code-used", factorKind: "recovery-code", keep: origin.keep, adminKey: null, at },
+          { id: used, userKey: owner, type: "recovery-code-used", factorKind: "recovery-code", keep: origin.keep, adminKey: null, at },
           sql`changes() > 0`,
         ),
         authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
-        sql`UPDATE auth_factors SET failed_attempts = 0
-            WHERE id = ${key} AND user_id = ${owner}
-              AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND code_hash = ${hash} AND used_at = ${at})`,
+        sql`UPDATE auth_factors SET failed_attempts = 0 WHERE id = ${key} AND user_id = ${owner} AND ${spentHere}`,
+        ...authFactorGuessStatements(owner, guessFloor, origin, at, spentHere),
+        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL
+            WHERE user_id = ${owner} AND (failed_total > 0 OR locked_at IS NOT NULL) AND ${spentHere}`,
+        accessTokenRevocation(owner, at, spentHere),
       ]);
       if (!outcome.ok) return err(storeError("recoveryCodes.consume", outcome.error));
-      return ok(outcome.data[0]?.rowsWritten === 1);
+      const guesses = authFactorGuessesRecorded(outcome.data[4]?.results[0], outcome.data[5]?.rowsWritten ?? 0);
+      return ok({ consumed: outcome.data[0]?.rowsWritten === 1, guesses });
     },
 
     async remaining(userId) {

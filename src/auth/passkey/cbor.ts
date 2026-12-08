@@ -1,6 +1,5 @@
 import type { CborDecoded, CborValue } from "./types";
 
-/** How deep a nested item may go before the decoder refuses it. */
 const MAX_DEPTH = 16;
 
 interface Cursor {
@@ -19,7 +18,6 @@ function readByte(cursor: Cursor): number {
   return cursor.bytes[cursor.offset++]!;
 }
 
-/** Refuses an argument encoded wider than it needs, which CTAP2 canonical CBOR forbids. */
 function requireShortestForm(value: number | bigint, minimum: number): number | bigint {
   if (value < minimum) throw new Error(`cborDecodeFirst: ${value} is not in its shortest form`);
   return value;
@@ -95,7 +93,6 @@ function readNested(cursor: Cursor, depth: number): CborValue {
   return readItem(cursor, depth);
 }
 
-/** Reads a map key, which COSE and WebAuthn only ever write as an integer or a text string. */
 function readMapKey(cursor: Cursor, depth: number): CborValue {
   // A float `3.0` decodes to the same number as the integer `3`, so admitting one would let a
   // repeated key pass under a second encoding and override the first.

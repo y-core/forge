@@ -196,7 +196,6 @@ function deployedAt(flip: DatedFlip): string {
   return `${flip.kind === "before" ? "at or before" : "at"} ${flip.at}`;
 }
 
-/** A history showing no flip may be cut short, so the flip is dated at or before its oldest readable deployment. */
 function datedFlip(flip: SelectorFlip): DatedFlip {
   return flip.kind === "never" ? { kind: "before", at: flip.since } : flip;
 }
@@ -430,7 +429,6 @@ function blockName(prefix: string): string {
   return prefix === "" ? "the top level" : prefix.slice(0, -1);
 }
 
-/** A secrets write cut off by a timeout, a reset or a 5xx (an edge 502/524 included) may have landed before the answer was lost. */
 function mayHaveLanded(failure: SecretsWriteFailure): boolean {
   if (failure.kind !== "api" || failure.step !== "write") return false;
   const status = failure.error.statusCode;

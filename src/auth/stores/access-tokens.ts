@@ -1,12 +1,18 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
-import type { D1Client } from "../../storage/db/types";
+import type { D1Client, SqlFragment } from "../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { AccessTokenStore } from "../types";
 import { readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import type { AccessTokenRow } from "./types";
 
 const COLUMNS = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
+
+/** The statement revoking every unrevoked access token `ownerKey` holds as of `at`, run only where `guard` holds. @internal */
+export function accessTokenRevocation(ownerKey: Uint8Array<ArrayBuffer>, at: number, guard?: SqlFragment): SqlFragment {
+  const guarded = guard === undefined ? sql`` : sql` AND ${guard}`;
+  return sql`UPDATE auth_access_tokens SET revoked_at = ${at} WHERE user_id = ${ownerKey} AND revoked_at IS NULL${guarded}`;
+}
 
 /** Creates the `AccessTokenStore` over a SQL database — looked up by the token's hash, revoked only by its owner. @public */
 export function createAccessTokenStore(db: D1Client): AccessTokenStore {

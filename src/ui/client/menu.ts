@@ -1,4 +1,4 @@
-import { MENU_GROUP_SELECTOR, MENU_ITEM_SELECTOR, MENU_KEEP_OPEN_ATTR, MENU_RADIO_SELECTOR } from "../contracts/menu-contract";
+import { MENU_GROUP_SELECTOR, MENU_ITEM_SELECTOR, MENU_KEEP_OPEN_ATTR, MENU_RADIO_SELECTOR, MENU_SLOTS } from "../contracts/menu-contract";
 import { applyStateToElement } from "../contracts/state-attrs";
 import { canTakeFocus, isDisabled, mountRovingFocus } from "./composite";
 import {
@@ -14,8 +14,8 @@ import {
 } from "./dom";
 import type { MenuOptions } from "./types";
 
-const SUBMENU_TRIGGER_SELECTOR = '[data-slot~="menu-submenu-trigger"]';
-const MENU_POPUP_SELECTOR = '[data-slot~="menu-popup"]';
+const SUBMENU_TRIGGER_SELECTOR = `[data-slot~="${MENU_SLOTS.submenuTrigger}"]`;
+const MENU_POPUP_SELECTOR = `[data-slot~="${MENU_SLOTS.popup}"]`;
 
 const LINK_ROW_SELECTOR = "a[role='menuitem']";
 
@@ -54,7 +54,7 @@ export function checkMenuItem(item: HTMLElement, scope: HTMLElement): void {
   setChecked(item, true);
 }
 
-/** Mounts a menu popup's keyboard behaviour, returning a disposer. */
+/** Mounts a menu popup's keyboard behavior, returning a disposer. */
 export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => void {
   let disposeFocus: (() => void) | null = null;
   let opener: HTMLElement | null = null;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { cloneElement, createElement as el, Fragment, isValidElement } from "./element";
+import { cloneElement, createElement, Fragment, isValidElement } from "./element";
 import { renderPage, renderToString } from "./render-to-string";
-import type { ComponentFn, JSX } from "./types";
+import type { ComponentFn, HTMLAttributes, JSX } from "./types";
 
 describe("renderToString — primitives", () => {
   it("renders a string as escaped text", async () => {
@@ -48,18 +48,20 @@ describe("renderToString — primitives", () => {
 
 describe("renderToString — HTML elements", () => {
   it("renders a basic div", async () => {
-    const node = el("div", { class: "foo" }, undefined);
+    const node = createElement("div", { class: "foo" }, undefined);
     node.props.children = "Hello";
     expect(String(await renderToString(node))).toBe('<div class="foo">Hello</div>');
   });
 
   it("renders void elements without closing tag", async () => {
-    expect(String(await renderToString(el("br", null)))).toBe("<br>");
-    expect(String(await renderToString(el("input", { type: "text" })))).toBe('<input type="text">');
-    expect(String(await renderToString(el("hr", null)))).toBe("<hr>");
-    expect(String(await renderToString(el("img", { src: "/logo.png", alt: "logo" })))).toBe('<img src="/logo.png" alt="logo">');
-    expect(String(await renderToString(el("meta", { charset: "utf-8" })))).toBe('<meta charset="utf-8">');
-    expect(String(await renderToString(el("link", { rel: "stylesheet", href: "/main.css" })))).toBe('<link rel="stylesheet" href="/main.css">');
+    expect(String(await renderToString(createElement("br", null)))).toBe("<br>");
+    expect(String(await renderToString(createElement("input", { type: "text" })))).toBe('<input type="text">');
+    expect(String(await renderToString(createElement("hr", null)))).toBe("<hr>");
+    expect(String(await renderToString(createElement("img", { src: "/logo.png", alt: "logo" })))).toBe('<img src="/logo.png" alt="logo">');
+    expect(String(await renderToString(createElement("meta", { charset: "utf-8" })))).toBe('<meta charset="utf-8">');
+    expect(String(await renderToString(createElement("link", { rel: "stylesheet", href: "/main.css" })))).toBe(
+      '<link rel="stylesheet" href="/main.css">',
+    );
   });
 
   it("renders ins and del with their cite and datetime attributes", async () => {
@@ -69,71 +71,77 @@ describe("renderToString — HTML elements", () => {
       children: "added",
     } satisfies JSX.IntrinsicElements["ins"];
     const delProps = { datetime: "2026-10-01", children: "removed" } satisfies JSX.IntrinsicElements["del"];
-    expect(String(await renderToString(el("ins", insProps)))).toBe(
+    expect(String(await renderToString(createElement("ins", insProps)))).toBe(
       '<ins cite="https://example.com/rev/2" datetime="2026-10-02T12:00:00Z">added</ins>',
     );
-    expect(String(await renderToString(el("del", delProps)))).toBe('<del datetime="2026-10-01">removed</del>');
+    expect(String(await renderToString(createElement("del", delProps)))).toBe('<del datetime="2026-10-01">removed</del>');
   });
 
   it("escapes attribute values", async () => {
-    const node = el("a", { href: "/path?a=1&b=2", title: '"quoted"' });
+    const node = createElement("a", { href: "/path?a=1&b=2", title: '"quoted"' });
     expect(String(await renderToString(node))).toBe('<a href="/path?a=1&amp;b=2" title="&quot;quoted&quot;"></a>');
   });
 
   it("omits null attribute values", async () => {
-    const node = el("div", { class: null, id: "components" });
+    const node = createElement("div", { class: null, id: "components" });
     node.props.children = "x";
     expect(String(await renderToString(node))).toBe('<div id="components">x</div>');
   });
 
   it("omits undefined attribute values", async () => {
-    const node = el("div", { class: undefined, id: "components" });
+    const node = createElement("div", { class: undefined, id: "components" });
     node.props.children = "x";
     expect(String(await renderToString(node))).toBe('<div id="components">x</div>');
   });
 
   it("omits false attribute values", async () => {
-    const node = el("span", { hidden: false });
+    const node = createElement("span", { hidden: false });
     node.props.children = "ok";
     expect(String(await renderToString(node))).toBe("<span>ok</span>");
   });
 
   it("emits boolean attributes as bare names when true", async () => {
-    expect(String(await renderToString(el("input", { type: "checkbox", disabled: true, checked: true })))).toBe(
+    expect(String(await renderToString(createElement("input", { type: "checkbox", disabled: true, checked: true })))).toBe(
       '<input type="checkbox" disabled checked>',
     );
   });
 
   it("emits hidden=until-found with its value and any other truthy hidden bare", async () => {
-    expect([String(await renderToString(el("div", { hidden: "until-found" }))), String(await renderToString(el("div", { hidden: true })))]).toEqual(
-      ['<div hidden="until-found"></div>', "<div hidden></div>"],
-    );
+    expect([
+      String(await renderToString(createElement("div", { hidden: "until-found" }))),
+      String(await renderToString(createElement("div", { hidden: true }))),
+    ]).toEqual(['<div hidden="until-found"></div>', "<div hidden></div>"]);
   });
 
   it("emits boolean attributes only when truthy", async () => {
-    expect(String(await renderToString(el("input", { type: "text", disabled: false, required: true })))).toBe('<input type="text" required>');
+    expect(String(await renderToString(createElement("input", { type: "text", disabled: false, required: true })))).toBe(
+      '<input type="text" required>',
+    );
   });
 
   it("drops the style attribute (CSP forbids inline styles)", async () => {
-    const node = el("div", { style: { backgroundColor: "red", fontSize: 14 } });
+    // @ts-expect-error -- `HTMLAttributes` has no `style`, so only an untyped props bag reaches the renderer with one
+    const typed: HTMLAttributes = { style: "color: red" };
+    expect(typed).toHaveProperty("style");
+    const node = createElement("div", { style: { backgroundColor: "red", fontSize: 14 } });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe("<div></div>");
   });
 
   it("skips attributes with unsafe names (injection guard)", async () => {
-    const node = el("div", { "x onmouseover=alert(1)": "y", id: "components" });
+    const node = createElement("div", { "x onmouseover=alert(1)": "y", id: "components" });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<div id="components"></div>');
   });
 
   it('emits enumerated draggable={true} as draggable="true"', async () => {
-    const node = el("div", { draggable: true });
+    const node = createElement("div", { draggable: true });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<div draggable="true"></div>');
   });
 
   it('emits enumerated draggable={false} as draggable="false"', async () => {
-    const node = el("div", { draggable: false });
+    const node = createElement("div", { draggable: false });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<div draggable="false"></div>');
   });
@@ -143,9 +151,9 @@ describe("renderToString — HTML elements", () => {
     ["autocapitalize", "on", "off"],
   ] as const) {
     it(`spells a boolean ${name} as "${whenTrue}" and "${whenFalse}"`, async () => {
-      const on = el("div", { [name]: true });
+      const on = createElement("div", { [name]: true });
       on.props.children = "";
-      const off = el("div", { [name]: false });
+      const off = createElement("div", { [name]: false });
       off.props.children = "";
 
       expect([String(await renderToString(on)), String(await renderToString(off))]).toEqual([
@@ -156,28 +164,28 @@ describe("renderToString — HTML elements", () => {
   }
 
   it("passes an autocapitalize keyword through verbatim", async () => {
-    const node = el("input", { autocapitalize: "words" });
+    const node = createElement("input", { autocapitalize: "words" });
     expect(String(await renderToString(node))).toBe('<input autocapitalize="words">');
   });
 
   it("renders nonce attribute", async () => {
-    const node = el("script", { nonce: "abc123", src: "/main.js", type: "module" });
+    const node = createElement("script", { nonce: "abc123", src: "/main.js", type: "module" });
     expect(String(await renderToString(node))).toBe('<script nonce="abc123" src="/main.js" type="module"></script>');
   });
 
   it("renders data-* attributes", async () => {
-    const node = el("div", { "data-ref": "my-el", "data-state": "open" });
+    const node = createElement("div", { "data-ref": "my-el", "data-state": "open" });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<div data-ref="my-el" data-state="open"></div>');
   });
 
   it("skips the children prop as an attribute", async () => {
-    const node = el("div", { children: "hello" });
+    const node = createElement("div", { children: "hello" });
     expect(String(await renderToString(node))).toBe("<div>hello</div>");
   });
 
   it("skips the key prop as an attribute", async () => {
-    const node = el("li", { key: "item-1" });
+    const node = createElement("li", { key: "item-1" });
     node.props.children = "item";
     expect(String(await renderToString(node))).toBe("<li>item</li>");
   });
@@ -185,25 +193,25 @@ describe("renderToString — HTML elements", () => {
 
 describe("renderToString — aria-* boolean attributes", () => {
   it('emits aria-expanded={false} as aria-expanded="false"', async () => {
-    const node = el("button", { "aria-expanded": false });
+    const node = createElement("button", { "aria-expanded": false });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<button aria-expanded="false"></button>');
   });
 
   it('emits aria-expanded={true} as aria-expanded="true"', async () => {
-    const node = el("button", { "aria-expanded": true });
+    const node = createElement("button", { "aria-expanded": true });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<button aria-expanded="true"></button>');
   });
 
   it("still omits a non-aria data-* attribute set to false", async () => {
-    const node = el("div", { "data-x": false, id: "keep" });
+    const node = createElement("div", { "data-x": false, id: "keep" });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<div id="keep"></div>');
   });
 
   it("still omits a boolean HTML attribute set to false", async () => {
-    const node = el("button", { disabled: false, id: "keep" });
+    const node = createElement("button", { disabled: false, id: "keep" });
     node.props.children = "";
     expect(String(await renderToString(node))).toBe('<button id="keep"></button>');
   });
@@ -212,7 +220,7 @@ describe("renderToString — aria-* boolean attributes", () => {
 describe("renderToString — SafeHtml child (markSafeHtml)", () => {
   it("renders a markSafeHtml child verbatim without escaping", async () => {
     const { markSafeHtml } = await import("../../html/html");
-    const node = el("div", null);
+    const node = createElement("div", null);
     node.props.children = markSafeHtml("<b>bold</b> &amp; <i>italic</i>");
     expect(String(await renderToString(node))).toBe("<div><b>bold</b> &amp; <i>italic</i></div>");
   });
@@ -231,7 +239,7 @@ describe("renderToString — SafeHtml child (markSafeHtml)", () => {
 
   it("renders an hx-on handler inside markSafeHtml markup verbatim, the trusted bypass", async () => {
     const { markSafeHtml } = await import("../../html/html");
-    const node = el("div", { children: markSafeHtml('<button hx-on:click="go()">go</button>') });
+    const node = createElement("div", { children: markSafeHtml('<button hx-on:click="go()">go</button>') });
     expect(String(await renderToString(node))).toBe('<div><button hx-on:click="go()">go</button></div>');
   });
 
@@ -239,7 +247,7 @@ describe("renderToString — SafeHtml child (markSafeHtml)", () => {
   // child corrupts it and `markSafeHtml` guards nothing. `serializeScriptJson` / `styleText` are the way in.
   it("carries a serializeScriptJson child into a script element with no < left to close it", async () => {
     const { serializeScriptJson } = await import("../../html/html");
-    const node = el("script", { type: "application/json" });
+    const node = createElement("script", { type: "application/json" });
     node.props.children = serializeScriptJson({ bio: "</script><script>alert(1)</script>" });
     const out = String(await renderToString(node));
     expect(out.startsWith('<script type="application/json">')).toBe(true);
@@ -248,7 +256,7 @@ describe("renderToString — SafeHtml child (markSafeHtml)", () => {
 
   it("carries a styleText child into a style element with no < left to close it", async () => {
     const { styleText } = await import("../../html/html");
-    const node = el("style", null);
+    const node = createElement("style", null);
     node.props.children = styleText("a{}</style><script>alert(1)</script>");
     const out = String(await renderToString(node));
     expect(out.slice("<style>".length, -"</style>".length)).not.toContain("<");
@@ -257,19 +265,19 @@ describe("renderToString — SafeHtml child (markSafeHtml)", () => {
 
 describe("renderToString — nested elements", () => {
   it("renders nested elements", async () => {
-    const inner = el("span", { class: "inner" });
+    const inner = createElement("span", { class: "inner" });
     inner.props.children = "hello";
-    const outer = el("div", { class: "outer" });
+    const outer = createElement("div", { class: "outer" });
     outer.props.children = inner;
     expect(String(await renderToString(outer))).toBe('<div class="outer"><span class="inner">hello</span></div>');
   });
 
   it("renders children array", async () => {
-    const li1 = el("li", null);
+    const li1 = createElement("li", null);
     li1.props.children = "a";
-    const li2 = el("li", null);
+    const li2 = createElement("li", null);
     li2.props.children = "b";
-    const ul = el("ul", null);
+    const ul = createElement("ul", null);
     ul.props.children = [li1, li2];
     expect(String(await renderToString(ul))).toBe("<ul><li>a</li><li>b</li></ul>");
   });
@@ -277,13 +285,13 @@ describe("renderToString — nested elements", () => {
 
 describe("renderToString — Fragment", () => {
   it("renders a Fragment without a wrapper element", async () => {
-    const frag = el(Fragment, { children: ["hello ", "world"] });
+    const frag = createElement(Fragment, { children: ["hello ", "world"] });
     expect(String(await renderToString(frag))).toBe("hello world");
   });
 
   it("renders nested fragments", async () => {
-    const inner = el(Fragment, { children: ["b", "c"] });
-    const outer = el(Fragment, { children: ["a", inner] });
+    const inner = createElement(Fragment, { children: ["b", "c"] });
+    const outer = createElement(Fragment, { children: ["a", inner] });
     expect(String(await renderToString(outer))).toBe("abc");
   });
 });
@@ -291,48 +299,48 @@ describe("renderToString — Fragment", () => {
 describe("renderToString — function components", () => {
   it("renders a synchronous function component", async () => {
     function Greeting({ name }: { name: string }) {
-      const node = el("p", null);
+      const node = createElement("p", null);
       node.props.children = `Hello, ${name}!`;
       return node;
     }
 
-    expect(String(await renderToString(el(Greeting as unknown as ComponentFn, { name: "World" })))).toBe("<p>Hello, World!</p>");
+    expect(String(await renderToString(createElement(Greeting as unknown as ComponentFn, { name: "World" })))).toBe("<p>Hello, World!</p>");
   });
 
   it("renders an async function component", async () => {
     async function AsyncBox({ id }: { id: number }) {
       await Promise.resolve();
-      const node = el("div", { "data-id": String(id) });
+      const node = createElement("div", { "data-id": String(id) });
       node.props.children = String(id);
       return node;
     }
 
-    expect(String(await renderToString(el(AsyncBox as unknown as ComponentFn, { id: 42 })))).toBe('<div data-id="42">42</div>');
+    expect(String(await renderToString(createElement(AsyncBox as unknown as ComponentFn, { id: 42 })))).toBe('<div data-id="42">42</div>');
   });
 
   it("awaits a component that returns a non-Promise thenable", async () => {
     function Deferred() {
       // oxlint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
-      return { then: (resolve: (value: unknown) => void) => resolve(el("b", { id: "t" })) };
+      return { then: (resolve: (value: unknown) => void) => resolve(createElement("b", { id: "t" })) };
     }
 
-    expect(String(await renderToString(el(Deferred as unknown as ComponentFn, {})))).toBe('<b id="t"></b>');
+    expect(String(await renderToString(createElement(Deferred as unknown as ComponentFn, {})))).toBe('<b id="t"></b>');
   });
 
   it("renders nested components", async () => {
     function Inner({ text }: { text: string }) {
-      const s = el("span", null);
+      const s = createElement("span", null);
       s.props.children = text;
       return s;
     }
 
     function Outer({ text }: { text: string }) {
-      const d = el("div", null);
-      d.props.children = el(Inner as unknown as ComponentFn, { text });
+      const d = createElement("div", null);
+      d.props.children = createElement(Inner as unknown as ComponentFn, { text });
       return d;
     }
 
-    expect(String(await renderToString(el(Outer as unknown as ComponentFn, { text: "hi" })))).toBe("<div><span>hi</span></div>");
+    expect(String(await renderToString(createElement(Outer as unknown as ComponentFn, { text: "hi" })))).toBe("<div><span>hi</span></div>");
   });
 });
 
@@ -352,7 +360,7 @@ describe("renderToString — html tagged template", () => {
 
   it("composes doctype + rendered content via html tag", async () => {
     const { html } = await import("../../html/html");
-    const node = el("title", null);
+    const node = createElement("title", null);
     node.props.children = "My Page";
     const rendered = await renderToString(node);
     const result = html`<!DOCTYPE html>${rendered}`;
@@ -364,35 +372,35 @@ describe("renderToString — mixed sync/async arrays and components", () => {
   it("renders a mixed array of sync and async elements preserving order", async () => {
     async function AsyncSpan({ text }: { text: string }) {
       await Promise.resolve();
-      const s = el("span", null);
+      const s = createElement("span", null);
       s.props.children = text;
       return s;
     }
-    const syncNode = el("em", null);
+    const syncNode = createElement("em", null);
     syncNode.props.children = "sync";
-    const asyncNode = el(AsyncSpan as unknown as ComponentFn, { text: "async" });
+    const asyncNode = createElement(AsyncSpan as unknown as ComponentFn, { text: "async" });
     expect(String(await renderToString([syncNode, asyncNode]))).toBe("<em>sync</em><span>async</span>");
   });
 
   it("renders sync children under an async parent component", async () => {
     async function Wrapper({ children }: { children?: unknown }) {
       await Promise.resolve();
-      const d = el("div", null);
+      const d = createElement("div", null);
       d.props.children = children;
       return d;
     }
-    const inner = el("span", null);
+    const inner = createElement("span", null);
     inner.props.children = "inner";
-    const node = el(Wrapper as unknown as ComponentFn, { children: inner });
+    const node = createElement(Wrapper as unknown as ComponentFn, { children: inner });
     expect(String(await renderToString(node))).toBe("<div><span>inner</span></div>");
   });
 
   it("renders a fully-sync array without going through Promise.all", async () => {
-    const li1 = el("li", null);
+    const li1 = createElement("li", null);
     li1.props.children = "a";
-    const li2 = el("li", null);
+    const li2 = createElement("li", null);
     li2.props.children = "b";
-    const li3 = el("li", null);
+    const li3 = createElement("li", null);
     li3.props.children = "c";
     expect(String(await renderToString([li1, li2, li3]))).toBe("<li>a</li><li>b</li><li>c</li>");
   });
@@ -400,43 +408,43 @@ describe("renderToString — mixed sync/async arrays and components", () => {
 
 describe("renderToString — URL attribute sanitization", () => {
   it("neutralizes a javascript: href to '#'", async () => {
-    const node = el("a", { href: "javascript:alert(1)", children: "click" });
+    const node = createElement("a", { href: "javascript:alert(1)", children: "click" });
     expect(String(await renderToString(node))).toBe('<a href="#">click</a>');
   });
 
   it("neutralizes a javascript: src to '#'", async () => {
-    expect(String(await renderToString(el("img", { src: "javascript:alert(1)" })))).toBe('<img src="#">');
+    expect(String(await renderToString(createElement("img", { src: "javascript:alert(1)" })))).toBe('<img src="#">');
   });
 
   it("neutralizes a javascript: formaction to '#'", async () => {
-    const node = el("button", { formaction: "javascript:alert(1)", children: "go" });
+    const node = createElement("button", { formaction: "javascript:alert(1)", children: "go" });
     expect(String(await renderToString(node))).toBe('<button formaction="#">go</button>');
   });
 
   it("leaves a safe relative href unchanged", async () => {
-    const node = el("a", { href: "/safe/path?a=1&b=2", children: "x" });
+    const node = createElement("a", { href: "/safe/path?a=1&b=2", children: "x" });
     expect(String(await renderToString(node))).toBe('<a href="/safe/path?a=1&amp;b=2">x</a>');
   });
 
   it("leaves an https href unchanged", async () => {
-    const node = el("a", { href: "https://example.com", children: "x" });
+    const node = createElement("a", { href: "https://example.com", children: "x" });
     expect(String(await renderToString(node))).toBe('<a href="https://example.com">x</a>');
   });
 
   it("does not sanitize non-URL attributes", async () => {
-    const node = el("div", { id: "javascript:notaurl" });
+    const node = createElement("div", { id: "javascript:notaurl" });
     expect(String(await renderToString(node))).toBe('<div id="javascript:notaurl"></div>');
   });
 
   // `srcdoc` is double-escaped because the browser decodes the attribute value once before parsing
   // the frame document, so a single escape cancels exactly and the payload would parse as markup.
   it("double-escapes `srcdoc` so a script payload reaches the frame as text", async () => {
-    const node = el("iframe", { srcdoc: "<script>alert(1)</script>" });
+    const node = createElement("iframe", { srcdoc: "<script>alert(1)</script>" });
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;"></iframe>');
   });
 
   it("leaves a benign `srcdoc` readable after the browser's one decoding pass", async () => {
-    const node = el("iframe", { srcdoc: "<p>hi</p>" });
+    const node = createElement("iframe", { srcdoc: "<p>hi</p>" });
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&amp;lt;p&amp;gt;hi&amp;lt;/p&amp;gt;"></iframe>');
   });
 
@@ -444,47 +452,47 @@ describe("renderToString — URL attribute sanitization", () => {
   // markup had no way into a frame at all: `data-bind-attr` refuses `srcdoc` outright.
   it("single-escapes a `SafeHtml` `srcdoc`, so trusted markup reaches the frame as a document", async () => {
     const { markSafeHtml } = await import("../../html/html");
-    const node = el("iframe", { srcdoc: markSafeHtml("<p>hi</p>") });
+    const node = createElement("iframe", { srcdoc: markSafeHtml("<p>hi</p>") });
     expect(String(await renderToString(node))).toBe('<iframe srcdoc="&lt;p&gt;hi&lt;/p&gt;"></iframe>');
   });
 
   it("neutralizes a javascript: `object` `data` to '#'", async () => {
-    const node = el("object", { data: "javascript:alert(1)" });
+    const node = createElement("object", { data: "javascript:alert(1)" });
     expect(String(await renderToString(node))).toBe('<object data="#"></object>');
   });
 
   it("leaves a safe `object` `data` URL unchanged", async () => {
-    const node = el("object", { data: "/assets/doc.pdf" });
+    const node = createElement("object", { data: "/assets/doc.pdf" });
     expect(String(await renderToString(node))).toBe('<object data="/assets/doc.pdf"></object>');
   });
 
   it("neutralizes xlink:href with javascript: scheme to '#'", async () => {
-    const node = el("a", { "xlink:href": "javascript:alert(1)", children: "icon" });
+    const node = createElement("a", { "xlink:href": "javascript:alert(1)", children: "icon" });
     expect(String(await renderToString(node))).toBe('<a xlink:href="#">icon</a>');
   });
 
   it("passes a benign xlink:href fragment reference unchanged", async () => {
-    const node = el("a", { "xlink:href": "#icon", children: "x" });
+    const node = createElement("a", { "xlink:href": "#icon", children: "x" });
     expect(String(await renderToString(node))).toBe('<a xlink:href="#icon">x</a>');
   });
 
   it("neutralizes xml:base with javascript: scheme to '#'", async () => {
-    const node = el("image", { "xml:base": "javascript:void(0)" });
+    const node = createElement("image", { "xml:base": "javascript:void(0)" });
     expect(String(await renderToString(node))).toBe('<image xml:base="#"></image>');
   });
 
   it("passes a safe xml:base URL unchanged", async () => {
-    const node = el("image", { "xml:base": "https://cdn.example.com" });
+    const node = createElement("image", { "xml:base": "https://cdn.example.com" });
     expect(String(await renderToString(node))).toBe('<image xml:base="https://cdn.example.com"></image>');
   });
 
   it("drops a javascript: hx-get rather than collapsing it to '#'", async () => {
-    const node = el("div", { "hx-get": "javascript:alert(1)" });
+    const node = createElement("div", { "hx-get": "javascript:alert(1)" });
     expect(String(await renderToString(node))).toBe("<div></div>");
   });
 
   it("sanitizes href but not hx-push-url when both carry the same value", async () => {
-    const node = el("a", { href: "javascript:alert(1)", "hx-push-url": "javascript:alert(1)", children: "x" });
+    const node = createElement("a", { href: "javascript:alert(1)", "hx-push-url": "javascript:alert(1)", children: "x" });
     expect(String(await renderToString(node))).toBe('<a href="#" hx-push-url="javascript:alert(1)">x</a>');
   });
 
@@ -503,14 +511,14 @@ describe("renderToString — URL attribute sanitization", () => {
       "Data-Hx-On:Click",
     ];
     for (const name of names) {
-      const out = String(await renderToString(el("button", { [name]: "alert(1)", children: "go" })));
+      const out = String(await renderToString(createElement("button", { [name]: "alert(1)", children: "go" })));
       expect([name, out]).toEqual([name, "<button>go</button>"]);
     }
   });
 
   it("drops an hx-on attribute whose value is SafeHtml, since the name alone decides", async () => {
     const { markSafeHtml } = await import("../../html/html");
-    const node = el("button", { "hx-on:click": markSafeHtml("alert(1)"), children: "go" });
+    const node = createElement("button", { "hx-on:click": markSafeHtml("alert(1)"), children: "go" });
     expect(String(await renderToString(node))).toBe("<button>go</button>");
   });
 
@@ -523,11 +531,11 @@ describe("renderToString — URL attribute sanitization", () => {
       "hx-get": "/items",
       children: "t",
     };
-    expect(String(await renderToString(el("div", props)))).toBe('<div hx-get="/items">t</div>');
+    expect(String(await renderToString(createElement("div", props)))).toBe('<div hx-get="/items">t</div>');
   });
 
   it("still renders hx-vals, hx-headers and hx-trigger beside a dropped hx-on", async () => {
-    const node = el("button", {
+    const node = createElement("button", {
       "hx-on:click": "alert(1)",
       "hx-vals": '{"a":1}',
       "hx-headers": '{"X-A":"1"}',
@@ -540,31 +548,31 @@ describe("renderToString — URL attribute sanitization", () => {
   });
 
   it("drops a bare onclick attribute", async () => {
-    const node = el("button", { onclick: "alert(1)", children: "go" });
+    const node = createElement("button", { onclick: "alert(1)", children: "go" });
     expect(String(await renderToString(node))).toBe("<button>go</button>");
   });
 
   it("drops a bare onerror attribute", async () => {
-    expect(String(await renderToString(el("img", { src: "/x.png", onerror: "alert(1)" })))).toBe('<img src="/x.png">');
+    expect(String(await renderToString(createElement("img", { src: "/x.png", onerror: "alert(1)" })))).toBe('<img src="/x.png">');
   });
 
   it("drops a mixed-case ONCLICK spread key", async () => {
-    const node = el("button", { ONCLICK: "alert(1)", children: "go" });
+    const node = createElement("button", { ONCLICK: "alert(1)", children: "go" });
     expect(String(await renderToString(node))).toBe("<button>go</button>");
   });
 
   it("drops a mixed-case STYLE spread key, as it drops the lowercase one", async () => {
-    const node = el("div", { STYLE: "background:url(javascript:alert(1))", children: "x" });
+    const node = createElement("div", { STYLE: "background:url(javascript:alert(1))", children: "x" });
     expect(String(await renderToString(node))).toBe("<div>x</div>");
   });
 
   it("keeps an attribute that merely begins with the letters of a handler name", async () => {
-    const node = el("div", { "data-online": "yes", children: "x" });
+    const node = createElement("div", { "data-online": "yes", children: "x" });
     expect(String(await renderToString(node))).toBe('<div data-online="yes">x</div>');
   });
 
   it("keeps a data- attribute whose remainder begins on", async () => {
-    const node = el("div", { "data-onclick": "x", children: "x" });
+    const node = createElement("div", { "data-onclick": "x", children: "x" });
     expect(String(await renderToString(node))).toBe('<div data-onclick="x">x</div>');
   });
 });
@@ -596,7 +604,7 @@ describe("renderToString — htmx request attributes carrying a script URL", () 
     for (const verb of verbs) {
       for (const name of spellings(verb)) {
         for (const value of scriptValues) {
-          const out = String(await renderToString(el("button", { [name]: value, children: "go" })));
+          const out = String(await renderToString(createElement("button", { [name]: value, children: "go" })));
           expect([name, value, out]).toEqual([name, value, "<button>go</button>"]);
         }
       }
@@ -615,7 +623,7 @@ describe("renderToString — htmx request attributes carrying a script URL", () 
     for (const verb of verbs) {
       for (const name of spellings(verb)) {
         for (const { value, expected } of cases) {
-          const out = String(await renderToString(el("button", { [name]: value, children: "go" })));
+          const out = String(await renderToString(createElement("button", { [name]: value, children: "go" })));
           expect([name, out]).toEqual([name, `<button ${name}="${expected}">go</button>`]);
         }
       }
@@ -623,18 +631,18 @@ describe("renderToString — htmx request attributes carrying a script URL", () 
   });
 
   it("keeps the rest of the element when only the request verb is dropped", async () => {
-    const node = el("button", { type: "button", "hx-post": "javascript:alert(1)", "hx-target": "#out", children: "go" });
+    const node = createElement("button", { type: "button", "hx-post": "javascript:alert(1)", "hx-target": "#out", children: "go" });
     expect(String(await renderToString(node))).toBe('<button type="button" hx-target="#out">go</button>');
   });
 
   it("renders an entity-spelled script URL escaped, so it reaches htmx as literal text", async () => {
-    const node = el("button", { "hx-get": "&#106;s:alert(1)", children: "go" });
+    const node = createElement("button", { "hx-get": "&#106;s:alert(1)", children: "go" });
     expect(String(await renderToString(node))).toBe('<button hx-get="&amp;#106;s:alert(1)">go</button>');
   });
 
   it("renders hx-push-url and hx-replace-url carrying javascript: unchanged", async () => {
     for (const name of ["hx-push-url", "hx-replace-url", "data-hx-push-url", "hx-replace-url:inherited"]) {
-      const out = String(await renderToString(el("a", { [name]: "javascript:alert(1)", children: "x" })));
+      const out = String(await renderToString(createElement("a", { [name]: "javascript:alert(1)", children: "x" })));
       expect([name, out]).toEqual([name, `<a ${name}="javascript:alert(1)">x</a>`]);
     }
   });
@@ -648,28 +656,31 @@ describe("renderToString — htmx request attributes carrying a script URL", () 
       "hx-get": "javascript:alert(3)",
       children: "t",
     };
-    expect(String(await renderToString(el("div", props)))).toBe("<div>t</div>");
+    expect(String(await renderToString(createElement("div", props)))).toBe("<div>t</div>");
   });
 });
 
 describe("renderToString — SVG animation of a URL attribute", () => {
-  it("neutralises a script URL in to, from and each values entry when the animation targets href", async () => {
+  it("neutralizes a script URL in to, from and each values entry when the animation targets href", async () => {
     const cases = [
-      { node: el("set", { attributeName: "href", to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
+      { node: createElement("set", { attributeName: "href", to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
       {
-        node: el("animate", { attributeName: "href", from: "javascript:alert(1)", to: "/next" }),
+        node: createElement("animate", { attributeName: "href", from: "javascript:alert(1)", to: "/next" }),
         expected: '<animate attributeName="href" from="#" to="/next"></animate>',
       },
       {
-        node: el("animate", { attributeName: "xlink:href", values: "/a;javascript:alert(1);https://example.com/b" }),
+        node: createElement("animate", { attributeName: "xlink:href", values: "/a;javascript:alert(1);https://example.com/b" }),
         expected: '<animate attributeName="xlink:href" values="/a;#;https://example.com/b"></animate>',
       },
-      { node: el("SET", { attributeName: "HREF", to: " JaVaScRiPt:alert(1)" }), expected: '<SET attributeName="HREF" to="#"></SET>' },
+      { node: createElement("SET", { attributeName: "HREF", to: " JaVaScRiPt:alert(1)" }), expected: '<SET attributeName="HREF" to="#"></SET>' },
       {
-        node: el("Animate", { attributename: "XLink:Href", values: "data:text/html,x;java\tscript:x" }),
+        node: createElement("Animate", { attributename: "XLink:Href", values: "data:text/html,x;java\tscript:x" }),
         expected: '<Animate attributename="XLink:Href" values="#;#"></Animate>',
       },
-      { node: el("animate", { to: "javascript:alert(1)", attributeName: "href" }), expected: '<animate to="#" attributeName="href"></animate>' },
+      {
+        node: createElement("animate", { to: "javascript:alert(1)", attributeName: "href" }),
+        expected: '<animate to="#" attributeName="href"></animate>',
+      },
     ];
     for (const { node, expected } of cases) {
       expect(String(await renderToString(node))).toBe(expected);
@@ -677,14 +688,19 @@ describe("renderToString — SVG animation of a URL attribute", () => {
   });
 
   it("renders safe values on an href animation unchanged", async () => {
-    const node = el("animate", { attributeName: "href", from: "#a", to: "https://example.com/b", values: "/a; /b;mailto:x@example.com" });
+    const node = createElement("animate", {
+      attributeName: "href",
+      from: "#a",
+      to: "https://example.com/b",
+      values: "/a; /b;mailto:x@example.com",
+    });
     expect(String(await renderToString(node))).toBe(
       '<animate attributeName="href" from="#a" to="https://example.com/b" values="/a; /b;mailto:x@example.com"></animate>',
     );
   });
 
   it("leaves to, from and values untouched when the animation targets a non-URL attribute", async () => {
-    const node = el("animate", { attributeName: "fill", from: "javascript:x", to: "red", values: "javascript:x;blue" });
+    const node = createElement("animate", { attributeName: "fill", from: "javascript:x", to: "red", values: "javascript:x;blue" });
     expect(String(await renderToString(node))).toBe(
       '<animate attributeName="fill" from="javascript:x" to="red" values="javascript:x;blue"></animate>',
     );
@@ -692,13 +708,13 @@ describe("renderToString — SVG animation of a URL attribute", () => {
 
   it("reads attributeName as it renders, so a non-string or a skipped case-variant cannot hide an href target", async () => {
     const cases = [
-      { node: el("set", { attributeName: ["href"], to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
+      { node: createElement("set", { attributeName: ["href"], to: "javascript:alert(1)" }), expected: '<set attributeName="href" to="#"></set>' },
       ...[undefined, null, false].map((skipped) => ({
-        node: el("animate", { attributename: skipped, attributeName: "href", to: "javascript:alert(1)", values: "javascript:a;/b" }),
+        node: createElement("animate", { attributename: skipped, attributeName: "href", to: "javascript:alert(1)", values: "javascript:a;/b" }),
         expected: '<animate attributeName="href" to="#" values="#;/b"></animate>',
       })),
       {
-        node: el("set", { attributeName: "fill", ATTRIBUTENAME: "href", to: "javascript:alert(1)" }),
+        node: createElement("set", { attributeName: "fill", ATTRIBUTENAME: "href", to: "javascript:alert(1)" }),
         expected: '<set attributeName="fill" ATTRIBUTENAME="href" to="#"></set>',
       },
     ];
@@ -708,21 +724,21 @@ describe("renderToString — SVG animation of a URL attribute", () => {
   });
 
   it("sanitizes the values of an animation with no rendered attributeName", async () => {
-    const node = el("set", { attributeName: null, to: "javascript:alert(1)" });
+    const node = createElement("set", { attributeName: null, to: "javascript:alert(1)" });
     expect(String(await renderToString(node))).toBe('<set to="#"></set>');
   });
 });
 
 describe("renderPage", () => {
   it("returns a full-page Response with a leading doctype and html content-type", async () => {
-    const res = await renderPage(el("main", { children: "hi" }));
+    const res = await renderPage(createElement("main", { children: "hi" }));
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type") ?? "").toContain("text/html");
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(await res.text()).toBe("<!DOCTYPE html><main>hi</main>");
   });
 
   it("applies a custom status and headers", async () => {
-    const res = await renderPage(el("p", { children: "gone" }), { status: 410, headers: { "cache-control": "no-store" } });
+    const res = await renderPage(createElement("p", { children: "gone" }), { status: 410, headers: { "cache-control": "no-store" } });
     expect(res.status).toBe(410);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
@@ -730,14 +746,14 @@ describe("renderPage", () => {
 
 describe("isValidElement / cloneElement", () => {
   it("isValidElement accepts elements and rejects plain values", () => {
-    expect(isValidElement(el("div", {}))).toBe(true);
+    expect(isValidElement(createElement("div", {}))).toBe(true);
     expect(isValidElement("div")).toBe(false);
     expect(isValidElement({})).toBe(false);
     expect(isValidElement(null)).toBe(false);
   });
 
   it("cloneElement merges props and renders the merged result", async () => {
-    const base = el("button", { type: "button", children: "Go" });
+    const base = createElement("button", { type: "button", children: "Go" });
     const cloned = cloneElement(base, { "data-ref": "b1" });
     expect(String(await renderToString(cloned))).toBe('<button type="button" data-ref="b1">Go</button>');
     expect(String(await renderToString(base))).toBe('<button type="button">Go</button>');
@@ -749,7 +765,7 @@ describe("isValidElement / cloneElement", () => {
   });
 
   it("accepts a clone", () => {
-    expect(isValidElement(cloneElement(el("div", {})))).toBe(true);
+    expect(isValidElement(cloneElement(createElement("div", {})))).toBe(true);
   });
 
   it("renders a forged element as escaped text, not markup", async () => {
@@ -760,10 +776,14 @@ describe("isValidElement / cloneElement", () => {
 
 describe("renderToString — tag name validation", () => {
   it("throws on a genuine element whose tag is not a tag name", async () => {
-    await expect(renderToString(el("img src=x onerror=alert(1)", {}))).rejects.toThrow('Invalid JSX tag name: "img src=x onerror=alert(1)"');
+    await expect(renderToString(createElement("img src=x onerror=alert(1)", {}))).rejects.toThrow(
+      'Invalid JSX tag name: "img src=x onerror=alert(1)"',
+    );
   });
 
   it("renders a camelCase SVG filter primitive", async () => {
-    expect(String(await renderToString(el("feGaussianBlur", { stdDeviation: "2" })))).toBe('<feGaussianBlur stdDeviation="2"></feGaussianBlur>');
+    expect(String(await renderToString(createElement("feGaussianBlur", { stdDeviation: "2" })))).toBe(
+      '<feGaussianBlur stdDeviation="2"></feGaussianBlur>',
+    );
   });
 });

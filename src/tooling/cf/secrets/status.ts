@@ -23,7 +23,6 @@ const SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "generated-on-fir
 const REMOTE_SETTLED: ReadonlySet<SecretStatusState> = new Set(["ok", "unverified", "stale"]);
 const HOST_ONLY = "on the host or in the dashboard, never in a workspace";
 
-/** The flag a `forge cf secret` verb names a deployed target by: `--env X`, or `--remote` for the top level. */
 function targetFlag(env: string | null): string {
   return env === null ? "--remote" : `--env ${env}`;
 }
@@ -45,7 +44,6 @@ export function pruneFlag(name: string): "--prune" | "--prune-key" {
   return /^[A-Z][A-Z0-9_]*_[AB]$/.test(name) || /^[A-Z][A-Z0-9_]*_KEY_RING$/.test(name) ? "--prune-key" : "--prune";
 }
 
-/** The app's directory, and the provided-values file as a path relative to it. */
 interface StatusPaths {
   readonly appDir: string;
   readonly provided: string;
@@ -90,6 +88,8 @@ function problemRow(problem: LocalSecretsProblem, appDir: string): SecretStatusR
       };
     case "unignored":
       return { name, kind: "file", root: null, state: "unignored", next: ["add `.forge/` to .gitignore: git would commit this file"] };
+    case "git-failed":
+      return { name, kind: "file", root: null, state: "git-failed", next: [`repair the repository: git could not list it (${problem.reason})`] };
   }
 }
 

@@ -8,7 +8,7 @@ export const AUTH_IDENTIFYING_FACTORS = ["email-otp"] as const satisfies readonl
 export const AUTH_SECOND_FACTORS = ["totp-app", "passkey"] as const satisfies readonly AuthFactorKind[];
 
 // `-8` is omitted because advertising an algorithm this runtime may not be able to verify is
-// fail-open: the browser enrols an Ed25519 credential and the account is then locked out for good.
+// fail-open: the browser enrolls an Ed25519 credential and the account is then locked out for good.
 /** The COSE algorithms a passkey ceremony advertises unless a consumer opts into more. @public */
 export const AUTH_SUPPORTED_ALGORITHMS: readonly AuthAlgorithm[] = [-7, -257];
 
@@ -33,6 +33,12 @@ export const AUTH_OTP_COOLDOWN_MS = 60_000;
 /** How many other browsers may hold one identity's live emailed codes before a new browser's request is refused. @public */
 export const AUTH_OTP_MAX_PENDING = 5;
 
+/** How many emailed-code guesses one account allows across every guess window before its codes lock, refusing even a correct code until the unlock link, or an administrator's reset or clear-lock, clears them. @public */
+export const AUTH_OTP_GUESS_CEILING = 30;
+
+/** How long the link that unlocks an account's emailed codes stays valid, in milliseconds. @public */
+export const AUTH_OTP_UNLOCK_TTL_MS = 3_600_000;
+
 /** How long one account must wait between address-change requests, in milliseconds. @public */
 export const AUTH_EMAIL_CHANGE_COOLDOWN_MS = 300_000;
 
@@ -45,8 +51,17 @@ export const AUTH_SECURITY_EVENT_TTL_MS = 31_536_000_000;
 /** How long `purgeAuthEphemera` keeps an access token after it was revoked or expired, in milliseconds — 30 days. @public */
 export const AUTH_LAPSED_ACCESS_TOKEN_TTL_MS = 2_592_000_000;
 
+/** How long `purgeAuthEphemera` keeps a deleted account's tombstone, in milliseconds — 90 days; the newest is kept past it. @public */
+export const AUTH_USER_TOMBSTONE_TTL_MS = 7_776_000_000;
+
+/** How many wrong codes an authenticator-app factor admits per guess window unless its `maxAttempts` says otherwise, and the count a passkey or recovery-code step-up clearing them must reach to record `factor-guesses`. @internal */
+export const AUTH_TOTP_MAX_ATTEMPTS = 5;
+
 /** How long an authenticator-app factor stays refused once its guess budget is spent, in milliseconds. @public */
 export const AUTH_TOTP_LOCKOUT_MS = 900_000;
+
+/** How many guesses an authenticator-app factor allows across every guess window before it locks, refusing even a correct code until a step-up by passkey or recovery code, a replacement, or an administrator's reset or clear-lock clears it. @public */
+export const AUTH_FACTOR_GUESS_CEILING = 30;
 
 /** How many single-use recovery codes one generated set holds. @public */
 export const AUTH_RECOVERY_CODE_COUNT = 10;
@@ -59,7 +74,7 @@ export const AUTH_RECOVERY_CODE_BYTES = 15;
 /** How long a signed-in session stays valid from the moment it was established, in milliseconds. @public */
 export const AUTH_SESSION_MAX_MS = 604_800_000;
 
-/** How long a stand-in auth token lives, in milliseconds — a TTL a key root's rotation guard lists. @public */
+/** How long a stand-in auth token lives, in milliseconds. It is opened only under the ring that sealed it, so no rotation guard lists it. @public */
 export const AUTH_STAND_IN_TTL_MS = 86_400_000;
 
 /** How long a signed-in session may go unused before it stops resolving, in milliseconds, unless its store says otherwise. @public */

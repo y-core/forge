@@ -11,7 +11,16 @@ import { formatComposeHeader, parseMigrationHeader } from "../schema/header";
 import { assembleSchemaModel, schemaModelSelects } from "../schema/introspect";
 import type { SchemaModel } from "../schema/types";
 import type { LintFinding, LintRule, Migration } from "../types";
-import { formatLintFinding, lintMigration, lintMigrations, lintStatements, MIGRATION_LINT_RULES, splitSqlStatements } from "./lint";
+import {
+  formatLintFinding,
+  lintCentralMigration,
+  lintCentralSchema,
+  lintMigration,
+  lintMigrations,
+  lintStatements,
+  MIGRATION_LINT_RULES,
+  splitSqlStatements,
+} from "./lint";
 
 const brief = (findings: readonly LintFinding[]) => findings.map((f) => [f.rule, f.line]);
 
@@ -100,7 +109,7 @@ describe("lintMigration() — flagged", () => {
     ["a CASE that admits every row", "a TEXT CHECK (CASE WHEN a IS NOT NULL THEN 1 ELSE 1 END)"], // accepted
     ["NOT NULL DEFAULT 'x' CHECK (col IS NOT NULL)", "a TEXT NOT NULL DEFAULT 'x' CHECK (a IS NOT NULL)"], // accepted
     ["a CHECK holding another column NOT NULL", "a TEXT CHECK (kind IS NOT NULL)"],
-    ["NOT NULL inside a parenthesised DEFAULT", "a INTEGER DEFAULT (1 NOT NULL)"],
+    ["NOT NULL inside a parenthesized DEFAULT", "a INTEGER DEFAULT (1 NOT NULL)"],
     ["NOT NULL inside a generated column's expression", "a INTEGER AS (kind NOT NULL)"],
   ];
 
@@ -500,7 +509,7 @@ describe("lintMigration() — auth-key-blocks-delete", () => {
     ],
     ["a table CHECK (NOT col IS NULL)", setNull(`id INTEGER PRIMARY KEY, sid TEXT, CHECK (NOT sid IS NULL), ${SID_KEY}`)],
     [
-      "a parenthesised conjunct of a table CHECK",
+      "a parenthesized conjunct of a table CHECK",
       setNull(`id INTEGER PRIMARY KEY, sid TEXT, n INTEGER, CHECK ((sid IS NOT NULL) AND n > 0), ${SID_KEY}`),
     ],
     [
@@ -647,6 +656,67 @@ describe("lintMigration() — auth-key-blocks-delete", () => {
   });
 });
 
+describe("lintCentralMigration() — auth-key-without-auth-schema", () => {
+  const central = (sql: string) => brief(lintCentralMigration("m.sql", composed(sql)));
+
+  it("flags a cascading column key to auth_users, the key the embedded lint accepts", () => {
+    const sql = "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  user_id BLOB NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE\n) STRICT;";
+    expect({ central: central(sql), embedded: brief(lintMigration("m.sql", composed(sql))) }).toEqual({
+      central: [["auth-key-without-auth-schema", 5]],
+      embedded: [],
+    });
+  });
+
+  it("reports it alone where the embedded lint would ask for a cascade", () => {
+    expect(central("CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB REFERENCES auth_users (id)) STRICT;")).toEqual([
+      ["auth-key-without-auth-schema", 3],
+    ]);
+  });
+
+  it("flags a table-level FOREIGN KEY and an ADD COLUMN key to any auth_ table", () => {
+    const sql = [
+      "CREATE TABLE notes (id INTEGER PRIMARY KEY, sid TEXT, FOREIGN KEY (sid) REFERENCES auth_sessions (id) ON DELETE CASCADE) STRICT;",
+      "ALTER TABLE notes ADD COLUMN owner BLOB REFERENCES auth_users (id) ON DELETE SET NULL;",
+    ].join("\n");
+    expect(central(sql)).toEqual([
+      ["auth-key-without-auth-schema", 3],
+      ["auth-key-without-auth-schema", 4],
+    ]);
+  });
+
+  it("names the table, the parent and the way out in its message", () => {
+    const [finding] = lintCentralMigration("m.sql", composed("CREATE TABLE notes (user_id BLOB REFERENCES auth_users (id) ON DELETE CASCADE);"));
+    expect(finding?.message).toBe(
+      "notes (user_id) references auth_users, but the app composes @y-core/forge/auth/relying/schema.sql, so its accounts live in the " +
+        "auth host's database and no auth table here can hold the key — keep a plain user_id with no foreign key, and remove the app's rows " +
+        "for each deleted user in syncAuthDeletions (AUTH_CENTRAL.md §7)",
+    );
+  });
+
+  it("passes a plain user_id and a key to an app table", () => {
+    const sql = "CREATE TABLE notes (id INTEGER PRIMARY KEY, user_id BLOB NOT NULL, list_id INTEGER REFERENCES lists (id)) STRICT;";
+    expect(central(sql)).toEqual([]);
+  });
+
+  it("still runs every other rule over the migration", () => {
+    expect(central("DELETE FROM notes;")).toEqual([["unbounded-delete", 3]]);
+  });
+});
+
+describe("lintCentralSchema()", () => {
+  it("reports only the auth key, by the schema file's own line, with no stamp to read", () => {
+    const schema = "CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  user_id BLOB REFERENCES auth_users (id)\n);\nDELETE FROM notes;";
+    expect(lintCentralSchema("config/db/schema.sql", schema).map((f) => [f.file, f.rule, f.line])).toEqual([
+      ["config/db/schema.sql", "auth-key-without-auth-schema", 3],
+    ]);
+  });
+
+  it("passes forge's relying schema itself", () => {
+    const relying = readFileSync(fileURLToPath(new URL("../../../auth/relying/schema.sql", import.meta.url)), "utf-8");
+    expect(lintCentralSchema("relying/schema.sql", relying)).toEqual([]);
+  });
+});
+
 describe("lintStatements()", () => {
   it("runs only the named rules", () => {
     const sql = "PRAGMA foreign_keys = OFF;\nDELETE FROM users;\nUPDATE users SET x = 1;";
@@ -700,6 +770,7 @@ describe("formatLintFinding()", () => {
     ["pragma-unsupported", "forge-db-pragma-supported"],
     ["table-too-wide", "forge-db-table-column-limit"],
     ["auth-key-blocks-delete", "forge-db-auth-key-cascades"],
+    ["auth-key-without-auth-schema", "forge-db-auth-key-central"],
     ["generated-edited", "forge-db-migration-composed"],
     ["seed-insert-not-idempotent", "forge-db-seed-insert-idempotent"],
   ];

@@ -16,7 +16,6 @@ const EXPOSE = {
   expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client", forgeMenuContract: "./ui/contracts/menu-contract" },
 };
 
-/** Rows stay open on select (`for: false`) so one spec can drive several clicks. */
 const MARKUP = () =>
   render(
     Menu({

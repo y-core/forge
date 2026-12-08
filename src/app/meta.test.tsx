@@ -7,7 +7,6 @@ import { renderToString } from "../render/jsx/render-to-string";
 import { mergeMeta, renderMetaTags } from "./meta";
 import type { PageMeta } from "./types";
 
-/** The markup a descriptor renders, as the one string a `<head>` would carry. */
 function head(meta: PageMeta, options?: { nonce?: string }): Promise<string> {
   return renderToString(renderMetaTags(meta, options)).then(String);
 }

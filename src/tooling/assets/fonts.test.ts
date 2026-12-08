@@ -6,7 +6,6 @@ import { join } from "node:path";
 
 import { buildFonts } from "./fonts";
 
-/** The pin a caller would write into config for `content`. */
 function pin(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");
 }

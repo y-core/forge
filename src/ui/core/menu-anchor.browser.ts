@@ -78,7 +78,7 @@ test.describe("Menu — anchored to its trigger", { tag: "@cross-engine" }, () =
     await mount(page, `${FIXTURE_STYLE}${html}`, options);
   }
 
-  test("opens under its trigger rather than centred in the viewport", async ({ page }) => {
+  test("opens under its trigger rather than centered in the viewport", async ({ page }) => {
     await simpleMenu(page);
     await page.click('[data-slot~="menu-trigger"]');
 
@@ -331,7 +331,7 @@ test.describe("Menu — a composed trigger serves both of its compounds", { tag:
     await expect.poll(() => page.evaluate(() => document.querySelector("#file-tip")?.matches(":popover-open"))).toBe(true);
 
     const tipBox = await boxes(page, { trigger: "#file", tip: "#file-tip" });
-    expect(near(tipBox.tip.bottom, tipBox.trigger.top - GAP), "the tooltip is centred — it lost `--forge-tooltip`").toBe(true);
+    expect(near(tipBox.tip.bottom, tipBox.trigger.top - GAP), "the tooltip is centered — it lost `--forge-tooltip`").toBe(true);
     expect(near(tipBox.tip.left + tipBox.tip.width / 2, tipBox.trigger.left + tipBox.trigger.width / 2)).toBe(true);
 
     await page.click("#file");
@@ -357,12 +357,12 @@ function renderNavbar(): Promise<string> {
   return render(Navbar({ config: NAV_CONFIG, resolveHref: (key: string) => `/${key}`, icon: NAV_ICON, id: "geo" }));
 }
 
-const CENTRED_TRIGGER = `<style>[data-slot~="menu-trigger"] { left: 595px; }</style>`;
+const CENTERED_TRIGGER = `<style>[data-slot~="menu-trigger"] { left: 595px; }</style>`;
 
 const NO_FALLBACK_STYLE = `<style>[data-slot~="menu-popup"] { position-try-fallbacks: none; }</style>`;
 
 function inDirection(dir: "ltr" | "rtl", html: string, extraStyle = ""): string {
-  return `${FIXTURE_STYLE}${CENTRED_TRIGGER}${extraStyle}<div dir="${dir}">${html}</div>`;
+  return `${FIXTURE_STYLE}${CENTERED_TRIGGER}${extraStyle}<div dir="${dir}">${html}</div>`;
 }
 
 const NAV = {
@@ -480,7 +480,7 @@ test.describe("the implicit anchor an invoker supplies", { tag: "@cross-engine" 
       trigger: getComputedStyle(document.querySelector('[data-slot~="popover-trigger"]') as HTMLElement).getPropertyValue("anchor-name"),
       popup: getComputedStyle(document.querySelector("#tips") as HTMLElement).getPropertyValue("position-anchor"),
     }));
-    expect(named, "the fixture failed to neutralise the names, so this proves nothing").toEqual({ trigger: "none", popup: "auto" });
+    expect(named, "the fixture failed to neutralize the names, so this proves nothing").toEqual({ trigger: "none", popup: "auto" });
 
     await page.click('[data-slot~="popover-trigger"]');
 

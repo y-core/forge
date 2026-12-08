@@ -78,7 +78,7 @@ describe("an app's composition root taking its log channels", () => {
 
   function buildApp(logChannels: () => LogChannel[] = () => [createConsoleChannel()]) {
     return createApp({
-      middleware: (app) => applyMiddlewareChain(app, { logging: { channels: logChannels }, securityHeaders: {} }),
+      middleware: (app) => applyMiddlewareChain(app, { csrf: false, logging: { channels: logChannels }, securityHeaders: {} }),
       routes: (app) => mapHandler(app, "GET", "/orders", () => new Response("orders")),
     });
   }

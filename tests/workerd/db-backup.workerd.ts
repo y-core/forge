@@ -11,7 +11,6 @@ import { realDbIo } from "../../src/tooling/db/io";
 import type { Home } from "../../src/tooling/db/types";
 import { forgeDb } from "./cli";
 
-/** Every `forge db` run here reads the `DB` binding's local state. */
 const LOCAL_DB = ["--db", "DB", "--target", "local"];
 const DATABASE = "db-backup-fixture";
 

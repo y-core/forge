@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { ACTIVE_COMPOSITE_ITEM } from "../contracts/composite-contract";
 import { createNameAttrs, deriveTabId } from "../contracts/naming";
 import { createStateAttrs } from "../contracts/state-attrs";
-import { TABS_SCOPE } from "../contracts/tabs-contract";
+import { TABS_ACTIVATION_ATTR, TABS_SCOPE } from "../contracts/tabs-contract";
 import type { ContainerNaming, Orientation } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -53,7 +53,7 @@ const TabsRoot: FC<TabsRootProps> = ({
   <div
     data-slot={slotToken("tabs", inherited)}
     data-scope={TABS_SCOPE}
-    data-activation={activation}
+    {...{ [TABS_ACTIVATION_ATTR]: activation }}
     {...createStateAttrs({ orientation })}
     class={cn("flex", orientation === "vertical" ? "flex-row gap-4" : "flex-col gap-3", cls)}
     {...rest}>

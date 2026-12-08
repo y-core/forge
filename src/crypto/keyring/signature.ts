@@ -1,4 +1,4 @@
-import { base64urlDecodeOrNull, base64urlEncode } from "../primitives/mod";
+import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../primitives/mod";
 import { assertAppKeyRing, KEY_RING_DOMAIN } from "./ring";
 import { hmacUnderKeyRing, hmacVerifyUnderKeyRing } from "./sign";
 import type { KeyRing, KeyRingDomain, KeyRingSigningRequest, KeyRingVerdict } from "./types";
@@ -17,7 +17,7 @@ export async function signKeyRingValue(ring: KeyRing, request: KeyRingSigningReq
   return `${kid}.${base64urlEncode(mac)}`;
 }
 
-/** Checks a `signKeyRingValue` signature over a value under the key it names, a malformed signature answering forged. @public */
+/** Checks a `signKeyRingValue` signature over a value under the key it names, a malformed or non-canonical signature answering forged. @public */
 export async function verifyKeyRingValue(ring: KeyRing, request: KeyRingSigningRequest, signature: string): Promise<KeyRingVerdict> {
   assertPurpose("verifyKeyRingValue", request.purpose);
   const dot = signature.indexOf(".");
@@ -25,6 +25,6 @@ export async function verifyKeyRingValue(ring: KeyRing, request: KeyRingSigningR
     await assertAppKeyRing("verifyKeyRingValue", ring);
     return "forged";
   }
-  const signed = { kid: signature.slice(0, dot), data: request.value, mac: base64urlDecodeOrNull(signature.slice(dot + 1)) };
+  const signed = { kid: signature.slice(0, dot), data: request.value, mac: base64urlDecodeCanonicalOrNull(signature.slice(dot + 1)) };
   return hmacVerifyUnderKeyRing("verifyKeyRingValue", ring, SIGNATURE_DOMAIN, request.purpose, signed);
 }

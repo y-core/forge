@@ -1,4 +1,4 @@
-/** A dialect construct both the renderer and the editor recognise. */
+/** A dialect construct both the renderer and the editor recognize. */
 export type ConstructName = "tag" | "wikilink" | "embed" | "highlight" | "due" | "strikethrough";
 
 /** A markdown input with the dialect constructs it holds, each named by its source text and located left to right. */

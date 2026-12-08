@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  DRY_RUN,
   findForgeDeploy,
   isWranglerUpload,
   assessDeployCommand,
@@ -117,7 +118,51 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
   ["a wrangler dev server", "wrangler dev", {}, { kind: "no-forge" }, "production"],
   ["a script package.json lacks", "npm run deploy", {}, { kind: "missing-script", script: "deploy" }, "production"],
   ["a shell script", "./deploy.sh", {}, { kind: "no-forge" }, "production"],
-  ["a script form the judge does not recognise", "yarn deploy", { deploy: "forge cf deploy" }, { kind: "no-forge" }, "production"],
+  ["a script run by yarn's shorthand", "yarn deploy", { deploy: "forge cf deploy" }, { kind: "forge" }, "production"],
+  [
+    "a script run by bun's shorthand",
+    "bun ship",
+    { ship: "wrangler deploy" },
+    { kind: "wrangler", segment: "wrangler deploy", script: "ship" },
+    "production",
+  ],
+  ["a script run by pnpm's shorthand", "pnpm ship", { ship: "forge cf deploy" }, { kind: "forge" }, "production"],
+  [
+    "a runner's own command no script shares a name with",
+    "bun install && forge cf deploy",
+    { deploy: "wrangler deploy" },
+    { kind: "forge" },
+    "production",
+  ],
+  [
+    "a wrangler dry run set false",
+    "wrangler deploy --dry-run=false",
+    {},
+    { kind: "wrangler", segment: "wrangler deploy --dry-run=false" },
+    "production",
+  ],
+  [
+    "a wrangler dry run given false",
+    "wrangler deploy --dry-run false",
+    {},
+    { kind: "wrangler", segment: "wrangler deploy --dry-run false" },
+    "production",
+  ],
+  [
+    "a wrangler dry run undone later",
+    "wrangler deploy --dry-run --no-dry-run",
+    {},
+    { kind: "wrangler", segment: "wrangler deploy --dry-run --no-dry-run" },
+    "production",
+  ],
+  [
+    "a wrangler upload whose flag value quotes the dry run",
+    "wrangler deploy --message 'not a --dry-run'",
+    {},
+    { kind: "wrangler", segment: "wrangler deploy --message 'not a --dry-run'" },
+    "production",
+  ],
+  ["a wrangler dry run set true", "wrangler deploy --dry-run=true", {}, { kind: "no-forge" }, "production"],
   ["a script cycle", "bun run a", { a: "bun run b", b: "bun run a" }, { kind: "no-forge" }, "production"],
   ["a production forge upload", "npx forge cf upload", {}, { kind: "wrong-verb", verb: "upload" }, "production"],
   [
@@ -495,6 +540,24 @@ const found: { segment: string; expected: ReturnType<typeof findForgeDeploy> }[]
   { segment: "forge cf dev", expected: undefined },
   { segment: "npx wrangler deploy", expected: undefined },
 ];
+
+describe("DRY_RUN", () => {
+  const judged: [string, boolean][] = [
+    ["wrangler deploy --dry-run --outdir dist", true],
+    ["WRANGLER_BUILD_CONDITIONS=forge-dev forge cf deploy --dry-run=true", true],
+    ["echo start; npx wrangler deploy --dry-run", true],
+    ["wrangler deploy --dry-run=false", false],
+    ["wrangler deploy --dry-run false", false],
+    ["wrangler deploy --dry-run --no-dry-run", false],
+    ["wrangler deploy --message 'skip --dry-run'", false],
+    ["echo --dry-run && wrangler deploy", false],
+  ];
+  for (const [command, expected] of judged) {
+    it(`answers ${expected} for \`${command}\``, () => {
+      expect(DRY_RUN.test(command)).toBe(expected);
+    });
+  }
+});
 
 describe("findForgeDeploy", () => {
   for (const { segment, expected } of found) {

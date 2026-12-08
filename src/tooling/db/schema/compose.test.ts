@@ -184,7 +184,6 @@ function wire(
   io.d1Rules.push({ match: (_statement, home) => home.persistTo === DESIRED_STATE, reply: introspect(sides.desired) });
 }
 
-/** Each seeded value the migration lost, as `quote()` reads it after the proof, by table and column; every other value reads `'forge-seed'` before and after. */
 type Lost = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 function survivalReply(statement: string, lost: Lost): Record<string, unknown>[] {

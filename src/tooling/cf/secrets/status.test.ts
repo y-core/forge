@@ -66,7 +66,6 @@ afterEach(() => {
   }
 });
 
-/** An app directory named `status-app`, so the egress step's `--for` is known, holding only a wrangler config. */
 function freshApp(): { app: string; config: string; secrets: string } {
   const parent = mkdtempSync(join(tmpdir(), "forge-secret-status-app-"));
   parents.push(parent);
@@ -86,7 +85,6 @@ function status(app: { config: string }, definitions: SecretDefinitions = FULL):
   return assessLocalSecrets({ configPath: app.config, definitions, config: CONFIG });
 }
 
-/** Every secret value this suite stores that appears anywhere in the report or its rendering. */
 function leaked(report: SecretStatusReport): string[] {
   const printed = `${JSON.stringify(report)}\n${renderSecretStatus(report)}`;
   return VALUES.filter((value) => printed.includes(value));

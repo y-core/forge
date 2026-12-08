@@ -92,7 +92,6 @@ describe("SessionListView", () => {
   });
 });
 
-/** The action and token of the sign-out-everywhere-else form, or `null` where none rendered. */
 function othersForm(html: string): [string, string] | null {
   const [form] = elementsOf(html, "form", 'data-ref="sessions-revoke-others"');
   if (form === undefined) return null;

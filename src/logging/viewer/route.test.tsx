@@ -2,10 +2,11 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
+import { get } from "@remix-run/fetch-router/routes";
+
 import { Forge } from "../../app/forge-app";
 import { createHandlerFactory } from "../../app/handler-factory";
 import type { PageShell } from "../../app/types";
-import { get } from "../../router/mod";
 import { mapHandler } from "../../testing/route";
 import { createIcon } from "../../ui/core/icon";
 import type { LogChannel, LogQuery, LogRow } from "../types";
@@ -17,7 +18,6 @@ const { definePage } = createHandlerFactory();
 
 const icon = createIcon("/sprite.svg", { "icon-chevron-down": "0 0 16 16" });
 
-/** The app's own shell, as a consumer registers it — the viewer renders into this and adds none. */
 function appShell(theme = "dark"): PageShell {
   return (_c, content) => (
     <html lang='en' class={theme}>
@@ -214,6 +214,25 @@ describe("loadLogViewer — HTMX filter submit (no cursor)", () => {
     expect(answers).toEqual([
       { body: EMPTY_TBODY_HTML, vary: "hx-request, hx-request-type" },
       { body: PAGE_HTML, vary: "hx-request, hx-request-type" },
+    ]);
+  });
+
+  it("marks every answer no-store: the page, the partial, the appended page, the detail row and the refusal", async () => {
+    const open = makeApp({ channel: pagedChannel });
+    const partial = { "HX-Request": "true", "HX-Request-Type": "partial" };
+    const answers = [
+      await open.request("/logs"),
+      await open.request("/logs", { headers: partial }),
+      await open.request("/logs?cursor=cursor-2", { headers: partial }),
+      await open.request("/logs?detail=k", { headers: partial }),
+      await makeApp({ access: () => false }).request("/logs"),
+    ];
+    expect(answers.map((res) => [res.status, res.headers.get("cache-control")])).toEqual([
+      [200, "no-store"],
+      [200, "no-store"],
+      [200, "no-store"],
+      [200, "no-store"],
+      [403, "no-store"],
     ]);
   });
 

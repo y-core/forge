@@ -4,7 +4,6 @@ import type { ComponentFn, FC, JSXElement } from "../../render/jsx/types";
 import { aliasPart } from "../core/utils/part-props";
 import { createFieldAttr } from "../server/field-attr";
 
-/** A `ui/core` component and the statics hung off it. @internal */
 type Compound<P, S> = ((props: P) => JSXElement | null) & S;
 
 function carry<F extends object, S extends object, O extends object>(wrapper: F, Core: S, overrides: O): F & Omit<S, keyof O> & O {

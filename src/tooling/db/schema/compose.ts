@@ -3,12 +3,12 @@ import { dirname, join } from "node:path";
 import { D1_LIMITS } from "../../../storage/db/limits";
 import { CliError } from "../../cli/errors";
 import { executeFile } from "../d1";
-import { declaredMigrations, declaredSchemas, NO_SCHEMAS, rowTypesPath, snapshotPath } from "../declared";
+import { composesRelyingAuth, declaredMigrations, declaredSchemas, NO_SCHEMAS, rowTypesPath, snapshotPath } from "../declared";
 import { sha256 } from "../digest";
 import { formatApprovalLine, migrationFindings } from "../migrate/analysis";
 import { migrationChecksum, migrationFileName, migrationsDigest, nextMigrationNumber, readMigrations } from "../migrate/files";
 import { isManagedObject, MANAGED_TABLE_PREFIXES } from "../migrate/fingerprint";
-import { formatLintFinding, lintMigration } from "../migrate/lint";
+import { formatLintFinding, lintCentralMigration, lintMigration } from "../migrate/lint";
 import type { DbRunContext } from "../types";
 import { readDesiredState } from "./desired";
 import {
@@ -32,7 +32,6 @@ import { cachedSchemaModel, forgeVersion, loadDesired, readScratchModel, replayB
 import { buildSchemaSnapshot, readSchemaSnapshot, writeSchemaSnapshot } from "./snapshot";
 import type { ComposeOptions, ComposeOutcome, DesiredState, OwnershipClaim, SchemaInputs, SchemaModel, SchemaRename } from "./types";
 
-/** Refuses a declared object named in the space forge, SQLite and the platform keep for themselves, which no model would carry. */
 function refuseReservedNames(claims: readonly OwnershipClaim[]): void {
   const problems = claims.flatMap((claim) =>
     (claim.declared ?? [])
@@ -94,7 +93,6 @@ export function desiredSchemaModel(run: DbRunContext, inputs: SchemaInputs, cach
   return cachedSchemaModel(run, "desired", key, cache, async () => readScratchModel(run, await loadDesired(run, inputs.states)));
 }
 
-/** Rewrites one generated migration's stamp to the history now on disk; a checksum covers the file with the stamp blanked, so nothing else moves. */
 function restampMigration(run: DbRunContext, inputs: SchemaInputs, name: string, dryRun: boolean): ComposeOutcome {
   const wanted = name.endsWith(".sql") ? name.slice(0, -".sql".length) : name;
   const index = inputs.migrations.findIndex((migration) => migration.name === wanted);
@@ -136,7 +134,6 @@ function restampMigration(run: DbRunContext, inputs: SchemaInputs, name: string,
   return { path: target.path, snapshotPath: null, plan, warnings: [], causes: [], sql, dryRun: false };
 }
 
-/** Writes the row types `forge db types` would generate, so composing never leaves them behind the schemas; answers the path. */
 function writeRowTypes(run: DbRunContext, rowTypes: string): string {
   const path = rowTypesPath(run);
   run.io.mkdir(dirname(path));
@@ -144,7 +141,6 @@ function writeRowTypes(run: DbRunContext, rowTypes: string): string {
   return path;
 }
 
-/** Answers an app declaring no schema with nothing to compose — unless a snapshot or a migration is history that composing nothing would drop. */
 function composeFromNoSchema(run: DbRunContext, inputs: SchemaInputs, dryRun: boolean): ComposeOutcome {
   const latest = inputs.migrations[inputs.migrations.length - 1]?.name;
   const held = [
@@ -279,9 +275,10 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
   const stamp = { desired: digests, baseline: migrationsDigest(inputs.migrations), forge: forgeVersion(run.io) };
   const sql = `${formatComposeHeader(stamp, body)}${body}`;
 
-  const errors = lintMigration("<composed>", sql);
+  const errors = composesRelyingAuth(run) ? lintCentralMigration("<composed>", sql) : lintMigration("<composed>", sql);
   const appKeys = errors.filter((finding) => finding.rule === "auth-key-blocks-delete");
-  const forgeErrors = errors.filter((finding) => finding.rule !== "auth-key-blocks-delete");
+  const centralKeys = errors.filter((finding) => finding.rule === "auth-key-without-auth-schema");
+  const forgeErrors = errors.filter((finding) => !appKeys.includes(finding) && !centralKeys.includes(finding));
   if (errors.length > 0) {
     throw new CliError(
       "invalid-args",
@@ -289,6 +286,10 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
         "the composed migration fails lint, and the file was not written:",
         ...(appKeys.length > 0 ? ["a foreign key in the declared schema blocks forge's auth deletes — change it there:"] : []),
         ...appKeys.map((finding) => `  ${formatLintFinding(finding)}`),
+        ...(centralKeys.length > 0
+          ? ["a foreign key in the declared schema names an auth table this central-mode app does not hold — change it there:"]
+          : []),
+        ...centralKeys.map((finding) => `  ${formatLintFinding(finding)}`),
         ...(forgeErrors.length > 0 ? ["this is a forge bug:"] : []),
         ...forgeErrors.map((finding) => `  ${formatLintFinding(finding)}`),
       ].join("\n"),

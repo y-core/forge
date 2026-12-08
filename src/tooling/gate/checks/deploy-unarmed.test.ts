@@ -24,7 +24,6 @@ function judge(files: Record<string, string>, env: Record<string, string | undef
   return checkDeployUnarmed({ root: fixture({ ...PLAIN, ...files }), env, ...(workerConfig === undefined ? {} : { workerConfig }) });
 }
 
-/** A `wrangler.jsonc` holding the given keys beside a plain `main`. */
 const wrangler = (keys: object): Record<string, string> => ({ "wrangler.jsonc": JSON.stringify({ name: "app", main: "src/index.ts", ...keys }) });
 
 const scripts = (entries: Record<string, string>): Record<string, string> => ({
@@ -68,7 +67,6 @@ const UNARMED = "no deploy may carry a development setting or an armed artifact,
 const BARE_DETAIL =
   "`forge cf deploy`, `forge cf upload` and `forge cf preview` refuse an armed bundle before wrangler uploads it; run them in its place";
 
-/** The finding a forge deploy verb draws for arguments it refuses, as [file, message, rule, detail]. */
 const passes = (what: string, refused: string, verb: string, flags: string): [string, string, string, string[]] => [
   what.startsWith("script") ? "package.json" : "",
   `${what} passes ${JSON.stringify(refused)} to \`forge cf ${verb}\`, which refuses them before deploying anything`,
@@ -475,7 +473,7 @@ describe("checkDeployUnarmed — what it judges", () => {
     expect(messages(judge({}))).toEqual(["`wrangler.jsonc` not found"]);
   });
 
-  it("summarises what it read when nothing is armed", () => {
+  it("summarizes what it read when nothing is armed", () => {
     expect(judge(wrangler({})).summary).toBe("nothing a deploy reads from `wrangler.jsonc`, its scripts or its shell is armed");
   });
 });

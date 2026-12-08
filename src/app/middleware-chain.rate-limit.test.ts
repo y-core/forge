@@ -8,6 +8,7 @@ function notesApp(methods: readonly string[] | undefined) {
   const reached: string[] = [];
   const app = new Forge();
   applyMiddlewareChain(app, {
+    csrf: false,
     securityHeaders: {},
     contributions: [{ bindings: [{ name: "LIMITER", methods: ["limit"], label: "a rate-limit binding", optional: true }] }],
     rateLimits: { LIMITER: { limit: 10, period: 60 } },

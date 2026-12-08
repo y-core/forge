@@ -258,11 +258,9 @@ async function mountDrawer(page: Page, config: NavDefinition = CONFIG): Promise<
 
 const isDrawerOpen = (page: Page) => page.evaluate(() => document.querySelector<HTMLDetailsElement>("[data-slot~='navbar']")?.open ?? null);
 
-/** The trap's own candidate list. */
 const PANEL_FOCUSABLE =
   "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
 
-/** Focuses the last panel item the browser renders and reports its text. */
 const focusLastPanelItem = (page: Page): Promise<string | undefined> =>
   page.evaluate(
     ([selector, focusable]) => {
@@ -276,13 +274,11 @@ const focusLastPanelItem = (page: Page): Promise<string | undefined> =>
     [PANEL, PANEL_FOCUSABLE] as [string, string],
   );
 
-/** How many links the panel holds inside a disclosure that is shut. */
 const shutDisclosureLinks = (page: Page): Promise<number> =>
   page.evaluate((selector) => document.querySelectorAll(`${selector} details[data-slot~='navbar-disclosure']:not([open]) a[href]`).length, PANEL);
 
 const focusedSlot = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-slot")?.split(" ") ?? []);
 
-/** Where the page content sits, and where the panel sits over it. */
 function geometry(page: Page, panel: string) {
   return page.evaluate((selector) => {
     const content = document.getElementById("page");
@@ -462,7 +458,6 @@ test.describe("Navbar — the drawer at phone width", { tag: "@cross-engine" }, 
 const DISCLOSURE = "[data-slot~='navbar-disclosure']";
 const DISCLOSURE_TRIGGER = "[data-slot~='navbar-disclosure-trigger']";
 
-/** The drawer's disclosure, the links it holds and the item after it, measured against the panel. */
 function disclosureLayout(page: Page) {
   return page.evaluate(
     ([panelSel, disclosureSel]) => {
@@ -488,7 +483,6 @@ function disclosureLayout(page: Page) {
   );
 }
 
-/** Slot content the renderer never touches, beside a nested menu: what a panel listener sees that no rendered link stamp could reach. */
 const SLOTS: NavDefinition = {
   sections: [
     {
@@ -503,7 +497,6 @@ const SLOTS: NavDefinition = {
   ],
 };
 
-/** The drawer over `SLOTS`, its routed link handled the way a client router handles one: on the link itself, cancelled and kept from bubbling. */
 async function mountSlotDrawer(page: Page): Promise<void> {
   await mountDrawer(page, SLOTS);
   await page.evaluate(() => {
@@ -648,7 +641,6 @@ const TRAILING = "#toc";
 const LEADING_TOGGLE = `${LEADING} > ${TOGGLE}`;
 const LEADING_PANEL = `${LEADING} > ${PANEL}`;
 
-/** Two server-open drawer rails under a sticky header, styled by Tailwind. */
 async function mountStyledRails(page: Page): Promise<void> {
   const rail = (id: string, placement: "left" | "right") =>
     render(
@@ -672,7 +664,6 @@ async function mountStyledRails(page: Page): Promise<void> {
   );
 }
 
-/** Whether focus sits on the first item the panel offers. */
 const focusIsOnFirstPanelItem = (page: Page): Promise<boolean> =>
   page.evaluate(
     ([selector, focusable]) => {
@@ -1015,7 +1006,7 @@ test.describe("Navbar — a focused control is never hidden beneath a sticky top
     { placement: "left", after: "", token: "the default" },
     { placement: "top", after: "<style>html{--forge-navbar-height:1.25rem}</style>", token: "a 1.25rem" },
   ] as const) {
-    test(`Shift+Tab onto a control under a ${placement} bar under ${token} --forge-navbar-height scrolls it clear, so it is the element at its own centre`, async ({
+    test(`Shift+Tab onto a control under a ${placement} bar under ${token} --forge-navbar-height scrolls it clear, so it is the element at its own center`, async ({
       page,
     }) => {
       await mountPinned(page, placement, after);
@@ -1067,7 +1058,7 @@ test.describe("Navbar — a focused control is never hidden beneath a sticky bot
   test.use({ viewport: { width: 375, height: 667 } });
 
   for (const placement of PINS_TO_BOTTOM) {
-    test(`every control reached by Tab above a ${placement} bar is the element at its own centre, the last one included`, async ({ page }) => {
+    test(`every control reached by Tab above a ${placement} bar is the element at its own center, the last one included`, async ({ page }) => {
       await mountPinned(page, placement);
       await page.locator("#b1").focus();
 
@@ -1127,16 +1118,13 @@ const EDGE_LINKS: NavDefinition = {
   ],
 };
 
-/** A 24px strip of page content outside the bar: a banner above it, or a footer below a bottom one. */
 const BEYOND = '<div id="beyond" style="height: 24px">beyond the bar</div>';
 
-/** With `beyond`, the drawer's controller runs too: it measures how far the toggle reaches into the open panel. */
 async function mountBeyond(page: Page, html: string, beyond: boolean): Promise<void> {
   await mount(page, html, beyond ? EXPOSE : {});
   if (beyond) await page.evaluate(() => window.forgeResume.resume());
 }
 
-/** With `beyond`, a bottom bar's page is scrolled to its end, so the footer sits under the bar. */
 async function mountEdgeDrawer(page: Page, placement: NavPlacement, after = "", beyond = false): Promise<void> {
   const edgeDrawer = await render(Navbar({ config: EDGE_LINKS, resolveHref: (key: string) => `#${key}`, icon, placement, collapsedAs: "drawer" }));
   const extra = beyond ? BEYOND : "";
@@ -1250,7 +1238,7 @@ test.describe("Navbar — an open drawer rail leaves its first and last links cl
   });
 });
 
-/** Clicks the toggle where it sits on screen: `page.click` would first scroll a stuck toggle back to its place in the flow. */
+// `page.click` would first scroll a stuck toggle back to its place in the flow.
 async function tapToggle(page: Page): Promise<void> {
   const box = await page.evaluate((toggle) => {
     const rect = (document.querySelector(toggle) as Element).getBoundingClientRect();

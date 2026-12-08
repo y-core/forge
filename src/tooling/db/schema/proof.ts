@@ -46,7 +46,6 @@ function renameLookup(renames: readonly SchemaRename[]): RenameLookup {
   return { table, column };
 }
 
-/** Baseline tables no row can be seeded into: a step other than NOT NULL tightening touches them, or a required reference points at one. */
 function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup): Set<string> {
   const blocked = new Set(steps.filter((step) => step.kind !== "not-null").map((step) => sqlIdentifierKey(step.table)));
   const tightened = new Set(
@@ -76,7 +75,6 @@ function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[
   return left;
 }
 
-/** The parent column each position of a foreign key points at, its primary key in key order where the reference names none. */
 function referencedColumns(parent: SchemaTable, to: readonly (string | null)[]): (string | undefined)[] {
   const keys = parent.columns.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
   return to.map((name, index) => name ?? keys[index]?.name);
@@ -156,7 +154,6 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
 const SEED_REFUSAL = /([^\n]*?):\s*SQLITE_CONSTRAINT \(extended: (SQLITE_CONSTRAINT_\w+)\)/;
 const SEED_WATCHED_REFUSAL = /^FOREIGN KEY constraint failed: (.+) first held a row with no match in /m;
 
-/** The advisory line for a seed the baseline refused, naming the table and constraint as far as the D1 error does. */
 function describeSeedRefusal(match: RegExpExecArray, baseline: SchemaModel, tables: readonly string[]): string {
   const reason = (match[1] ?? "").replace(/^(?:.*violated: |D1_ERROR: )/, "").trim();
   const failed = /^(.*?) constraint failed:?\s*(.*)$/.exec(reason);
@@ -174,7 +171,6 @@ function describeSeedRefusal(match: RegExpExecArray, baseline: SchemaModel, tabl
   return `warning: the proof ran without rows — seeding ${owner ?? "the baseline"} failed: ${constraint}`;
 }
 
-/** Commits the seed in its own transaction, answering the advisory line when a row constraint refuses it. */
 async function commitSeed(run: DbRunContext, home: Home, seed: RowSeed, baseline: SchemaModel): Promise<string | null> {
   const file = join(home.dir, "seed.sql");
   run.io.writeText(file, `PRAGMA defer_foreign_keys = true;\n\n${seed.statements.join("\n")}\n`);
@@ -213,7 +209,6 @@ function survivalRead(table: string, columns: readonly string[], aliases: readon
   return `SELECT ${selected} FROM ${quoteSqlIdentifier(table)}`;
 }
 
-/** One read per seeded table that survives, of every row's kept columns under their baseline names and again under their desired ones. */
 function survivalChecks(tables: readonly string[], proof: ComposeProofInput): SurvivalCheck[] {
   const renamed = renameLookup(proof.renames);
   return tables.flatMap((name) => {
@@ -245,7 +240,6 @@ function survivalChecks(tables: readonly string[], proof: ComposeProofInput): Su
   });
 }
 
-/** What each check's table holds, one `quote()` tuple per row in `columns` order. */
 async function readSurvivalTuples(
   run: DbRunContext,
   home: Home,
@@ -261,7 +255,6 @@ async function readSurvivalTuples(
   return checks.map((check, index) => (answers[index] ?? []).map((row) => check.columns.map((column) => String(row[column.after]))));
 }
 
-/** The tuples of `from` left over once each tuple of `against` has cancelled one equal to it. */
 function unmatchedTuples(from: readonly string[][], against: readonly string[][]): string[][] {
   const pending = new Map<string, number>();
   for (const identity of against.map((tuple) => JSON.stringify(tuple))) pending.set(identity, (pending.get(identity) ?? 0) + 1);
@@ -274,7 +267,6 @@ function unmatchedTuples(from: readonly string[][], against: readonly string[][]
   });
 }
 
-/** Each way the rows read after the migration differ from those held before it, pairing a changed row with its original by primary key. */
 function describeLostRows(check: SurvivalCheck, held: readonly string[][], read: readonly string[][]): string[] {
   const spelled = (tuple: readonly string[]) =>
     check.columns.length === 0 ? "" : `: ${check.columns.map((column, index) => `${column.after} = ${tuple[index] ?? "?"}`).join(", ")}`;
@@ -291,7 +283,6 @@ function describeLostRows(check: SurvivalCheck, held: readonly string[][], read:
   return [...lost, ...extra.map((now) => `${check.table} holds a row it was not seeded with${spelled(now)}`)];
 }
 
-/** Refuses the migration when a seeded table no longer holds the rows it held before the migration ran, kept values included. */
 async function refuseLostRows(run: DbRunContext, home: Home, checks: readonly SurvivalCheck[], held: readonly string[][][]): Promise<void> {
   const read = await readSurvivalTuples(run, home, checks, "after");
   const lost = checks.flatMap((check, index) => describeLostRows(check, held[index] ?? [], read[index] ?? []));

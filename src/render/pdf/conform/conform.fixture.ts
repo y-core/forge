@@ -32,7 +32,6 @@ function finding(rule: PdfConformRule, detail: string): PdfConformFinding {
   return { rule, detail };
 }
 
-/** Every element of a tagged file, by the number the tree refers to it with. @internal */
 function elementsOf(file: PdfParsedFile): Map<number, PdfStructElement> {
   const out = new Map<number, PdfStructElement>();
   for (const [id, object] of file.objects) {
@@ -43,7 +42,6 @@ function elementsOf(file: PdfParsedFile): Map<number, PdfStructElement> {
   return out;
 }
 
-/** The leaves of the tree in reading order, which is the order a document is announced in. @internal */
 function leavesOf(elements: ReadonlyMap<number, PdfStructElement>, from: readonly number[]): PdfStructElement[] {
   return from.flatMap((id) => {
     const element = elements.get(id);
@@ -60,7 +58,7 @@ export async function conformPdf(bytes: Uint8Array<ArrayBuffer>): Promise<PdfCon
   const findings: PdfConformFinding[] = [];
   const catalog = [...file.objects.values()].find((object) => object.dict.includes("/Type /Catalog"))?.dict ?? "";
   const rootId = referenced(catalog, "StructTreeRoot");
-  if (rootId === undefined) return [finding("document-root", "the catalogue names no /StructTreeRoot, so the file declares no structure at all")];
+  if (rootId === undefined) return [finding("document-root", "the catalog names no /StructTreeRoot, so the file declares no structure at all")];
 
   const root = file.objects.get(rootId)?.dict ?? "";
   const elements = elementsOf(file);
@@ -103,7 +101,6 @@ export async function conformPdf(bytes: Uint8Array<ArrayBuffer>): Promise<PdfCon
   return findings;
 }
 
-/** The catalogue's `/StructTreeRoot` dictionary, which every tree-wide rule starts from. @internal */
 function rootOf(file: PdfParsedFile): string {
   const catalog = [...file.objects.values()].find((object) => object.dict.includes("/Type /Catalog"))?.dict ?? "";
   return file.objects.get(referenced(catalog, "StructTreeRoot") ?? 0)?.dict ?? "";
@@ -111,7 +108,6 @@ function rootOf(file: PdfParsedFile): string {
 
 // Two shapes in one `/Nums`: a page's key holds an array of elements indexed by marked-content id,
 // and an annotation's key holds exactly one reference. Reading them apart is the whole distinction.
-/** The parent tree as its two kinds of entry, by key. @internal */
 function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots: Map<number, number> } {
   const nums = /\/Nums \[([\S\s]*?)\] >>/.exec(file.objects.get(referenced(rootOf(file), "ParentTree") ?? 0)?.dict ?? "")?.[1] ?? "";
   const pages = new Map(
@@ -127,7 +123,6 @@ function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots
   return { pages, annots };
 }
 
-/** Every marked run whose id does not resolve back through its page's key to the element owning it. @internal */
 function unresolvedMarks(file: PdfParsedFile, elements: ReadonlyMap<number, PdfStructElement>): PdfConformFinding[] {
   const findings: PdfConformFinding[] = [];
   const byKey = parentTree(file).pages;
@@ -152,7 +147,6 @@ function unresolvedMarks(file: PdfParsedFile, elements: ReadonlyMap<number, PdfS
   return findings;
 }
 
-/** The words a page's content stream paints inside one marked run, which is what a reader hears. @internal */
 function wordsOfMark(stream: string, mcid: number): string {
   const opened = new RegExp(String.raw`<< /MCID ${mcid} >> BDC\n([\S\s]*?)\nEMC`).exec(stream)?.[1] ?? "";
   return [...opened.matchAll(/\(((?:\\.|[^()\\])*)\) Tj/g)].map((found) => found[1] ?? "").join(" ");

@@ -379,7 +379,6 @@ describe("createSessionMiddleware id observation", () => {
   });
 });
 
-/** The `name=value` pair a browser would send back from a response's `Set-Cookie`. */
 function carry(res: Response): string {
   return (
     res.headers
@@ -389,7 +388,6 @@ function carry(res: Response): string {
   );
 }
 
-/** No `rotating` anywhere: the cookie holds the ring, so the middleware derives it. */
 function rotationApp(ring: KeyRing, storage: SessionStorage, options?: SessionCookieOptions, maxAge?: number) {
   const cookie = createSignedCookie("__session", { path: "/", ring, ...(maxAge === undefined ? { lifetime: 3600 } : { maxAge }) });
   const app = new Forge();

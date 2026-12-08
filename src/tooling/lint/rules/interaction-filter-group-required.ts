@@ -2,7 +2,6 @@ import { openingTag } from "../jsx.ts";
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
 
-/** The `Filter` element a chip sits in, taking the nearest of the two so a wrapped chip reports its group. */
 function enclosingFilterTag(node: AstNode): string | undefined {
   for (let current = node.parent ?? undefined; current !== undefined; current = current.parent ?? undefined) {
     if (current.type !== "JSXElement") continue;

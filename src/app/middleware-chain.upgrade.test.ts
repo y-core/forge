@@ -19,7 +19,6 @@ const UPGRADE = { upgrade: "websocket", connection: "Upgrade" };
 
 type Outcome = { status: number; body: string; ran: string[]; refusals: Refusal[] };
 
-/** An app with a session slot and a `/socket` route in no guard group, recording what ran and every refusal forge's default answered. */
 function socketApp(options: Partial<MiddlewareChainOptions<Env>> = {}) {
   const ran: string[] = [];
   const refusals: Refusal[] = [];
@@ -38,6 +37,7 @@ function socketApp(options: Partial<MiddlewareChainOptions<Env>> = {}) {
   };
   const app = new Forge<Env>();
   applyMiddlewareChain<Env>(app, {
+    csrf: false,
     securityHeaders: {},
     logging: { channels: () => [createQuietChannel()] },
     session,

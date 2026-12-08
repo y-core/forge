@@ -166,6 +166,49 @@ describe("createFakeKV", () => {
     expect(await kv.get("k1", { type: "text" })).toBe("v");
     expect(await kv.get("seeded", { type: "text" })).toBe("s");
   });
+
+  it("refuses a key over 512 UTF-8 bytes on every keyed operation, as KV does", async () => {
+    const kv = createFakeKV();
+    const long = "é".repeat(257);
+    await expect(kv.put(long, "v")).rejects.toThrow("UTF-8 encoded length of 514 exceeds key length limit of 512");
+    await expect(kv.get(long, { type: "text" })).rejects.toThrow("exceeds key length limit");
+    await expect(kv.getWithMetadata(long, { type: "text" })).rejects.toThrow("exceeds key length limit");
+    await expect(kv.delete(long)).rejects.toThrow("exceeds key length limit");
+    await kv.put("k".repeat(512), "v");
+    expect(await kv.get("k".repeat(512), { type: "text" })).toBe("v");
+  });
+
+  it("refuses an empty key and the dot names, as KV does", async () => {
+    const kv = createFakeKV();
+    await expect(kv.put("", "v")).rejects.toThrow("must not be empty");
+    await expect(kv.put(".", "v")).rejects.toThrow('illegal key name "."');
+    await expect(kv.put("..", "v")).rejects.toThrow('illegal key name ".."');
+  });
+
+  it("refuses metadata over 1024 serialized bytes, as KV does", async () => {
+    const kv = createFakeKV();
+    await expect(kv.put("k", "v", { metadata: { note: "x".repeat(1020) } })).rejects.toThrow("metadata length of 1031 exceeds limit of 1024");
+    await kv.put("k", "v", { metadata: { note: "x".repeat(1013) } });
+    expect((await kv.getWithMetadata("k", { type: "text" })).metadata).toEqual({ note: "x".repeat(1013) });
+  });
+
+  it("refuses an absolute expiration less than 60 seconds ahead of the injected clock, as KV does", async () => {
+    const kv = createFakeKV(undefined, { now: () => 1_000_000 });
+    await expect(kv.put("k", "v", { expiration: 1_059 })).rejects.toThrow("expiration must be at least 60 seconds in the future");
+    await expect(kv.put("k", "v", { expiration: 999 })).rejects.toThrow("expiration must be at least 60 seconds in the future");
+    await kv.put("k", "v", { expiration: 1_060 });
+    expect(await kv.get("k", { type: "text" })).toBe("v");
+  });
+
+  it("lists at most 1000 keys by default and refuses a limit above 1000, as KV does", async () => {
+    const kv = createFakeKV(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`k${String(i).padStart(4, "0")}`, "v"])));
+    const first = await kv.list();
+    expect([first.keys.length, first.list_complete]).toEqual([1000, false]);
+    const rest = await kv.list({ cursor: (first as { cursor: string }).cursor });
+    expect([rest.keys.map((k) => k.name), rest.list_complete]).toEqual([["k1000"], true]);
+    await expect(kv.list({ limit: 1001 })).rejects.toThrow("limit must be an integer from 1 to 1000, received 1001");
+    await expect(kv.list({ limit: 0 })).rejects.toThrow("limit must be an integer from 1 to 1000, received 0");
+  });
 });
 
 describe("createFakeR2", () => {
@@ -217,6 +260,15 @@ describe("createFakeR2", () => {
     expect(first.cursor).toBe("1");
     const second = await bucket.list({ limit: 1, cursor: first.cursor });
     expect(second.objects[0]?.key).toBe("img/a");
+  });
+
+  it("lists at most 1000 objects by default and refuses a limit above 1000, as R2 does", async () => {
+    const bucket = createFakeR2(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`k${String(i).padStart(4, "0")}`, "v"])));
+    const first = await bucket.list();
+    expect([first.objects.length, first.truncated]).toEqual([1000, true]);
+    const rest = await bucket.list({ cursor: first.cursor });
+    expect([rest.objects.map((o) => o.key), rest.truncated]).toEqual([["k1000"], false]);
+    await expect(bucket.list({ limit: 1001 })).rejects.toThrow("limit must be an integer from 1 to 1000, received 1001");
   });
 
   it("seeds from a record", async () => {
@@ -355,6 +407,15 @@ describe("createFakeD1", () => {
     const db = createFakeD1();
     await db.prepare("SELECT * FROM t WHERE id = ?").bind(42).all();
     expect(db.calls).toEqual([{ sql: "SELECT * FROM t WHERE id = ?", params: [42] }]);
+  });
+
+  it("answers a client query with the responder's rows as data, beside the client's meta, and records the bound call", async () => {
+    const db = createFakeD1((text) => (text.includes("users") ? [{ id: 1, email: "ada@example.com" }] : []));
+    const found = await createD1Client(db, { logger: nullLogger }).query(sql`SELECT * FROM users WHERE id = ${1}`);
+
+    expect(found).toMatchObject({ ok: true, data: [{ id: 1, email: "ada@example.com" }] });
+    expect(found).not.toEqual({ ok: true, data: [{ id: 1, email: "ada@example.com" }] });
+    expect(db.calls[0]).toEqual({ sql: "SELECT * FROM users WHERE id = ?", params: [1] });
   });
 
   it("returns per-statement results from batch()", async () => {

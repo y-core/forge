@@ -1,25 +1,24 @@
 import { describe, expect, it } from "bun:test";
 
+import { utf8Encode } from "./bytes";
 import { hotpCode, totpCode, totpCounter } from "./hotp";
-import { utf8Encode } from "./mod";
 import type { HotpHash } from "./types";
 
-/** RFC 4226 Appendix D uses this one 20-byte ASCII secret for every counter. */
+// RFC 4226 Appendix D uses this one 20-byte ASCII secret for every counter.
 const RFC_4226_SECRET = utf8Encode("12345678901234567890");
 
-/** RFC 4226 Appendix D, counters 0–9. */
+// RFC 4226 Appendix D, counters 0–9.
 const RFC_4226_CODES: readonly string[] = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"];
 
 // RFC 6238 Appendix B uses a *different* secret per variant, each the ASCII digits repeated to the
 // hash's block size; HMAC pads a short key, so reusing the SHA-1 secret would pass for the wrong reason.
-/** RFC 6238 Appendix B, one secret per hash variant. */
 const RFC_6238_SECRETS: Readonly<Record<HotpHash, Uint8Array<ArrayBuffer>>> = {
   "SHA-1": utf8Encode("12345678901234567890"),
   "SHA-256": utf8Encode("12345678901234567890123456789012"),
   "SHA-512": utf8Encode("1234567890123456789012345678901234567890123456789012345678901234"),
 };
 
-/** RFC 6238 Appendix B, every row: 8 digits, T0 = 0, X = 30. */
+// RFC 6238 Appendix B, every row: 8 digits, T0 = 0, X = 30.
 const RFC_6238_ROWS: readonly { seconds: number; hash: HotpHash; code: string }[] = [
   { seconds: 59, hash: "SHA-1", code: "94287082" },
   { seconds: 59, hash: "SHA-256", code: "46119246" },

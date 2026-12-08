@@ -27,7 +27,6 @@ const FACE: PdfEmbeddedFont = {
 
 const EMBEDDED: PdfRendererOptions = { fonts: [FACE], defaultFont: { regular: "body", bold: "body" } };
 
-/** Every line of set body text a document lays out to, in the order the pages carry them. */
 function setLines(content: PdfDocument["content"], options: PdfRendererOptions = {}): string[] {
   const described = describePdfLayout({ title: "Wrapping", content }, options);
   if (!described.ok) throw new Error(described.error.message);

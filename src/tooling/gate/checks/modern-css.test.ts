@@ -28,7 +28,6 @@ function run(root: string, extra: Partial<ModernCssCheckConfig> = {}) {
 const messages = (root: string, extra: Partial<ModernCssCheckConfig> = {}) =>
   run(root, extra).findings.map((finding) => (finding.rule === undefined ? finding.message : `[${finding.rule}] ${finding.message}`));
 
-/** A fixture stylesheet with the layer declared after it, so Tier C's adoption rule stays silent. */
 const LAYERED = (css: string): string => `${css}@layer base;\n`;
 
 describe("checkModernCss() — the tree it walks", () => {
@@ -76,6 +75,15 @@ describe("checkModernCss() — the tree it walks", () => {
     const root = fixtureRoot({
       "src/ui/a.test.tsx": 'const cls = "flex items-center pr-4";\n',
       "src/ui/a.browser.ts": 'const cls = "flex items-center pr-4";\n',
+      "src/ui/a.css": LAYERED(".b {\n  color: red;\n}\n"),
+    });
+
+    expect(run(root).summary).toBe(`1 files scanned against ${RULES} rules, 0 deferred.`);
+  });
+
+  it("reads no fixture, which ships in no tarball", () => {
+    const root = fixtureRoot({
+      "src/ui/a.fixture.tsx": 'const cls = "flex items-center pr-4";\n',
       "src/ui/a.css": LAYERED(".b {\n  color: red;\n}\n"),
     });
 

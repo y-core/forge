@@ -15,7 +15,7 @@ import { cn } from "../../../ui/core/utils/cn";
 import { AUTH_OTP_DIGITS } from "../../config";
 import { PASSKEY } from "../../passkey-contract";
 import type { AuthFactorKind } from "../../types";
-import { AuthPasskeyScope, AuthPasskeyStatus } from "./passkey-enrol";
+import { AuthPasskeyScope, AuthPasskeyStatus } from "./passkey-enroll";
 import { RecoveryCodeField } from "./recovery-codes";
 import type { VerifyViewProps } from "./types";
 
@@ -25,7 +25,6 @@ export const AUTH_VERIFY_ID = "auth-verify";
 const SECOND_MS = 1000;
 const MINUTE_SECONDS = 60;
 
-/** The factor's wait in the words a visitor reads it in. */
 function waitFor(ms: number): string {
   const seconds = Math.round(ms / SECOND_MS);
   if (seconds < MINUTE_SECONDS) return `${seconds} seconds`;
@@ -35,13 +34,11 @@ function waitFor(ms: number): string {
 
 // "If another code was due" and never "we sent one": a page that reported the difference would be
 // telling an anonymous visitor whether the address it just named has an account here.
-/** What the page says after a resend — the policy, never what became of this particular request. */
 function resentNotice(resendWaitMs: number | undefined): string {
   const asked = "If another code was due, it is on its way — check your inbox.";
   return resendWaitMs === undefined ? asked : `${asked} You can ask again in ${waitFor(resendWaitMs)}.`;
 }
 
-/** How the page names the factor it is asking the visitor to present. */
 const PROMPT: Record<AuthFactorKind, string> = {
   "email-otp": "Enter the code we emailed you.",
   "totp-app": "Enter the current code from your authenticator app.",
@@ -49,10 +46,8 @@ const PROMPT: Record<AuthFactorKind, string> = {
   "recovery-code": "Enter one of your recovery codes.",
 };
 
-/** How the page asks for an emailed code it has not sent yet. */
 const UNSENT_PROMPT = "Send yourself a code by email, then enter it here.";
 
-/** How the picker offers switching to each factor. */
 const CHOICE: Record<AuthFactorKind, string> = {
   "email-otp": "Use an emailed code instead",
   "totp-app": "Use your authenticator app instead",
@@ -60,8 +55,6 @@ const CHOICE: Record<AuthFactorKind, string> = {
   "recovery-code": "Use a recovery code instead",
 };
 
-// Design Read: a visitor mid-sign-in asked for a second factor; the one action is presenting it;
-// failure is a wrong or expired code — the field carries it, a refused attempt a `destructive` Alert.
 /** The verification page, whose affordance is the code field or a ceremony, per the factor. @public */
 export const VerifyView: FC<VerifyViewProps> = ({
   factor,

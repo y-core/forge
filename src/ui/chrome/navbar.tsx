@@ -3,7 +3,7 @@
 
 import type { FC, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
-import { NAVBAR_DRAWER_ATTR, NAVBAR_SCOPE } from "../contracts/navbar-contract";
+import { NAVBAR_BACKDROP_SLOT, NAVBAR_DRAWER_ATTR, NAVBAR_SCOPE } from "../contracts/navbar-contract";
 import { createScopeAttrs } from "../contracts/scope-attrs";
 import { createStateAttrs } from "../contracts/state-attrs";
 import type { NavbarAction } from "../contracts/types";
@@ -11,14 +11,13 @@ import { slotToken } from "../core/utils/as-child";
 import { cn } from "../core/utils/cn";
 import { Resumable } from "../server/resumable";
 import { renderSection } from "./navbar-items";
-import type { NavCollapsible, NavDrawerEdge, NavPlacement, NavRenderCtx } from "./types";
+import type { NavCollapsible, NavDrawerEdge, NavPlacement, NavRenderCtx, NavSectionItem } from "./types";
 import type { NavbarProps } from "./types";
 
 const PIN_BASE = "z-40";
 
 const BAR_CLASS = "group bg-background/95 backdrop-blur";
 
-/** One responsive sticky class string per placement: a vertical mobile edge re-pinned horizontally at `md:`. */
 const PLACEMENT_PIN_CLASS: Record<NavPlacement, string> = {
   top: "sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto",
   bottom: "sticky top-0 right-0 bottom-(--forge-dock-reserve,0px) md:inset-x-0 md:top-auto md:left-auto",
@@ -26,7 +25,6 @@ const PLACEMENT_PIN_CLASS: Record<NavPlacement, string> = {
   right: "sticky inset-x-0 bottom-(--forge-dock-reserve,0px) md:inset-y-0 md:top-auto md:right-0 md:left-auto",
 };
 
-/** The `collapsible="always"` counterpart: each placement is a single unconditional pin. */
 const RAIL_PIN_CLASS: Record<NavPlacement, string> = {
   top: "sticky inset-x-0 top-0",
   bottom: "sticky inset-x-0 bottom-(--forge-dock-reserve,0px)",
@@ -55,48 +53,41 @@ const DRAWER_PANEL_BASE = cn(
   "max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-xl max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100",
 );
 
-/** Pads the panel past its toggle: the 56px row, or how far `mountNavDrawer` measured the open toggle reaching in from the viewport edge. */
 const DRAWER_CLEARANCE_CLASS: Record<NavBlockEdge, string> = {
   top: "max-md:pt-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-top,0px))]",
   bottom: "max-md:pb-[max(var(--forge-navbar-row),var(--forge-nav-drawer-clear-bottom,0px))]",
 };
 
-/** Which edge the panel slides from — derived from `placement` unless `drawerEdge` overrides it, since a top bar's leading edge may already hold an app's own drawer. */
 const DRAWER_EDGE_CLASS: Record<NavDrawerEdge, string> = {
   leading: "max-md:start-0 max-md:border-e motion-safe:max-md:-translate-x-full motion-safe:max-md:rtl:translate-x-full",
   trailing: "max-md:end-0 max-md:border-s motion-safe:max-md:translate-x-full motion-safe:max-md:rtl:-translate-x-full",
 };
 
-/** The glyph pair is drawn once, for a leading edge in a left-to-right page, and mirrored into the other three cases */
 const DRAWER_GLYPH_CLASS: Record<NavDrawerEdge, string> = { leading: "rtl:-scale-x-100", trailing: "-scale-x-100 rtl:scale-x-100" };
 
-/** The scrim under the panel. A `<div>` rather than a `<button>`: it duplicates the summary's affordance, so it must not be a second tab stop. */
+// A `<div>` rather than a `<button>`: it duplicates the summary's affordance, so it must not be a second tab stop.
 const DRAWER_BACKDROP_CLASS = cn(
   "hidden max-md:invisible max-md:fixed max-md:inset-0 max-md:z-30 max-md:block max-md:bg-foreground/40 max-md:opacity-0 max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:opacity-100 max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:transition-[opacity,visibility] motion-reduce:max-md:transition-[opacity,visibility]",
 );
 
-/** Lifts the toggle above the scrim and the panel it opened, on the token row the panel's clearance pads by — it starts at the same edge and would otherwise cover the one control that shuts it */
+// Lifted above the scrim and the panel, which start at the same edge and would otherwise cover the one control that shuts them.
 const DRAWER_SUMMARY_CLASS = "max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)";
 
-/** Summary (toggle) classes per collapse mode; `"always"` keeps the toggle at every breakpoint. */
 const SUMMARY_CLASS: Record<NavCollapsible, string> = {
   mobile: "flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden",
   always: "sticky top-0 flex cursor-pointer list-none items-center justify-start bg-background/95 p-3 focus-ring group-open:justify-end",
 };
 
-/** Panel classes per collapse mode; `"always"` stays a disclosed vertical stack at every breakpoint. */
 const PANEL_CLASS: Record<NavCollapsible, string> = {
   mobile: "hidden flex-col justify-between gap-4 p-2 group-open:flex md:flex md:flex-row md:items-center",
   always: "hidden flex-col gap-4 p-2 group-open:flex",
 };
 
-/** Panel classes per collapse mode in drawer mode: the `≥md` half only, so nothing unprefixed decides `display`. */
 const DRAWER_PANEL_CLASS: Record<NavCollapsible, string> = {
   mobile: "flex-col justify-between gap-4 p-2 md:flex md:flex-row md:items-center",
   always: "flex-col gap-4 p-2 md:hidden md:group-open:flex",
 };
 
-/** The toggle's open and close glyphs, chosen from the props union's discriminants. */
 function renderToggleGlyphs(props: NavbarProps, edge: NavDrawerEdge): JSXNode {
   if (props.collapsedAs === "drawer" && props.collapsible === "always") {
     const Glyph = props.icon;
@@ -121,7 +112,20 @@ function renderToggleGlyphs(props: NavbarProps, edge: NavDrawerEdge): JSXNode {
   ];
 }
 
-/** A configuration-driven, responsive navbar built from a {@link NavDefinition}. @public */
+function refuseToggleLabel(items: readonly NavSectionItem[], toggleLabel: string): void {
+  const taken = toggleLabel.trim().toLowerCase();
+  for (const item of items) {
+    // The collapse toggle owns this accessible name; a second control sharing it is ambiguous to a screen reader.
+    if ("label" in item && item.label?.trim().toLowerCase() === taken) {
+      throw new Error(`Navbar: a nav entry may not be labelled "${item.label}"; the bar's toggle owns that name.`);
+    }
+    if ("items" in item) refuseToggleLabel(item.items, toggleLabel);
+    if ("group" in item) refuseToggleLabel(item.group, toggleLabel);
+    if ("groups" in item) refuseToggleLabel(item.groups, toggleLabel);
+  }
+}
+
+/** A configuration-driven, responsive navbar built from a {@link NavDefinition}; throws on an entry named as its toggle is. @public */
 export const Navbar: FC<NavbarProps> = (props) => {
   const {
     config,
@@ -142,6 +146,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
     "aria-labelledby": ariaLabelledby,
     ...rest
   } = props;
+  for (const section of config.sections) refuseToggleLabel(section.items, toggleLabel);
   const resolvedPlacement = placement ?? (collapsible === "always" ? "left" : "top");
   const ctx: NavRenderCtx = {
     resolveHref,
@@ -184,7 +189,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
           </summary>
           {drawer ? (
             <div
-              data-slot='navbar-backdrop'
+              data-slot={NAVBAR_BACKDROP_SLOT}
               {...createScopeAttrs<NavbarAction>({ onClick: "closeNav" })}
               aria-hidden='true'
               class={DRAWER_BACKDROP_CLASS}

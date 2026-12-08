@@ -20,8 +20,8 @@ export const TOOLING_CROSSINGS: readonly string[] = ["src/testing/d1/bun.ts", "s
 /** Subpaths withheld from the runtime import beyond the ones the `client` segment derives. */
 export const BROWSER_ONLY: readonly string[] = [];
 
-/** Modules whose leading `//` run is an upstream licence notice, each mapped to the attribution it carries. */
-export const LICENCE_HEADERS: ReadonlyMap<string, string> = new Map([
+/** Modules whose leading `//` run is an upstream license notice, each mapped to the attribution it carries. */
+export const LICENSE_HEADERS: ReadonlyMap<string, string> = new Map([
   ["src/tooling/term/codes.ts", "color-convert (MIT)"],
   ["src/render/markdown/entities.ts", "character-entities 2.0.2 (MIT)"],
   ["src/render/pdf/icc.ts", "sRGB2014.icc — International Color Consortium, redistributable without restriction"],
@@ -32,6 +32,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/design/rules.ts", "declared register entries — `validate-rules` holds each one to its marker, and sweeps its rg examples"],
   ["src/ui/contracts/alert-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/announcer-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
+  ["src/ui/contracts/carousel-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/composite-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/dialog-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/htmx-contract.ts", "declared contract constants — the extension and the browser spec that use them are tested"],
@@ -50,7 +51,7 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/toggle-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/toolbar-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/turnstile-contract.ts", "declared contract constants — the markup that uses them is tested"],
-  ["src/test-setup.ts", "the preload that every spec runs under; it has no behaviour to assert"],
+  ["src/test-setup.ts", "the preload that every spec runs under; it has no behavior to assert"],
   ["src/tooling/lint/data/design-scale.ts", "generated from the stylesheet, and `createDesignScaleStep` holds it against the source"],
   ["src/form/constants.ts", "declared data — the parsers that read the constants are tested"],
   ["src/render/markdown/trusted-types.ts", "a declared policy name — the viewport's writes through it are tested in `html.browser.ts`"],

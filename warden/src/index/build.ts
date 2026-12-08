@@ -30,7 +30,6 @@ interface Loaded {
   hash: string;
 }
 
-/** Each reference id's destination, which is where a reference-style citation keeps its path. */
 function destinations(source: string): Map<string, string> {
   return new Map([...linkDefinitions(stripFences(source))].map(([id, definition]) => [id, definition.destination]));
 }

@@ -26,7 +26,6 @@ const APP_MIGRATION = `${USERS_DDL};\n`;
 const LIB_SCHEMA_TEXT = "CREATE TABLE acme_things (id INTEGER PRIMARY KEY) STRICT;\n";
 const SCHEMA_TEXT = `${USERS_DDL};\n`;
 
-/** A temp root with a real `wrangler.jsonc`, since the config is read from the filesystem either way. */
 function appRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-schema-"));
   roots.push(root);
@@ -52,7 +51,6 @@ function paths(root: string): Paths {
   };
 }
 
-/** An app that declares a library's schema and its own, with one composed migration on disk. */
 function twoSchemaFiles(root: string): Record<string, string> {
   return {
     [join(root, "node_modules", "acme-lib", "schema.sql")]: LIB_SCHEMA_TEXT,
@@ -243,7 +241,6 @@ describe("forge db types", () => {
     const FORGE = resolve(import.meta.dir, "../../../..");
     const forgeName = (JSON.parse(readFileSync(join(FORGE, "package.json"), "utf-8")) as { name: string }).name;
 
-    /** Lints `config/db/tables.ts` holding `text` in an app whose `.oxlintrc.json` only extends the shipped preset. */
     function presetLint(text: string): { status: number | null; stdout: string } {
       const app = mkdtempSync(join(tmpdir(), "forge-db-types-lint-"));
       roots.push(app);

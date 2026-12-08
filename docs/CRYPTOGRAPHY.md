@@ -137,6 +137,10 @@ then, a default that lists them gains no user, and it would fail every deploymen
 
 **A composite ML-DSA with ECDSA signature joins once COSE registers it and authenticators emit it**, for the reason §4 prefers a hybrid.
 
+**An ECDSA signature is accepted in non-minimal DER, and that malleability is accepted.** `unwrapEcdsaSignature` strips redundant leading zeros
+off each integer rather than refusing them, so one assertion has more than one encoding that verifies. A re-encoded copy replays nothing: the
+challenge it signs is taken on first use, and a counter that goes back is refused ([`AUTH_FLOWS.md`][af-3b] §3b).
+
 **ML-DSA needs the workerd compatibility flag `webcrypto_modern_algorithms`.** Without the flag, `crypto.subtle` does not recognize ML-DSA. If
 `algorithms` lists an ML-DSA id and the runtime lacks it, then `resolveAuthServices` refuses the configuration before any ceremony runs. It
 refuses COSE `-8` in the same way where the runtime cannot import an Ed25519 key. So a credential that the runtime cannot verify is never
@@ -232,9 +236,10 @@ of the recovery. An `at-rest` or `pseudonym` guard protects rows and indexes tha
 make those worth losing.
 
 **An `at-rest` guard passes only once no row is sealed under the old key.** Re-sealing on open moves only the rows somebody reads, so a row
-nobody opens keeps the old key id and the count never reaches zero. The sweep that finishes the job is the app's to write and schedule, as
-`purgeStaleTotpSecrets` is. **A sweep never clears a row**: it re-seals what opens, stops on `no-key` so the old key can go back in its slot,
-and reports each row that answers `unopenable`. Clearing those is a separate decision, because a mistyped binding makes a sound row unopenable.
+nobody opens keeps the old key id and the count never reaches zero. The sweep that finishes the job is the app's to write and schedule.
+**A re-sealing sweep never clears a row**: it re-seals what opens, stops on `no-key` so the old key can go back in its slot, and reports each row
+that answers `unopenable`. Clearing is a separate decision, because a mistyped binding makes a sound row unopenable. `purgeStaleTotpSecrets` is
+that decision for authenticator-app rows: it deletes, without opening, those under an old key id and idle past a window the app names.
 
 **A signature answering `"no-key"` is refused exactly as a forged one.** `"no-key"` says nothing about the value, since a made-up key id answers
 it too, so bytes that came back with it are never re-signed. A signature crosses a retirement only when the app re-signs the value its own store
@@ -243,6 +248,7 @@ holds, before the next rotation overwrites the old key.
 **`deriveAtRestKeyId` is unauthenticated.** It reads the frame's first bytes and trusts nothing else, so it counts rows and never decides whether
 one is genuine.
 
+[af-3b]: ./AUTH_FLOWS.md#3b-a-passkey-never-starts-a-sign-in
 [am-7]: ./AUTH_MOUNTING.md#7-rotating-the-key-ring
 [auth-readme]: ../src/auth/README.md
 [bt-3a]: ./BUILD_TOOLING.md#3a-what-the-check-reads-and-its-trap

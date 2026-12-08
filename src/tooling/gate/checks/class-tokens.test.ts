@@ -18,7 +18,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway repository root holding exactly the files given. */
 function fixtureRoot(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "forge-class-tokens-check-"));
   roots.push(root);
@@ -30,7 +29,6 @@ function fixtureRoot(files: Record<string, string>): string {
   return root;
 }
 
-/** The oracle a unit test uses: the named tokens produce CSS, the named names are declared utilities. */
 function fake(known: readonly string[], declared: readonly string[]): { known: (token: string) => boolean; declared: Set<string> } {
   return { known: (token) => known.includes(token), declared: new Set(declared) };
 }

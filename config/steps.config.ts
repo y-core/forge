@@ -1,5 +1,3 @@
-/** The single source of truth for what forge's verification gate runs, and each check's config. */
-
 import { fileURLToPath } from "node:url";
 
 import pkg from "../package.json" with { type: "json" };
@@ -70,7 +68,7 @@ import {
   CN_FIXTURE_SPECS,
   CO_LOCATION_EXEMPT,
   DESIGN_CORPUS_EXCLUDED,
-  LICENCE_HEADERS,
+  LICENSE_HEADERS,
   SEALED_INTERNAL,
   TOOLING_CROSSINGS,
 } from "./exemptions";
@@ -81,7 +79,7 @@ import { RULES_CHECK } from "./rules-check";
 
 const EXPORTS = pkg.exports as ExportsMap;
 
-/** Each surface a node process imports, derived from `forge.node` and prebuilt because node refuses to strip types under `node_modules`. */
+// Prebuilt because node refuses to strip types under `node_modules`.
 const BUNDLES = listNodeBundles(ROOT, pkg as NodeManifest);
 
 const LINT_SOURCES = ["src/", "config/", "warden/"];
@@ -210,7 +208,7 @@ const TIERS: StepTiers = {
     createCrossEngineTagsStep({ root: ROOT }),
     createCoLocationStep({ root: ROOT, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
     createConfigFileStep({ root: ROOT, markdown: true, nodeSubpaths: pkg.forge.node, workerPrograms: [CONSUMER_TSCONFIG] }),
-    createCommentBudgetStep({ root: ROOT, sources: COMMENT_BUDGET_SOURCES, licences: LICENCE_HEADERS, coverTracked: true }),
+    createCommentBudgetStep({ root: ROOT, sources: COMMENT_BUDGET_SOURCES, licenses: LICENSE_HEADERS, coverTracked: true }),
     createNoBuildStep({ steps: () => flattenStepTiers(TIERS) }),
     createPackagingStep({
       root: ROOT,
@@ -234,7 +232,7 @@ const TIERS: StepTiers = {
         "src/render/markdown/editor/textarea/client",
         "src/assets/client",
       ],
-      sources: ["src/ui", "src/auth", "src/render/markdown", "src/assets"],
+      sources: ["src", "!src/tooling"],
       entryPoints: ["client.ts"],
       packageName: pkg.name,
       exports: EXPORTS,

@@ -123,7 +123,6 @@ describe("queuesHandler.reconcile() — a list that failed", () => {
   });
 });
 
-/** An account holding `queues`, recording every request and answering a write with an empty success. */
 function recordingAccount(queues: { queue_id: string; queue_name: string }[]) {
   const calls: { method: string; path: string }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -134,7 +133,12 @@ function recordingAccount(queues: { queue_id: string; queue_name: string }[]) {
   return { calls, fetch };
 }
 
-const orphanInputs = (prune: string[] = []): OrphanContext => ({ prune, pruneData: false, sandboxed: false });
+const orphanInputs = (prune: string[] = [], over: Partial<OrphanContext> = {}): OrphanContext => ({
+  prune,
+  pruneData: false,
+  sandboxed: false,
+  ...over,
+});
 
 const shop = { prefix: "SHOP", projectPrefix: "SHOP", scriptName: "shop", workerScripts: () => Promise.resolve(ok([{ id: "shop", tag: "t" }])) };
 
@@ -170,13 +174,23 @@ describe("queuesHandler.reconcileConfig() — orphans", () => {
     expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "remote-only"]]);
   });
 
-  it("deletes a pruned orphan by its queue_id", async () => {
+  it("deletes a pruned orphan by its queue_id under --prune-data", async () => {
     const account = recordingAccount([{ queue_id: "q-old", queue_name: "shop-old" }]);
     const res = await queuesHandler.reconcileConfig(
       { name: "shop" },
-      makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"]) }),
+      makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"], { pruneData: true }) }),
     );
     expect(res.results.map((r) => r.action)).toEqual(["deleted"]);
     expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([{ method: "DELETE", path: "/client/v4/accounts/acc/queues/q-old" }]);
+  });
+
+  it("refuses a pruned queue without --prune-data, or in a workspace (IS_SANDBOX=1), sending no DELETE", async () => {
+    for (const over of [{}, { pruneData: true, sandboxed: true }]) {
+      const account = recordingAccount([{ queue_id: "q-old", queue_name: "shop-old" }]);
+      const ctx = makeCtx({ ...shop, fetch: account.fetch, orphans: orphanInputs(["shop-old"], over) });
+      const res = await queuesHandler.reconcileConfig({ name: "shop" }, ctx);
+      expect(res.results.map((r) => r.action)).toEqual(["refused"]);
+      expect(account.calls.filter((call) => call.method === "DELETE")).toEqual([]);
+    }
   });
 });

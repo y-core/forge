@@ -21,7 +21,6 @@ const INDEX = `<!doctype html><html><head><script src="/bundle.js"></script></he
 
 const PANEL = `<div id="panel" hx-get="/after">Panel</div>`;
 
-/** Serves the probe site under a `style-src 'self'` CSP, recording every violated directive. */
 async function openSite(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.styleViolations = [];
@@ -38,7 +37,6 @@ async function openSite(page: Page): Promise<void> {
   await page.waitForFunction(() => "forgeHtmx" in window);
 }
 
-/** Sizes `#panel` through the CSSOM, clicks `selector`, and resolves once htmx has settled the swap. */
 async function swapSizedPanel(page: Page, selector: string): Promise<void> {
   await page.locator("#panel").evaluate((panel: HTMLElement) => (panel.style.width = "120px"));
   await page.evaluate(() => {

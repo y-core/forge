@@ -1,7 +1,6 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
 
-/** An `export …` statement, whose `declaration` is absent when it only re-exports names. */
 interface ExportNode extends AstNode {
   declaration?: (AstNode & { id?: { name?: string | undefined } | undefined }) | null | undefined;
 }

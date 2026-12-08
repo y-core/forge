@@ -182,14 +182,16 @@ export async function checkConsumerCssSources(config: ConsumerCssSourcesCheckCon
     for (const specifier of reachableImports(path)) carried.add(specifier);
   }
 
-  const [entry] = read;
+  // An entry that is named but missing has failed above; a config with no entry at all has nowhere to carry the import.
+  const file = inputs.length === 0 ? config.assetConfig : read[0];
   for (const [namespace, sites] of [...required].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const specifier = `${packageName}/${namespace}/sources.css`;
-    if (entry === undefined || carried.has(specifier)) continue;
+    if (file === undefined || carried.has(specifier)) continue;
+    const add = inputs.length === 0 ? "add a `css` entry to the assets config whose input carries" : "add";
     findings.push(
       createFailure(`no CSS entry imports \`${specifier}\`, so the \`${namespace}\` markup the app renders ships unstyled`, {
-        file: entry,
-        detail: [`add: ${sourcesImportLine(packageName, namespace)}`, ...sites],
+        file,
+        detail: [`${add}: ${sourcesImportLine(packageName, namespace)}`, ...sites],
       }),
     );
   }

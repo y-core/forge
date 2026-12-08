@@ -47,7 +47,6 @@ afterEach(() => {
   }
 });
 
-/** An app with a staging and a dev environment, the declaration above and a fixture for API_KEY; nothing under `.forge`. */
 function freshApp(declared = true): string {
   const app = mkdtempSync(join(tmpdir(), "forge-secret-set-"));
   roots.push(app);
@@ -60,7 +59,6 @@ function freshApp(declared = true): string {
   return app;
 }
 
-/** Every path under `dir`, so a test can pin that a run wrote nothing. */
 function tree(dir: string): string[] {
   return readdirSync(dir, { recursive: true }).sort();
 }
@@ -92,7 +90,6 @@ function piped(value: string): PassThrough {
 
 class ExitSignal extends Error {}
 
-/** Runs `forge cf secret set` through the real parser, keeping what precedes the first exit; `input` stays unread unless the run reads it. */
 async function runSet(
   app: string,
   argv: string[],
@@ -442,7 +439,6 @@ describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => 
   });
 
   describe("equal to its committed fixture", () => {
-    /** An app whose fixture for API_KEY is the always-passes testing secret, as `forge cf dev --tests` serves it. */
     function testingFixtureApp(secret: string = TURNSTILE_TESTING_SECRETS.pass): string {
       const app = freshApp();
       const fixture = { API_KEY: secret };
@@ -744,7 +740,6 @@ describe("forge cf secret set --adopt — local", () => {
   });
 });
 
-/** Each path under `dir` with its mode, and each file's bytes, so a test can pin that a run changed nothing there. */
 function contents(dir: string): [string, number, string | null][] {
   return tree(dir).map((path): [string, number, string | null] => {
     const full = join(dir, path);
@@ -752,7 +747,6 @@ function contents(dir: string): [string, number, string | null][] {
   });
 }
 
-/** Writes an owner-only file, creating its owner-only folder. */
 function plantFile(path: string, content: string): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
   writeFileSync(path, content, { encoding: "utf-8", mode: 0o600 });
@@ -763,7 +757,6 @@ const PLANTED_PROVIDED = JSON.stringify({ API_KEY: OTHER });
 const FOLDER_LINK = "is a symbolic link; forge keeps its local files in a real folder, so replace the link with a directory";
 const FILE_LINK = "is a symbolic link; forge keeps its local files as real files, so replace the link with the file itself";
 
-/** Each layout links one local secrets path of `app` to a folder or file under `elsewhere` holding planted values, answering the link and its refusal. */
 const LINKED: { name: string; link: (app: string, elsewhere: string) => { path: string; reason: string } }[] = [
   {
     name: "`.forge`",

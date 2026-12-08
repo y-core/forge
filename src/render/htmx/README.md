@@ -110,6 +110,11 @@ The directives fall into these decisions:
 - **Override what the element asked for.** `retarget` sends the swap to another selector, and `reswap` changes the strategy. Use them to put an
   error response somewhere other than the element that submitted.
 
+A `redirect`, `pushUrl` or `replaceUrl` whose scheme `sanitizeUrl` refuses, such as `javascript:` or `data:`, or a protocol-relative `//host`, is
+left out of the headers rather than sent ([`HTMX.md`][h-7a] §7a). The check is on the scheme alone, so an `https:` address on another host is sent
+as given. A `redirect` read from the request, such as a `?next=` parameter, is an open redirect until `sanitizeRedirectPath` from
+`@y-core/forge/http` reduces it to a same-origin path.
+
 ---
 
 ## Attaching htmx behavior to an element
@@ -149,9 +154,10 @@ createHxAttrs({ get: "/rows", target: "#list", swap: SWAP.beforeEnd });
 ## Starting from a ready-made interaction
 
 Each pattern returns the same attribute map that `createHxAttrs` returns, with the defaults for that interaction already set. Most defaults have a
-matching prop that overrides them; `createInfiniteScrollAttrs`'s `revealed` trigger has none:
+matching prop that overrides them; `createInfiniteScrollAttrs`'s `revealed` trigger and `createFormSubmitAttrs`'s `hx-sync` have none:
 
-- `createFormSubmitAttrs({ post, target })` — a submitting form. It disables the form itself while the request is in flight.
+- `createFormSubmitAttrs({ post, target })` — a submitting form. It writes `hx-sync="this:drop"`, so a second submit while the first is in flight
+  is dropped. A `<form>` has no disabled state, so to disable its button as well pass `disable: "find [type=submit]"`.
 - `createLiveSearchAttrs({ get, target })` — an input that searches as it is typed, debounced, swapping inner HTML.
 - `inlineValidation({ get, target })` — a field validated on change and blur. It aborts its own in-flight request.
 - `createInfiniteScrollAttrs({ get, target })` — appends the next page when the element is revealed.
@@ -259,15 +265,9 @@ Which origin guard to reach for is [`SECURITY_HARDENING.md`][sh-3e] §3e's; the 
 
 ## Allowing Turnstile through the CSP
 
-If an htmx form posts to a route that Cloudflare Turnstile protects, permit the widget and its challenge endpoint in your Content-Security-Policy.
-Otherwise the browser blocks the iframe and its verification calls, and the submission fails the challenge with nothing in the response to say so.
-Add `TURNSTILE_CSP` to each directive that it needs, which are `scriptSrc`, `connectSrc` and `frameSrc`:
-
-```ts
-import { createSecurityHeaders, NONCE, TURNSTILE_CSP } from "@y-core/forge/security";
-
-createSecurityHeaders({ scriptSrc: ["'self'", NONCE, TURNSTILE_CSP], connectSrc: ["'self'", TURNSTILE_CSP], frameSrc: ["'self'", TURNSTILE_CSP] });
-```
+If an htmx form posts to a route that Cloudflare Turnstile protects, permit the widget in your Content-Security-Policy. Otherwise the browser
+blocks the iframe and its verification calls, and the submission fails the challenge with nothing in the response to say so. The directives and
+the `TURNSTILE_CSP` constant are in the security README, [Widening the policy for a third-party origin][security-readme-widen].
 
 ---
 
@@ -290,8 +290,8 @@ empty produces no attribute and no header, not an empty one.
 **Absent request headers read as `""`, not `undefined`.** The string fields of `HxRequest` and the individual accessors default to the empty string.
 Test them with a truthiness check or an equality check, not with `??`.
 
-**`createPaginatedTableLinkAttrs` keeps an absolute URL absolute.** A `get` with its own scheme and host keeps them. Only a relative `get` is
-reduced to a path and a query.
+**`createPaginatedTableLinkAttrs` edits only the query of `get`.** The path, any scheme and host, and the fragment stay as written, so `?q=1`
+and `../items` still resolve against the page that carries the link.
 
 ---
 
@@ -319,4 +319,5 @@ reduced to a path and a query.
 [http-readme]: ../../http/README.md
 [jsx-readme]: ../jsx/README.md
 [security-readme]: ../../security/README.md
+[security-readme-widen]: ../../security/README.md#widening-the-policy-for-a-third-party-origin
 [sh-3e]: ../../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when

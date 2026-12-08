@@ -148,7 +148,7 @@
   },
   "overrides": [
     {
-      // A controller never imports another controller; shared behaviour is middleware or a service (APP_ARCHITECTURE.md §2b).
+      // A controller never imports another controller; shared behavior is middleware or a service (APP_ARCHITECTURE.md §2b).
       // A handler returns early once per failure rather than nesting its branches (APP_ARCHITECTURE.md §5b).
       "files": ["src/controllers/**"],
       "rules": {
@@ -202,7 +202,7 @@
               },
               {
                 "group": ["./*", "./**", "../controllers", "../controllers/**", "**/controllers/**"],
-                "message": "[app-architecture-controller-imports-controller] A controller never imports another controller — move the shared behaviour to middleware or a service."
+                "message": "[app-architecture-controller-imports-controller] A controller never imports another controller — move the shared behavior to middleware or a service."
               }
             ]
           }
@@ -421,8 +421,8 @@
         ]
       }
     },
-    // Worker source only: a spec's fixture deletes rows with no actor to authorise, by design.
-    { "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorised": "error" } },
+    // Worker source only: a spec's fixture deletes rows with no actor to authorize, by design.
+    { "files": ["src/**/*.ts"], "rules": { "forge/sql-delete-authorized": "error" } },
     {
       // A spec runs under Bun, which has node's globals; only `Bun` stays banned, so a spec imports it from "bun".
       "files": ["**/*.test.ts", "**/*.test.tsx"],

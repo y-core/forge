@@ -15,7 +15,6 @@ const ARMED_RULE = "forge-cf-armed-never-deployed";
 const THROUGH_FORGE_RULE = "forge-cf-deploy-through-forge";
 const ARGS_RULE = "forge-cf-wrangler-args-forge-owned";
 
-/** A refusal under the rule no option relaxes. */
 function refuse(message: string, at: Pick<Finding, "file" | "line">): Finding {
   return createFailure(message, { ...at, rule: ARMED_RULE, detail: [UNARMED_DETAIL] });
 }
@@ -43,26 +42,22 @@ const BARE_DETAIL =
 const WORKFLOW_DETAIL =
   "deploy through Workers Builds, whose deploy command runs `forge cf deploy`; drop the step, since `forge cf deploy` uploads only as a Workers Builds command";
 
-/** The strings that arm a deploy wherever a command sets them, since an exported variable outlives its own segment. */
 const DEV_SETTINGS = [DEV_CONDITION, FORGE_DEV_DEFINE.name, ...DEV_ONLY_BINDINGS];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether a path a deploy command names on its line is armed, skipping the root and what lies above it. */
 function namesArmedPath(root: string, token: string): boolean {
   const path = resolve(root, token);
   if (!existsSync(path) || !relative(root, path) || relative(root, path).startsWith("..")) return false;
   return statSync(path).isDirectory() ? isArmedDirectory(root, path) : isArmedFile(root, path);
 }
 
-/** The segments of a command that upload with wrangler itself, a dry run aside. */
 function wranglerDeploys(command: string): string[] {
   return shellSegments(command).filter((segment) => isWranglerUpload(segment) && !DRY_RUN.test(segment));
 }
 
-/** The forge deploy verbs a command runs, each with the segment that runs it. */
 function forgeDeploys(command: string): { segment: string; run: ForgeDeployRun }[] {
   return shellSegments(command).flatMap((segment) => {
     const run = findForgeDeploy(segment);
@@ -70,7 +65,6 @@ function forgeDeploys(command: string): { segment: string; run: ForgeDeployRun }
   });
 }
 
-/** Each forge deploy verb on a command line given an argument it refuses. */
 function wrongArguments(what: string, command: string, at: Pick<Finding, "file" | "line">): Finding[] {
   return forgeDeploys(command).flatMap(({ segment, run: { verb } }): Finding[] => {
     const refused = refusedForgeArguments(segment, verb);
@@ -86,7 +80,6 @@ function wrongArguments(what: string, command: string, at: Pick<Finding, "file" 
   });
 }
 
-/** Whether a forge deploy on `command` is armed: a development setting anywhere outside a comment, or an armed path among its command's words. */
 function armsDeploy(root: string, command: string): boolean {
   const deploys = forgeDeploys(command);
   if (deploys.length === 0) return false;
@@ -123,7 +116,6 @@ const YAML_DOUBLE_QUOTED = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/;
 const YAML_SINGLE_QUOTED = /^'((?:[^']|'')*)'\s*(?:#.*)?$/;
 const YAML_ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t" };
 
-/** The shell a workflow line hands a `run:` step: its YAML key and block indicator dropped, a quoted scalar unquoted. */
 function shellOf(line: string): string {
   const value = line.replace(YAML_KEY, "").trim();
   const double = YAML_DOUBLE_QUOTED.exec(value)?.[1];
@@ -132,7 +124,6 @@ function shellOf(line: string): string {
   return single === undefined ? value : single.replaceAll("''", "'");
 }
 
-/** A workflow's lines as the commands they run, a `\` continuation or a folded `>` block joined onto the line that opens it. */
 function commandUnits(text: string): { command: string; line: number }[] {
   const lines = text.split("\n");
   const units: { command: string; line: number }[] = [];
@@ -177,7 +168,6 @@ function bare(message: string, at: Pick<Finding, "file" | "line">, detail: reado
   return createFailure(message, { ...at, rule: THROUGH_FORGE_RULE, detail });
 }
 
-/** An exported `WRANGLER_BUILD_CONDITIONS` carrying `forge-dev`, which a later deploy step in the same workflow inherits. */
 const exportsDevCondition = (command: string): boolean => command.includes("WRANGLER_BUILD_CONDITIONS") && command.includes(DEV_CONDITION);
 
 function workflowFindings(root: string, file: string): { findings: Finding[]; configs: string[] } {
@@ -198,7 +188,6 @@ function workflowFindings(root: string, file: string): { findings: Finding[]; co
   return { findings, configs: units.flatMap(({ command }) => namedConfigs(shellOf(command))) };
 }
 
-/** Rule I: each `package.json` script and workflow line that deploys around forge, or through it armed, and the worker configs forge's deploy lines name. */
 function deployLineFindings(root: string): { findings: Finding[]; configs: string[] } {
   const scripts = Object.entries(readScripts(root)).flatMap(([name, command]) => (typeof command === "string" ? [{ name, command }] : []));
   const findings = scripts.flatMap(({ name, command }): Finding[] => {
@@ -219,7 +208,6 @@ function configFindings(root: string, file: string, config: WranglerConfig): Fin
   return configHazards(root, file, config).map(toFinding);
 }
 
-/** The worker configs a deploy line names besides the judged one, kept to those that exist. */
 function otherConfigs(root: string, judged: string | null, named: readonly string[]): string[] {
   const judgedPath = judged === null ? null : resolve(root, judged);
   const paths = new Map<string, string>();

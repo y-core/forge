@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
-import { openAuthSqlite } from "./otp-state.fixture";
-import type { AuthSqlite } from "./otp-state.fixture";
+import { openAuthSqlite } from "./schema.fixture";
+import type { AuthSqlite } from "./schema.fixture";
 
 const USER_ID = generateUuidv7();
 const OTHER_ID = generateUuidv7();
@@ -20,7 +20,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function writerOf(
@@ -30,7 +30,6 @@ function writerOf(
   return clientOf(rows, { rowsWritten });
 }
 
-/** Every batch `db` runs, as its whitespace-squashed statements. */
 function batchesOf(db: FakeDb): string[][] {
   const batches: string[][] = [];
   const batch = db.batch;
@@ -41,9 +40,8 @@ function batchesOf(db: FakeDb): string[][] {
   return batches;
 }
 
-/** A client whose delete batch finds the user deletable and whose final `DELETE` reports `deleted` rows. */
 function removerOf(deleted: number): [D1Client, FakeDb] {
-  return clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, deletable: 1 }] : []), {
+  return clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
     rowsWritten: (sql) => (sql.includes("DELETE FROM auth_users") ? deleted : 0),
   });
 }
@@ -153,7 +151,7 @@ describe("createAdminUserStore — resetFactors", () => {
     return clientOf((sql) => (sql.includes("AS present") ? [{ present }] : []), { rowsWritten: () => 1 });
   }
 
-  it("probes, records the reset under the acting admin, deletes every credential, factor and recovery code, revokes the access tokens, and deletes the sessions, in one batch", async () => {
+  it("probes, records the reset under the acting admin, deletes every credential, factor and recovery code, clears the email-code lock, revokes the access tokens, and deletes the sessions, in one batch", async () => {
     const [client, db] = resetterOf(1);
     expect(await createAdminUserStore(client).resetFactors(USER_ID, 9_000, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
     const key = convertUuidToBytes(USER_ID);
@@ -166,16 +164,17 @@ describe("createAdminUserStore — resetFactors", () => {
       { sql: "DELETE FROM auth_credentials WHERE user_id = ?", params: [key] },
       { sql: "DELETE FROM auth_factors WHERE user_id = ?", params: [key] },
       { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ?", params: [key] },
+      { sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ?", params: [key] },
       { sql: "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", params: [9_000, key] },
       { sql: "DELETE FROM auth_sessions WHERE user_id = ?", params: [key] },
     ]);
   });
 
-  it("leaves the identity links and one-time codes alone", async () => {
+  it("leaves the identity links and one-time codes alone, touching the email-code budget only to clear its lock", async () => {
     const [client, db] = resetterOf(1);
     await createAdminUserStore(client).resetFactors(USER_ID, 9_000, ADMIN_ID);
-    const touched = db.calls.map((call) => /(?:FROM|UPDATE) (auth_\w+)/.exec(call.sql)?.[1]);
-    expect(touched.filter((table) => ["auth_identity_links", "auth_otp_state", "auth_otp_budget"].includes(table ?? ""))).toEqual([]);
+    const touched = db.calls.filter((call) => /(?:FROM|UPDATE) (auth_identity_links|auth_otp_state|auth_otp_budget)\b/.test(call.sql));
+    expect(touched.map((call) => flat(call.sql))).toEqual(["UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ?"]);
   });
 
   it("answers `not-found` when the probe finds no such user", async () => {
@@ -195,6 +194,57 @@ describe("createAdminUserStore — resetFactors", () => {
     const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network lost") });
     const outcome = await createAdminUserStore(client).resetFactors(USER_ID, 9_000, ADMIN_ID);
     expect(outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`).toBe("unavailable adminUsers.resetFactors");
+  });
+});
+
+describe("createAdminUserStore — clearLocks", () => {
+  const LOCKED =
+    "(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND locked_at IS NOT NULL) OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND locked_at IS NOT NULL))";
+
+  function clearerOf(present: number, recorded: number): [D1Client, FakeDb] {
+    return clientOf((sql) => (sql.includes("AS present") ? [{ present }] : []), {
+      rowsWritten: (sql) => (sql.includes("INSERT INTO auth_security_events") ? recorded : 1),
+    });
+  }
+
+  it("probes, records guarded on a locked row, then clears only locked rows, in that order", async () => {
+    const [client, db] = clearerOf(1, 1);
+    expect(await createAdminUserStore(client).clearLocks(USER_ID, 9_000, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
+    const key = convertUuidToBytes(USER_ID);
+    expect(db.calls.map((call, index) => ({ sql: squashSql(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
+      { sql: "SELECT COUNT(*) AS present FROM auth_users WHERE id = ?", params: [key] },
+      {
+        sql: securityEventText({ guard: LOCKED }),
+        params: ["event-id", key, "locks-cleared", null, convertUuidToBytes(ADMIN_ID), 9_000, key, key],
+      },
+      { sql: "UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL", params: [key] },
+      { sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL", params: [key] },
+    ]);
+  });
+
+  it("answers `unchanged` when the guarded event wrote no row, and `not-found` when the probe finds no such user", async () => {
+    const [unlocked] = clearerOf(1, 0);
+    const [absent] = clearerOf(0, 0);
+    expect({
+      unlocked: await createAdminUserStore(unlocked).clearLocks(USER_ID, 9_000, ADMIN_ID),
+      absent: await createAdminUserStore(absent).clearLocks(USER_ID, 9_000, ADMIN_ID),
+    }).toEqual({ unlocked: { ok: true, data: "unchanged" }, absent: { ok: true, data: "not-found" } });
+  });
+
+  it("answers `not-found` for an id or an acting admin that is not a UUID, without a statement", async () => {
+    const [client, db] = clearerOf(1, 1);
+    const admins = createAdminUserStore(client);
+    expect({
+      user: await admins.clearLocks("nope", 9_000, ADMIN_ID),
+      admin: await admins.clearLocks(USER_ID, 9_000, "nope"),
+      calls: db.calls.length,
+    }).toEqual({ user: { ok: true, data: "not-found" }, admin: { ok: true, data: "not-found" }, calls: 0 });
+  });
+
+  it("reports a failing batch as `unavailable` under its own operation name", async () => {
+    const [client] = clientOf(() => [], { failOn: () => new Error("D1_ERROR: network lost") });
+    const outcome = await createAdminUserStore(client).clearLocks(USER_ID, 9_000, ADMIN_ID);
+    expect(outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`).toBe("unavailable adminUsers.clearLocks");
   });
 });
 
@@ -333,25 +383,6 @@ describe("createAdminUserStore — the last-admin guard", () => {
     );
   });
 
-  it("refuses the second of two concurrent demotions, so exactly one succeeds", async () => {
-    // The fake answers the guard the way the database would: the count is read by the statement
-    // that writes, so the loser sees one admin left and changes nothing.
-    let activeAdmins = 2;
-    const [client] = writerOf(
-      (sql) => {
-        if (!sql.includes("SET is_admin = 0")) return 0;
-        if (activeAdmins <= 1) return 0;
-        activeAdmins -= 1;
-        return 1;
-      },
-      () => [userRow({ is_admin: 1 })],
-    );
-    const admins = createAdminUserStore(client);
-    const outcomes = await Promise.all([admins.setAdmin(USER_ID, false, 1, ADMIN_ID), admins.setAdmin(OTHER_ID, false, 1, ADMIN_ID)]);
-    expect(outcomes.map((outcome) => outcome.ok && outcome.data).sort()).toEqual(["changed", "last-admin-demote"]);
-    expect(activeAdmins).toBe(1);
-  });
-
   it("refuses to deactivate the last admin, under a reason of its own", async () => {
     const [client, db] = clientOf(() => [userRow({ is_admin: 1 })]);
     expect(await createAdminUserStore(client).setDeactivated(USER_ID, true, 9_000, ADMIN_ID)).toEqual({ ok: true, data: "last-admin-deactivate" });
@@ -380,7 +411,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
   });
 
   it("refuses to delete the last admin, under a third reason, through the one guarded delete", async () => {
-    const [client, db] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, deletable: 0 }] : []));
+    const [client, db] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 0 }] : []));
     expect(await createAdminUserStore(client).remove(USER_ID)).toEqual({ ok: true, data: "last-admin-delete" });
     const deletes = db.calls.filter((call) => call.sql.includes("DELETE FROM"));
     expect(deletes.map((call) => /DELETE FROM (\w+)/.exec(call.sql)?.[1])).toEqual(["auth_users"]);
@@ -403,7 +434,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
 
   for (const { rule, error } of appKeyRefusals) {
     it(`answers referenced, not an error, when a ${rule} constraint an app key's action raises refuses the user row`, async () => {
-      const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, deletable: 1 }] : []), {
+      const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
         failOn: (sql) => (sql.includes("DELETE FROM auth_users") ? new Error(error) : null),
       });
       expect(await createAdminUserStore(client).remove(USER_ID)).toEqual({ ok: true, data: "referenced" });
@@ -411,7 +442,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
   }
 
   it("reports a UNIQUE refusal of the delete batch as an AuthStoreError, not as referenced", async () => {
-    const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, deletable: 1 }] : []), {
+    const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
       failOn: (sql) =>
         sql.includes("DELETE FROM auth_users") ? new Error("D1_ERROR: UNIQUE constraint failed: app_archive.id: SQLITE_CONSTRAINT") : null,
     });
@@ -420,7 +451,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
   });
 
   it("reports any other failure of the delete batch as unavailable", async () => {
-    const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, deletable: 1 }] : []), {
+    const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
       failOn: (sql) => (sql.includes("DELETE FROM auth_users") ? new Error("D1_ERROR: network lost") : null),
     });
     const outcome = await createAdminUserStore(client).remove(USER_ID);
@@ -535,23 +566,6 @@ describe("createAdminUserStore — the last-admin guard", () => {
     expect(outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`).toBe("unavailable adminUsers.claimFirstAdmin");
   });
 
-  it("refuses the second of two concurrent first-admin claims, so exactly one succeeds", async () => {
-    let activeAdmins = 0;
-    const [client] = writerOf(
-      (sql) => {
-        if (!sql.includes("SET is_admin = 1")) return 0;
-        if (activeAdmins >= 1) return 0;
-        activeAdmins += 1;
-        return 1;
-      },
-      () => [userRow()],
-    );
-    const admins = createAdminUserStore(client);
-    const outcomes = await Promise.all([admins.claimFirstAdmin(USER_ID, 1), admins.claimFirstAdmin(OTHER_ID, 1)]);
-    expect(outcomes.map((outcome) => outcome.ok && outcome.data).sort()).toEqual(["admin-exists", "changed"]);
-    expect(activeAdmins).toBe(1);
-  });
-
   it("tells a refused claim from a row that is gone, rather than reporting both as one", async () => {
     const [client] = writerOf(
       () => 0,
@@ -581,6 +595,239 @@ describe("createAdminUserStore — the last-admin guard", () => {
     const admins = createAdminUserStore(client);
     expect(await admins.setAdmin(USER_ID, false, 1, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
     expect(await admins.setDeactivated(USER_ID, true, 1, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
+  });
+});
+
+describe("createAdminUserStore — the admin guards against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  async function signedUp(admins: boolean): Promise<[string, string]> {
+    await sqlite.d1.reset();
+    const ids: [string, string] = [generateUuidv7(), generateUuidv7()];
+    for (const id of ids) {
+      await sqlite.signUp(id);
+      if (admins) await sqlite.d1.binding.prepare("UPDATE auth_users SET is_admin = 1 WHERE id = ?").bind(convertUuidToBytes(id)).run();
+    }
+    return ids;
+  }
+
+  async function adminsStanding(): Promise<number | undefined> {
+    const row = await sqlite.d1.binding
+      .prepare("SELECT COUNT(*) AS total FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL")
+      .first<{ total: number }>();
+    return row?.total;
+  }
+
+  it("lets exactly one of two concurrent demotions of the last two admins through", async () => {
+    const [alice, bob] = await signedUp(true);
+    const admins = createAdminUserStore(sqlite.client);
+    const outcomes = await Promise.all([admins.setAdmin(alice, false, 1, bob), admins.setAdmin(bob, false, 1, alice)]);
+    expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data).sort(), standing: await adminsStanding() }).toEqual({
+      outcomes: ["changed", "last-admin-demote"],
+      standing: 1,
+    });
+  });
+
+  it("lets exactly one of two concurrent first-admin claims through", async () => {
+    const [alice, bob] = await signedUp(false);
+    const admins = createAdminUserStore(sqlite.client);
+    const outcomes = await Promise.all([admins.claimFirstAdmin(alice, 1), admins.claimFirstAdmin(bob, 1)]);
+    expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data).sort(), standing: await adminsStanding() }).toEqual({
+      outcomes: ["admin-exists", "changed"],
+      standing: 1,
+    });
+  });
+});
+
+describe("createAdminUserStore — resetFactors against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  it("zeroes a locked user's email-code guess count and lock, and leaves another user's budget row as it was", async () => {
+    await sqlite.d1.reset();
+    const [locked, other] = [generateUuidv7(), generateUuidv7()];
+    for (const [userId, failed, lockedAt] of [
+      [locked, 30, 5_000],
+      [other, 30, 6_000],
+    ] as const) {
+      await sqlite.signUp(userId);
+      await sqlite.d1.binding
+        .prepare(
+          "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 3, 2, ?, ?)",
+        )
+        .bind(convertUuidToBytes(userId), failed, lockedAt)
+        .run();
+    }
+    const budgetOf = (userId: string) =>
+      sqlite.d1.binding
+        .prepare("SELECT last_issued_at, attempts, window_started_at, failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
+        .bind(convertUuidToBytes(userId))
+        .first();
+    const untouched = await budgetOf(other);
+    const outcome = await createAdminUserStore(sqlite.client).resetFactors(locked, 9_000, ADMIN_ID);
+    expect({ outcome, locked: await budgetOf(locked), other: await budgetOf(other) }).toEqual({
+      outcome: { ok: true, data: "changed" },
+      locked: { last_issued_at: 1, attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
+      other: untouched,
+    });
+  });
+});
+
+describe("createAdminUserStore — clearLocks against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  async function seed(userId: string, totp: { failed: number; lockedAt: number | null }, budget: { failed: number; lockedAt: number | null }) {
+    const key = convertUuidToBytes(userId);
+    await sqlite.signUp(userId);
+    await sqlite.d1.binding
+      .prepare(
+        "INSERT INTO auth_factors (id, user_id, kind, failed_attempts, confirmed_at, created_at, updated_at, failed_total, locked_at) VALUES (?, ?, 'totp-app', 2, 1, 1, 1, ?, ?)",
+      )
+      .bind(convertUuidToBytes(generateUuidv7()), key, totp.failed, totp.lockedAt)
+      .run();
+    await sqlite.d1.binding
+      .prepare(
+        "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 3, 2, ?, ?)",
+      )
+      .bind(key, budget.failed, budget.lockedAt)
+      .run();
+  }
+
+  async function stateOf(userId: string) {
+    const key = convertUuidToBytes(userId);
+    const all = async (query: string) => (await sqlite.d1.binding.prepare(query).bind(key).all()).results;
+    return {
+      totp: await sqlite.d1.binding
+        .prepare("SELECT failed_attempts, failed_total, locked_at FROM auth_factors WHERE user_id = ? AND kind = 'totp-app'")
+        .bind(key)
+        .first(),
+      budget: await sqlite.d1.binding
+        .prepare("SELECT attempts, window_started_at, failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
+        .bind(key)
+        .first(),
+      credentials: await all("SELECT id FROM auth_credentials WHERE user_id = ?"),
+      codes: await all("SELECT id FROM auth_recovery_codes WHERE user_id = ?"),
+      sessions: await all("SELECT id FROM auth_sessions WHERE user_id = ?"),
+      events: await all("SELECT type, factor_kind, admin_id, at FROM auth_security_events WHERE user_id = ? ORDER BY id"),
+    };
+  }
+
+  async function holdEverything(userId: string) {
+    const key = convertUuidToBytes(userId);
+    await sqlite.d1.binding
+      .prepare(
+        "INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, created_at, updated_at) VALUES (?, ?, ?, x'01', -7, 1, 1)",
+      )
+      .bind(convertUuidToBytes(generateUuidv7()), key, `cred-${userId}`)
+      .run();
+    await sqlite.d1.binding
+      .prepare("INSERT INTO auth_recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, 1)")
+      .bind(convertUuidToBytes(generateUuidv7()), key, new Uint8Array(32).fill(7))
+      .run();
+    await sqlite.d1.binding
+      .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)")
+      .bind(convertUuidToBytes(generateUuidv7()), crypto.getRandomValues(new Uint8Array(32)), key)
+      .run();
+  }
+
+  it("clears both locks and their counts in one event naming the administrator, keeping every factor, passkey, code and session", async () => {
+    await sqlite.d1.reset();
+    const [owner, admin] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUp(admin);
+    await seed(owner, { failed: 30, lockedAt: 5_000 }, { failed: 30, lockedAt: 5_000 });
+    await holdEverything(owner);
+    const outcome = await createAdminUserStore(sqlite.client).clearLocks(owner, 9_000, admin);
+    const after = await stateOf(owner);
+    expect({ outcome, ...after, credentials: after.credentials.length, codes: after.codes.length, sessions: after.sessions.length }).toEqual({
+      outcome: { ok: true, data: "changed" },
+      totp: { failed_attempts: 2, failed_total: 0, locked_at: null },
+      budget: { attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
+      credentials: 1,
+      codes: 1,
+      sessions: 1,
+      events: [{ type: "locks-cleared", factor_kind: null, admin_id: [...convertUuidToBytes(admin)], at: 9_000 }],
+    });
+  });
+
+  it("writes exactly one event whichever of the two locks alone is held, and clears only that one", async () => {
+    await sqlite.d1.reset();
+    const [appLocked, codesLocked, admin] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    await seed(appLocked, { failed: 30, lockedAt: 5_000 }, { failed: 12, lockedAt: null });
+    await seed(codesLocked, { failed: 12, lockedAt: null }, { failed: 30, lockedAt: 5_000 });
+    const store = createAdminUserStore(sqlite.client);
+    const outcomes = [await store.clearLocks(appLocked, 9_000, admin), await store.clearLocks(codesLocked, 9_000, admin)];
+    const [app, codes] = [await stateOf(appLocked), await stateOf(codesLocked)];
+    expect({
+      outcomes,
+      app: { totp: app.totp, budget: app.budget, events: app.events.length },
+      codes: { totp: codes.totp, budget: codes.budget, events: codes.events.length },
+    }).toEqual({
+      outcomes: [
+        { ok: true, data: "changed" },
+        { ok: true, data: "changed" },
+      ],
+      app: {
+        totp: { failed_attempts: 2, failed_total: 0, locked_at: null },
+        budget: { attempts: 3, window_started_at: 2, failed_total: 12, locked_at: null },
+        events: 1,
+      },
+      codes: {
+        totp: { failed_attempts: 2, failed_total: 12, locked_at: null },
+        budget: { attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
+        events: 1,
+      },
+    });
+  });
+
+  it("writes nothing for an account holding guesses but no lock, and nothing for an unknown id", async () => {
+    await sqlite.d1.reset();
+    const [counted, admin] = [generateUuidv7(), generateUuidv7()];
+    await seed(counted, { failed: 12, lockedAt: null }, { failed: 12, lockedAt: null });
+    const before = await stateOf(counted);
+    const store = createAdminUserStore(sqlite.client);
+    const unchanged = await store.clearLocks(counted, 9_000, admin);
+    const missing = await store.clearLocks(generateUuidv7(), 9_000, admin);
+    const events = await sqlite.d1.binding.prepare("SELECT COUNT(*) AS total FROM auth_security_events").first();
+    expect({ unchanged, missing, after: await stateOf(counted), events }).toEqual({
+      unchanged: { ok: true, data: "unchanged" },
+      missing: { ok: true, data: "not-found" },
+      after: before,
+      events: { total: 0 },
+    });
+  });
+
+  it("leaves every other user's locks, counts and events exactly as they were", async () => {
+    await sqlite.d1.reset();
+    const [target, lockedOther, countedOther, admin] = [generateUuidv7(), generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    await seed(target, { failed: 30, lockedAt: 5_000 }, { failed: 30, lockedAt: 5_000 });
+    await seed(lockedOther, { failed: 30, lockedAt: 6_000 }, { failed: 30, lockedAt: 6_000 });
+    await seed(countedOther, { failed: 12, lockedAt: null }, { failed: 12, lockedAt: null });
+    const before = { locked: await stateOf(lockedOther), counted: await stateOf(countedOther) };
+    expect(await createAdminUserStore(sqlite.client).clearLocks(target, 9_000, admin)).toEqual({ ok: true, data: "changed" });
+    expect({ locked: await stateOf(lockedOther), counted: await stateOf(countedOther) }).toEqual(before);
   });
 });
 

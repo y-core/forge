@@ -7,14 +7,12 @@ import type { CheckResult, Finding } from "../types";
 import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 import { findModernCssViolations } from "./modern-css-parse";
 import { declaresCrossDocumentTransition, findModernCssSourceViolations } from "./modern-css-source-parse";
-import { resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { DeferredFinding } from "./types";
 import type { ModernCssFinding } from "./types";
 import type { ModernCssCheckConfig } from "./types";
 
-const SKIPPED = (name: string): boolean => /\.test\.tsx?$/.test(name) || /\.browser\.tsx?$/.test(name);
-
-const SCANNED = (name: string): boolean => /\.(?:css|scss|sass|tsx?)$/.test(name) && !SKIPPED(name);
+const SCANNED = (name: string): boolean => /\.(?:css|scss|sass|tsx?)$/.test(name) && !isTestSource(name);
 
 const PREPROCESSED = (name: string): boolean => /\.(?:scss|sass)$/.test(name);
 

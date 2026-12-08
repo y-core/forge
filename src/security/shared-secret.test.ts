@@ -1,9 +1,14 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 
 import { Forge } from "../app/forge-app";
 import { getAppContext } from "../context/types";
+import * as timing from "../crypto/primitives/timing";
 import { mapHandler } from "../testing/route";
 import { createSharedSecretCheck } from "./shared-secret";
+
+const realTimingSafeEqual = timing.timingSafeEqual;
+const timingSafeEqualSpy = mock((a: string, b: string) => realTimingSafeEqual(a, b));
+await mock.module("../crypto/primitives/timing", () => ({ ...timing, timingSafeEqual: timingSafeEqualSpy }));
 
 type Env = { HEALTH_SECRET?: string };
 
@@ -41,6 +46,16 @@ describe("createSharedSecretCheck", () => {
   it("refuses a wrong value of a different length", async () => {
     const ask = probe();
     expect([await ask({ "x-health-secret": SECRET.slice(0, 16) }), await ask({ "x-health-secret": `${SECRET}0` })]).toEqual(["false", "false"]);
+  });
+
+  it("compares through timingSafeEqual on both a match and a mismatch", async () => {
+    const ask = probe();
+    timingSafeEqualSpy.mockClear();
+    expect(await ask({ "x-health-secret": SECRET })).toBe("true");
+    expect(timingSafeEqualSpy).toHaveBeenCalledWith(SECRET, SECRET);
+    timingSafeEqualSpy.mockClear();
+    expect(await ask({ "x-health-secret": OTHER_SECRET })).toBe("false");
+    expect(timingSafeEqualSpy).toHaveBeenCalledWith(OTHER_SECRET, SECRET);
   });
 
   it("refuses an empty header value", async () => {

@@ -174,7 +174,7 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "recoveryCodes.consume reaches the code through auth_recovery_codes_user_hash",
-    run: (c) => createRecoveryCodeStore(c).consume(generateUuidv7(), generateUuidv7(), new Uint8Array(32), 1, { keep: null }),
+    run: (c) => createRecoveryCodeStore(c).consume(generateUuidv7(), generateUuidv7(), new Uint8Array(32), 1, 5, { keep: null }),
     at: 0,
     index: "auth_recovery_codes_user_hash",
   },

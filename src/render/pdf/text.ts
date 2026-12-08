@@ -170,7 +170,7 @@ export function pdfString(text: string): string {
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
     const byte = winAnsiByte(code);
-    // The renderer refuses an unencodable document before anything is written, so reaching this is a
+    // Page runs and `lang` are refused upstream and link addresses percent-encoded, so reaching this is a
     // broken invariant rather than bad input — and substituting would print a different word.
     if (byte === undefined) throw new Error(`pdfString: WinAnsi cannot carry U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
     if (byte === 0x28 || byte === 0x29 || byte === 0x5c) out += `\\${String.fromCharCode(byte)}`;

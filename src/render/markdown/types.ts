@@ -61,7 +61,7 @@ export interface MarkdownImage extends MarkdownSpan {
 /** How a reference names its definition: `[a][b]`, `[a][]` or `[a]`. */
 export type MarkdownReferenceType = "full" | "collapsed" | "shortcut";
 
-/** A link through a definition, which keeps the normalised label and resolves its URL at render time. */
+/** A link through a definition, which keeps the normalized label and resolves its URL at render time. */
 export interface MarkdownLinkReference extends MarkdownSpan {
   type: "linkReference";
   label: string;
@@ -170,7 +170,7 @@ export interface MarkdownBlockquote extends MarkdownSpan {
   children: MarkdownBlock[];
 }
 
-/** An indented or fenced code block; `lang` and `meta` are the info string's first word and the rest. */
+/** An indented or fenced code block; `lang` and `meta` are the decoded info string split at its first space or tab, so `lang` may hold a decoded line ending. */
 export interface MarkdownCode extends MarkdownSpan {
   type: "code";
   fenced: boolean;
@@ -291,7 +291,7 @@ export interface MarkdownDraft {
   readonly units: readonly MarkdownUnitBounds[];
 }
 
-/** A top-level block, or one item of a top-level list, with its node's offsets relative to `start`; `interrupting` marks one opened on a line that interrupted a paragraph. */
+/** A top-level block, or one item of a top-level list, with its node's offsets relative to `start`; `interrupting` marks one whose scan leans on a paragraph above it: opened on a line that interrupted one, or left of one once its definitions were taken. */
 export interface MarkdownUnit extends MarkdownUnitBounds {
   line: number;
   node: MarkdownBlock;
@@ -486,7 +486,7 @@ export interface UnitCacheEntry {
   interrupting: boolean;
 }
 
-/** Where `parseMarkdown` keeps units it has parsed, keyed by a unit's text; a caller may key by a hash of it instead. */
+/** Where `parseMarkdown` keeps units it has parsed, keyed by a unit's exact text: a hit is trusted without comparing text, so a key two texts can share, such as a hash, substitutes one unit's content for another's. */
 export interface UnitCache {
   get: (text: string) => UnitCacheEntry | undefined;
   set: (text: string, entry: UnitCacheEntry) => void;
@@ -621,7 +621,7 @@ export interface SvgElement {
 /** A child of an svg element: an element, or text with its references decoded. @internal */
 export type SvgNode = SvgElement | string;
 
-/** An svg element once sanitised: its SVG-case tag, its kept attributes in order, and its children. */
+/** An svg element once sanitized: its SVG-case tag, its kept attributes in order, and its children. */
 export interface SanitizedSvg {
   tag: string;
   attributes: HtmlAttributes;

@@ -156,20 +156,29 @@ export function createKvLogChannel<NS extends KVNamespaceLike = KVNamespaceLike>
   };
 }
 
+async function listNewestKeys(kv: KVNamespaceLike, listPrefix: string, count: number): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  while (names.length < count) {
+    const page = await kv.list({ prefix: listPrefix, limit: Math.min(PURGE_LIST_LIMIT, count - names.length), ...(cursor ? { cursor } : {}) });
+    names.push(...page.keys.map((k) => k.name));
+    if (page.list_complete || !page.cursor) break;
+    cursor = page.cursor;
+  }
+  return names;
+}
+
 async function purge(kv: KVNamespaceLike, listPrefix: string, maxLogs: number, highWater: number): Promise<void> {
-  const result = await kv.list({ prefix: listPrefix, limit: PURGE_LIST_LIMIT });
-  if (result.keys.length <= highWater) return;
+  const names = await listNewestKeys(kv, listPrefix, Math.max(highWater + 1, maxLogs + PURGE_LIST_LIMIT));
+  if (names.length <= highWater) return;
 
-  const deleteCount = result.keys.length - maxLogs;
-  if (deleteCount <= 0) return;
-
-  const toDelete = result.keys.slice(maxLogs);
+  const toDelete = names.slice(maxLogs);
   const failed: { name: string; reason: unknown }[] = [];
   for (let i = 0; i < toDelete.length; i += PURGE_BATCH) {
     const batch = toDelete.slice(i, i + PURGE_BATCH);
-    const settled = await Promise.allSettled(batch.map((k) => kv.delete(k.name)));
+    const settled = await Promise.allSettled(batch.map((name) => kv.delete(name)));
     settled.forEach((outcome, j) => {
-      if (outcome.status === "rejected") failed.push({ name: batch[j]?.name ?? "", reason: outcome.reason });
+      if (outcome.status === "rejected") failed.push({ name: batch[j] ?? "", reason: outcome.reason });
     });
   }
   if (failed.length === 0) return;

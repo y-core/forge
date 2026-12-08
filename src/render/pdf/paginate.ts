@@ -57,7 +57,6 @@ function drawFrontMatter(cursor: PdfCursor, doc: PdfDocument, measure: PdfBox): 
   cursor.y += 8;
 }
 
-/** The content split into the runs that are kept together: a heading and everything under it. */
 function sections(content: readonly PdfElement[]): PdfElement[][] {
   const runs: PdfElement[][] = [];
   for (const one of content) {
@@ -68,7 +67,6 @@ function sections(content: readonly PdfElement[]): PdfElement[][] {
   return runs;
 }
 
-/** A band as the element it lays out to and the room it takes, which the content box then gives up. @internal */
 function bandOf(content: PdfContentOrUndefined, box: PdfBox, set?: PdfTypesetting): PdfBand | undefined {
   const elements = convertToPdfElements(content ?? null);
   if (elements.length === 0) return undefined;

@@ -4,7 +4,6 @@ import { COOKIE_ATTRIBUTES_DEFAULT, createUnsignedCookie, decodePayload, encodeP
 import * as httpBarrel from "./mod";
 import type { ResolvedAttributes } from "./types";
 
-/** The `name=value` pair a browser would send back from a `Set-Cookie`. */
 function back(setCookieHeader: string): string {
   return setCookieHeader.split(";")[0] as string;
 }

@@ -16,8 +16,6 @@ import { nestedHeadingLevel } from "./heading";
 import { AuthTimestamp } from "./timestamp";
 import type { AdminUsersViewProps } from "./types";
 
-// Design Read: an administrator finding one account among many; the one action is searching by
-// address; failure is a search matching nothing — an empty state offering the way back to the list.
 /** The administrative user listing, with its search form and its forward cursor. @public */
 export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCursor, paths, icon: AppIcon, class: cls, level }) => {
   const Heading = `h${level ?? 1}` as "h1";

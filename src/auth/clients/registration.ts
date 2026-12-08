@@ -1,0 +1,62 @@
+import { err, ok } from "../../result/result";
+import type { GuardResult } from "../../result/types";
+import { v } from "../../validation/validation";
+import { checkClientRedirectUri } from "./redirect";
+import type { ClientNameReason, ClientUrisRefusal } from "./types";
+
+// A slug names the app in a URL, a log line and a CLI argument, so it is held to what all three carry unescaped.
+const CLIENT_SLUG_SHAPE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+
+/** The longest display name a client registers. */
+export const CLIENT_NAME_MAX = 100;
+
+/** The most redirect URIs, and separately post-logout URIs, a client registers. */
+export const CLIENT_URIS_MAX = 10;
+
+/** RFC 9110 §4.1 recommends at least 8000 octets; a registered URI is shorter by far, and fits what browsers carry. */
+export const CLIENT_URI_MAX = 2048;
+
+/** Whether `slug` is 1 to 64 lowercase letters, digits and hyphens, opening and closing on a letter or digit. */
+export function isClientSlug(slug: string): boolean {
+  return CLIENT_SLUG_SHAPE.test(slug);
+}
+
+/** Checks `name` holds more than whitespace and at most `CLIENT_NAME_MAX` characters. */
+export function checkClientName(name: string): GuardResult<ClientNameReason> {
+  if (name.trim() === "") return err("empty");
+  return name.length <= CLIENT_NAME_MAX ? ok() : err("too-long");
+}
+
+/** Checks a URI list is non-empty when `required`, at most `CLIENT_URIS_MAX` long, unrepeated, and each URI at most `CLIENT_URI_MAX` characters and passing `checkClientRedirectUri`. */
+export function checkClientUris(uris: readonly string[], required: boolean): GuardResult<ClientUrisRefusal> {
+  if (required && uris.length === 0) return err({ reason: "missing", uri: null });
+  if (uris.length > CLIENT_URIS_MAX) return err({ reason: "too-many", uri: null });
+  for (const [index, uri] of uris.entries()) {
+    if (uri.length > CLIENT_URI_MAX) return err({ reason: "too-long", uri });
+    const shape = checkClientRedirectUri(uri);
+    if (!shape.ok) return err({ reason: shape.error, uri });
+    if (uris.indexOf(uri) !== index) return err({ reason: "repeated", uri });
+  }
+  return ok();
+}
+
+/** A client slug, held to `isClientSlug`. */
+export function createClientSlugSchema() {
+  return v.pipe(v.string(), v.check(isClientSlug));
+}
+
+/** A client display name, held to `checkClientName`. */
+export function createClientNameSchema() {
+  return v.pipe(
+    v.string(),
+    v.check((name) => checkClientName(name).ok),
+  );
+}
+
+/** A client's redirect or post-logout URI list, held to `checkClientUris`. */
+export function createClientUrisSchema(required: boolean) {
+  return v.pipe(
+    v.array(v.string()),
+    v.check((uris) => checkClientUris(uris, required).ok),
+  );
+}

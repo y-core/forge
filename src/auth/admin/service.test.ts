@@ -27,22 +27,20 @@ function userRow(overrides: Partial<AuthUser> = {}): AuthUser {
   };
 }
 
-/** Models the adapter's guarded statements: guard and write are one step, with no `await` between them. */
 function fakeAdminUsers(seed: readonly AuthUser[]) {
   const rows = [...seed];
-  const batches: string[][] = [];
   const resets: { id: string; at: number }[] = [];
+  const unlocks: { id: string; at: number }[] = [];
   const actors: string[] = [];
 
   const activeAdmins = () => rows.filter((row) => row.isAdmin && row.deactivatedAt === null).length;
   const indexOf = (id: string) => rows.findIndex((row) => row.id === id);
 
-  function guardedWrite(id: string, guard: boolean, refusal: AdminUserOutcome, write: (row: AuthUser) => AuthUser): AdminUserOutcome {
+  function write(id: string, change: (row: AuthUser) => AuthUser): AdminUserOutcome {
     const index = indexOf(id);
     const row = rows[index];
     if (index < 0 || !row) return "not-found";
-    if (guard && !(row.isAdmin === false || row.deactivatedAt !== null || activeAdmins() > 1)) return refusal;
-    rows[index] = write(row);
+    rows[index] = change(row);
     return "changed";
   }
 
@@ -61,20 +59,16 @@ function fakeAdminUsers(seed: readonly AuthUser[]) {
     },
     setAdmin: (id, isAdmin, at, adminId) => {
       actors.push(adminId);
-      return Promise.resolve(ok(guardedWrite(id, !isAdmin, "last-admin-demote", (row) => ({ ...row, isAdmin, updatedAt: at }))));
+      return Promise.resolve(ok(write(id, (row) => ({ ...row, isAdmin, updatedAt: at }))));
     },
     setDeactivated: (id, deactivated, at, adminId) => {
       actors.push(adminId);
-      return Promise.resolve(
-        ok(guardedWrite(id, deactivated, "last-admin-deactivate", (row) => ({ ...row, deactivatedAt: deactivated ? at : null, updatedAt: at }))),
-      );
+      return Promise.resolve(ok(write(id, (row) => ({ ...row, deactivatedAt: deactivated ? at : null, updatedAt: at }))));
     },
     remove: (id) => {
       const index = indexOf(id);
       const row = rows[index];
       if (index < 0 || !row) return Promise.resolve(ok("not-found" as const));
-      if (!(row.isAdmin === false || row.deactivatedAt !== null || activeAdmins() > 1)) return Promise.resolve(ok("last-admin-delete" as const));
-      batches.push(["auth_credentials", "auth_factors", "auth_identity_links", "auth_access_tokens", "auth_users"]);
       rows.splice(index, 1);
       return Promise.resolve(ok("changed" as const));
     },
@@ -82,11 +76,16 @@ function fakeAdminUsers(seed: readonly AuthUser[]) {
       actors.push(adminId);
       if (indexOf(id) < 0) return Promise.resolve(ok("not-found" as const));
       resets.push({ id, at });
-      batches.push(["auth_credentials", "auth_factors", "auth_recovery_codes", "auth_sessions"]);
+      return Promise.resolve(ok("changed" as const));
+    },
+    clearLocks: (id, at, adminId) => {
+      actors.push(adminId);
+      if (indexOf(id) < 0) return Promise.resolve(ok("not-found" as const));
+      unlocks.push({ id, at });
       return Promise.resolve(ok("changed" as const));
     },
   };
-  return { store, rows, batches, resets, actors };
+  return { store, rows, resets, unlocks, actors };
 }
 
 function service(seed: readonly AuthUser[]) {
@@ -165,14 +164,6 @@ describe("createAdminUserService — named writes", () => {
     ];
     expect(outcomes.map((outcome) => outcome.ok && outcome.data)).toEqual(["not-found", "not-found", "not-found", "not-found", "not-found"]);
   });
-
-  it("removes the children before the user, in one batch", async () => {
-    const alice = userRow({ isAdmin: true });
-    const bob = userRow({ emailKey: "bob@example.com" });
-    const built = service([alice, bob]);
-    expect(await built.admin.remove(bob.id)).toEqual({ ok: true, data: "changed" });
-    expect(built.users.batches).toEqual([["auth_credentials", "auth_factors", "auth_identity_links", "auth_access_tokens", "auth_users"]]);
-  });
 });
 
 describe("createAdminUserService — resetFactors", () => {
@@ -196,74 +187,63 @@ describe("createAdminUserService — resetFactors", () => {
   });
 });
 
-describe("createAdminUserService — the last-admin guard", () => {
-  it("refuses to demote, deactivate or delete the only admin who could still sign in, each under its own reason", async () => {
-    const attempts: readonly { write: "demote" | "deactivate" | "remove"; reason: AdminUserOutcome }[] = [
-      { write: "demote", reason: "last-admin-demote" },
-      { write: "deactivate", reason: "last-admin-deactivate" },
-      { write: "remove", reason: "last-admin-delete" },
-    ];
-    for (const attempt of attempts) {
-      const only = userRow({ isAdmin: true });
-      const built = service([only]);
-      const outcome =
-        attempt.write === "remove"
-          ? await built.admin.remove(only.id)
-          : attempt.write === "demote"
-            ? await built.admin.demote(only.id, AT, ACTOR)
-            : await built.admin.deactivate(only.id, AT, ACTOR);
-      expect(`${attempt.write}: ${outcome.ok && outcome.data}`).toBe(`${attempt.write}: ${attempt.reason}`);
-      expect(built.users.rows).toHaveLength(1);
-      expect(built.users.rows[0]).toEqual(only);
-    }
+describe("createAdminUserService — clearLocks", () => {
+  it("hands the lock clearing to the store for the named user, instant and acting administrator, removing nothing", async () => {
+    const bob = userRow({ emailKey: "bob@example.com" });
+    const built = service([bob]);
+    expect(await built.admin.clearLocks(bob.id, AT, ACTOR)).toEqual({ ok: true, data: "changed" });
+    expect({ unlocks: built.users.unlocks, actors: built.users.actors, resets: built.users.resets, rows: built.users.rows }).toEqual({
+      unlocks: [{ id: bob.id, at: AT }],
+      actors: [ACTOR],
+      resets: [],
+      rows: [bob],
+    });
   });
 
-  it("counts only admins who could still sign in, so deactivate-then-demote cannot strand a deployment", async () => {
-    const alice = userRow({ isAdmin: true });
-    const bob = userRow({ emailKey: "bob@example.com", isAdmin: true });
-    const built = service([alice, bob]);
-
-    expect(await built.admin.deactivate(bob.id, AT, ACTOR)).toEqual({ ok: true, data: "changed" });
-    // Two admin rows remain, but only one of them can sign in — which is the count the guard uses.
-    expect(await built.admin.demote(alice.id, AT, ACTOR)).toEqual({ ok: true, data: "last-admin-demote" });
+  it("reports an id it does not hold as `not-found`", async () => {
+    expect(await service([]).admin.clearLocks(generateUuidv7(), AT, ACTOR)).toEqual({ ok: true, data: "not-found" });
   });
+});
 
-  it("lets an operator clean up a deactivated admin, who is not one the deployment could be recovered with", async () => {
-    for (const write of ["demote", "remove"] as const) {
-      const alice = userRow({ isAdmin: true });
-      const bob = userRow({ emailKey: "bob@example.com", isAdmin: true, deactivatedAt: AT });
-      const built = service([alice, bob]);
-      const outcome = write === "remove" ? await built.admin.remove(bob.id) : await built.admin.demote(bob.id, AT, ACTOR);
-      expect(`${write}: ${outcome.ok && outcome.data}`).toBe(`${write}: changed`);
-    }
-  });
-
-  it("still refuses the last admin who could sign in, even with deactivated admins beside them", async () => {
-    const alice = userRow({ isAdmin: true });
-    const bob = userRow({ emailKey: "bob@example.com", isAdmin: true, deactivatedAt: AT });
-    const built = service([alice, bob]);
-    expect(await built.admin.demote(alice.id, AT, ACTOR)).toEqual({ ok: true, data: "last-admin-demote" });
-    expect(await built.admin.remove(alice.id)).toEqual({ ok: true, data: "last-admin-delete" });
-  });
-
-  it("elevates and reactivates without the guard, because neither can leave a deployment with none", async () => {
-    const only = userRow({ isAdmin: true });
-    const built = service([only]);
-    expect(await built.admin.elevate(only.id, AT, ACTOR)).toEqual({ ok: true, data: "changed" });
-    expect(await built.admin.reactivate(only.id, AT, ACTOR)).toEqual({ ok: true, data: "changed" });
-  });
-
-  // The falsifiable criterion for this unit.
-  it("lets exactly one of two concurrent demotions of the last-but-one admin through", async () => {
-    const alice = userRow({ isAdmin: true });
-    const bob = userRow({ emailKey: "bob@example.com", isAdmin: true });
-    const built = service([alice, bob]);
-
-    const [first, second] = await Promise.all([built.admin.demote(alice.id, AT, ACTOR), built.admin.demote(bob.id, AT, ACTOR)]);
-    const outcomes = [first, second].map((outcome) => outcome.ok && outcome.data);
-    expect(outcomes.filter((outcome) => outcome === "changed")).toHaveLength(1);
-    expect(outcomes.filter((outcome) => outcome === "last-admin-demote")).toHaveLength(1);
-    expect(built.users.rows.filter((row) => row.isAdmin && row.deactivatedAt === null)).toHaveLength(1);
+describe("createAdminUserService — forwarding", () => {
+  it("hands each write to the one store method that guards it, with every argument, and answers that method's outcome unchanged", async () => {
+    const calls: unknown[][] = [];
+    const outcomes: Record<string, AdminUserOutcome> = {
+      setAdmin: "last-admin-demote",
+      setDeactivated: "last-admin-deactivate",
+      remove: "last-admin-delete",
+    };
+    const recorded =
+      (method: string) =>
+      (...args: unknown[]) => {
+        calls.push([method, ...args]);
+        return Promise.resolve(ok(outcomes[method] ?? "changed"));
+      };
+    const store = {
+      ...fakeAdminUsers([]).store,
+      setAdmin: recorded("setAdmin"),
+      setDeactivated: recorded("setDeactivated"),
+      remove: recorded("remove"),
+    } as AdminUserStore;
+    const admin = createAdminUserService({ users: store });
+    const id = generateUuidv7();
+    const answers = [
+      await admin.elevate(id, AT, ACTOR),
+      await admin.demote(id, AT, ACTOR),
+      await admin.deactivate(id, AT, ACTOR),
+      await admin.reactivate(id, AT, ACTOR),
+      await admin.remove(id),
+    ].map((outcome) => outcome.ok && outcome.data);
+    expect({ calls, answers }).toEqual({
+      calls: [
+        ["setAdmin", id, true, AT, ACTOR],
+        ["setAdmin", id, false, AT, ACTOR],
+        ["setDeactivated", id, true, AT, ACTOR],
+        ["setDeactivated", id, false, AT, ACTOR],
+        ["remove", id],
+      ],
+      answers: ["last-admin-demote", "last-admin-demote", "last-admin-deactivate", "last-admin-deactivate", "last-admin-delete"],
+    });
   });
 });
 

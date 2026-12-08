@@ -270,7 +270,7 @@ test.describe("Dialog and Drawer — an icon-only Close", { tag: "@cross-engine"
 });
 
 test.describe("Dialog — the viewport gutter", { tag: "@cross-engine" }, () => {
-  test("a caller's own max-width in a later layer still leaves the gutter, and stays centred", async ({ page }) => {
+  test("a caller's own max-width in a later layer still leaves the gutter, and stays centered", async ({ page }) => {
     await openDialog(page, CALLER_WIDTH, OVERSIZED);
 
     const rect = await box(page);
@@ -298,14 +298,14 @@ test.describe("Dialog — the viewport gutter", { tag: "@cross-engine" }, () => 
     );
   });
 
-  test("content smaller than the viewport is centred rather than pinned to the gutter", async ({ page }) => {
+  test("content smaller than the viewport is centered rather than pinned to the gutter", async ({ page }) => {
     await openDialog(page, "", "Delete project?");
 
     const rect = await box(page);
 
     expect(near(rect.left, VIEWPORT.width - rect.right), `left ${rect.left} vs right ${rect.right}`).toBe(true);
     expect(near(rect.top, VIEWPORT.height - rect.bottom), `top ${rect.top} vs bottom ${rect.bottom}`).toBe(true);
-    expect(rect.top, "the dialog is pinned to the top gutter rather than centred").toBeGreaterThan(GUTTER);
+    expect(rect.top, "the dialog is pinned to the top gutter rather than centered").toBeGreaterThan(GUTTER);
   });
 });
 
@@ -597,7 +597,7 @@ interface ExitFrames {
   closing: Array<{ x: number; y: number; width: number; height: number }>;
 }
 
-// The centre rather than the corner, because the exit scale shrinks the panel about it.
+// The center rather than the corner, because the exit scale shrinks the panel about it.
 function readExitFrames(page: Page, act: "showModal" | "none"): Promise<ExitFrames> {
   return page.evaluate(
     (call) =>
@@ -630,7 +630,7 @@ async function mountTall(page: Page, html: string): Promise<void> {
   await mount(page, `<style>${await compiledCss(renderedClasses(html))}</style><div style="height: 3000px"></div>${html}`);
 }
 
-function centred(frames: ExitFrames): void {
+function centered(frames: ExitFrames): void {
   expect(frames.closing.length, "no frame caught the panel after close()").toBeGreaterThan(0);
   expect(near(frames.settled.x, VIEWPORT.width / 2) && near(frames.settled.y, VIEWPORT.height / 2), JSON.stringify(frames.settled)).toBe(true);
   for (const frame of frames.closing) {
@@ -639,21 +639,21 @@ function centred(frames: ExitFrames): void {
 }
 
 test.describe("Dialog — placement through the exit fade", { tag: "@cross-engine" }, () => {
-  test("a closing modal stays centred in the viewport", async ({ page, browserName }) => {
+  test("a closing modal stays centered in the viewport", async ({ page, browserName }) => {
     test.skip(browserName === "firefox", MODAL_EXIT_FIREFOX);
     test.skip(browserName === "webkit", MODAL_EXIT_WEBKIT);
     await mountTall(page, await markup());
 
-    centred(await readExitFrames(page, "showModal"));
+    centered(await readExitFrames(page, "showModal"));
   });
 
-  test("a modal closed on a scrolled page stays centred in the viewport", async ({ page, browserName }) => {
+  test("a modal closed on a scrolled page stays centered in the viewport", async ({ page, browserName }) => {
     test.skip(browserName === "firefox", MODAL_EXIT_FIREFOX);
     test.skip(browserName === "webkit", MODAL_EXIT_WEBKIT);
     await mountTall(page, await markup());
     await page.evaluate(() => window.scrollTo(0, 1500));
 
-    centred(await readExitFrames(page, "showModal"));
+    centered(await readExitFrames(page, "showModal"));
   });
 
   test("a non-modal <Dialog open> fades out where it sits in the page", async ({ page, browserName }) => {
@@ -705,7 +705,7 @@ test.describe("Dialog — placement through the exit fade", { tag: "@cross-engin
 
       const frames = await readExitFrames(page, "showModal");
 
-      centred(frames);
+      centered(frames);
       for (const frame of frames.closing) {
         expect({ width: frame.width, height: frame.height }).toEqual({ width: frames.settled.width, height: frames.settled.height });
       }

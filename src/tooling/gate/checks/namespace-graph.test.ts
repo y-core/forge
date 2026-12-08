@@ -129,13 +129,13 @@ describe("validateNoEnumeration()", () => {
     expect(findings[0]?.message).toContain("the `| Namespace | Composes |` table is back");
   });
 
-  it("names a returned namespace catalogue at the row that names a namespace", () => {
+  it("names a returned namespace catalog at the row that names a namespace", () => {
     const findings = validateNoEnumeration(["Prose.", "| Subpath | Barrel |", "| `./alpha` | `src/alpha/mod.ts` |"], DOC, NS);
 
     expect(findings).toHaveLength(1);
     expect(findings[0]?.file).toBe(DOC);
     expect(findings[0]?.line).toBe(3);
-    expect(findings[0]?.message).toContain("a namespace catalogue is back");
+    expect(findings[0]?.message).toContain("a namespace catalog is back");
   });
 
   it("names a returned classification column at its own line", () => {
@@ -371,7 +371,7 @@ describe("checkNamespaceGraph() — an edge narrowed to named files of its targe
   });
 });
 
-describe("checkNamespaceGraph() — the document guarded against a returning catalogue", () => {
+describe("checkNamespaceGraph() — the document guarded against a returning catalog", () => {
   const tree = (doc: string) =>
     fixtureRoot({ "src/alpha/mod.ts": "export const m = 1;\n", "src/beta/mod.ts": "export const m = 2;\n", [DOC]: doc });
 

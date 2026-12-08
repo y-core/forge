@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { ComponentFn, FC, JSX, JSXNode } from "../../render/jsx/types";
-import { MENU_ITEM_CLASS, MENU_KEEP_OPEN_ATTR, MENU_SCOPE, createMenuItemAttrs } from "../contracts/menu-contract";
+import { MENU_ITEM_CLASS, MENU_KEEP_OPEN_ATTR, MENU_SCOPE, MENU_SLOTS, createMenuItemAttrs } from "../contracts/menu-contract";
 import { createNameAttrs, deriveTriggerId } from "../contracts/naming";
 import { createInvokerAttrs, POPOVER_COORDS_ATTR } from "../contracts/overlay-contract";
 import { createStateAttrs } from "../contracts/state-attrs";
@@ -62,7 +62,7 @@ interface MenuSubmenuTriggerProps extends Omit<JSX.IntrinsicElements["button"], 
 }
 
 interface MenuGroupProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
-  /** Disable every row in the group that leaves its own `disabled` unset. */
+  /** Disable every row in the group that leaves its own `disabled` (a link row: `aria-disabled`) unset. */
   disabled?: boolean | undefined;
   children?: JSXNode | undefined;
 }
@@ -100,7 +100,6 @@ const MenuTrigger: FC<MenuTriggerProps> = ({ for: target, shape, class: cls, chi
   </button>
 );
 
-/** The menu surface — a native `popover="auto"` carrying the keyboard-behaviour scope. */
 const MenuPopup: FC<MenuPopupProps> = ({
   id,
   triggered,
@@ -120,10 +119,9 @@ const MenuPopup: FC<MenuPopupProps> = ({
     role='menu'
     // The derived reference is reachable only through `triggered`, which is the caller asserting the
     // forge trigger it points at: a popup opened from an invoker of their own has no such element.
-    {...(triggered
-      ? { "aria-labelledby": mergeIdRefs(ownLabelledBy, [deriveTriggerId(id)]) }
-      : { ...createNameAttrs({ label, labelledby }), ...(ownLabelledBy === undefined ? {} : { "aria-labelledby": ownLabelledBy }) })}
-    data-slot={slotToken("menu-popup", inherited)}
+    {...createNameAttrs({ label })}
+    aria-labelledby={mergeIdRefs(ownLabelledBy, [triggered ? deriveTriggerId(id) : labelledby])}
+    data-slot={slotToken(MENU_SLOTS.popup, inherited)}
     data-scope={MENU_SCOPE}
     popover='auto'
     {...(coords ? { [POPOVER_COORDS_ATTR]: "" } : {})}
@@ -167,7 +165,6 @@ const MenuRadioItem: FC<MenuRadioItemProps> = ({ for: target, checked = false, c
   </button>
 );
 
-/** A menu row that navigates as a real `<a href>`. */
 const MenuLinkItem: FC<MenuLinkItemProps> = ({ for: closes, class: cls, children, "data-slot": inherited, ...rest }) => (
   <a
     role='menuitem'
@@ -179,12 +176,11 @@ const MenuLinkItem: FC<MenuLinkItemProps> = ({ for: closes, class: cls, children
   </a>
 );
 
-/** A menu row that opens a nested `Menu.Popup`. */
 const MenuSubmenuTrigger: FC<MenuSubmenuTriggerProps> = ({ for: target, class: cls, children, "data-slot": inherited, ...rest }) => (
   <button
     type='button'
     role='menuitem'
-    data-slot={slotToken("menu-submenu-trigger", inherited)}
+    data-slot={slotToken(MENU_SLOTS.submenuTrigger, inherited)}
     command='toggle-popover'
     commandfor={target}
     {...createInvokerAttrs(target, "menu")}
@@ -195,23 +191,22 @@ const MenuSubmenuTrigger: FC<MenuSubmenuTriggerProps> = ({ for: target, class: c
   </button>
 );
 
-const DISABLED_ROWS = new Map<ComponentFn, Record<string, unknown>>(
-  [MenuItem, MenuCheckboxItem, MenuRadioItem, MenuSubmenuTrigger].map((row) => [row, { disabled: true }]),
-);
+// A link has no `disabled`, so its row is made inert the way the client guard reads one. The group
+// itself carries no `aria-disabled`: the guard walks ancestors, so a row that opted out would go dead.
+const DISABLED_ROWS = new Map<ComponentFn, Record<string, unknown>>([
+  ...[MenuItem, MenuCheckboxItem, MenuRadioItem, MenuSubmenuTrigger].map((row): [ComponentFn, Record<string, unknown>] => [
+    row,
+    { disabled: true },
+  ]),
+  [MenuLinkItem, { "aria-disabled": "true" }],
+]);
 
-/** A labelled section of a menu. */
 const MenuGroup: FC<MenuGroupProps> = ({ disabled = false, class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div
-    data-slot={slotToken("menu-group", inherited)}
-    role='group'
-    {...(disabled ? { "aria-disabled": "true" } : {})}
-    class={cn("flex flex-col", cls)}
-    {...rest}>
+  <div data-slot={slotToken("menu-group", inherited)} role='group' class={cn("flex flex-col", cls)} {...rest}>
     {disabled ? fillPartProps(children, DISABLED_ROWS) : children}
   </div>
 );
 
-/** Name a `Menu.Group` by giving this an `id` and pointing the group's `aria-labelledby` at it. */
 const MenuGroupLabel: FC<MenuGroupLabelProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
   <span
     data-slot={slotToken("menu-group-label", inherited)}

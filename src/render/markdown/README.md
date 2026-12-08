@@ -57,7 +57,8 @@ protocol-relative URL or a scheme hidden behind control characters. [Allowing ot
 policy.
 
 The link and image references of one render expand to at most 65,536 UTF-16 code units of URL and title text, or twice the source's length
-if that is larger; past that, a reference renders as its text.
+if that is larger; past that, a reference renders as its text. Footnote calls are held to a budget of the same size, each spending 256 plus twice
+the length of its prefixed id, so a repeated call cannot multiply its back-references; past that, a call renders as its text.
 
 GFM is always on: tables (a delimiter row may declare at most 128 columns), task list items, `~~strikethrough~~` with exactly two tildes,
 literal autolinks with micromark's rules (so `ftp://` is not linked), and footnotes, which render after the document as a

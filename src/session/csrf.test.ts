@@ -35,7 +35,6 @@ function fakeSessionKV(): { kv: SessionKVBinding; puts: string[]; deletes: strin
   return { kv, puts, deletes };
 }
 
-/** The cookie a browser would send back, from the `Set-Cookie` the response carried. */
 function carry(res: Response, name = "__session"): string {
   const header = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
   if (!header) throw new Error("no session cookie on the response");

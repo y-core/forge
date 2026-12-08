@@ -61,10 +61,18 @@ export function kernedArray(run: string, font: PdfEmbeddedFont): string {
   return `[${parts.join(" ")}]`;
 }
 
+// A `bfchar` destination is UTF-16BE, so a code point above U+FFFF is written as its surrogate pair.
+function utf16Hex(code: number): string {
+  const text = String.fromCodePoint(code);
+  let out = "";
+  for (let at = 0; at < text.length; at++) out += hex(text.charCodeAt(at));
+  return out;
+}
+
 // `Identity-H` maps a two-byte code straight to a glyph id, so the file needs a second map back to
 // Unicode or the text is unsearchable and uncopyable — which for a legal document is a defect.
 function toUnicodeCMap(glyphs: ReadonlyMap<number, number>): string {
-  const pairs = [...glyphs].map(([code, glyph]) => `<${hex(glyph)}> <${hex(code)}>`);
+  const pairs = [...glyphs].map(([code, glyph]) => `<${hex(glyph)}> <${utf16Hex(code)}>`);
   return [
     "/CIDInit /ProcSet findresource begin",
     "12 dict begin",

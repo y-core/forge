@@ -15,7 +15,6 @@ function where(run: DbRunContext): { target: string; database: string } {
   return { target: run.config.target.place, database: run.home.database };
 }
 
-/** The `forge db bookmark` verbs: D1 Time Travel, which is the undo for a deployed database. */
 function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
   const bookmark = createCommand({
     name: "bookmark",
@@ -77,7 +76,6 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
   return bookmark;
 }
 
-/** The `forge db standby` verbs: the second local database, rebuilt from the migrations and the seeds alone. */
 function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
   const standby = createCommand({
     name: "standby",
@@ -93,7 +91,7 @@ function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
         ...SHARED_DB_FLAGS,
         // The verb refuses every other place, so the shared `local` default would only ever be a typo.
         target: { ...SHARED_DB_FLAGS.target, default: "standby" },
-        dir: { type: "string" as const, description: "Seed just this directory, instead of every one `config/db.config.ts` names" },
+        dir: { type: "string" as const, description: "Seed just this one of the directories `config/db.config.ts` names" },
         "no-seed": { type: "boolean" as const, description: "Stop after the migrations, leaving every table empty" },
         empty: {
           type: "boolean" as const,

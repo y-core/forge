@@ -85,7 +85,7 @@ export const ZONE_PHASES = {
 
 // HTTP status is not a reliable discriminator here: an authentication failure arrives as 400 and a
 // missing target as 404, so classification keys off the envelope `code` and treats status as a hint.
-/** The Cloudflare error codes each failure class is recognised by. */
+/** The Cloudflare error codes each failure class is recognized by. */
 export const CF_ERROR_CODES = {
   /** The addressed object does not exist, or the path could not be routed to it. */
   notFound: [7000, 7003, 10009] as const,

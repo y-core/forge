@@ -15,26 +15,27 @@ import { mapHandler } from "../../testing/route";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
-import { approvalCtx } from "./guards";
+import { approvalCtx, requireFreshStepUp } from "./guards";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
 import {
-  loadAccountPasskeyEnrol,
+  loadAccountPasskeyEnroll,
   loadAdminElevate,
   loadAdminUserEdit,
   loadAdminUsers,
   loadEmailChange,
   loadPasskey,
   loadPasskeyEdit,
-  loadPasskeyEnrol,
+  loadPasskeyEnroll,
   loadPasskeyList,
   loadSignin,
   loadSignup,
-  loadTotpEnrol,
+  loadTotpEnroll,
   loadVerify,
 } from "./loaders";
 import type { AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
 import {
   admitAuthIdentity,
+  admitSignedInIdentity,
   attrOf,
   attrsOf,
   elementOf,
@@ -42,8 +43,8 @@ import {
   fakeAdminUserStore,
   fakeAuthCredential,
   fakeAuthCredentialStore,
-  fakeAuthIcon,
   fakeAuthServices,
+  fakeAuthSessionStore,
   fakeAuthUser,
   fakeAuthUserStore,
   fakeAuthWebOptions,
@@ -60,20 +61,16 @@ const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
 
 const CSRF_SECRET = "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d";
 
-/** The one header htmx sends a row's token in, as `createHxAttrs` serialises it. */
 interface CsrfHeaders {
   readonly "X-CSRF-Token": string;
 }
 
 type Loader = (c: never, options: AuthWebOptions, state?: AuthPageState) => Promise<Response>;
 
-/** Mounts one loader at `pattern` on an app whose guards have run, with a minter the test chooses. */
 function loaderApp(load: Loader, options: AuthWebOptions, pattern = "/page", userId?: string, minter = stubMinter, admin = false): Forge {
   const app = new Forge();
   app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
   app.use("*", (context, next) => {
-    // The identity as `requireAuth` would have established it: a loader reads `authCtx` and never
-    // the session, so seeding the session alone no longer stands in for a guarded route.
     csrfMinterCtx.set(context, minter);
     if (userId === undefined) return next();
     approvalCtx.set(context, Date.now());
@@ -83,10 +80,54 @@ function loaderApp(load: Loader, options: AuthWebOptions, pattern = "/page", use
   return app;
 }
 
-/** The minter every markup assertion reads, whose tokens name the path they were minted for. */
+// A first passkey enrollment as the onboarding page sees it: owed, on a session signed in just now.
+function owedPasskeyApp(minter = stubMinter): Forge {
+  const sessions = fakeAuthSessionStore([signedIn]);
+  const options = optionsWith({ users: fakeAuthUserStore([signedIn]), sessions, factors: fakeFactorRegistry(["passkey"], ["passkey"]) });
+  const app = new Forge();
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", (context, next) => {
+    csrfMinterCtx.set(context, minter);
+    const identity = { userId: signedIn.id, email: signedIn.email, isAdmin: false, sessionId: "s1", stepUpAt: null, stepUpKind: null };
+    return admitSignedInIdentity(context, identity, sessions, next, options.now?.() ?? Date.now());
+  });
+  mapHandler(app, "GET", "/page", (context) => loadPasskeyEnroll(getAppContext(context) as never, options));
+  return app;
+}
+
+const STEPPED_UP_AT = 10_000_000;
+
+function freshAccountEnrollApp(options: AuthWebOptions, minter = stubMinter): Forge {
+  const app = new Forge();
+  app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+  app.use("*", (context, next) => {
+    csrfMinterCtx.set(context, minter);
+    const identity = {
+      userId: "u9",
+      email: signedIn.email,
+      isAdmin: false,
+      sessionId: "s1",
+      stepUpAt: STEPPED_UP_AT,
+      stepUpKind: "email-otp" as const,
+    };
+    return admitAuthIdentity(context, identity, next);
+  });
+  app.use(
+    "*",
+    requireFreshStepUp({
+      factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
+      enrollmentPaths: { kinds: {} },
+      stepUpPath: "/auth/verify",
+      settledPath: "/account",
+      now: () => STEPPED_UP_AT,
+    }),
+  );
+  mapHandler(app, "GET", "/page", (context) => loadAccountPasskeyEnroll(getAppContext(context) as never, options));
+  return app;
+}
+
 const stubMinter = (path: string) => Promise.resolve(`csrf-for:${path}`);
 
-/** The real minter, so a token can be put back through `verifyCsrfToken` against the path it must be bound to. */
 const realMinter = (path: string) => issueTestCsrfToken(CSRF_SECRET, path);
 
 function optionsWith(overrides: Partial<AuthRequestServices>): AuthWebOptions {
@@ -99,7 +140,6 @@ async function page(app: Forge, path = "/page"): Promise<string> {
 }
 
 describe("an auth page under a session that owes a storage clear", () => {
-  /** The sign-in loader on an app whose session carries the mark a sign-out leaves, and the header the app's CSRF policy names. */
   function owing(options: AuthWebOptions, owed: boolean, header?: string): Forge {
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -207,7 +247,7 @@ describe("loadSignup", () => {
     expect(valuesOf(html, "href")).toEqual(["/auth/signin"]);
   });
 
-  it("promises the enrolment step only where a second factor is mandatory", async () => {
+  it("promises the enrollment step only where a second factor is mandatory", async () => {
     const described = async (requirement: AuthSecondFactorRequirement) => {
       const services = fakeAuthServices({
         factors: fakeFactorRegistry(["totp-app"], requirement === "mandatory" ? ["totp-app"] : [], fakeFactorStore([])),
@@ -220,6 +260,14 @@ describe("loadSignup", () => {
       mandatory: "We email you a six-digit code to confirm the address. You then add a second factor.",
       optional: "We email you a six-digit code to confirm the address.",
     });
+  });
+
+  it("states the length of the code the primary factor emails", async () => {
+    const primary = { ...fakeFactorService("email-otp"), codeDigits: 8 };
+    const services = fakeAuthServices({ factors: createFactorRegistry(fakeFactorStore([]), { primary }) });
+    const html = await page(loaderApp(loadSignup, fakeAuthWebOptions({ resolveServices: () => services })));
+
+    expect(textOf(html, "div", 'data-slot="card-description"')).toBe("We email you an eight-digit code to confirm the address.");
   });
 });
 
@@ -238,48 +286,46 @@ describe("loadVerify", () => {
     });
     const html = await page(loaderApp(loadVerify, options, "/page", "u9"));
 
-    // The authenticator-app prompt, and no resend: only an emailed code can be sent again.
     expect(valuesOf(html, "action")).toEqual(["/auth/verify?factor=totp-app"]);
   });
 });
 
-describe("loadPasskeyEnrol", () => {
+describe("loadPasskeyEnroll", () => {
   it("sends an anonymous request to the sign-in page", async () => {
     const options = fakeAuthWebOptions();
-    const res = await loaderApp(loadPasskeyEnrol, options).request("/page");
+    const res = await loaderApp(loadPasskeyEnroll, options).request("/page");
 
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/auth/signin");
   });
 
   it("carries both ceremony paths and two different tokens on the scope root", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const html = await page(loaderApp(loadPasskeyEnrol, options, "/page", "u9"));
+    const html = await page(owedPasskeyApp());
 
-    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-options-path")).toBe("/auth/enrol/passkey/register/begin");
-    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-verify-path")).toBe("/auth/enrol/passkey/register/finish");
-    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-options-token")).toBe("csrf-for:/auth/enrol/passkey/register/begin");
-    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-verify-token")).toBe("csrf-for:/auth/enrol/passkey/register/finish");
+    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-options-path")).toBe("/auth/enroll/passkey/register/begin");
+    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-verify-path")).toBe("/auth/enroll/passkey/register/finish");
+    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-options-token")).toBe("csrf-for:/auth/enroll/passkey/register/begin");
+    expect(attrOf(html, 'data-scope="passkey"', "data-passkey-verify-token")).toBe("csrf-for:/auth/enroll/passkey/register/finish");
   });
 
   it("answers 404 for a deployment that offers no passkey at all", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]) });
-    const res = await loaderApp(loadPasskeyEnrol, options, "/page", "u9").request("/page");
+    const res = await loaderApp(loadPasskeyEnroll, options, "/page", "u9").request("/page");
 
     expect(res.status).toBe(404);
   });
 });
 
-describe("loadAccountPasskeyEnrol", () => {
+describe("loadAccountPasskeyEnroll", () => {
   it("sends an anonymous request to the sign-in page", async () => {
-    const res = await loaderApp(loadAccountPasskeyEnrol, fakeAuthWebOptions()).request("/page");
+    const res = await loaderApp(loadAccountPasskeyEnroll, fakeAuthWebOptions()).request("/page");
 
     expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 302, location: "/auth/signin" });
   });
 
-  it("carries the account ceremony's own paths and tokens on the scope root, not the pending enrolment's", async () => {
+  it("carries the account ceremony's own paths and tokens on the scope root, not the pending enrollment's", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const html = await page(loaderApp(loadAccountPasskeyEnrol, options, "/page", "u9"));
+    const html = await page(freshAccountEnrollApp(options));
 
     expect(attrOf(html, 'data-scope="passkey"', "data-passkey-options-path")).toBe("/account/passkeys/register/begin");
     expect(attrOf(html, 'data-scope="passkey"', "data-passkey-verify-path")).toBe("/account/passkeys/register/finish");
@@ -289,7 +335,7 @@ describe("loadAccountPasskeyEnrol", () => {
 
   it("offers a link back to the passkey list and no sign-out", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const html = await page(loaderApp(loadAccountPasskeyEnrol, options, "/page", "u9"));
+    const html = await page(freshAccountEnrollApp(options));
 
     expect(attrOf(html, 'data-slot="link"', "href")).toBe("/account/passkeys");
     expect(valuesOf(html, "action")).toEqual([]);
@@ -297,7 +343,7 @@ describe("loadAccountPasskeyEnrol", () => {
 
   it("answers 404 for a deployment that offers no passkey at all", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]) });
-    const res = await loaderApp(loadAccountPasskeyEnrol, options, "/page", "u9").request("/page");
+    const res = await loaderApp(loadAccountPasskeyEnroll, options, "/page", "u9").request("/page");
 
     expect(res.status).toBe(404);
   });
@@ -381,17 +427,22 @@ describe("loadPasskeyEdit", () => {
     expect(attrOf(html, 'name="label"', "value")).toBe("Work laptop");
   });
 
-  it("answers 404 for a credential the visitor does not own", async () => {
-    const res = await loaderApp(loadPasskeyEdit, options, "/page/:id", "u9").request("/page/c2");
+  it("answers 404 for a credential another account owns, rendering none of it", async () => {
+    const owned = optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      credentials: fakeAuthCredentialStore([fakeAuthCredential({ id: "c2", userId: "u1", label: "Ada's laptop" })]),
+      factors: fakeFactorRegistry(["passkey"]),
+    });
+    const res = await loaderApp(loadPasskeyEdit, owned, "/page/:id", "u9").request("/page/c2");
 
-    expect(res.status).toBe(404);
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 404, body: "Not Found" });
   });
 });
 
-describe("loadTotpEnrol", () => {
+describe("loadTotpEnroll", () => {
   const enrolling = {
     ...fakeFactorService("totp-app"),
-    peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+    peekEnrollment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
   } as AuthSecondFactorService;
 
   it("shows the secret exactly once, alongside the confirmation form", async () => {
@@ -402,7 +453,7 @@ describe("loadTotpEnrol", () => {
         second: fakeSecondFactorOffering([enrolling], []),
       }),
     });
-    const html = await page(loaderApp(loadTotpEnrol, options, "/page", "u9"));
+    const html = await page(loaderApp(loadTotpEnroll, options, "/page", "u9"));
 
     expect(textOf(html, "code", 'data-ref="totp-secret"')).toBe("JBSWY3DP");
     expect(attrOf(html, 'data-slot="form"', "action")).toBe("/account/totp");
@@ -410,7 +461,7 @@ describe("loadTotpEnrol", () => {
 
   it("answers 404 for a deployment that offers no authenticator app", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]) });
-    const res = await loaderApp(loadTotpEnrol, options, "/page", "u9").request("/page");
+    const res = await loaderApp(loadTotpEnroll, options, "/page", "u9").request("/page");
 
     expect(res.status).toBe(404);
   });
@@ -448,7 +499,7 @@ describe("loadAdminUsers", () => {
     const options = optionsWith({ admin: fakeAdminUserStore(roster, { list: async () => err(new Error("db down") as never) }) });
     const res = await loaderApp(loadAdminUsers, options, "/page", "u9", stubMinter, true).request("/page");
 
-    expect(res.status).toBe(503);
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 503, body: "Service Unavailable" });
   });
 });
 
@@ -489,11 +540,14 @@ describe("loadAdminElevate", () => {
 });
 
 describe("the icon a page draws from", () => {
-  it("renders forge's own markup with a consumer-supplied sprite component", async () => {
-    const options = fakeAuthWebOptions({ icon: fakeAuthIcon });
-    const html = await page(loaderApp(loadSignup, options));
+  it("draws a page's icons with a consumer-supplied sprite component, and none of forge's own", async () => {
+    const options = fakeAuthWebOptions({ icon: ({ name }) => jsx("i", { "data-ref": "consumer-icon", "data-name": name }) });
+    const html = await page(loaderApp(loadSignin, options));
 
-    expect(elementsOf(html, "svg", 'data-slot="icon"')).toEqual([]);
+    expect({
+      consumer: elementsOf(html, "i", 'data-ref="consumer-icon"').map((icon) => attrOf(icon, 'data-ref="consumer-icon"', "data-name")),
+      forge: elementsOf(html, "svg", 'data-slot="icon"'),
+    }).toEqual({ consumer: ["mail"], forge: [] });
   });
 });
 
@@ -503,7 +557,6 @@ describe("every token a page renders is bound to the path its own control submit
     expect(await verifyCsrfToken(ring, attrOf(html, selector, attr), expected)).toEqual(ok());
   }
 
-  /** The token an htmx form carries in its `hx-headers` payload. */
   function headerToken(html: string, selector: string): string {
     const headers = attrOf(html, selector, "hx-headers").replaceAll("&quot;", '"');
     return headers === "" ? "" : (JSON.parse(headers) as CsrfHeaders)["X-CSRF-Token"];
@@ -524,17 +577,16 @@ describe("every token a page renders is bound to the path its own control submit
     await boundTo(html, 'data-slot="form-csrf"', "value", "/auth/verify");
   });
 
-  it("binds the two enrolment ceremony tokens to their own two endpoints", async () => {
-    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const html = await page(loaderApp(loadPasskeyEnrol, options, "/page", "u9", realMinter));
+  it("binds the two enrollment ceremony tokens to their own two endpoints", async () => {
+    const html = await page(owedPasskeyApp(realMinter));
 
-    await boundTo(html, 'data-scope="passkey"', "data-passkey-options-token", "/auth/enrol/passkey/register/begin");
-    await boundTo(html, 'data-scope="passkey"', "data-passkey-verify-token", "/auth/enrol/passkey/register/finish");
+    await boundTo(html, 'data-scope="passkey"', "data-passkey-options-token", "/auth/enroll/passkey/register/begin");
+    await boundTo(html, 'data-scope="passkey"', "data-passkey-verify-token", "/auth/enroll/passkey/register/finish");
   });
 
-  it("binds the two account enrolment ceremony tokens to their own two endpoints", async () => {
+  it("binds the two account enrollment ceremony tokens to their own two endpoints", async () => {
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const html = await page(loaderApp(loadAccountPasskeyEnrol, options, "/page", "u9", realMinter));
+    const html = await page(freshAccountEnrollApp(options, realMinter));
 
     await boundTo(html, 'data-scope="passkey"', "data-passkey-options-token", "/account/passkeys/register/begin");
     await boundTo(html, 'data-scope="passkey"', "data-passkey-verify-token", "/account/passkeys/register/finish");
@@ -554,7 +606,7 @@ describe("every token a page renders is bound to the path its own control submit
   it("binds the authenticator-app form's token to the authenticator-app path", async () => {
     const enrolling = {
       ...fakeFactorService("totp-app"),
-      peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+      peekEnrollment: async () => ok({ kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
     } as AuthSecondFactorService;
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
@@ -563,7 +615,7 @@ describe("every token a page renders is bound to the path its own control submit
         second: fakeSecondFactorOffering([enrolling], []),
       }),
     });
-    const html = await page(loaderApp(loadTotpEnrol, options, "/page", "u9", realMinter));
+    const html = await page(loaderApp(loadTotpEnroll, options, "/page", "u9", realMinter));
 
     await boundTo(html, 'data-slot="form-csrf"', "value", "/account/totp");
   });

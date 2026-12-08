@@ -7,8 +7,8 @@ import { MENU_KEEP_OPEN_ATTR } from "./menu-contract";
 import { NAVBAR_DRAWER_ATTR } from "./navbar-contract";
 import { OTP_LENGTH_ATTR } from "./otp-input-contract";
 import { POPOVER_COORDS_ATTR } from "./overlay-contract";
-import { TABS_MOUNTED_ATTR } from "./tabs-contract";
-import { TOOLTIP_MOUNTED_ATTR } from "./toggle-contract";
+import { TABS_ACTIVATION_ATTR, TABS_MOUNTED_ATTR } from "./tabs-contract";
+import { TOGGLE_GROUP_MULTIPLE_ATTR, TOOLTIP_MOUNTED_ATTR } from "./toggle-contract";
 import { TOOLBAR_ITEM_ATTR } from "./toolbar-contract";
 
 // Read by tests only: a runtime reference would retain the whole table in every bundle that spreads
@@ -28,8 +28,8 @@ export const WIRING_ATTRS: Record<string, string> = {
   "data-placement": "where a decoration sits relative to its host",
   "data-label-position": "which side of a control its label sits on",
   "data-responsive": "whether a field collapses by width",
-  "data-multiple": "whether a toggle group is checkboxes or radios",
-  "data-activation": "whether a tab set activates on focus or on click",
+  [TOGGLE_GROUP_MULTIPLE_ATTR]: "whether a toggle group is checkboxes or radios",
+  [TABS_ACTIVATION_ATTR]: "whether a tab set activates on focus or on click",
   "data-value": "the value a bound control publishes to its scope",
   "data-compact": "whether a toolbar flyout drops its width floor",
 
@@ -61,7 +61,7 @@ export const WIRING_ATTRS: Record<string, string> = {
   "data-hex": "the resolved hex a swatch publishes for its readout",
   "data-ratio": "the measured ratio a pair publishes",
   "data-scheme-output": "the generated scheme file the page prints",
-  "data-share-url": "the query string the whole customiser state round-trips through",
+  "data-share-url": "the query string the whole customizer state round-trips through",
   "data-copy-target": "what a copy button copies",
   "data-copy-label": "the copy button's resting label",
 

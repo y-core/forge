@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
@@ -16,7 +16,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(rows, options);
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function normalized(sql: string | undefined): string {
@@ -46,16 +46,16 @@ describe("createChallengeStore — put", () => {
 
   it("keeps the userId a challenge was issued with", async () => {
     const bound: AuthChallenge = { ...CHALLENGE, userId: "01920000-0000-7000-8000-000000000000" };
-    const [client] = clientOf(() => [{ value: JSON.stringify(bound) }], { rowsWritten: () => 1 });
+    let stored: unknown = null;
+    const [client, db] = clientOf((sql) => (sql.startsWith("DELETE") ? [{ value: stored }] : []), { rowsWritten: () => 1 });
     const store = createChallengeStore(client);
     await store.put("k1", bound, TTL);
+    stored = db.calls[0]?.params[1];
     expect(await store.take("k1")).toEqual({ ok: true, data: bound });
   });
 });
 
 describe("createChallengeStore — take", () => {
-  // The whole reason this store left KV: a read then a delete lets two requests be handed one
-  // challenge. `tests/workerd/auth-schema.workerd.ts` proves the statement itself admits only one.
   it("reads and spends in the one statement, holding the row against the clock", async () => {
     const [client, db] = clientOf(() => [{ value: JSON.stringify(CHALLENGE) }]);
     expect(await createChallengeStore(client, { prefix: "p" }).take("k1")).toEqual({ ok: true, data: CHALLENGE });

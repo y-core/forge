@@ -82,7 +82,9 @@ stream cannot be dirtier than the KV store it sits beside, which is what [`BOUND
 pass lowercases a key, drops `_` and `-`, and redacts the key when it **contains** the stem — so `email`, `emailAddress`, `user_email`, `USER-EMAIL`
 and a nested `user.email` are one rule rather than five entries. Exact-key matching fails silently by leaking. Substring matching fails loudly by
 masking a field a reader expected (`[redacted]` where a number was), which is the direction [`BOUNDARIES.md`][b-5] §5 (fail closed) chooses. The
-over-capture is deliberate and pinned by test — `tokenCount` and `emailVerifiedAt` are masked — and `allow` is what pays for it.
+over-capture is deliberate and pinned by test — `tokenCount` and `emailVerifiedAt` are masked — and `allow` is what pays for it. **A `Map`'s
+string key is matched as a property name is**, so `new Map(request.headers)` logs `authorization` and `cookie` masked; a key of another type is
+walked as a value.
 
 **The second pass matches a short stem against a whole key segment.** A stem of three characters or fewer, and `auth` and `key`, take this pass,
 because as substrings they would take ordinary words with them (`key` in `monkey`, `sig` in `design`, `auth` in `authorName`), and over-capture
@@ -184,8 +186,14 @@ second failure on the request path.
 
 **The hook observes strictly more than `flush` does.** It is attached to the write as a sibling handler rather than a chain, so `flush` still awaits
 the original write and its contract is unchanged; and because the observation happens at dispatch, it also covers writes evicted from the pending
-buffer by its cap — writes `flush` never sees, and which would otherwise fail with nobody watching. The cap, the eviction policy, and `flush`'s
-best-effort contract over evicted writes are owned by `src/logging/logger.ts`; usage is in `src/logging/README.md`.
+buffer by its cap — writes `flush` never sees, and which would otherwise fail with nobody watching.
+
+**The pending buffer holds the newest 1,000 writes, and `flush` covers only those.** A logger and its children share one buffer, and a logger
+that is never flushed would otherwise grow it for the life of the isolate. A write past the cap evicts the oldest: that write still runs, and its
+failure still reaches `onChannelError`, but `flush` does not await it, so a `waitUntil(log.flush())` does not hold the isolate open for it, and
+the runtime may cancel it after the response is sent. One request that dispatches more than 1,000 asynchronous writes between flushes is where
+this bites; it is accepted because the alternative is unbounded memory on the request path. `logger.test.ts` pins the eviction and the hook's
+coverage of the evicted write. Usage is in `src/logging/README.md`.
 
 **Both failure modes are absorbed, not only the asynchronous one.** A channel may fail two ways: by rejecting the promise it returned, or by
 throwing before it returns one at all. `createConsoleChannel`'s `JSON.stringify` throws on a cyclic payload, which the logger's clone prevents
@@ -212,6 +220,9 @@ neighbors rather than at an arbitrary end.
 
 **`purge` slices the other end.** Under an inverted key the head of a listing is the newest record, so `keys.slice(maxLogs)` is what may be deleted
 — `keys.slice(0, deleteCount)` would delete what is worth keeping. No key is ever parsed: the ISO timestamp stays in the metadata and the value.
+**The purge listing pages past KV's 1,000-key list cap**, because one page can never exceed a `highWater` of 1,000 or more, which the default
+`highWater` reaches at a `maxLogs` of 834. It lists at most `maxLogs` plus 1,000 keys, or `highWater` plus one where that is more, so one sweep
+deletes a bounded number of records and a larger backlog drains over later sweeps.
 
 **Filtering stays per page.** `read` filters the page it listed, so an empty filtered page is not an empty result — the empty state says so rather
 than claiming no matches. A paging loop is the alternative and is refused. It would issue an unbounded number of billed `kv.list` subrequests inside
@@ -352,6 +363,9 @@ render. In order:
 5. Otherwise, a boosted navigation and a history restore included, returns the viewer as a full document, rendered through the shell the app
    registered under the slot `{ mount: "logs", page: "logs", meta: { title: "Logs", robots: "noindex" } }` ([`ROUTING_AND_MIDDLEWARE.md`][ram-6]
    §6). The viewer takes no chrome options of its own, so a theme lives in one place for every mount.
+
+**Every answer is `Cache-Control: no-store`**, the `403` included, so log rows come back neither off the back button nor out of a shared cache once
+the admin signs out. The viewer pushes filter URLs into history, which makes a cached page the likely one to resurface.
 
 **Auth by construction:** the record-rendering components are `@internal`, so records can never be rendered without first passing `access`. If the
 channel has no `read` method, `loadLogViewer` renders an empty table rather than erroring.

@@ -8,10 +8,8 @@ import type { TableOptions, TableRow, TableSection } from "./types";
 
 const BORDER = BORDERS.single;
 
-/** What a section's note, grid and footers are all inset by, so they read as one block. */
 const INDENT = "  ";
 
-/** Renders a section title on its own line, with its note dimmed beneath it. */
 function heading(section: TableSection, style: Colorize, width: number | undefined): string[] {
   const title = style.bold(section.title);
   if (!section.note) return [title];
@@ -19,7 +17,6 @@ function heading(section: TableSection, style: Colorize, width: number | undefin
   return [title, ...lines.map((line) => `${INDENT}${style.gray(line)}`)];
 }
 
-/** The column spec for one grid: row 0's key order, with the named columns marked as wrapping. */
 function columnsOf(rows: readonly TableRow[], wrap: readonly string[]): GridColumn[] {
   return Object.keys(rows[0] ?? {}).map((key) => (wrap.includes(key) ? { key, wrap: true } : { key }));
 }

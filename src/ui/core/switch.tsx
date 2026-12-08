@@ -21,7 +21,7 @@ type SwitchProps = Omit<JSX.IntrinsicElements["input"], "size" | "type"> & {
 // `peer-focus-visible:` rather than `focus-ring-outset`: the track is the input's *sibling*, which `&:has()`
 // cannot reach. The ring is outside it for that utility's reason — the track is the whole control.
 const SWITCH_TRACK = cn(
-  "relative shrink-0 rounded-selector bg-track peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:opacity-50 motion-safe:transition-colors",
+  "relative shrink-0 rounded-selector bg-track peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring motion-safe:transition-colors",
 );
 // Logical `start-0.5`, so the thumb still rests at the inline start under `dir="rtl"`; the travel is
 // `translate-x-*`, physical in every writing mode, so it takes an `rtl:` twin instead.
@@ -57,7 +57,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
       data-label-position={labelPlacement}
       {...createPresentationAttrs({ size })}
       class={cn(
-        "group/switch state-busy inline-flex min-h-control-sm w-fit items-center gap-2 state-invalid",
+        "group/switch state-busy state-disabled inline-flex min-h-control-sm w-fit items-center gap-2 state-invalid",
         bare && "min-w-control-sm justify-center",
         labelPlacement === "before" && "flex-row-reverse",
         cls,

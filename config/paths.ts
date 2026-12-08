@@ -1,5 +1,3 @@
-/** Paths the step table and its tests share. */
-
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 

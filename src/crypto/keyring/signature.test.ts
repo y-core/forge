@@ -98,6 +98,18 @@ describe("verifyKeyRingValue", () => {
     }
   });
 
+  it("answers forged for a non-canonical spelling of the very MAC it signed", async () => {
+    const ring = await ringOf(SECRET_A);
+    const signature = await signKeyRingValue(ring, REQUEST);
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    // A 32-byte MAC leaves two spare bits in its last character; setting one decodes to the same bytes.
+    const spare = `${signature.slice(0, -1)}${alphabet[alphabet.indexOf(signature.at(-1)!) ^ 1]}`;
+    const split = signature.indexOf(".") + 10;
+    for (const respelt of [`${signature}=`, spare, `${signature.slice(0, split)} ${signature.slice(split)}`]) {
+      expect(await verifyKeyRingValue(ring, REQUEST, respelt)).toBe("forged");
+    }
+  });
+
   it("verifies under a retiring key still on the ring, and answers no-key once it leaves", async () => {
     const signature = await signKeyRingValue(await ringOf(SECRET_A), REQUEST);
     expect(await verifyKeyRingValue(await ringOf(SECRET_B, SECRET_A), REQUEST, signature)).toBe("verified");

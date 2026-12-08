@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 
 const CSS_DIR = resolve(import.meta.dir);
 
-/** The `--name` of every custom property declared in `css`, in declaration order. */
 function declaredProperties(css: string): string[] {
   return [...css.matchAll(/^\s*(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/gm)].map((match) => match[1] as string);
 }

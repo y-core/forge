@@ -306,6 +306,7 @@ describe("forge packed as `dev:forge` installs it, under node", () => {
     const probe = `const m = await import("@y-core/forge/ui/contracts");
 console.log(JSON.stringify([Object.keys(m).sort(), m.ANNOUNCER_REGION_SLOTS, m.ANNOUNCE_SETTLE_MS, m.ANNOUNCE_FAILURE_ATTR]));`;
     const run = spawnSync("node", ["--input-type=module", "-e", probe], { cwd: root, encoding: "utf8" });
+    // oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface: the node bundle is compared against the barrel's own names and values
     const source = await import("../../../ui/contracts/mod");
 
     expect({ status: run.status, stderr: run.status === 0 ? "" : run.stderr }).toEqual({ status: 0, stderr: "" });

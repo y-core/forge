@@ -232,7 +232,6 @@ describe("sync zone — the site config module", () => {
   });
 });
 
-/** Shaped like the rule AI Crawl Control appends when a crawler is blocked. */
 const crawlControl: RemoteZoneRule = {
   id: "9f1c0d",
   ref: "9f1c0d",
@@ -246,7 +245,6 @@ const crawlControl: RemoteZoneRule = {
 
 type Ruleset = { description?: string; rules: RemoteZoneRule[] };
 
-/** Runs `sync zone` against a fake zone whose phases hold `zone`, absent meaning no entry point yet. */
 async function runZone(
   zone: Partial<Record<"http_request_firewall_custom" | "http_request_dynamic_redirect", Ruleset>>,
   flags: Record<string, boolean | string>,
@@ -318,7 +316,6 @@ const blog: RemoteZoneRule = {
   },
 };
 
-/** Shaped like the allow-list rule forge wrote before its rules carried a `ref`. */
 const oldAllow: RemoteZoneRule = {
   id: "old",
   ref: "old",
@@ -753,7 +750,6 @@ describe("sync zone — the remote ruleset read", () => {
 
 class ExitSignal extends Error {}
 
-/** Runs `forge cf sync zone` through the real parser with `token` as CLOUDFLARE_API_TOKEN, recording each request and what it printed. */
 async function runZoneCli(argv: readonly string[], token: string | undefined): Promise<{ exits: number[]; err: string[]; requests: string[] }> {
   const dir = mkdtempSync(join(tmpdir(), "forge-zone-"));
   roots.push(dir);

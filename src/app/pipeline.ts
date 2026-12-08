@@ -21,7 +21,6 @@ const fallbackLogger = createLogger("pipeline");
 /** The pipeline's own option names — the one list both the type and `definePage`'s guard read. @internal */
 export const PIPELINE_ONLY_KEYS = ["rateLimit", "turnstile", "onBotDetected", "onValidationError", "maxBytes"] as const;
 
-/** The one refusal this pipeline renders for a body it will not accept. */
 function refuseSubmission(messages: readonly string[]): Response {
   return createFragmentResponse(renderValidationErrors(messages), 422);
 }
@@ -50,10 +49,8 @@ export async function screenTurnstile<Bindings>(
   return verification;
 }
 
-/** The pattern Turnstile holds a widget's `data-action` to. */
 const TURNSTILE_ACTION_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
-/** Throws naming `owner` unless `action` is a value Turnstile accepts as a widget's `data-action`. */
 function assertTurnstileAction(action: unknown, owner: string): void {
   if (typeof action === "string" && TURNSTILE_ACTION_PATTERN.test(action)) return;
   const stated = action === undefined ? "none was given" : `got ${JSON.stringify(action)}`;

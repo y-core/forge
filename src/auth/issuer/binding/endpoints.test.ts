@@ -1,0 +1,220 @@
+import { describe, expect, it } from "bun:test";
+
+import { AuthStoreError } from "../../errors";
+import {
+  bindingService,
+  CALL,
+  credentials,
+  freshTokenHash,
+  issuedCode,
+  memoryStores,
+  PARENT_ID,
+  REDIRECT_URI,
+  registeredClient,
+  USER_ID,
+} from "./binding.fixture";
+
+const NOTES_ID = "01920000-0000-7000-8000-000000000001";
+const BOOKS_ID = "01920000-0000-7000-8000-000000000002";
+
+async function setup() {
+  const notes = await registeredClient(NOTES_ID, "notes");
+  const books = await registeredClient(BOOKS_ID, "books");
+  const memory = memoryStores([notes.client, books.client]);
+  return { notes, books, memory, service: bindingService(memory.stores) };
+}
+
+describe("token", () => {
+  it("redeems the code, writes the child under the code's parent and answers the owner, role and step-up", async () => {
+    const { notes, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const answered = await service.token(
+      { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    const data = answered.ok ? answered.data : null;
+    expect([data?.user, data?.role, data?.session.id, data?.session.stepUpAt]).toEqual([
+      { id: USER_ID, email: "ada@example.test" },
+      "member",
+      PARENT_ID,
+      1_700_000_000_000,
+    ]);
+    expect([memory.codes.size, [...memory.children.values()]]).toEqual([0, [{ clientId: NOTES_ID, parentId: PARENT_ID }]]);
+  });
+
+  it("leaves the auth host's own admin flag out of the answer", async () => {
+    const { notes, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const answered = await service.token(
+      { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect(answered.ok && "isAdmin" in answered.data.user).toBe(false);
+  });
+
+  it.each([
+    ["a wrong verifier", { codeVerifier: "a".repeat(43) }],
+    ["another redirect URI", { redirectUri: "https://notes.example.test/other" }],
+  ])("refuses %s with invalid_grant and burns the code", async (_label, change) => {
+    const { notes, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const good = { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() };
+    const failed = await service.token({ ...good, ...change }, CALL);
+    const retried = await service.token(good, CALL);
+    expect([failed, retried, memory.children.size]).toEqual([{ ok: false, error: "invalid_grant" }, { ok: false, error: "invalid_grant" }, 0]);
+  });
+
+  it("refuses a code issued to another client, spending it", async () => {
+    const { books, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const answered = await service.token(
+      { ...credentials(books), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect([answered, memory.codes.size]).toEqual([{ ok: false, error: "invalid_grant" }, 0]);
+  });
+
+  it("refuses an unknown or spent code", async () => {
+    const { notes, service } = await setup();
+    const answered = await service.token(
+      { ...credentials(notes), code: "never-issued", codeVerifier: "a".repeat(43), redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect(answered).toEqual({ ok: false, error: "invalid_grant" });
+  });
+
+  it("answers invalid_grant when the parent is gone by redemption, removing the child it wrote", async () => {
+    const { notes, memory, service } = await setup();
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    memory.state.parentLive = false;
+    const answered = await service.token(
+      { ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect([answered, memory.children.size]).toEqual([{ ok: false, error: "invalid_grant" }, 0]);
+  });
+
+  it.each([
+    ["the parent row is gone", "reference", "invalid_grant"],
+    ["the token hash is already held", "conflict", "invalid_request"],
+    ["D1 is down", "unavailable", "unavailable"],
+  ] as const)("maps a failed write where %s", async (_label, code, error) => {
+    const { notes, memory, service } = await setup();
+    const issued = await issuedCode(memory.codes, NOTES_ID);
+    memory.state.createFailure = new AuthStoreError(code, "clientSessions.create");
+    const answered = await service.token(
+      { ...credentials(notes), code: issued.code, codeVerifier: issued.verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() },
+      CALL,
+    );
+    expect(answered).toEqual({ ok: false, error });
+  });
+
+  it.each([
+    ["a missing field", { code: "c0de", codeVerifier: "a".repeat(43), redirectUri: REDIRECT_URI }],
+    ["a short token hash", { code: "c0de", codeVerifier: "a".repeat(43), redirectUri: REDIRECT_URI, tokenHash: new Uint8Array(31) }],
+    ["a token hash as text", { code: "c0de", codeVerifier: "a".repeat(43), redirectUri: REDIRECT_URI, tokenHash: "A".repeat(43) }],
+    ["an overlong code", { code: "c".repeat(257), codeVerifier: "a".repeat(43), redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() }],
+  ])("refuses %s with invalid_request, leaving the code unspent", async (_label, input) => {
+    const { notes, memory, service } = await setup();
+    await issuedCode(memory.codes, NOTES_ID);
+    expect([await service.token({ ...credentials(notes), ...input }, CALL), memory.codes.size]).toEqual([
+      { ok: false, error: "invalid_request" },
+      1,
+    ]);
+  });
+});
+
+describe("resolve and revoke", () => {
+  async function signedInTo(context: Awaited<ReturnType<typeof setup>>) {
+    const { notes, memory, service } = context;
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    const tokenHash = freshTokenHash();
+    await service.token({ ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash }, CALL);
+    return tokenHash;
+  }
+
+  it("resolves the child for the client that holds it", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const answered = await context.service.resolve({ ...credentials(context.notes), tokenHash }, CALL);
+    expect(answered.ok && answered.data?.role).toBe("member");
+  });
+
+  it("resolves no session for a hash another client holds", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    expect(await context.service.resolve({ ...credentials(context.books), tokenHash }, CALL)).toEqual({ ok: true, data: null });
+  });
+
+  it("revokes only the client's own child, answering whether one went", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const byBooks = await context.service.revoke({ ...credentials(context.books), tokenHash }, CALL);
+    const byNotes = await context.service.revoke({ ...credentials(context.notes), tokenHash }, CALL);
+    const resolved = await context.service.resolve({ ...credentials(context.notes), tokenHash }, CALL);
+    expect([byBooks, byNotes, resolved]).toEqual([
+      { ok: true, data: { revoked: false } },
+      { ok: true, data: { revoked: true } },
+      { ok: true, data: null },
+    ]);
+  });
+
+  it("refuses a call carrying no hash with invalid_request", async () => {
+    const { notes, service } = await setup();
+    expect(await service.resolve(credentials(notes), CALL)).toEqual({ ok: false, error: "invalid_request" });
+  });
+});
+
+describe("deletions", () => {
+  it("pages by cursor, saying whether a full page came back", async () => {
+    const { notes, memory, service } = await setup();
+    for (const seq of [1, 2, 3]) memory.tombstones.push({ seq, userId: `user-${seq}`, deletedAt: seq });
+    const first = await service.deletions({ ...credentials(notes), after: 0, limit: 2 }, CALL);
+    const second = await service.deletions({ ...credentials(notes), after: first.ok ? first.data.cursor : -1, limit: 2 }, CALL);
+    const after = await service.deletions({ ...credentials(notes), after: 3 }, CALL);
+    expect([first.ok && first.data.cursor, first.ok && first.data.more, first.ok && first.data.deletions.length]).toEqual([2, true, 2]);
+    expect(second).toEqual({ ok: true, data: { deletions: [{ seq: 3, userId: "user-3", deletedAt: 3 }], cursor: 3, more: false, oldest: 1 } });
+    expect(after).toEqual({ ok: true, data: { deletions: [], cursor: 3, more: false, oldest: 1 } });
+  });
+
+  it("answers the oldest seq still held, so a cursor below a purged range can tell", async () => {
+    const { notes, memory, service } = await setup();
+    for (const seq of [5, 6]) memory.tombstones.push({ seq, userId: `user-${seq}`, deletedAt: seq });
+    const behind = await service.deletions({ ...credentials(notes), after: 2 }, CALL);
+    const empty = await setup();
+    expect([
+      behind.ok && behind.data.oldest,
+      behind.ok && behind.data.cursor,
+      await empty.service.deletions(credentials(empty.notes), CALL),
+    ]).toEqual([5, 6, { ok: true, data: { deletions: [], cursor: 0, more: false, oldest: 0 } }]);
+  });
+
+  it("reads from the start when no cursor is given", async () => {
+    const { notes, memory, service } = await setup();
+    memory.tombstones.push({ seq: 7, userId: "user-7", deletedAt: 7 });
+    const answered = await service.deletions(credentials(notes), CALL);
+    expect(answered.ok && answered.data.cursor).toBe(7);
+  });
+
+  it.each([[-1], [1.5], ["3"], [Number.MAX_SAFE_INTEGER + 1]])("refuses after=%p with invalid_request", async (after) => {
+    const { notes, service } = await setup();
+    expect(await service.deletions({ ...credentials(notes), after }, CALL)).toEqual({ ok: false, error: "invalid_request" });
+  });
+});
+
+describe("userExists", () => {
+  it("answers whether the account exists", async () => {
+    const { notes, service } = await setup();
+    const known = await service.userExists({ ...credentials(notes), userId: USER_ID }, CALL);
+    const unknown = await service.userExists({ ...credentials(notes), userId: "01920000-0000-7000-8000-0000000000cc" }, CALL);
+    expect([known, unknown]).toEqual([
+      { ok: true, data: { exists: true } },
+      { ok: true, data: { exists: false } },
+    ]);
+  });
+
+  it("refuses a call with no user id", async () => {
+    const { notes, service } = await setup();
+    expect(await service.userExists(credentials(notes), CALL)).toEqual({ ok: false, error: "invalid_request" });
+  });
+});

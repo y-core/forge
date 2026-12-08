@@ -71,7 +71,7 @@ describe("buildCSS()", () => {
     const tmpDir = join(tmpdir(), `forge-css-clean-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "css");
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, "app.oldhash.css"), "stale");
+    writeFileSync(join(outDir, "app.0123abcd.css"), "stale");
     writeFileSync(join(outDir, "keep.txt"), "not css");
     const spawn = stubTailwind();
     try {
@@ -115,6 +115,25 @@ describe("buildCSS()", () => {
       expect(readdirSync(outDir).sort()).toEqual(["app.css", "print.css"]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a sibling whose name extends this entry's stem (app.print.css beside app.css), hashed and unhashed", () => {
+    for (const hash of [false, true]) {
+      const tmpDir = join(tmpdir(), `forge-css-overlap-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const outDir = join(tmpDir, "css");
+      mkdirSync(outDir, { recursive: true });
+      const spawn = stubTailwind(`body{color:${hash ? "red" : "blue"}}`);
+      try {
+        const print = buildCSS({ tool: "tailwindcss", input: "src/print.css", output: "css/app.print.css" }, { outDir: tmpDir, hash }, spawn);
+        const app = buildCSS(CSS_BUILD, { outDir: tmpDir, hash }, spawn);
+
+        const outputs = [print["css/app.print.css"]!, app["css/app.css"]!];
+        expect(outputs.map((path) => existsSync(join(tmpDir, path)))).toEqual([true, true]);
+        expect(readdirSync(outDir).sort()).toEqual(outputs.map((path) => path.slice("css/".length)).sort());
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 

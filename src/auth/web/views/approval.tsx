@@ -15,8 +15,6 @@ import type { ApprovalViewProps } from "./types";
 /** The id on the approval prompt's root, which its form swaps the re-rendered prompt into. @public */
 export const AUTH_APPROVAL_ID = "auth-approval";
 
-// Design Read: a visitor stopped on the way to a route that needs an administrator's say-so; the one
-// action is presenting the code; failure is a refused code — the field error, the form kept.
 /** The administrator approval prompt: one code field and the challenge `defineApproval` requires, submitted over htmx. @public */
 export const ApprovalView: FC<ApprovalViewProps> = ({ submitPath, csrfToken, csrfHeader, fieldError, turnstile, class: cls, level }) => {
   const Heading = `h${level ?? 1}` as "h1";

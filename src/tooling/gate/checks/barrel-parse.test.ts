@@ -378,3 +378,39 @@ describe("parseCallableExports() — the claim a declaration file makes", () => 
     expect([...parseCallableExports(fixture("function alpha(): void {}\nexport { alpha as beta };"))]).toEqual(["beta"]);
   });
 });
+
+describe("barrel-parse — every declaration form an export can lead", () => {
+  const source = [
+    "export abstract class Shape {}",
+    "export function* walk() {}",
+    "export async function* stream() {}",
+    "export let counter = 0;",
+    "export var legacy = 1;",
+    "export declare const ambient: number;",
+    "export const enum Mode { A }",
+    "export const identity = <T>(value: T): T => value;",
+    "export const run = async <T,>(value: T) => value;",
+    "export enum Color { A }",
+    "",
+  ].join("\n");
+
+  it("reads each runtime binding as a value, and no ambient one", () => {
+    expect(parseBarrelExports(source).values.sort()).toEqual(["Color", "Shape", "counter", "identity", "legacy", "run", "stream", "walk"]);
+  });
+
+  it("names every declared binding, the ambient one and a const enum included", () => {
+    const names = ["Color", "Mode", "Shape", "ambient", "counter", "identity", "legacy", "run", "stream", "walk"];
+    expect([[...parseConsumerExportNames(source)].sort(), [...parseBarrelExportNames(source)].sort()]).toEqual([names, names]);
+  });
+
+  it("reads an abstract class and a generic arrow, async or not, as callable", () => {
+    expect([...parseCallableExports(source)].sort()).toEqual(["Shape", "identity", "run", "stream", "walk"]);
+  });
+
+  it("finds a `@public` generator and abstract class by the line that declares them", () => {
+    expect(findPublicSymbols("/** A. @public */\nexport function* walk() {}\n/** B. @public */\nexport abstract class Shape {}\n")).toEqual([
+      "walk",
+      "Shape",
+    ]);
+  });
+});

@@ -8,7 +8,6 @@ const RP_ID = "example.com";
 
 const X_HEX = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
 const Y_HEX = "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40";
-/** `{1: 2, 3: -7, -1: 1, -2: x, -3: y}` — the ES256 COSE_Key an authenticator returns. */
 const COSE_KEY_HEX = `a5010203262001215820${X_HEX}225820${Y_HEX}`;
 
 const AAGUID_HEX = "00112233445566778899aabbccddeeff";
@@ -69,8 +68,6 @@ describe("parseAuthData — the attested credential segment", () => {
     expect(parsed.data.attested.publicKey).toMatchObject({ algorithm: -7, curve: "P-256" });
   });
 
-  // The COSE key is followed by the extension bytes with no length field between them, so the
-  // boundary can only come from the decoder reporting where it stopped.
   it("takes the key's end from the decoder, leaving trailing extension bytes out of it", async () => {
     const parsed = parseAuthData(await authData({ flags: FLAG.up | FLAG.at | FLAG.ed, attested: true, trailing: "a16b6372656450726f7465637402" }));
     expect(parsed.ok).toBe(true);
@@ -97,7 +94,6 @@ describe("parseAuthData — the attested credential segment", () => {
 });
 
 describe("parseAuthData — what may follow the last segment", () => {
-  /** `{"credProtect": 2}`, an extensions map an authenticator writes. */
   const EXTENSIONS_HEX = "a16b6372656450726f7465637402";
 
   // The ED flag is the only declaration of what follows: clear, the data ends at the key (or the header);
@@ -168,8 +164,6 @@ describe("verifyAuthData — the relying-party id", () => {
     expect((await verifyAuthData(await authData({ flags: FLAG.up }), EXPECTED)).ok).toBe(true);
   });
 
-  // Compared as a hash of the configured id, never as text and never decoded back to a name — the
-  // mistake that makes a credential minted for another relying party look valid here.
   it("refuses a hash of any other id, including one that merely looks related", async () => {
     for (const rpId of ["evil.test", "example.com.evil.test", "sub.example.com", "Example.com", "example.co", ""]) {
       const outcome = await verifyAuthData(await authData({ flags: FLAG.up, rpId }), EXPECTED);

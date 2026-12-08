@@ -30,7 +30,7 @@ import { platformTextBalance } from "./rules/platform-text-balance.ts";
 import { platformTextPretty } from "./rules/platform-text-pretty.ts";
 import { reducedMotion } from "./rules/reduced-motion.ts";
 import { spacingScaleOnly } from "./rules/spacing-scale-only.ts";
-import { sqlDeleteAuthorised } from "./rules/sql-delete-authorised.ts";
+import { sqlDeleteAuthorized } from "./rules/sql-delete-authorized.ts";
 import { sqlExplicitTransaction } from "./rules/sql-explicit-transaction.ts";
 import { sqlInLoop } from "./rules/sql-in-loop.ts";
 import { sqlTagCalledDirectly } from "./rules/sql-tag-called-directly.ts";
@@ -75,7 +75,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "platform-text-pretty": platformTextPretty,
     "reduced-motion": reducedMotion,
     "spacing-scale-only": spacingScaleOnly,
-    "sql-delete-authorised": sqlDeleteAuthorised,
+    "sql-delete-authorized": sqlDeleteAuthorized,
     "sql-explicit-transaction": sqlExplicitTransaction,
     "sql-in-loop": sqlInLoop,
     "sql-tag-called-directly": sqlTagCalledDirectly,

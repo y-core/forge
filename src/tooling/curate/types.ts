@@ -1,6 +1,5 @@
 import { v } from "../../validation/mod";
 
-/** Whether `path` stays inside the root it is read against: relative, with no `..` segment and no leading `./`. */
 function isTreePath(path: string): boolean {
   if (path.startsWith("/") || path.startsWith("./")) return false;
   return !path.split("/").includes("..");
@@ -21,7 +20,6 @@ const RegenerateSchema = v.strictObject({
   ),
 });
 
-/** One feature: the directories and files it owns outright, its `package.json` scripts, the files holding its `feature:<feature>` markers, the features it needs, and how it regenerates. */
 const FeatureSchema = v.pipe(
   v.strictObject({
     directories: v.array(TreePathSchema),

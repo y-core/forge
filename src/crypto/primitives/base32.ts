@@ -1,6 +1,5 @@
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-/** Reverse alphabet: index is the character code, value is the 5-bit group or `undefined`. */
 const BASE32_VALUES: Record<string, number> = Object.fromEntries([...BASE32_ALPHABET].map((ch, i) => [ch, i]));
 
 /** Encodes bytes as unpadded RFC 4648 base32. @internal */
@@ -20,7 +19,6 @@ export function base32Encode(bytes: Uint8Array): string {
   return out;
 }
 
-/** Padding a body of each length modulo 8 needs; `undefined` marks a length no byte count can produce. */
 const BASE32_PADDING: readonly (number | undefined)[] = [0, undefined, 6, undefined, 4, 3, undefined, 1];
 
 /** Decodes unpadded or padded RFC 4648 base32, rejecting any encoding no byte sequence produces. @internal */

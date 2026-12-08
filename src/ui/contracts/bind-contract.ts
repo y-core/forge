@@ -27,7 +27,6 @@ export const ENUMERATED_BOUND_ATTRS: ReadonlyMap<string, readonly [whenTrue: str
   ["autocapitalize", ["on", "off"]],
 ]);
 
-/** URL schemes a bound value may carry. Everything else collapses to `"#"`. */
 const SAFE_BOUND_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 // A copy of `sanitizeUrl` (`src/html/escape.ts`), not an import: `ui/contracts` is a declared leaf with
@@ -35,11 +34,25 @@ const SAFE_BOUND_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 // oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars, which browsers ignore when resolving a scheme
 const BOUND_URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
 
-const HX_SCRIPT_ATTRS: ReadonlySet<string> = new Set(["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config"]);
+// `hx-boost` takes the same config syntax as `hx-config`, merged into the request: a `confirm:` there is script.
+const HX_SCRIPT_ATTRS: ReadonlySet<string> = new Set(["hx-vals", "hx-headers", "hx-confirm", "hx-trigger", "hx-status", "hx-config", "hx-boost"]);
+
+// A selector — `hx-swap` carries one in `show:` and `scroll:` — picks what a swap overwrites or a request
+// carries, and escaping cannot neutralize it (HTMX.md §7), so a signal seeded from island state may not.
+const HX_SELECTOR_ATTRS: ReadonlySet<string> = new Set([
+  "hx-target",
+  "hx-swap",
+  "hx-select",
+  "hx-select-oob",
+  "hx-swap-oob",
+  "hx-include",
+  "hx-indicator",
+  "hx-disable",
+  "hx-sync",
+]);
 
 const HX_REQUEST_ATTRS: ReadonlySet<string> = new Set(["hx-action", "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete", "hx-query"]);
 
-/** An htmx attribute's name with case, one `data-` prefix and any `:inherited`/`:append` suffix removed. */
 function hxBaseName(attribute: string): string {
   const lower = attribute.toLowerCase();
   const unprefixed = lower.startsWith("data-") ? lower.slice("data-".length) : lower;
@@ -51,10 +64,11 @@ export function isHandlerAttr(attribute: string): boolean {
   return attribute.toLowerCase().startsWith("on") || hxBaseName(attribute).startsWith("hx-on");
 }
 
-/** Whether an attribute may never be driven by a signal: a handler name, bare or any `hx-on` spelling, an htmx attribute htmx evaluates as script or swap configuration, plus `srcdoc` and `style`. @public */
+/** Whether an attribute may never be driven by a signal: a handler name, bare or any `hx-on` spelling, an htmx attribute htmx evaluates as script or swap configuration or reads as a selector, plus `srcdoc` and `style`. @public */
 export function isBindAttrRefused(attribute: string): boolean {
   const lower = attribute.toLowerCase();
-  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(hxBaseName(attribute)) || lower === "srcdoc" || lower === "style";
+  const base = hxBaseName(attribute);
+  return isHandlerAttr(attribute) || HX_SCRIPT_ATTRS.has(base) || HX_SELECTOR_ATTRS.has(base) || lower === "srcdoc" || lower === "style";
 }
 
 /** Whether a value, bound or rendered, would make an htmx request attribute run script rather than send a request. @internal */

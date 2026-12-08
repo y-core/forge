@@ -27,7 +27,6 @@ const STRICT = {
   disclosed: null,
 };
 
-/** The pids of the `workerd` processes this test process spawned and has not yet reaped. */
 function ownWorkerd(): string[] {
   return readdirSync("/proc")
     .filter((entry) => /^\d+$/.test(entry))
@@ -108,6 +107,21 @@ test("tells the Worker its served origin as SITE_ORIGIN over a caller's own, on 
   }
 });
 
+test("serves https under protocol https, on a certificate node's fetch refuses, and reaches the Worker through harness.fetch", async () => {
+  const { harness, origin } = await serveWorker({ config: D1_CONFIG, entry: ENTRY, siteHost: "localhost", protocol: "https" });
+  try {
+    expect(new URL(origin).protocol).toBe("https:");
+    const refused = await fetch(origin).then(
+      () => null,
+      (error: unknown) => (error as { cause?: { code?: string } }).cause?.code ?? null,
+    );
+    expect(refused).toBe("DEPTH_ZERO_SELF_SIGNED_CERT");
+    expect(await (await harness.fetch("/")).json()).toEqual({ answer: "from-entry", siteOrigin: origin, mode: null });
+  } finally {
+    await harness.close();
+  }
+});
+
 test("applies the config's D1 migrations under an entry, reading migrations_dir from the config's directory", async () => {
   const root = mkdtempSync(join(tmpdir(), "forge-harness-migrations-"));
   try {
@@ -141,7 +155,6 @@ const FIXTURE_B = "fedcba9876543210".repeat(4);
 const DEV_VARS_A = "a1b2c3d4e5f60718".repeat(4);
 const SHELL_B = "5a5a5a5a0f0f0f0f".repeat(4);
 
-/** A throwaway app with one key root's committed fixtures, beside a `.dev.vars` setting a slot, a var and a name of its own. */
 function fixtureApp(): string {
   const root = mkdtempSync(join(tmpdir(), "forge-harness-fixtures-"));
   writeFileSync(
@@ -169,7 +182,6 @@ function fixtureApp(): string {
 
 const SHELL = { APP_KEY_B: SHELL_B, MODE: "shell", DEV_VARS_ONLY: "shell" };
 
-/** Runs `body` with `SHELL` set in this process's env, then puts each variable back as it was. */
 async function withShell<T>(body: () => Promise<T>): Promise<T> {
   const saved = Object.fromEntries(Object.keys(SHELL).map((name) => [name, process.env[name]]));
   Object.assign(process.env, SHELL);
@@ -258,7 +270,6 @@ test("refuses, naming the key and no value, a required secret no fixture or call
   }
 });
 
-/** Runs `body` with this process's temp directory set to a fresh one, and returns what `body` returned with the harness dirs left in it. */
 async function inOwnTmp<T>(body: (tmp: string) => Promise<T>): Promise<T> {
   const saved = process.env.TMPDIR;
   const tmp = mkdtempSync(join(tmpdir(), "forge-harness-own-tmp-"));

@@ -12,6 +12,15 @@ describe("isClassAnchor() — what reads as a utility", () => {
     expect(isClassAnchor("hover:bg-red-500")).toBe(true);
   });
 
+  it("accepts the alignment, type and sizing families, a fraction, an opacity and a decimal step", () => {
+    const tokens = ["items-center", "justify-between", "font-bold", "max-w-prose", "w-1/2", "bg-black/50", "py-0.5", "top-0", "truncate"];
+    expect(tokens.filter((token) => !isClassAnchor(token))).toEqual([]);
+  });
+
+  it("rejects a position word used as prose, and a fraction no utility takes", () => {
+    expect(["top-level", "left-over", "p-4/5", "v1.2"].filter(isClassAnchor)).toEqual([]);
+  });
+
   it("rejects a path-shaped token, which is an import specifier and not a class", () => {
     expect(isClassAnchor("./text-utils")).toBe(false);
     expect(isClassAnchor("p-4/5")).toBe(false);
@@ -21,7 +30,7 @@ describe("isClassAnchor() — what reads as a utility", () => {
 describe("findClassDeclarations() — the literals it reads", () => {
   it("reports a literal carrying at least two anchors", () => {
     expect(findClassDeclarations('const a = "flex items-center gap-2";')).toEqual([
-      { literal: "flex items-center gap-2", anchors: ["flex", "gap-2"] },
+      { literal: "flex items-center gap-2", anchors: ["flex", "items-center", "gap-2"] },
     ]);
   });
 
@@ -45,5 +54,9 @@ describe("findClassDeclarations() — the literals it reads", () => {
 describe("findSourceDirectives()", () => {
   it("returns each included path and drops the `not` exclusions", () => {
     expect(findSourceDirectives('@source "../../ui";\n@source not "../../ui/gallery";\n')).toEqual(["../../ui"]);
+  });
+
+  it("does not count a directive that a block comment holds", () => {
+    expect(findSourceDirectives('/* @source "../../old"; */\n@source "../../ui";\n/*\n@source "../../gone";\n*/\n')).toEqual(["../../ui"]);
   });
 });

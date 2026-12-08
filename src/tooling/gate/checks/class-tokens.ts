@@ -12,7 +12,6 @@ import type { ClassTokensCheckConfig } from "./types";
 // HTML literal (`gap-4"></ol>`) or an invented fixture name — neither is a token anything renders.
 const SCANNED = (name: string): boolean => /\.tsx?$/.test(name) && !/\.(test|browser)\.tsx?$/.test(name);
 
-/** The shortest declared utility a typo could plausibly have been, or `undefined`. */
 function longestOverlap(utility: string, declared: ReadonlySet<string>): string | undefined {
   let best: string | undefined;
   for (const candidate of declared) {
@@ -37,7 +36,7 @@ function nearMiss(utility: string, declared: ReadonlySet<string>): string | unde
   return longestOverlap(utility, declared);
 }
 
-/** What an unrecognised token has to look like for the literal holding it to still read as a class string. @internal */
+/** What an unrecognized token has to look like for the literal holding it to still read as a class string. @internal */
 export const CLASS_SHAPED = /[-/[\]:@()]/;
 
 // Every literal, not only the ones in a class position: a class string can live in a module-level

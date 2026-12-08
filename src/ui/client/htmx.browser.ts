@@ -28,6 +28,8 @@ declare global {
   interface Window {
     forgeHtmx: typeof import("./htmx");
     forgeAnnounce: typeof import("./announce");
+    forgeResume: typeof import("./resume");
+    setUps: string[];
     politeWrites: string[];
     assertiveWrites: string[];
     htmxDone: Promise<void>;
@@ -43,7 +45,6 @@ const PAUSE_HORIZON_MS = 86_400_000;
 
 const icon = createIcon("/sprite.svg", { "icon-spinner": "0 0 24 24" });
 
-/** A button whose request marks a spinner-holding indicator, a target for the response, and the page's `<Announcer />`. */
 function markup(): Promise<string> {
   return render(
     jsx("div", {
@@ -57,9 +58,8 @@ function markup(): Promise<string> {
   );
 }
 
-/** Mounts the page, processes it with htmx, and records every text each announcer region is given. */
-async function mountPage(page: Page, html: string): Promise<void> {
-  await mount(page, html, EXPOSE);
+async function mountPage(page: Page, html: string, options: { expose: Record<string, string> } = EXPOSE): Promise<void> {
+  await mount(page, html, options);
   await page.evaluate(
     ({ polite, assertive }) => {
       window.forgeHtmx.htmx.process(document.body);
@@ -84,7 +84,6 @@ async function answer(page: Page, respond: (route: Route) => Promise<void>): Pro
   await page.route("http://forge.test/results", respond);
 }
 
-/** Clicks the button with the page's clock paused until htmx fires `answered`, so the response always lands inside the announcer's settle. */
 async function clickWithinSettle(page: Page, answered: string): Promise<void> {
   await page.clock.install();
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + PAUSE_HORIZON_MS);
@@ -96,7 +95,6 @@ async function clickWithinSettle(page: Page, answered: string): Promise<void> {
   await page.clock.resume();
 }
 
-/** Clicks the button and resolves once htmx has settled the swap its response caused. */
 async function loadAndSettle(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.htmxDone = new Promise((resolve) => document.addEventListener("htmx:after:swap", () => resolve(), { once: true }));
@@ -105,7 +103,6 @@ async function loadAndSettle(page: Page): Promise<void> {
   await page.evaluate(() => window.htmxDone);
 }
 
-/** Clicks the button and resolves once htmx has finished the request, whether or not it swapped. */
 async function requestAndFinish(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.htmxDone = new Promise((resolve) => document.addEventListener("htmx:finally:request", () => resolve(), { once: true }));
@@ -114,14 +111,12 @@ async function requestAndFinish(page: Page): Promise<void> {
   await page.evaluate(() => window.htmxDone);
 }
 
-/** Every text the polite region was given, read once a probe announced after now has itself been spoken. */
 async function politeWritesSettled(page: Page): Promise<string[]> {
   await page.evaluate(() => window.forgeAnnounce.announce("probe", { channel: "probe" }));
   await expect(page.locator(POLITE)).toHaveText("probe");
   return page.evaluate(() => window.politeWrites);
 }
 
-/** Every text the assertive region was given, read once a probe announced after now has itself been spoken. */
 async function assertiveWritesSettled(page: Page): Promise<string[]> {
   await page.evaluate(() => window.forgeAnnounce.announce("probe", { channel: "probe", politeness: "assertive" }));
   await expect(page.locator(ASSERTIVE)).toContainText("probe");
@@ -211,6 +206,39 @@ test.describe("htmx — content a swap introduces", () => {
     await expect(page.locator(POLITE)).toHaveText("Preparing export");
   });
 
+  test("sets up its eager scopes past one whose setup throws, leaves a lazy scope for its first interaction, and still announces", async ({
+    page,
+  }) => {
+    await mountPage(page, await markup(), { expose: { ...EXPOSE.expose, forgeResume: "./ui/client/resume" } });
+    await page.evaluate(() => {
+      window.setUps = [];
+      window.forgeResume.registerScope("swap-lazy", { setup: () => void window.setUps.push("lazy") });
+      window.forgeResume.registerScope("swap-throws", {
+        eager: true,
+        setup: () => {
+          throw new Error("swap-throws");
+        },
+      });
+      window.forgeResume.registerScope("swap-after", { eager: true, setup: () => void window.setUps.push("after") });
+    });
+    const html = await render(
+      jsx("form", {
+        children: [
+          jsx("div", { "data-scope": "swap-lazy" }),
+          jsx("div", { "data-scope": "swap-throws" }),
+          jsx("div", { "data-scope": "swap-after" }),
+          FieldError({ name: "email", children: "Enter an email address" }),
+        ],
+      }),
+    );
+    await answer(page, (route) => route.fulfill({ contentType: "text/html", body: html }));
+
+    await loadAndSettle(page);
+
+    await expect(page.locator(ASSERTIVE)).toHaveText("Enter an email address");
+    expect(await page.evaluate(() => window.setUps)).toEqual(["after"]);
+  });
+
   for (const [what, wrapper] of [
     ["inside an htmx indicator", { class: "htmx-indicator" }],
     ["inside a hidden element", { hidden: true }],
@@ -282,6 +310,28 @@ test.describe("htmx — the configured module", () => {
     expect(await assertiveWritesSettled(page)).toEqual(["Forbidden", "probe"]);
   });
 
+  test("leaves the target untouched on a text/plain 403 whose server asks for a swap with HX-Reswap", async ({ page }) => {
+    await mountPage(page, await markup());
+    await answer(page, (route) =>
+      route.fulfill({ status: 403, contentType: "text/plain", headers: { "HX-Reswap": "innerHTML" }, body: "Forbidden" }),
+    );
+
+    await requestAndFinish(page);
+
+    await expect(page.locator("#out")).toBeEmpty();
+  });
+
+  test("interrupts with a problem+json 403's title rather than its JSON", async ({ page }) => {
+    await mountPage(page, await markup());
+    const problem = JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403 });
+    await answer(page, (route) => route.fulfill({ status: 403, contentType: "application/problem+json", body: problem }));
+
+    await requestAndFinish(page);
+
+    await expect(page.locator("#out")).toBeEmpty();
+    expect(await assertiveWritesSettled(page)).toEqual(["Forbidden", "probe"]);
+  });
+
   test("still swaps a text/plain 403 where the element asks for it with hx-status", async ({ page }) => {
     const html = await render(
       jsx("div", {
@@ -346,7 +396,6 @@ test.describe("htmx — the configured module", () => {
 });
 
 test.describe("htmx — a failure fragment forge answers", () => {
-  /** A button whose request targets `#out`, a separate `#notice` a refusal retargets to, and the page's `<Announcer />`. */
   function failureMarkup(): Promise<string> {
     return render(
       jsx("div", {

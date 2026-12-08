@@ -24,7 +24,7 @@ export const AuthSignout: FC<AuthSignoutProps> = ({ action, csrfToken, csrfHeade
   </Form>
 );
 
-/** The page a sign-out its token could not authorise lands on, with a freshly minted one. @public */
+/** The page a sign-out its token could not authorize lands on, with a freshly minted one. @public */
 export const SignoutConfirmView: FC<SignoutConfirmViewProps> = ({ submitPath, csrfToken, csrfHeader, class: cls, level }) => {
   const Heading = `h${level ?? 1}` as "h1";
 

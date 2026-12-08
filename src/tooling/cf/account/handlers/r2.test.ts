@@ -125,7 +125,6 @@ describe("r2Handler.reconcile() — listing follows the cursor", () => {
   });
 });
 
-/** An account holding `buckets`, each holding `objects`, recording every request by path and query. */
 function bucketAccount(buckets: string[], objects: unknown[] | "fail" = []) {
   const calls: { method: string; path: string }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {

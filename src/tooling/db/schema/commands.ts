@@ -23,7 +23,6 @@ const TYPES_FLAGS = {
   ...CACHE_FLAG,
 };
 
-/** What `db schema check` does, which the bare `db schema` runs too. */
 async function runCheck(flags: ResolvedFlags<typeof CHECK_FLAGS>, ctx: CliContext | undefined, overrides: DbContextOverrides): Promise<void> {
   return withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
     const report = await checkSchemaDrift(run, { replay: Boolean(flags.replay), cache: !flags["no-cache"] });
@@ -34,7 +33,6 @@ async function runCheck(flags: ResolvedFlags<typeof CHECK_FLAGS>, ctx: CliContex
   });
 }
 
-/** The `forge db schema` group: the check, and the bare verb that runs it. */
 function createSchemaCommand(overrides: DbContextOverrides): CommandBase {
   const schema = createCommand({
     name: "schema",
@@ -56,7 +54,6 @@ function createSchemaCommand(overrides: DbContextOverrides): CommandBase {
   return schema;
 }
 
-/** The `forge db types` verb: the row interfaces generated from the declared schemas, or under `--check` held against them. */
 function createTypesCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "types",

@@ -203,7 +203,9 @@ backups are. Leaving it out fails to type-check and throws when the handler is b
 
 **The deep result is held for 30 seconds per `env`, in the handler's closure.** Requests racing on a cold entry share one run, and the first
 request after the window starts the next. `access` runs on every request before the hold is read, so a held result never answers a request
-it refuses. A failing result is held as long as a passing one, since nothing acts on it before a monitor's next poll.
+it refuses. A failing result is held as long as a passing one, since nothing acts on it before a monitor's next poll. **A run whose request
+ended first is dropped, not held:** workerd settles a promise only in the request that created it, so a later request that finds the run
+rejected drops it and runs the checks itself, rather than answering `500` for the rest of the window.
 
 Rejected: **`caches.default`**, whose entry is shared per data center by URL and outlives a deploy, so a post-deploy smoke test could read
 the previous version's verdict. **HMAC request signing**, which a monitor could only satisfy by running code, where a static header is what
@@ -265,8 +267,9 @@ them. A helper shared across routes whose params differ types its context on the
 ### 3a. Global vs route-level middleware
 
 Global middleware registers with `app.use(path, ...middleware)` and runs for every request whose URL matches `path` — `"*"` for all, `"/api/*"` for
-a subtree. Route-level middleware is declared in a controller action and runs only for that route, **after every matching `app.use` middleware has
-completed.** The global order is stated once, in §3e; `applyMiddlewareChain` produces it, and a hand-written chain shall reproduce it.
+a subtree, and a path with no `*` for that path alone, so `"/"` guards the root and nothing under it. Route-level middleware is declared in a
+controller action and runs only for that route, **after every matching `app.use` middleware has completed.** The global order is stated once, in
+§3e; `applyMiddlewareChain` produces it, and a hand-written chain shall reproduce it.
 
 **The route is resolved before the first `app.use` middleware runs**, so global middleware reads `matchedRoutePattern` before `next()`. It is unset
 when no route matches the URL and method. An `app.use` method override runs after resolution, so the pattern reflects the request's original method.
@@ -312,7 +315,7 @@ normative statement of that order; every other page defers here**:
 | Concern | Declared on | Default | Refusal | Log line |
 | --- | --- | --- | --- | --- |
 | Session | `session`, the root's or one contribution's | no slot | throws: `500` | `Unhandled error` |
-| CSRF | the root's `csrf` alone | `paths: ["*"]`; all but `GET`, `HEAD`, a CORS preflight; 24 h token | `403`; `413`/`400` for the body | `security.csrf.refused` |
+| CSRF | the root's `csrf` alone; `false` opts out | omitted: every mutation refused; a policy: `paths: ["*"]`; all but `GET`, `HEAD`, a CORS preflight; 24 h token | `403`; `413`/`400` for the body | `security.csrf.refused` |
 | Origin | a group's `origin` | off; safe methods pass; no signal refused | `403` | `security.origin.refused` |
 | Upgrade origin | the root's `upgradeOrigin` | on: a WebSocket upgrade from the request's own origin only | `403` | `security.origin.refused` |
 | Rate limit, by address | a group's `rateLimit` | off; every method; by client IP | `429`, `Retry-After`; `503` | `security.rate-limit.refused` |
@@ -385,6 +388,26 @@ once, which lets every group with an origin check, a rate limit or `guards[]` ca
 verify after and could run ahead of a group registered later, so it carries none and the router's final stage covers it. An app wiring `app.use` by
 hand mounts `createCsrfMintStage` after its session, and the final stage is its verify.
 
+**A chain with no `csrf` policy refuses every mutation, and `csrf: false` is the only opt-out.** `applyMiddlewareChain` without the option marks
+each request, and the router's final stage answers a request that is not a `GET`, `HEAD` or CORS preflight, and that no mint stage recorded,
+with the `csrf` refusal whose reason is `no-policy` (`403`). A request a mint stage recorded is the policy's to verify, so a
+`createCsrfMintStage` mounted by hand still verifies its token, and the refusal never stacks on the mint stage's own throw. A policy is the
+whole of the check: a path outside its `paths`, or inside its `exclude`, stays unchecked, and only an app with no policy at all is refused.
+`csrf: false` states that the app takes no form posts, or verifies them another way. A forge app wired with `app.use` and no chain is unchanged:
+the mark comes only from `applyMiddlewareChain`.
+
+**A method rewrite after the mint stage fails closed.** The mint stage records `context.method` in the armed slot, on a `GET`, `HEAD` or CORS
+preflight as on a mutation, and every verify stage, the router's final one included, compares it with `context.method` now. When the rewrite
+changed whether the request owes a token, the stage throws an error naming both methods and the app answers `500`, as it does for a
+`context.url` rewrite (§3a): a `GET` turned into a `POST` by a later `app.use` would otherwise reach the `POST` handler with no token checked. A
+rewrite that keeps the request exempt, `GET` to `HEAD`, passes. A method override is supported only ahead of the chain's `csrf` policy, or in the
+Worker's `fetch` export.
+
+**A mint stage with no verify after it throws on a mutation.** On a bare `createRouter`, or in a route's own `middleware`, which runs after the
+final stage (§3a), `createCsrfMintStage` throws on every request it would arm, so the handler never runs: a forge app answers `500`, and a bare
+router's `router.fetch` rejects. A router built outside the app passes `verifiedInRoute: true` and checks the token with `verifyCsrfToken` in
+the route. A forge app refuses that option, because its router is the verifier.
+
 **A route with checks of its own splits them at the verify.** A guard group on the chain's `guards[]`, whose `paths` cover the route, holds what
 exists before routing: `origin` and an address-keyed `rateLimit`, with the verify after them. The route holds what needs the route matched: in its
 `middleware` array the identity check and a membership check reading `c.params`, then the `createRateLimiter` keyed by that identity or param — the
@@ -407,6 +430,8 @@ Rejected:
 - **Several path-scoped policies, refused when their `paths` could match one URL.** A request is minted and verified under one policy either way, so
   a second policy bought per-path options at the price of an overlap check over route-pattern syntax, which had to refuse whatever it did not model.
   One policy's `paths` and `exclude` say everything the disjoint policies said.
+- **An opt-in route verify inside the app.** `verifiedInRoute` would let a route skip the router's verify, so §3f's one verify site holds only if
+  the app refuses the option.
 
 ### 3g. A slice exports its contribution as data
 

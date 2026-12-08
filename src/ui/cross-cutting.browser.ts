@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { jsx } from "../render/jsx/jsx-runtime";
 import { render } from "../testing/render";
 import { mount } from "./client/browser.fixture";
-import { ToggleGroup as BoundToggleGroup } from "./controls/toggle-group";
+import { ToggleGroup } from "./controls/toggle-group";
 import { Dialog } from "./core/dialog";
 import { Menu } from "./core/menu";
 import { Tabs } from "./core/tabs";
@@ -39,7 +39,6 @@ const EXPOSE = {
   },
 };
 
-/** Register a scope that records every action it runs, then start the runtime. */
 async function start(page: Page, scope = "demo"): Promise<void> {
   await page.evaluate((name) => {
     window.activations = [];
@@ -56,14 +55,12 @@ function isPopoverOpen(page: Page, id: string): Promise<boolean> {
   return page.evaluate((sel) => document.querySelector(sel)?.matches(":popover-open") ?? false, `#${id}`);
 }
 
-/** Builds a `Menu.Trigger` whose `id` names the popup it toggles, addressing the button itself by `data-ref`. */
 function menuTrigger(popupId: string, ref: string, label: string) {
   return Menu.Trigger({ for: popupId, "data-ref": ref, children: label });
 }
 
 const triggerRef = (ref: string) => `[data-ref='${ref}']`;
 
-/** The `data-slot` tokens of whatever currently holds focus. */
 function focusedSlots(page: Page): Promise<string[]> {
   return page.evaluate(() => document.activeElement?.getAttribute("data-slot")?.split(" ") ?? []);
 }
@@ -180,11 +177,11 @@ test.describe("a trigger removed while its popup is open", { tag: "@cross-engine
 
 test.describe("a composite widget inside a form", () => {
   async function mountForm(page: Page): Promise<void> {
-    const group = BoundToggleGroup({
+    const group = ToggleGroup({
       label: "Units",
       type: "single",
       children: ["mm", "cm", "in"].map((value, i) =>
-        BoundToggleGroup.Item({ id: `u-${value}`, bind: "choice", value, pressed: i === 0, children: value }),
+        ToggleGroup.Item({ id: `u-${value}`, bind: "choice", value, pressed: i === 0, children: value }),
       ),
     });
     const inner = await render(
@@ -206,7 +203,6 @@ test.describe("a composite widget inside a form", () => {
     });
   }
 
-  /** The checked item's value read from the DOM, beside the value the signal holds. */
   function agreement(page: Page): Promise<{ dom: string | undefined; signal: unknown }> {
     return page.evaluate(() => ({
       dom: [...document.querySelectorAll<HTMLInputElement>("[data-slot~='toggle-group-input']")].find((el) => el.checked)?.dataset.value,
@@ -262,10 +258,10 @@ test.describe("a composite widget inside a form", () => {
 
 test.describe("widgets inside a shadow root", () => {
   test("a click from inside a shadow root reaches the binding", async ({ page }) => {
-    const group = BoundToggleGroup({
+    const group = ToggleGroup({
       label: "Units",
       type: "single",
-      children: ["mm", "cm"].map((value) => BoundToggleGroup.Item({ id: `s-${value}`, bind: "choice", value, children: value })),
+      children: ["mm", "cm"].map((value) => ToggleGroup.Item({ id: `s-${value}`, bind: "choice", value, children: value })),
     });
     const html = await render(Resumable({ name: "demo", children: group }));
     await mount(page, `<div id="host"></div><template id="source">${html}</template>`, EXPOSE);
@@ -320,7 +316,6 @@ test.describe("widgets inside a shadow root", () => {
 
     await page.evaluate(() => document.querySelector("#host")?.shadowRoot?.querySelector<HTMLElement>("[data-ref='shadow-trigger']")?.click());
 
-    /** `document.activeElement` stops at the host; the deep walk is the only way to ask. */
     const deepFocus = () => page.evaluate(() => document.querySelector("#host")?.shadowRoot?.activeElement?.id ?? null);
     await expect.poll(deepFocus).toBe("s-a");
 

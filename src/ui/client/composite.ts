@@ -9,15 +9,12 @@ const ARROW_RIGHT = "ArrowRight";
 const HOME = "Home";
 const END = "End";
 
-/** The keys a composite claims. Anything outside this set is left to the platform. */
 const COMPOSITE_KEYS = new Set<string>([ARROW_UP, ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, HOME, END]);
 
-/** The index reported when the ring has no current item. */
 const NO_CURRENT = -1;
 
 const mountedComposites = new WeakMap<HTMLElement, () => void>();
 
-/** Whether a node sits inside a mounted composite nested below `root`, whose unclaimed keys bubble on to it. */
 function withinNestedComposite(root: HTMLElement, node: Node | null): boolean {
   for (let at = node; at && at !== root; at = at.parentNode ?? (at as ShadowRoot).host ?? null) {
     if (mountedComposites.has(at as HTMLElement)) return true;
@@ -30,7 +27,6 @@ export function isDisabled(el: HTMLElement): boolean {
   return (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
 }
 
-/** Whether an element is rendered, answering yes where `checkVisibility` is unavailable. */
 function isRendered(el: HTMLElement): boolean {
   return el.checkVisibility?.() !== false;
 }
@@ -42,7 +38,6 @@ export function canTakeFocus(el: HTMLElement): boolean {
 
 // Which types leave the arrows to the ring, not which edit text: `range` is absent because it uses
 // its own arrows, and `color` is present because it edits no text and has no use for them either.
-/** The input types whose arrow keys belong to the composite rather than to the field. */
 const NAVIGABLE_INPUT_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset", "image", "file", "hidden", "color"]);
 
 /** Whether a target is a real text field, whose own keys own the arrows. @internal */
@@ -51,21 +46,19 @@ export function isNativeInput(el: EventTarget | null): el is HTMLInputElement | 
   if (node?.nodeType !== 1) return false;
   if (node.tagName === "TEXTAREA") return true;
   if (node.tagName !== "INPUT") return false;
-  // The property, not the attribute: it normalises case and answers `"text"` for both an omitted
+  // The property, not the attribute: it normalizes case and answers `"text"` for both an omitted
   // `type` and an unknown one, which is what the element actually renders as.
   return !NAVIGABLE_INPUT_TYPES.has((node as HTMLInputElement).type);
 }
 
 // Wider than `isNativeInput` and deliberately kept apart from it: `belongsToTextField` reads
 // `selectionStart` and `value`, which a `<select>` and an edited region do not have.
-/** Whether a target spends printable keys itself — a text field, a `<select>`'s own typeahead, an edited region. */
 function consumesText(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null;
   if (node?.nodeType !== 1) return false;
   return isNativeInput(node) || node.tagName === "SELECT" || node.isContentEditable;
 }
 
-/** Brings an item into view only when it is not already there. */
 function scrollIntoViewIfNeeded(item: HTMLElement): void {
   item.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
@@ -101,12 +94,10 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     return items.findIndex((item) => item.getAttribute("tabindex") === "0");
   }
 
-  /** Shadow-safe, so a click on a `<span>` inside a button still identifies the item. */
   function indexOf(items: HTMLElement[], node: Node | null): number {
     return items.findIndex((item) => hasDescendant(item, node));
   }
 
-  /** The next item in the ring in `stride`'s direction, or `-1` when every one of them has left it. */
   function nextEnabled(items: HTMLElement[], from: number, stride: number): number {
     for (let i = from; i >= 0 && i < items.length; i += stride) {
       const item = items[i];
@@ -123,7 +114,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     return nextEnabled(items, items.length - 1, -1);
   }
 
-  /** The index one step in `direction`, or `current` when there is nowhere to go. */
   function step(items: HTMLElement[], current: number, direction: 1 | -1): number {
     const candidate = nextEnabled(items, current + direction, direction);
     if (candidate !== -1) return candidate;
@@ -140,7 +130,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     scrollIntoViewIfNeeded(item);
   }
 
-  /** Whether the key belongs to a text field's caret rather than to the composite. */
   // `aria-disabled` is not `readonly`: the caret in such a field still moves under the platform, so
   // claiming its arrows would fight what the reader sees happen.
   function belongsToTextField(target: EventTarget | null, key: string, shiftKey: boolean, forwardKey: string, backwardKey: string): boolean {
@@ -268,19 +257,16 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
   // Not "focus is on `<body>`", which is also where a click on blank page background leaves it — the
   // restore exists for the item that went away under a user who was still on it.
-  /** Whether the item focus was last on was taken out of the document. */
   function focusStranded(): boolean {
     return lastFocusedItem !== null && !lastFocusedItem.isConnected;
   }
 
-  /** Whether a mutated node is, or holds, something the ring would navigate. */
   function holdsItem(node: Node): boolean {
     if (node.nodeType !== 1) return false;
     const el = node as Element;
     return el.matches(selector) || el.querySelector(selector) !== null;
   }
 
-  /** Whether a batch could have changed the ring's membership — a text swap in a badge could not. */
   function touchesRing(records: MutationRecord[]): boolean {
     for (const record of records) {
       if (record.type === "attributes") return true;
@@ -290,7 +276,6 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     return false;
   }
 
-  /** The focused item, else the written stop if it can still take focus, else the nearest one that can, forward first. */
   function standingStop(items: HTMLElement[]): number {
     const focused = indexOf(items, readActiveElement(root));
     if (focused !== NO_CURRENT) return focused;
@@ -302,20 +287,18 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     return forward === -1 ? nextEnabled(items, written - 1, -1) : forward;
   }
 
-  /** Writes the ring's one stop: the item already holding it, or the one the widget designates. */
   // A stop counts as standing only once this controller has written one. The attribute cannot carry
   // that on its own — forge renders `tabindex="0"` on an inert anchor, which is no entry point.
-  function normaliseRing(items: HTMLElement[]): void {
+  function normalizeRing(items: HTMLElement[]): void {
     const standing = standingStop(items);
     setTabStop(items, standing === NO_CURRENT ? initialIndex(items) : standing);
     ringWritten = true;
   }
 
-  /** Normalises the ring as it stands now, reporting false when there is nothing visible to write over yet. */
-  function normaliseVisibleRing(): boolean {
+  function normalizeVisibleRing(): boolean {
     const items = listItems();
     if (items.length === 0) return false;
-    normaliseRing(items);
+    normalizeRing(items);
     return true;
   }
 
@@ -337,7 +320,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
         // pass carries its own tab stop and only rewriting every item takes the ring back to one.
         const items = listItems();
         if (items.length === 0) return;
-        normaliseRing(items);
+        normalizeRing(items);
 
         if (inside) return;
         if (lastFocusedIndex === -1) return;
@@ -354,16 +337,16 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   // nothing the MutationObserver below watches, and intersection is the one signal that survives that.
   const revealCtor = (win as Window & { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver;
   let reveal: IntersectionObserver | null = null;
-  if (!normaliseVisibleRing()) {
+  if (!normalizeVisibleRing()) {
     if (typeof revealCtor !== "function") {
       console.warn(
         "[composite] IntersectionObserver is unavailable in this realm; a composite with no visible items at mount gets its tab stop on first focus",
       );
     } else {
-      // An intersection change on a composite that has since been normalised is an ordinary scroll, so
-      // this goes through `normaliseRing` like every other path and leaves a standing stop where it is.
+      // An intersection change on a composite that has since been normalized is an ordinary scroll, so
+      // this goes through `normalizeRing` like every other path and leaves a standing stop where it is.
       reveal = new revealCtor(() => {
-        if (normaliseVisibleRing()) {
+        if (normalizeVisibleRing()) {
           reveal?.disconnect();
           reveal = null;
         }

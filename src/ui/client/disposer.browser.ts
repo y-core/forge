@@ -13,18 +13,17 @@ declare global {
 
 const EXPOSE = { expose: { forge: "./ui/client/mod" } };
 
-/** Barrel exports that address no element of the consumer's, so there is no element to be gone. */
 const NOT_CONTROLLERS = new Set([
   "readActiveElement",
   "registerAfterTransitions",
   "announce",
   "convertToElement",
   "findClosestAcross",
-  "computed",
-  "contains",
+  "createComputed",
+  "hasDescendant",
   "createSignal",
   "disposeScopesIn",
-  "effect",
+  "createEffect",
   "findElementInTree",
   "readEventTarget",
   "isRtl",
@@ -43,7 +42,6 @@ const NOT_CONTROLLERS = new Set([
 interface DisposerCase {
   readonly controller: string;
   readonly html: string;
-  /** Runs in the page: mounts the controller on `#root` and stores its disposer on `window.dispose`. */
   readonly install: () => void;
 }
 
@@ -79,7 +77,7 @@ const CASES: readonly DisposerCase[] = [
     },
   },
   {
-    controller: "lazy",
+    controller: "registerLazyImport",
     html: '<div id="root" data-ref="widget" style="height: 40px">widget</div>',
     install: () => {
       window.dispose = window.forge.registerLazyImport({ ref: "widget", load: () => new Promise(() => {}), init: () => {} });
@@ -160,7 +158,6 @@ const CASES: readonly DisposerCase[] = [
   },
 ];
 
-/** Every warning, error and uncaught exception the page reports from here on. */
 function complaints(page: Page): string[] {
   const seen: string[] = [];
   page.on("console", (message) => {

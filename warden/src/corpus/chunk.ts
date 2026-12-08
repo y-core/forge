@@ -117,7 +117,7 @@ export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
     const next = found[index + 1];
     const end = next === undefined ? raw.length : next.line;
     const block = raw.slice(heading.line + 1, end);
-    const organising = block.join("").trim() === "" && heading.level === 2 && found[index + 1]?.level === 3;
+    const organizing = block.join("").trim() === "" && heading.level === 2 && found[index + 1]?.level === 3;
 
     const section = uniqueSection(heading, parent);
     const trail =
@@ -142,7 +142,7 @@ export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
       // Emitted but unranked rather than dropped: the title is the target of every `§N` citation
       // the corpus writes, so dropping the chunk leaves `NAMESPACES.md §3` resolving nowhere.
       searchable:
-        !organising && !(doc.corpus === "dependency" && section.endsWith("~exports")) && (searchBody !== "" || glossOf !== "" || rules !== ""),
+        !organizing && !(doc.corpus === "dependency" && section.endsWith("~exports")) && (searchBody !== "" || glossOf !== "" || rules !== ""),
     });
   }
 

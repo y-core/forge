@@ -41,20 +41,39 @@ export const ACTIVE_CONTENT_EXTENSIONS: ReadonlySet<string> = new Set(["htm", "h
 
 // The spellings a caller may store explicitly for the same content, which `MIME_MAP` never emits.
 // The `+xml` family is a suffix rule below instead, because its membership is open-ended.
-const ACTIVE_TYPE_ALIASES = [
+const ACTIVE_TYPE_ALIASES = ["application/xhtml+xml", "text/xml", "text/xsl"];
+
+// The WHATWG MIME Sniffing standard's JavaScript MIME type essences: a `<script src>` runs a
+// response under any of them, whatever its disposition or sandbox says.
+const JAVASCRIPT_ESSENCES: ReadonlySet<string> = new Set([
   "application/ecmascript",
   "application/javascript",
+  "application/x-ecmascript",
   "application/x-javascript",
-  "application/xhtml+xml",
   "text/ecmascript",
-  "text/xml",
-  "text/xsl",
-];
+  "text/javascript",
+  "text/javascript1.0",
+  "text/javascript1.1",
+  "text/javascript1.2",
+  "text/javascript1.3",
+  "text/javascript1.4",
+  "text/javascript1.5",
+  "text/jscript",
+  "text/livescript",
+  "text/x-ecmascript",
+  "text/x-javascript",
+]);
 
 const ACTIVE_ESSENCES = new Set([
   ...[...ACTIVE_CONTENT_EXTENSIONS].map((ext) => mediaTypeEssence(MIME_MAP[ext] as string) as string),
   ...ACTIVE_TYPE_ALIASES,
+  ...JAVASCRIPT_ESSENCES,
 ]);
+
+/** Whether a media type essence is one of the WHATWG JavaScript MIME types. @internal */
+export function isJavaScriptEssence(essence: string): boolean {
+  return JAVASCRIPT_ESSENCES.has(essence);
+}
 
 /** Whether a stored MIME type is one a browser may render as a document, counting one that does not parse as a single type. @public */
 export function isActiveContentType(contentType: string): boolean {

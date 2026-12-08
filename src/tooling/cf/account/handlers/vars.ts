@@ -7,10 +7,8 @@ import type { HandlerContext, ReconcileResult, ResourceHandler } from "./types";
 
 type VarEntry = { name: string; value: string };
 
-/** A var's binding and its remote name are the same string. */
 const identities = (entries: VarEntry[]) => entries.map((e) => ({ binding: e.name, remoteName: e.name }));
 
-/** Values go in a table cell, so a long one is shortened rather than wrapped. */
 function abbreviate(value: string, max = 40): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }

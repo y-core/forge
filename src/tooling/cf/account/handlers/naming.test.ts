@@ -17,11 +17,11 @@ describe("deriveDnsName()", () => {
     expect(deriveDnsName("MY_WORKER", "MY_BUCKET")).toBe("my-worker-my-bucket");
   });
 
-  it("is the same name as derivePrefixedName, only normalised", () => {
+  it("is the same name as derivePrefixedName, only normalized", () => {
     expect(deriveDnsName("PROJ", "ASSETS")).toBe(derivePrefixedName("PROJ", "ASSETS").toLowerCase().replace(/_/g, "-"));
   });
 
-  it("normalises a bare binding when there is no prefix", () => {
+  it("normalizes a bare binding when there is no prefix", () => {
     expect(deriveDnsName("", "MY_BUCKET")).toBe("my-bucket");
   });
 });

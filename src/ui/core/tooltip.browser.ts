@@ -586,7 +586,7 @@ test.describe("Tooltip — anchored placement", { tag: "@cross-engine" }, () => 
           const block = side === "top" || side === "bottom";
           const tipMid = block ? (tip.left + tip.right) / 2 : (tip.top + tip.bottom) / 2;
           const triggerMid = block ? (trigger.left + trigger.right) / 2 : (trigger.top + trigger.bottom) / 2;
-          expect(Math.abs(tipMid - triggerMid), `centre: ${tipMid} vs ${triggerMid}`).toBeLessThanOrEqual(2);
+          expect(Math.abs(tipMid - triggerMid), `center: ${tipMid} vs ${triggerMid}`).toBeLessThanOrEqual(2);
         } else {
           const pin = ALIGNS[side]?.[align];
           if (!pin) throw new Error(`no alignment rule for ${side}/${align}`);

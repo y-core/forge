@@ -182,13 +182,15 @@ These look wrong and are correct.
 | `@public` / `@internal` on a TSDoc line | Machine-readable visibility markers, explicitly budgeted — [`CODE_RULES.md`][cr-5a] §5a |
 | An inline comment of one or two lines carrying an external _why_ | The third budgeted form, subject to the conditions in [`CODE_RULES.md`][cr-5a] §5a |
 | A one-line note on an adversarial test fixture | The one test-side addition to the budget — [`CODE_RULES.md`][cr-5d] §5d |
+| A one-line TSDoc gloss on a member of an unexported type that an export reaches, such as a component's props type | A member is judged as a symbol of its holder, and the gloss reaches a consumer's editor through the export. `validate-comment-budget` refuses one only where no export reaches the holder — [`CODE_RULES.md`][cr-5f] §5f |
 | A `page.evaluate` callback whose destructured parameter repeats an outer name | The callback runs in the browser realm and _cannot_ close over the Node-side binding; the repeated name is what documents the marshaled argument — §7b |
 | `[--tone:var(--color-…)]` arbitrary-property classes, and `bg-(--tone)` reading them | The tone mechanism, not a stray arbitrary value: `resolveToneClasses` sets the properties and one recipe per appearance reads them — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
-| `state-invalid` or `cursor-pointer` passed as a separate `cn` argument, outside the base literal | Not an untidy call: the narrower recipe's group is a subset of an earlier one's, so folding it into the literal deletes it — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
+| `cursor-pointer` passed as a separate `cn` argument, outside the base literal | Not an untidy call: it is a base-scope token that contends with `state-busy`'s `cursor: progress`, so it takes an argument of its own. A state recipe such as `state-invalid` contends with nothing and belongs in the literal — [`UI_CLASS_COMPOSITION.md`][ucc-1e] §1e |
 | `data-size` on `Avatar`, `Turnstile`, or a field control | A presentational attribute carrying a chosen value, not a state hook — it is declared beside the state table rather than in it — [`STATE_ATTRIBUTES.md`][sa-2] §2 |
 | A `js:`-prefixed `hx-vals`/`hx-headers` left as a raw string | A ratified fail-open exception: a `js:` value is one htmx evaluates, so the control is that the value be developer-authored — [`HTMX.md`][h-7b] §7b, [`BOUNDARIES.md`][b-5c] §5c |
 | A `navbar:filters` document event accepted from any script on the page | A ratified fail-open exception: `filters` repaints already-delivered items and never decides what a viewer may reach, so a forged event degrades presentation only — route guards are the enforcement point. The exception is written into [`UI_CLIENT_RUNTIME.md`][ucr-2b] §2b — [`BOUNDARIES.md`][b-5c] §5c |
 | A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | Deliberate: `sanitizeUrl`'s `"#"` is a live same-origin request once htmx fetches it, so sanitizing converts a refusal into a silent wrong request. Only a `js:` or `javascript:` request URL is touched, and it is dropped — [`HTMX.md`][h-7a] §7a |
+| A British spelling in a rule id or a canon-named term: `forge-sql-delete-authorised`, `namespace-design-behaviour-suffix`, `warden catalogue` and `CATALOGUE.md` | Not drift from [`PLAIN_LANGUAGE.md`][pl-11a] §11a, which keeps a name in code format as the code spells it and names `warden catalogue` itself. A rule id is permanent ([`AGENT_GUIDE.md`][ag-8] §8), and the canon's ids and warden's vocabulary are fleet decisions, so renaming any of them is a change to the canon rather than to forge |
 
 ---
 
@@ -263,6 +265,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 
 [accessibility]: ../src/ui/design/reference/10-accessibility.md
 [ag-6c]: ../warden/canon/shared/AGENT_GUIDE.md#6c-decisions-versus-usage--the-readme-boundary
+[ag-8]: ../warden/canon/shared/AGENT_GUIDE.md#8-single-home-rule-and-the-source-of-truth-register
 [b-5a]: ../warden/canon/libs/BOUNDARIES.md#5a-fail-closed-on-missing-critical-context
 [b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
 [cb-2a]: ../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-oxlint-base
@@ -298,6 +301,7 @@ closes the gap between forge's published a11y ids and its checked ones — the i
 [n-5d]: ./NAMESPACES.md#5d-http--responses-headers-and-paths
 [n-5e]: ./NAMESPACES.md#5e-exported-factory-and-type-naming-convention
 [nd-2c]: ../warden/canon/libs/NAMESPACE_DESIGN.md#2c-granting-an-exemption
+[pl-11a]: ../warden/canon/shared/PLAIN_LANGUAGE.md#11a-spelling-is-us-english
 [ram-3f]: ./ROUTING_AND_MIDDLEWARE.md#3f-one-csrf-policy-per-app-verified-once
 [ram-4a]: ./ROUTING_AND_MIDDLEWARE.md#4a-createcontextvar-typed-accessor
 [sa-2]: ./STATE_ATTRIBUTES.md#2-presentational-attributes-are-declared-too

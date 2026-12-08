@@ -420,7 +420,7 @@ describe("createBuildVarsHandler — failures", () => {
     expect(results).toEqual([row("error", { detail: WORKERS_CI_AUTH_FAILURE })]);
   });
 
-  it("reports an unrecognised settings failure with Cloudflare's message", async () => {
+  it("reports an unrecognized settings failure with Cloudflare's message", async () => {
     const { results } = await reconcile(pinned("bun@1.3.1"), { failSettings: { status: 500, codes: [1234], message: "Internal failure" } });
     expect(results).toEqual([row("error", { detail: "worker script · Internal failure" })]);
   });

@@ -117,7 +117,7 @@ On the command line, the forms the parser accepts:
 | `--name value`, `-n value` | String flag taking the next element. A `-`-leading element is refused rather than swallowed. |
 | `--name=value`, `-n=value` | String flag with an inline value. |
 | `--flag`, `-f` | Boolean flag set to `true`. |
-| `--flag=false`, `--flag=0` | Boolean flag set to `false`; any other inline value reads as `true`. |
+| `--flag=false`, `--flag=0`, `--flag=no`, `--flag=off` | Boolean flag set to `false`. `true`, `1`, `yes` and `on` set it to `true`, in any letter case; any other inline value is refused, so a typo never reads as `--yes`. |
 | `-abc`, `-ab=cd` | A cluster, expanded to `-a -b -c` and `-a -b=cd`. |
 | `--` | Stops flag parsing; every later element is a positional. |
 | `-`, `-5` | Positionals — stdin by convention, and a negative number through the tokenizer's digit guard. |
@@ -288,8 +288,9 @@ if (!result.ok) console.error(result.error.message); // carries the `path` that 
 ```
 
 A `path` is object keys and array indices, outermost first. A missing final key is **inserted** at the right indent. A missing parent key or array
-slot is refused as an error. An edit comes back as a [`Result`][result-readme] error when it writes a non-primitive or overwrites a whole object or
-array with a single value. The error message renders the path as a reader would point at it, `kv_namespaces[0].id`.
+slot is refused as an error. A value replaces only its own kind: an array replaces an array, an object an object, and a single value a single
+value. Any other replacement comes back as a [`Result`][result-readme] error, such as an array written over an object. A missing key may take any
+value. The error message renders the path as a reader would point at it, `kv_namespaces[0].id`.
 
 `parseJsoncTree` is the span tree beneath `applyJsoncEdits`, and `stripJsonc` yields text that `JSON.parse` accepts. `countComments` gives the
 number a tool reports when a write would have destroyed the comments.

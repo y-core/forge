@@ -19,7 +19,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether a `WRANGLER_BUILD_CONDITIONS` value, quoted or not, lists `forge-dev`. */
 function listsDevCondition(value: string): boolean {
   const unquoted = value.trim().replace(/^["']|["']$/g, "");
   return unquoted
@@ -36,7 +35,6 @@ function readText(file: string): string | undefined {
   }
 }
 
-/** The env files wrangler may load: every root `.env*`, sorted. */
 function envFilePaths(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root)
@@ -84,7 +82,6 @@ export function environmentHazards(root: string, env: Readonly<Record<string, st
   return [...shell, ...envFilePaths(root).flatMap((file) => envFileHazards(root, file))];
 }
 
-/** Rules F, G, J and H for one deployment's keys, each message opening with the key it names. */
 function deploymentMessages(root: string, configDir: string, deployment: ReturnType<typeof listDeployments>[number]): string[] {
   const { prefix, stated, effective, inherited } = deployment;
   const messages: string[] = [];
@@ -109,7 +106,6 @@ function deploymentMessages(root: string, configDir: string, deployment: ReturnT
   return messages;
 }
 
-/** Rule K: a development-only binding declared as a plain var, at the top level or in any environment. */
 function devOnlyVarMessages(config: WranglerConfig): string[] {
   const blocks: [string, unknown][] = [
     ["", config.vars],
@@ -124,7 +120,6 @@ function devOnlyVarMessages(config: WranglerConfig): string[] {
   );
 }
 
-/** Rules F and K for each `previews` block, whose `define` and `vars` `wrangler preview` builds and uploads in place of the deployment's own. */
 function previewsMessages(config: WranglerConfig): string[] {
   const blocks: [string, unknown][] = [
     ["", config.previews],

@@ -2,7 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX } from "../../render/jsx/types";
 import { createScopeAttrs } from "../contracts/scope-attrs";
-import { SLIDER_SCOPE } from "../contracts/slider-contract";
+import { SLIDER_OUTPUT_SLOT, SLIDER_SCOPE } from "../contracts/slider-contract";
 import { createStateAttrs } from "../contracts/state-attrs";
 import type { SliderAction } from "../contracts/types";
 import type { Size } from "../contracts/types";
@@ -22,7 +22,7 @@ type SliderProps = Omit<JSX.IntrinsicElements["input"], "children" | "size" | "t
   busy?: boolean | undefined;
 };
 
-/** HTML's "valid floating-point number": no leading `+`, no whitespace, no bare trailing `.`. */
+// HTML's "valid floating-point number": no leading `+`, no whitespace, no bare trailing `.`.
 const VALID_FLOAT = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function toNumber(raw: string | number | readonly string[] | undefined): number | undefined {
@@ -33,7 +33,7 @@ function toNumber(raw: string | number | readonly string[] | undefined): number 
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** Scrubs binary-float noise: `17 * 0.3` is `5.1000000000000005`, but the browser shows `5.1`. */
+// `17 * 0.3` is `5.1000000000000005`, but the browser shows `5.1`.
 function scrub(n: number): number {
   return Number(n.toPrecision(15));
 }
@@ -122,7 +122,7 @@ export const Slider: FC<SliderProps> = ({
       data-scope={bound === undefined ? SLIDER_SCOPE : undefined}
       class={cn("flex gap-2", isVertical ? "flex-col items-center" : "items-center")}>
       {control}
-      <output data-slot='slider-output' aria-live='off' data-field={bound} class='text-sm text-muted-foreground tabular-nums'>
+      <output data-slot={SLIDER_OUTPUT_SLOT} aria-live='off' data-field={bound} class='text-sm text-muted-foreground tabular-nums'>
         {readout}
       </output>
     </div>

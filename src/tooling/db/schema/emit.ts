@@ -46,7 +46,6 @@ export function rebuildClosure(baseline: SchemaModel, roots: readonly string[]):
   return [...closure.values()];
 }
 
-/** `sql` with every `REFERENCES <table>` naming a rebuilt table re-pointed at that table's replacement. */
 function repointReferences(sql: string, rebuilt: ReadonlySet<string>): string {
   const tokens = scanSql(sql).filter((token) => token.kind !== "comment" && token.kind !== "space");
   const edits: { start: number; end: number; text: string }[] = [];

@@ -211,7 +211,7 @@ describe("resolveSpecifier() — specifier arithmetic (pure string computation)"
     expect(resolveSpecifier("src/alpha/x.ts", "./y")).toEqual("src/alpha/y");
   });
 
-  it("normalises repeated parent segments rather than leaving them in the attributed path", () => {
+  it("normalizes repeated parent segments rather than leaving them in the attributed path", () => {
     expect(resolveSpecifier("src/alpha/deep/nested/x.ts", "../../../beta/y")).toEqual("src/beta/y");
   });
 
@@ -595,13 +595,13 @@ describe("findEnumerations() — the enumerations the data files or a namespace'
     expect(findEnumerations(lines, NS)).toEqual([{ kind: "classification-column", line: 3 }]);
   });
 
-  it("reports a row naming a package subpath and its barrel as a catalogue at that row", () => {
+  it("reports a row naming a package subpath and its barrel as a catalog at that row", () => {
     const lines = ["Prose.", "| `@y-core/forge/app` | `src/app/mod.ts` | bootstrap |"];
 
     expect(findEnumerations(lines, NS)).toEqual([{ kind: "catalog-table", line: 2 }]);
   });
 
-  it("reports a row naming only a package subpath, since the subpath alone restates the catalogue", () => {
+  it("reports a row naming only a package subpath, since the subpath alone restates the catalog", () => {
     expect(findEnumerations(["| `@y-core/forge/ui/core` | components |"], NS)).toEqual([{ kind: "catalog-table", line: 1 }]);
   });
 
@@ -611,7 +611,7 @@ describe("findEnumerations() — the enumerations the data files or a namespace'
     expect(findEnumerations(lines, NS)).toEqual([{ kind: "catalog-table", line: 2 }]);
   });
 
-  it("reports one catalogue per table, at its first naming row, and a second table separately", () => {
+  it("reports one catalog per table, at its first naming row, and a second table separately", () => {
     const lines = [
       "| Subpath | Purpose |",
       "| `src/app/` | bootstrap |",
@@ -663,7 +663,7 @@ describe("findEnumerations() — the enumerations the data files or a namespace'
     expect(findEnumerations(lines, NS, "lib")).toEqual([{ kind: "catalog-table", line: 1 }]);
   });
 
-  it("reports no catalogue when the namespace set is empty", () => {
+  it("reports no catalog when the namespace set is empty", () => {
     expect(findEnumerations(["| `src/app/` | bootstrap |"], [])).toEqual([]);
   });
 });

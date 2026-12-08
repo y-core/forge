@@ -209,7 +209,6 @@ describe("mountTooltip", () => {
 });
 
 describe("mountTooltip — the warm window", () => {
-  /** Two mounted tooltips on one fresh window, whose popover calls fire `toggle` as the platform's do. */
   function pair() {
     const { doc, el } = fakeTree();
     const tip = (id: string) => {

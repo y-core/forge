@@ -53,7 +53,6 @@ function looseProblems(paths: readonly string[]): LocalSecretsProblem[] {
   });
 }
 
-/** The file's JSON object of strings, `undefined` when absent; the parser's own message is never kept, as it can quote the file. */
 function readStrings(path: string): Result<Record<string, string> | undefined, LocalSecretsProblem[]> {
   if (!existsSync(path)) return ok(undefined);
   let parsed: unknown;
@@ -77,7 +76,6 @@ function processGone(pid: number): boolean {
   }
 }
 
-/** Removes each temp file a write to `path` by a process no longer running left beside it; best effort, so a failed sweep never fails the write. */
 function sweepStaleTemps(path: string): void {
   const dir = dirname(path);
   const prefix = `.${basename(path)}.forge-`;
@@ -118,17 +116,22 @@ function writeJson(dir: string, path: string, values: Readonly<Record<string, st
   writeAtomic(path, `${JSON.stringify(values, null, 2)}\n`);
 }
 
-/** The files under `.forge/secrets` git tracks, then the value files it does not ignore; empty outside a git work tree or where git cannot run. @internal */
+/** The files under `.forge/secrets` git tracks, then the value files it does not ignore; empty outside a git work tree, and `git-failed` where git cannot answer inside one. @internal */
 export function localSecretsExposure(configPath: string): LocalSecretsProblem[] {
   const appDir = dirname(resolve(configPath));
   const { dir, generated, provided } = localSecretPaths(configPath);
-  const tracked = worktreeTracked(appDir, relative(appDir, dir));
-  if (tracked === undefined) return [];
+  const listing = worktreeTracked(appDir, relative(appDir, dir));
+  if (listing.kind === "outside") return [];
+  if (listing.kind === "failed") return [{ kind: "git-failed", path: dir, reason: listing.reason }];
+  const tracked = listing.paths;
   const candidates = [relative(appDir, generated), relative(appDir, provided)];
-  const unignored = (worktreeUnignored(appDir, candidates) ?? []).filter((path) => !tracked.includes(path));
+  const unignored = worktreeUnignored(appDir, candidates);
   return [
     ...tracked.map((path): LocalSecretsProblem => ({ kind: "tracked", path: resolve(appDir, path) })),
-    ...unignored.map((path): LocalSecretsProblem => ({ kind: "unignored", path: resolve(appDir, path) })),
+    ...(unignored ?? [])
+      .filter((path) => !tracked.includes(path))
+      .map((path): LocalSecretsProblem => ({ kind: "unignored", path: resolve(appDir, path) })),
+    ...(unignored === undefined ? [{ kind: "git-failed", path: dir, reason: "`git check-ignore` could not run" } as const] : []),
   ];
 }
 

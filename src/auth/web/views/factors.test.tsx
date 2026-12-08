@@ -4,6 +4,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
+import { resolveButtonClasses } from "../../../ui/core/button";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { AuthCredential } from "../../types";
@@ -19,17 +20,14 @@ const ACCOUNT = createAuthPaths(defineAccountRoutes("/account"));
 
 const CONFIRMED_AT = 1735689600000;
 
-/** The text one element carries, with the markup inside it taken out. */
 function words(element: string): string {
   return element.replace(/<[^>]*>/g, "");
 }
 
-/** Every heading in document order, as its tag and its text. */
 function headings(html: string): string[] {
   return [...html.matchAll(/<(h[1-6])[\s>][\s\S]*?<\/\1>/g)].map((match) => `${match[1]} ${words(match[0])}`);
 }
 
-/** The `href` each element in `elements` points at. */
 function hrefs(elements: readonly string[]): string[] {
   return elements.map((element) => /href="([^"]*)"/.exec(element)?.[1] ?? "");
 }
@@ -81,11 +79,11 @@ describe("AuthFactorsView", () => {
     ]);
   });
 
-  it("dates an enrolment it has a date for, and dates nothing it does not", async () => {
+  it("dates an enrollment it has a date for, and dates nothing it does not", async () => {
     expect(elementsOf(await panel(), "span", 'data-ref="factor-at"').map(words)).toEqual(["Enrolled 2025-01-01"]);
   });
 
-  it("says when an enrolment was only started", async () => {
+  it("says when an enrollment was only started", async () => {
     const html = await panel({ factors: [{ kind: "totp-app", state: "pending", at: CONFIRMED_AT }] });
     expect(elementsOf(html, "span", 'data-ref="factor-state"').map(words)).toEqual(["Unconfirmed"]);
     expect(elementsOf(html, "span", 'data-ref="factor-at"').map(words)).toEqual(["Started 2025-01-01"]);
@@ -195,6 +193,38 @@ describe("AuthFactorsView's administrative reset", () => {
 
   it("offers no reset on a panel given none, which is what the account holder reads", async () => {
     expect(tagOf(await panel({ manage: ACCOUNT }), 'data-ref="factors-reset"')).toBe("");
+  });
+});
+
+describe("AuthFactorsView's administrative lock clearing", () => {
+  const UNLOCK = { path: "/admin/users/u2/factors/unlock", csrfToken: "csrf-unlock" };
+
+  it("posts an unconfirmed lock clearing to the path it is given, on a neutral button carrying its own token", async () => {
+    const html = await panel({ clearLocks: UNLOCK });
+    const form = elementOf(html, "form", 'action="/admin/users/u2/factors/unlock"');
+    expect({
+      post: attrOf(form, "hx-post", "hx-post"),
+      confirm: tagOf(form, "hx-confirm"),
+      token: attrOf(form, 'name="_csrf"', "value"),
+      button: words(elementOf(form, "button", 'data-ref="factors-clear-locks"')),
+      tone: attrOf(form, 'data-ref="factors-clear-locks"', "class"),
+      note: words(elementOf(form, "p", 'class="max-w-prose')),
+    }).toEqual({
+      post: "/admin/users/u2/factors/unlock",
+      confirm: "",
+      token: "csrf-unlock",
+      button: "Clear locks",
+      tone: resolveButtonClasses({ tone: "neutral", class: "self-start" }),
+      note: "Unlock an authenticator app or emailed sign-in codes that too many wrong codes locked. Every factor stays as it is, and the holder is told.",
+    });
+  });
+
+  it("offers no lock clearing on a panel given none, which is what the account holder reads", async () => {
+    const html = await panel({ manage: ACCOUNT });
+    expect({
+      form: elementsOf(html, "form", 'action="/admin/users/u2/factors/unlock"'),
+      button: tagOf(html, 'data-ref="factors-clear-locks"'),
+    }).toEqual({ form: [], button: "" });
   });
 });
 

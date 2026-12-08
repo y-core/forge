@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
+import { get, post, put, Route } from "@remix-run/fetch-router/routes";
+
 import { requireFreshStepUp } from "../auth/web/guards";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { CSRF_FIELD_DEFAULT } from "../form/constants";
@@ -9,7 +11,6 @@ import { requestLog } from "../logging/request-logger";
 import { isPartial } from "../render/htmx/htmx-headers";
 import { isHxRequest } from "../render/htmx/hx-request";
 import { ok } from "../result/result";
-import { get, post, put, Route } from "../router/mod";
 import { createRateLimiter } from "../security/rate-limit";
 import type { RateLimit } from "../security/types";
 import { createMockExecutionContext } from "../testing/context";
@@ -992,7 +993,7 @@ describe("definePage — a safe method behind the mutation guards", () => {
       middleware: [
         requireFreshStepUp({
           factors: () => ({ resolve: () => Promise.resolve(ok({ status: "satisfied" as const })) }),
-          enrolmentPaths: { kinds: {} },
+          enrollmentPaths: { kinds: {} },
           stepUpPath: "/auth/verify",
           settledPath: "/account",
         }),

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { createCalloutTransform } from "./callout";
 import { DIALECT_HANDLERS, DIALECT_SYNTAX } from "./dialect.fixture";
+import { createUnitCache, parseMarkdown } from "./document";
 import { GFM_TASK_LISTS } from "./gfm-task-lists.fixture";
-import { createCalloutTransform, createUnitCache, defineMarkdownSyntax, listTasks, parseMarkdown, renderMarkdownHtml, setTasks } from "./mod";
-import type { HtmlSchema, MarkdownDocument, MarkdownNodeHandlers } from "./mod";
+import { renderMarkdownHtml } from "./html";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
-import { readListItemTask } from "./task-list";
+import { defineMarkdownSyntax } from "./syntax";
+import { listTasks, readListItemTask, setTasks } from "./task-list";
+import type { HtmlSchema, MarkdownDocument, MarkdownNodeHandlers } from "./types";
 
 const TASK_FORGE_MIXED = "- [ ] a\n```\n- [x] b\n```\n| h |\n- [x] c -- d\n\n- [x] e\n  - [ ] f";
 

@@ -1,6 +1,6 @@
 import type { KvCodec } from "./types";
 
-/** Default codec — JSON serialises any value; decode parses. @public */
+/** Default codec — JSON serializes any value; decode parses. @public */
 export function createJsonCodec<T = unknown>(): KvCodec<T> {
   return { type: "text", encode: (value) => JSON.stringify(value), decode: (raw) => JSON.parse(raw as string) as T };
 }

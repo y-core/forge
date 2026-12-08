@@ -17,8 +17,6 @@ export const AUTH_PASSKEY_EDIT_ID = "auth-passkey-edit";
 
 const UNNAMED_CREDENTIAL = "Unnamed passkey";
 
-// Design Read: a signed-in visitor renaming one passkey; the one action is saving the new name;
-// failure is a name the schema refuses — the message beside the field, what they typed still in it.
 /** The rename page for one registered passkey. @public */
 export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
   credential,

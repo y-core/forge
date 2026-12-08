@@ -242,7 +242,6 @@ describe("worktreeHead()", () => {
 
 const SECRETS = [".forge/secrets/generated.json", ".forge/secrets/provided.json"];
 
-/** A git work tree with `.forge/secrets/provided.json` on disk, `.gitignore` holding `ignore` when given, and `track` added to the index. */
 function secretsRepo(options: { ignore?: string; track?: readonly string[] } = {}): string {
   const root = fixtureRoot({ ".forge/secrets/provided.json": "{}\n" });
   gitWorkTree(root, options);
@@ -251,20 +250,31 @@ function secretsRepo(options: { ignore?: string; track?: readonly string[] } = {
 
 describe("worktreeTracked()", () => {
   it("lists a tracked file under the pathspec, relative to cwd", () => {
-    expect(worktreeTracked(secretsRepo({ track: [".forge/secrets/provided.json"] }), ".forge/secrets")).toEqual([".forge/secrets/provided.json"]);
+    expect(worktreeTracked(secretsRepo({ track: [".forge/secrets/provided.json"] }), ".forge/secrets")).toEqual({
+      kind: "listed",
+      paths: [".forge/secrets/provided.json"],
+    });
   });
 
   it("lists nothing when the file under the pathspec is untracked", () => {
-    expect(worktreeTracked(secretsRepo(), ".forge/secrets")).toEqual([]);
+    expect(worktreeTracked(secretsRepo(), ".forge/secrets")).toEqual({ kind: "listed", paths: [] });
   });
 
-  it("answers undefined outside a work tree", () => {
-    expect(worktreeTracked(fixtureRoot({ ".forge/secrets/provided.json": "{}\n" }), ".forge/secrets")).toBeUndefined();
+  it("answers outside where no `.git` sits at or above cwd", () => {
+    expect(worktreeTracked(fixtureRoot({ ".forge/secrets/provided.json": "{}\n" }), ".forge/secrets")).toEqual({ kind: "outside" });
   });
 
-  it("answers undefined where git cannot run", () => {
+  it("answers failed, never outside, where git cannot run inside a work tree", () => {
     const root = secretsRepo({ track: [".forge/secrets/provided.json"] });
-    expect(withGitEnv({ PATH: fixtureRoot() }, () => worktreeTracked(root, ".forge/secrets"))).toBeUndefined();
+    expect(withGitEnv({ PATH: fixtureRoot() }, () => worktreeTracked(root, ".forge/secrets")).kind).toBe("failed");
+  });
+
+  it("answers failed, naming git's reason, when the index is corrupt", () => {
+    const root = secretsRepo({ track: [".forge/secrets/provided.json"] });
+    writeFileSync(join(root, ".git", "index"), "garbage");
+    const listing = worktreeTracked(root, ".forge/secrets");
+
+    expect(listing).toEqual({ kind: "failed", reason: "fatal: .git/index: index file smaller than expected" });
   });
 });
 
@@ -344,7 +354,7 @@ describe("under a hook's GIT_DIR and GIT_INDEX_FILE", () => {
     const hooked = { GIT_DIR: join(other, ".git"), GIT_INDEX_FILE: join(other, ".git/index") };
 
     expect(withGitEnv(hooked, () => [worktreeTracked(root, ".forge/secrets"), worktreeUnignored(root, SECRETS)])).toEqual([
-      [".forge/secrets/provided.json"],
+      { kind: "listed", paths: [".forge/secrets/provided.json"] },
       SECRETS,
     ]);
   });

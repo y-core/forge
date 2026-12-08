@@ -1,10 +1,9 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it } from "bun:test";
 
 import { readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Button } from "./button";
 import { createIcon } from "./icon";
-import * as cnModule from "./utils/cn";
 
 const icon = createIcon("/sprite.svg", { "icon-spinner": "0 0 16 16" });
 
@@ -132,17 +131,6 @@ describe("Button", () => {
           await render(<Button size={size}>x</Button>),
         ),
       ).toEqual({ added, dropped });
-    }
-  });
-
-  it("merges a caller class in a single class pass once its variant has rendered", async () => {
-    await render(<Button class='x'>Click</Button>);
-    const cn = spyOn(cnModule, "cn");
-    try {
-      await render(<Button class='x'>Click</Button>);
-      expect(cn).toHaveBeenCalledTimes(1);
-    } finally {
-      cn.mockRestore();
     }
   });
 

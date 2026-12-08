@@ -17,7 +17,6 @@ afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A throwaway root holding each `path: contents` pair, directories created as needed. */
 function root(tree: Record<string, string>): string {
   const dir = mkdtempSync(resolve(tmpdir(), "forge-css-sources-"));
   roots.push(dir);

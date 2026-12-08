@@ -110,7 +110,8 @@ prebuilt-JavaScript subpath is a generated copy its drift check holds to the sou
 
 **`createReleaseCommand` is the only blessed way to cut a forge release, and it computes every place a version lives**: the tag, `package.json`'s
 `version` and the changelog heading. A hand-typed version is a defect §2e catches. It runs in `src/tooling/release/release.ts`'s order, under one
-rule: every guard, and for a fresh release the gate, comes before the first write. A dry run writes nothing. **It pushes nothing**: it commits and
+rule: every guard, and for a fresh release the gate, comes before the first write. So a fresh release tags a tree that differs from the gated one
+by the files the release writes alone, and a red gate leaves nothing behind. A dry run writes nothing. **It pushes nothing**: it commits and
 tags on the current checkout and prints `git push && git push --tags` as the user's step on the host.
 
 **A refusal throws a `ReleaseError` and never calls `exit`** (§1c), so a test reaches the guard without mocking a process. Each refusal, and the
@@ -147,13 +148,16 @@ committed only when the working tree changes it; any other changed path is `work
 
 **A green gate is recorded, and a later run reruns it unless the record matches.** `forge-release/<tag>.json` in the git common directory binds the
 version to the base tree, a hash of each staged file and the gate command. Forge only reads the record, never executes it; a record it cannot write
-is reported, not refused.
+is reported, not refused. A gate run under `--allow-dirty` with a change the release does not carry is not recorded, since nothing commits the tree
+it passed on.
 
 ### 2c. Git and manifest internals
 
 **The git and `package.json` helpers in `src/tooling/release/` are unpublished**: forge publishes the release policy, not a `git` wrapper, and
 `checkExports` fails an `@public` tag on any of them. **Each takes `cwd` first.** **`getCommitsSinceTag` keeps `--oneline`.** A subject-only format
-emits an empty line for an empty subject, which the emptiness filter drops, so a range of such commits would read as nothing to release.
+emits an empty line for an empty subject, which the emptiness filter drops, so a range of such commits would read as nothing to release. It
+passes `--no-decorate` and `--no-color`, because a `log.decorate` setting puts ref names between the sha and the subject, and `color.ui=always`
+wraps the sha in escapes, and either would read a `major:` commit as a patch.
 **`readFileAtRef` returns `null` when the path is absent at the ref**, an answer the release acts on, and throws when git cannot resolve the ref, so
 that never reads as an empty file.
 
@@ -542,8 +546,9 @@ A name is forge's only when no other Worker script on the account has a longer s
 does not own `SHOP_ADMIN_CACHE` while a `shop-admin` Worker exists. Under `--no-prefix` no name proves ownership, so orphan reporting is off and
 a note says so. Under `--prefix X`, ownership follows `X`.
 
-**An orphan is deleted only under `--commit --prune-resource NAME`.** A D1 database or an R2 bucket also needs `--prune-data`, because its
-delete destroys the data in it, and under `IS_SANDBOX=1` that delete is refused, as a secret write is (§4d). An R2 bucket that still holds
+**An orphan is deleted only under `--commit --prune-resource NAME`.** Each also needs `--prune-data`, because its delete destroys what it holds:
+a KV namespace's keys, a D1 database's rows, an R2 bucket's objects, a queue's undelivered messages. Under `IS_SANDBOX=1` that delete is refused,
+as a secret write is (§4d). An R2 bucket that still holds
 objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync` adds no path that empties one. `--prune`
 stays the secrets flag.
 

@@ -62,7 +62,6 @@ interface Account {
 const ACME: Account = { id: "acct-acme", name: "Acme" };
 const BETA: Account = { id: "acct-beta", name: "Beta" };
 
-/** One page of a listing, its `result_info` counting `total` rows over pages of 50. */
 const page = (result: unknown[], total = result.length) =>
   Response.json({ success: true, errors: [], messages: [], result, result_info: { per_page: 50, count: result.length, total_count: total } });
 
@@ -81,7 +80,6 @@ const memberOf =
   () =>
     page(accounts.map((account) => ({ account })));
 
-/** A Cloudflare answering the account lookup's two listings, recording each request and the credential it carried. */
 function cloudflare(listings: { accounts: Listing; memberships: Listing }): {
   fetch: typeof globalThis.fetch;
   sent: { url: string; authorization: string | null }[];

@@ -350,13 +350,16 @@ describe("createWebhookSigning verify", () => {
     expect(request.bodyUsed).toBe(true);
   });
 
-  it("compares through timingSafeEqualBytes on both a match and a mismatch", async () => {
+  it("compares the expected MAC against the presented one through timingSafeEqualBytes, on a match and a mismatch", async () => {
+    const macUnder = async (secret: string) =>
+      base64DecodeOrNull((await signing({ secrets: [secret] }).sign({ id: "msg_1", body: "{}" }))["webhook-signature"].slice("v1,".length));
+    const [presented, expectedNext] = [await macUnder(SECRET_OLD), await macUnder(SECRET_NEXT)];
     timingSafeEqualSpy.mockClear();
     expect((await signing().verify(await signedRequest("{}"))).ok).toBe(true);
-    expect(timingSafeEqualSpy).toHaveBeenCalled();
+    expect(timingSafeEqualSpy.mock.calls).toEqual([[presented, presented]]);
     timingSafeEqualSpy.mockClear();
     expect((await signing({ secrets: [SECRET_NEXT] }).verify(await signedRequest("{}"))).ok).toBe(false);
-    expect(timingSafeEqualSpy).toHaveBeenCalled();
+    expect(timingSafeEqualSpy.mock.calls).toEqual([[expectedNext, presented]]);
   });
 
   it("throws synchronously on every misconfiguration, naming createWebhookSigning", () => {

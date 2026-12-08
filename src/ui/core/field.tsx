@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC, JSX, JSXNode, PropsWithChildren } from "../../render/jsx/types";
+import { ANNOUNCED_SLOTS } from "../contracts/announcer-contract";
 import { createStateAttrs } from "../contracts/state-attrs";
 import type { Orientation } from "../contracts/types";
 import type { FieldDescribedByOptions, FieldDescriptor } from "./types";
@@ -227,7 +228,7 @@ export const FieldError: FC<PropsWithChildren<ErrorProps & FieldNaming>> = ({
   const resolvedId = id ?? (derivable(name, scope) ? deriveFieldErrorId(name, scope) : undefined);
   return (
     <p
-      data-slot={slotToken("field-error", inherited)}
+      data-slot={slotToken(ANNOUNCED_SLOTS.fieldError, inherited)}
       class={cn("text-sm font-normal text-destructive-text", cls)}
       id={resolvedId}
       role={role}

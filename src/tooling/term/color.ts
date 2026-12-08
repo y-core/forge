@@ -13,7 +13,6 @@ interface Props extends ColorCode {
 const METHOD_NAMES = ["hex", "bgHex", "rgb", "bgRgb", "ansi256", "bgAnsi256"] as const;
 const NEWLINE = /(\r*\n)/g;
 
-/** Wraps `input` in this chain's sequences, restoring each ancestor's style and re-opening at every newline. */
 function wrap(input: string, props: Props): string {
   if (input === "") return "";
   let text = input;

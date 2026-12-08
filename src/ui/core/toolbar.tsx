@@ -60,12 +60,10 @@ function itemAttrs(pressed: boolean | undefined, disabled = false): Record<strin
   };
 }
 
-/** Whether a caller marked an item inert through `aria-disabled`, in either the JSX or the HTML spelling. */
 function ariaDisabled(value: unknown): boolean {
   return value === true || value === "true";
 }
 
-/** Toolbar container, stamping the resumable scope that mounts roving focus. */
 const ToolbarRoot: FC<ToolbarRootProps> = ({
   orientation = "horizontal",
   label,
@@ -105,7 +103,6 @@ function itemClass(styling: ToolbarItemStyling, cls: string | undefined, extra?:
   });
 }
 
-/** A button inside a toolbar, carrying the roving-focus marker. */
 const ToolbarButton: FC<ToolbarButtonProps> = ({
   tone,
   appearance,
@@ -142,7 +139,6 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
   );
 };
 
-/** A link inside a toolbar — a focus stop like any other item. */
 const ToolbarLink: FC<ToolbarLinkProps> = ({
   tone,
   appearance,
@@ -177,7 +173,6 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
   );
 };
 
-/** A text field inside a toolbar. */
 const ToolbarInput: FC<ToolbarInputProps> = ({ size = "sm", class: cls, "data-slot": inherited, ...rest }) => (
   <input
     data-slot={slotToken("toolbar-input", inherited)}
@@ -187,7 +182,6 @@ const ToolbarInput: FC<ToolbarInputProps> = ({ size = "sm", class: cls, "data-sl
   />
 );
 
-/** Groups related items inside a toolbar. */
 const ToolbarGroup: FC<ToolbarGroupProps> = ({ orientation = "horizontal", class: cls, children, "data-slot": inherited, ...rest }) => (
   <fieldset
     data-slot={slotToken("toolbar-group", inherited)}
@@ -197,7 +191,6 @@ const ToolbarGroup: FC<ToolbarGroupProps> = ({ orientation = "horizontal", class
   </fieldset>
 );
 
-/** A divider between toolbar sections. Defaults to the axis across the toolbar. */
 const ToolbarSeparator: FC<ToolbarSeparatorProps> = ({ orientation = "vertical", class: cls, "data-slot": inherited, ...rest }) => (
   <hr
     data-slot={slotToken("toolbar-separator", inherited)}

@@ -100,8 +100,10 @@ package's version. A green run of the whole gate records each row's stamp in the
 did not stamp, whatever tree that stamp came from, so a `--tier static` pass keeps the runtime rows' stamps. A red or skipped run of the whole gate
 records no stamp of its own and keeps the ones on record, so each stamp is the one under which the row last passed. A later run runs the row
 whole if it finds a different stamp, no stamp on record, or a stamp that throws. A row whose stamp returns `undefined` is left to its `watches`.
-`createDbSteps` stamps its rows with the installed `@y-core/forge` version, so the first run after an upgrade checks the database again. A table
-named with `--config` keeps no receipt, so its stamps are never read.
+`createDbSteps` stamps its rows with the installed `@y-core/forge` version, so the first run after an upgrade checks the database again.
+`createDeployUnarmedStep` and `createStraySecretFilesStep` stamp theirs with the ignored `.env*`, `.dev.vars*` and `.secrets.local.json` files
+they read, by name and key, and with `WRANGLER_BUILD_CONDITIONS`. `createDeployUnarmedStep` also stamps its own verdict, because the armed
+marker and banner it looks for sit in ignored build output. A table named with `--config` keeps no receipt, so its stamps are never read.
 
 **Leave `watches` off a Playwright row** ([`TEST_RUNNERS.md`][tr-6] §6).
 
@@ -234,8 +236,8 @@ namespace's markup, the row requires `@import "@y-core/forge/<ns>/sources.css";`
 imports a namespace's markup when a `@y-core/forge/…` subpath that it imports at value reaches, through forge's own value imports, a module under
 `<ns>` that declares classes. Importing `@y-core/forge/app` therefore requires `app/sources.css` and `render/htmx/sources.css`, and
 `@y-core/forge/auth/web` requires `auth/sources.css` and `render/htmx/sources.css`. `@y-core/forge/logging` requires nothing, and
-`@y-core/forge/logging/viewer` requires `logging/sources.css`. Each failure names the stylesheet and the line to add. A type-only import requires
-nothing, and the row needs no Tailwind install.
+`@y-core/forge/logging/viewer` requires `logging/sources.css`. Each failure names the stylesheet and the line to add, or names the assets config
+when it declares no `css` entry at all. A type-only import requires nothing, and the row needs no Tailwind install.
 
 **`validate-exposure` and `validate-compatibility` judge each deployment as wrangler builds it**, so a key stated once at the top level settles
 every environment that leaves the key out.
@@ -246,7 +248,8 @@ including `validate-config-files`, which holds your `config/*.config.ts` modules
 holds no config module, so a repository that keeps its step table elsewhere passes `configFiles: false` to either preset. Under
 `createCloudflareWorkerSteps()`, the same row holds `tsconfig.json`, `.oxlintrc.json` and `.oxfmtrc.json` to the bases that forge exports as
 `@y-core/forge/tooling/tsconfig.app.json`, `oxlint.base.json` and `oxfmt.base.json`. The first two extend their bases by the `node_modules` path
-that `TSCONFIG_BASE` and `OXLINT_BASE` spell, the formatter's config copies its base, and each adds keys without restating one.
+that `TSCONFIG_BASE` and `OXLINT_BASE` spell, the formatter's config copies its base, and each adds keys without restating one. That holds inside
+an oxlint `overrides` entry too: oxlint applies your entries after the base's, so one that names a base rule would change it.
 
 **Build the `contrast` option with `createAppContrastConfig()`** instead of resolving forge's stylesheet directory yourself. It cascades forge's
 token files before yours, and it measures forge's pairs and floors:
@@ -286,12 +289,14 @@ drop them:
   value. It says to delete a root's slot line, which `forge cf dev` generates, and a var's line, which `vars` supplies, and to move a provided
   secret's value to `.forge/secrets/provided.json`. A `.env*` link that resolves to nothing fails too, with the fix to remove or repoint it. It
   also fails a file under `.forge/secrets` that git tracks, and `generated.json` or `provided.json` there when git does not ignore it, naming
-  `git rm --cached` or the `.gitignore` line. Outside a git work tree that half passes. The stray files are gitignored, so the stray-file half
+  `git rm --cached` or the `.gitignore` line. Outside a git work tree that half passes. Inside one, a `git` that cannot answer, as with
+  a corrupt index, fails it, naming git's reason. The stray files are gitignored, so the stray-file half
   fails on your machine, and on CI only for a committed file; the git half fails on CI too.
 - **`validate-secrets-boundary`** fails a module under `src/`, outside `src/tooling/` and tests, that imports or `require()`s a `secrets.fixtures`
   module or a module under `src/tooling/`, directly, through a `package.json` `#imports` alias, through a `tsconfig.json` `paths` or `baseUrl`
   alias, or by the package's own name, that imports `@y-core/forge/tooling`, or that names `.forge/secrets`. It names the importing module and
-  the line.
+  the line. A test source, a `*.fixture.ts` included, is not scanned, because it is never Worker code itself. A Worker module that reaches a
+  fixture carries it into the bundle, which `validate-dev-bundle` judges at `scheduled`.
 
 The first two declare no `watches`, so they run on every gate run: the declaration may be untracked, and the stray files are gitignored. The
 rules each row enforces are [`BUILD_TOOLING.md`][bt-2g] §2g's.
@@ -436,7 +441,9 @@ Output is one line per step, then one verdict line:
 **The verdict is the summary line**, not the raw tool output beneath it. A failing step exits 1, so `prepublishOnly: "bun run verify:scheduled"`
 blocks a red gate. The gate writes a failing step's untruncated output to one log per working directory and step — each worktree its own —
 which the step's next failure overwrites, and prints the log's path under the excerpt. A signal outside the `tail` window is therefore still
-recoverable. A run filtered by `--only` or `--affected` brands its summary as scoped, so a scoped green never reads as a green gate.
+recoverable. The log and its directories are owner-only. A directory another user owns, or a symlink at the log's path, is never written
+through, and the run then prints no path. A run filtered by `--only` or `--affected` brands its summary as scoped, so a scoped green never
+reads as a green gate.
 
 **`--only` and `--fix` are the two halves of a dev loop, and they are different verbs.** `--only lint` runs the check
 ([what a named row runs](#deciding-which-runtime-rows-a-change-reaches)) and writes nothing, and `--fix` writes and checks nothing and closes by
@@ -474,11 +481,13 @@ Otherwise it says why and runs the gate as if the flag were absent:
 fails and skips none. `--fix` and `--list` never record a receipt, and `--reuse` refuses to combine with any of these flags, because it stands in
 for a whole gate run. A red or skipped unscoped run withdraws the receipt it finds, so the newest verdict on a tree is the one that stands, and
 keeps its stamps ([Deciding which runtime rows a change reaches](#deciding-which-runtime-rows-a-change-reaches)). A scoped run leaves the receipt
-alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes a receipt.
+alone. A run of a table other than `config/steps.config.ts`, named with `--config`, neither records nor deletes a receipt, and under `--reuse`
+it never answers from one: it prints `○ this step table keeps no receipt — no receipt to reuse; running the gate` and runs.
 
-**The receipt names a hash of the working tree.** The hash covers tracked and untracked files but not ignored files, so an edit, a new untracked
-file or a deletion makes the next `--reuse` run the gate, and reverting the change makes the old receipt answer again. If something writes into the
-tree while the gate runs, the run records nothing and prints `○ the tree changed during the run — no receipt written`.
+**The receipt names a hash of the working tree.** The hash covers tracked and untracked files but not ignored files, which only a row's `stamp`
+covers. An edit, a new untracked file or a deletion makes the next `--reuse` run the gate, and reverting the change makes the old receipt answer
+again. If something writes into the tree while the gate runs, the run records nothing and prints `○ the tree changed during the run — no receipt
+written`.
 
 **A receipt answers its own tier and every tier below it.** A `scheduled` pass answers `verify --reuse` and `verify --tier static --reuse`, and a
 `static` pass never answers `verify --reuse`. A later lower-tier pass on the same tree keeps the higher-tier receipt, unchanged, when each stamp

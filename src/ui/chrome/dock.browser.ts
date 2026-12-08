@@ -55,7 +55,7 @@ function clearance(page: Page): Promise<{ nav: number; scroll: number; body: num
 test.describe("Dock — a focused control is never hidden beneath the bar", { tag: "@cross-engine" }, () => {
   test.use({ viewport: { width: 375, height: 667 } });
 
-  test("every button reached by Tab is the element at its own centre, the last one included", async ({ page }) => {
+  test("every button reached by Tab is the element at its own center, the last one included", async ({ page }) => {
     const html = `${MAIN}${await dock()}`;
     await mount(page, await withCompiledCss(html));
     await page.locator("#b1").focus();
@@ -132,7 +132,7 @@ test.describe("Dock — shares the foot of the page with a bottom Navbar", { tag
   });
 
   for (const placement of ["bottom", "right"] as const) {
-    test(`a ${placement} Navbar rests on top of the Dock, so its toggle is the element at its own centre`, async ({ page }) => {
+    test(`a ${placement} Navbar rests on top of the Dock, so its toggle is the element at its own center`, async ({ page }) => {
       await mountBeside(page, placement);
 
       const stack = await page.evaluate(() => {
@@ -195,14 +195,14 @@ function sheetStack(page: Page): Promise<{ closeHit: boolean; panelBottom: numbe
 test.describe("Dock — a bottom Drawer rests on top of it", { tag: "@cross-engine" }, () => {
   test.use({ viewport: { width: 375, height: 667 }, reducedMotion: "reduce" });
 
-  test("a non-modal bottom Drawer rests on top of the Dock, so its last control is the element at its own centre", async ({ page }) => {
+  test("a non-modal bottom Drawer rests on top of the Dock, so its last control is the element at its own center", async ({ page }) => {
     await mountSheet(page, false);
 
     const stack = await sheetStack(page);
     expect({ closeHit: stack.closeHit, panelBottom: stack.panelBottom }).toEqual({ closeHit: true, panelBottom: stack.dockTop });
   });
 
-  test("a modal bottom Drawer rests on top of the Dock too, its last control still the element at its own centre", async ({ page }) => {
+  test("a modal bottom Drawer rests on top of the Dock too, its last control still the element at its own center", async ({ page }) => {
     await mountSheet(page, true);
 
     const stack = await sheetStack(page);

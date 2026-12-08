@@ -71,7 +71,6 @@ function stepNamed(steps: readonly ApplyStep[], name: ApplyStepName): ApplyStep 
 
 let deployStatus = 0;
 
-/** What wrangler writes for a `deploy --dry-run`, faked: a clean bundle and its metafile; any other verb exits `deployStatus`. */
 function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome {
   if (!args.includes("--dry-run")) return { status: deployStatus };
   const outdir = args[args.indexOf("--outdir") + 1] ?? "";

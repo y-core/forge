@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { renderGfmCorpus } from "../../../render/markdown/gfm-corpus.fixture";
-import { MARKDOWN_ELEMENTS } from "../../../render/markdown/mod";
+import { MARKDOWN_ELEMENTS } from "../../../render/markdown/html-schema";
 import { findCssBlocks } from "../../../tooling/gate/checks/modern-css-parse";
 import { maskComments } from "../../../tooling/gate/checks/source-scan";
 

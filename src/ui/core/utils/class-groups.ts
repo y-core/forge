@@ -1,4 +1,4 @@
-/** class-groups.ts — GENERATED — do not edit; run `bun run gen:class-groups`. */
+// class-groups.ts — GENERATED — do not edit; run `bun run gen:class-groups`.
 
 const STATIC_GROUPS: ReadonlyMap<string, string> = new Map<string, string>([
   ["@container", "container-type"],

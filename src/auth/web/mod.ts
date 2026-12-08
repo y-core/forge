@@ -2,8 +2,8 @@ export {
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
-  createPasskeyAccountEnrolActions,
-  createPasskeyEnrolActions,
+  createPasskeyAccountEnrollActions,
+  createPasskeyEnrollActions,
   createPasskeyManageActions,
   createPasskeyStepUpActions,
   createRecoveryCodeActions,
@@ -12,19 +12,21 @@ export {
   createSigninActions,
   createSignoutActions,
   createSignupActions,
-  createTotpEnrolActions,
+  createTotpEnrollActions,
   createTotpManageActions,
+  createUnlockActions,
   createVerifyActions,
 } from "./actions";
 export type { Approval, ApprovalOptions } from "./types";
 export { defineApproval, registerApproval } from "./approval";
 export type {
   AuthAdminGuardOptions,
-  AuthEnrolmentGuardOptions,
-  AuthEnrolmentPaths,
+  AuthEnrollmentGuardOptions,
+  AuthEnrollmentPaths,
   AuthGuardChainOptions,
   AuthGuardOptions,
   AuthGuardResolver,
+  AuthGuardServices,
   AuthRouteMaps,
 } from "./types";
 export type { AccessTokenGuardOptions } from "./types";
@@ -35,10 +37,10 @@ export {
   requireAdmin,
   requireAuth,
   requireBearer,
-  requireEnrolment,
+  requireEnrollment,
   requireFreshStepUp,
   requireApproval,
-  requirePendingEnrolment,
+  requirePendingEnrollment,
   resolveAuth,
 } from "./guards";
 export type { AuthIdentity } from "./types";
@@ -58,7 +60,7 @@ export {
 } from "./identity";
 export {
   loadAccountFactors,
-  loadAccountPasskeyEnrol,
+  loadAccountPasskeyEnroll,
   loadAccountSessions,
   loadAdminElevate,
   loadAdminUser,
@@ -66,22 +68,23 @@ export {
   loadAdminUserFactors,
   loadAdminUsers,
   loadEmailChange,
-  loadEnrolTotp,
+  loadEnrollTotp,
   loadPasskey,
   loadPasskeyEdit,
-  loadPasskeyEnrol,
+  loadPasskeyEnroll,
   loadPasskeyList,
   loadRecoveryCodes,
   loadSignin,
   loadSignoutConfirm,
   loadSignup,
-  loadTotpEnrol,
+  loadTotpEnroll,
   loadTotpReplace,
+  loadUnlock,
   loadVerify,
 } from "./loaders";
 export type { AuthIconName, AuthPageState, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions, AuthWebPaths } from "./types";
 export type { AuthAccountPaths, AuthAdminPaths, AuthEntryPaths, AuthPathMap } from "./types";
-export { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
+export { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 export { registerAccount, registerAdmin, registerAuth } from "./register";
 export type {
   AuthPasskeyOffer,
@@ -108,15 +111,16 @@ export {
   createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
-  createAuthTotpEnrolSchema,
+  createAuthTotpEnrollSchema,
+  createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
 export type { AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";
 export type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
 export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
-export type { AuthPasskeyContract, PasskeyEnrolViewProps } from "./views/types";
-export { PasskeyEnrolView } from "./views/passkey-enrol";
+export type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./views/types";
+export { PasskeyEnrollView } from "./views/passkey-enroll";
 export type { AuthSignoutProps, SignoutConfirmViewProps } from "./views/types";
 export { AuthSignout, SignoutConfirmView } from "./views/signout";
 export type { AuthSiteDataProps } from "./views/types";
@@ -125,10 +129,12 @@ export type { SigninViewProps } from "./views/types";
 export { AUTH_SIGNIN_ID, SigninView } from "./views/signin";
 export type { SignupViewProps } from "./views/types";
 export { AUTH_SIGNUP_ID, SignupView } from "./views/signup";
+export type { UnlockViewProps } from "./views/types";
+export { UnlockView } from "./views/unlock";
 export type { AuthFactorChoice, VerifyViewProps } from "./views/types";
 export { AUTH_VERIFY_ID, VerifyView } from "./views/verify";
 export type { AuthFactorRow, AuthFactorState, AuthFactorsResetForm, AuthFactorsTriggerProps, AuthFactorsViewProps } from "./views/types";
-export { AuthFactorsTrigger, AuthFactorsView } from "./views/factors";
+export { AUTH_FACTORS_ID, AuthFactorsTrigger, AuthFactorsView } from "./views/factors";
 export type { ApprovalViewProps } from "./views/types";
 export { ApprovalView, AUTH_APPROVAL_ID } from "./views/approval";
 export type { AdminElevateViewProps } from "./views/types";
@@ -147,5 +153,5 @@ export type { SessionListViewProps } from "./views/types";
 export { AUTH_SESSION_LIST_ID, SessionListView } from "./views/session-list";
 export type { SecurityEventListViewProps } from "./views/types";
 export { AUTH_SECURITY_EVENT_LIST_ID, SecurityEventListView } from "./views/security-events";
-export type { TotpEnrolState, TotpEnrolViewProps } from "./views/types";
-export { AUTH_TOTP_ID, TotpEnrolView } from "./views/totp-enrol";
+export type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
+export { AUTH_TOTP_ID, TotpEnrollView } from "./views/totp-enroll";

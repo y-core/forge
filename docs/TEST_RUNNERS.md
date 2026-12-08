@@ -160,11 +160,17 @@ discovery pattern in `playwright.config.ts` is one `bun test` never collects, an
 harness from the `chromium` project.
 
 **`serveWorker` in `@y-core/forge/testing/harness` is the one start, for forge and its consumers alike**; its options — `entry`, `dev`,
-`siteHost`, `compatibilityFlags`, and the `SITE_ORIGIN` it sets — are `src/testing/README.md`'s. An inline harness config has no `secrets` of its
-own, so under `entry` they reach the Worker as vars. Forge's specs reach it through `tests/workerd/harness.fixture.ts`, whose
+`siteHost`, `compatibilityFlags`, `protocol`, and the `SITE_ORIGIN` it sets — are `src/testing/README.md`'s. An inline harness config has no
+`secrets` of its own, so under `entry` they reach the Worker as vars. Forge's specs reach it through `tests/workerd/harness.fixture.ts`, whose
 `harnessTest(options)` returns a Playwright `test` with a worker-scoped `served` fixture, closed when the worker ends. That wrapper stays
 unpublished, because publishing it would make `@playwright/test` a forge peer. The project runs a file's tests in one worker, so a file's tests
 share one Worker and files run side by side.
+
+**`serveWorker`'s `with` starts companion Workers in the same harness**, so a service binding naming one by its config `name` reaches it, as
+`with` in `.forge/settings.json` does for `forge cf dev`. Each companion is served from its own config with its own fixtures, `secrets` and `vars`;
+`entry`, `dev`, `compatibilityFlags`, `protocol` and `SITE_ORIGIN` are the primary's alone. The companions are fixed at the start, because
+wrangler refuses to change the Worker count of a started harness. `setVars` rebinds vars by Worker name and reloads every Worker on the storage it
+holds, which leaves each binding read before it stale. `tests/workerd/auth-central.workerd.ts` serves an auth host with two apps this way.
 
 **`serveWorker` serves a copy of the config from a temp directory of its own**, its relative paths made absolute, so no `.dev.vars` beside the
 Worker config is read. `harness.close()` deletes the directory, and a run killed before then leaves it under the system temp directory, never in
@@ -203,6 +209,9 @@ heuristics. Engines disagree there, and a Chromium-only run is green wherever th
 
 **A spec stays Chromium-only when a second engine could not tell it anything, or could not run it:** forge's own DOM logic — signals, binding,
 htmx glue, resume — and a spec needing a Chromium-only Playwright capability, CDP's virtual WebAuthn authenticator or the accessibility tree.
+
+**A tagged journey whose session rides a `Secure` cookie serves https (`serveWorker`'s `protocol: "https"`, with `ignoreHTTPSErrors`), because
+WebKit keeps no `Secure` cookie on `http://localhost`; that is a harness setting, never a WebKit skip.**
 
 <!-- rule:forge-test-cross-engine-tag --> A `describe` or bare `test` at the top level is the unit, and a block is judged by what its own assertions
 read, so one file may hold tagged and untagged blocks side by side, and a `describe` or `test` inside a top-level `for` is a block of its own. The
@@ -293,11 +302,13 @@ reads as correct and does nothing.
 
 ### 3e. `forge/exact-markup-assertion` — the enforced form
 
-**A `toContain`, a `toMatch`, or a `.includes(` whose receiver is rendered markup fails the `lint` step.** The rule is
+**A `toContain`, `toMatch`, `toInclude`, `toStartWith` or `toEndWith`, an `expect.stringContaining` or `expect.stringMatching` inside
+an equality, a `.includes(`, or an `.indexOf(` compared against `-1`, whose subject is rendered markup, fails the `lint` step.** The rule is
 `forge/exact-markup-assertion`, and `src/tooling/lint/rules/exact-markup-assertion.ts` owns it as enforced ([`SOURCE_OF_TRUTH.md`][sot-2b] §2b);
-`.oxlintrc.json` owns which files it judges, scoped by an `overrides` entry to `src/ui`'s `*.test.ts` / `*.test.tsx` and `*.browser.ts` /
-`*.browser.tsx`, `src/auth/web`'s `*.test.ts` / `*.test.tsx` and `src/auth/client`'s `*.browser.ts`; an app's suite gets it on every test file
-through `oxlint.base.json`. Its finding cites [`TESTING.md`][t-3b] §3b — the shape it is pushing a test back towards is §3c.
+`.oxlintrc.json` owns which files it judges, scoped by an `overrides` entry to every `*.test.ts` / `*.test.tsx` and `*.browser.ts` /
+`*.browser.tsx` under `src`, less two whose subject is not markup: `src/tooling`, whose renderers emit TypeScript modules and terminal tables,
+and `src/render/pdf/embedded.test.ts`, which reads a PDF content stream. An app's suite gets it on every test file through `oxlint.base.json`.
+Its finding cites [`TESTING.md`][t-3b] §3b — the shape it is pushing a test back towards is §3c.
 
 **Markup is traced through local helpers.** A wrapper — `const page = (which) => render(<X page={which} />)` — and one hop of derivation off a
 rendered value — `const band = out.slice(...)` — both count as markup, resolved by a fixpoint over the file's bindings, so renaming the render is
@@ -312,7 +323,8 @@ annotation or its `return` statements, in the same fixpoint — so `expect(secti
 
 **An absence claim is never reported.** `expect(html).not.toContain(secret)`, `expect(html.includes(secret)).toBe(false)` or `.not.toBe(true)`,
 and an `.includes(` whose slot in a tuple or record `toEqual` expects `false`, all say the string appears **nowhere in the document** — the one
-thing no exact match can state, since there is no element to pin it to. `.includes(` is still checked whenever the claim is presence.
+thing no exact match can state, since there is no element to pin it to. `.includes(` is still checked whenever the claim is presence. An
+`.indexOf(` is checked only as a presence test, because otherwise it is a position, which is how a test orders two elements.
 
 **What it cannot do: it reads one file.** Markup arriving as a function parameter, or imported from another file, is not traced, so a substring
 assertion on it is not reported. [`TESTING.md`][t-3b] §3b is what binds; the rule catches the common shapes of breaking it, not every one.
@@ -393,6 +405,12 @@ directory it creates, in an `afterAll` over a file-level `roots` array, so a bar
 <!-- rule:forge-gate-warning-fails-step --> A warning that passes the gate is a finding nobody is made to read, and a task closes on the gate's
 verdict alone ([`TESTING.md`][t-6] §6).
 
+**Forge reads that rule, and the "lint has one warning" of [`TESTING.md`][t-6] §6e, as binding on the lint steps only.** A lint warning is a
+tool's verdict softened to text, so `--deny-warnings` turns it back into one. A `warn` finding from a project check is not: the check's author
+chose it to pass and to print beside the step line, where the reader sees it. It is how a check reports a review prompt without blocking, such as
+a bare URL or an over-long markdown line. The register statement says the same, a lint step run with `--deny-warnings`. A warning that must block
+is written as a `fail` finding.
+
 ---
 
 ## 7. Testing namespace utilities (`@y-core/forge/testing`)
@@ -465,6 +483,11 @@ helpers and the refusals that come before a process starts, and `tests/workerd/t
 through `openPlatformD1` (`tests/workerd/d1.ts`). The host config its default path loads imports forge only from `@y-core/forge/tooling/db/host`
 ([declaring what forge reads][db-host-config]).
 
+**Its export keeps a `workerd` condition although no Worker bundle can load it.** The condition is not there for a Worker: it names the same
+source as `import`, so dropping it would change no resolution wrangler makes. It is there because `checkNodeExports`
+(`src/tooling/gate/checks/bundle.ts`) holds every export with a `node` bundle to one shape, `workerd` and `bun` on the source ahead of `node`, so
+no resolver that also matches `node` reaches the bundle. Removing it would need a carve-out in that check for this one subpath, and buys nothing.
+
 **`@y-core/forge/storage/db` loads under node as well.** Its export sends node to the bundle `mod.node.mjs` and Workers and Bun to the source, so an
 app service built on it runs in a node spec against `openTestD1().binding`; `tests/fixtures/node-db-consumer/`, run from the packed tarball by
 `tests/workerd/harness-consumer.workerd.ts`, is that consumer. `testing/d1` exports no `sql`, and `explainPlan` takes the query's text and
@@ -484,7 +507,8 @@ refused through the source loses its stated message, and the refusal reports the
 
 **`@y-core/forge/testing/d1/bun` is the same `TestD1` for `bun test`**, opened by `openBunD1` over an in-memory `bun:sqlite` database with no
 workerd process. It is off the barrel and is not a node subpath, because `bun:sqlite` exists only under Bun. The engine is SQLite rather than D1, so
-a limit D1 enforces belongs to the workerd set.
+a limit D1 enforces belongs to the workerd set. **Its `meta.changes` counts the rows a trigger or a foreign-key cascade writes, as workerd's D1
+does**: an insert whose trigger writes one more row reports 2 on both, which `tests/workerd/d1-changes.workerd.ts` and `d1/bun.test.ts` pin.
 
 <!-- rule:forge-testing-d1-shared-types --> **It typechecks in an app without `wrangler`**, an optional peer, because `d1/mod.ts`
 imports `wrangler` and the bun path never loads it: what the two paths share is typed in `d1/types.ts`, which imports nothing from `wrangler`.

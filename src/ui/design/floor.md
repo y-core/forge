@@ -27,7 +27,7 @@ not by the surrounding code. Read **Verify** (§1) as a pass before you call the
 - §2 Refuse — the prohibitions: these never appear in output, whatever was asked for
 - §2a Color tokens, never literals: no hex, no `rgb()`, and the one case a palette utility survives
 - §2b No inline style, and no restated base classes: the silently dropped attribute, and the copied class list
-- §2c The spacing scale, and viewport units: no arbitrary value where a step exists, and never `h-screen`
+- §2c The spacing scale, and viewport units: no arbitrary length a step states, and never `h-screen`
 - §2d No nested card: two borders and two elevations that encode nothing
 - §2e Each surface takes its paired foreground: each background token's partner, never an opacity guess, and the destructive fill's two partners
 - §2f A text-color budget and one radius: the color budget, and the single radius everything derives from
@@ -217,7 +217,9 @@ dead the moment the component's own defaults move. Restating them also hides whi
 
 ### 2c. The spacing scale, and viewport units
 
-<!-- rule:forge-ui-spacing-scale-only --> Never an arbitrary value where a scale value exists. How far apart two values on one surface sit is
+<!-- rule:forge-ui-spacing-scale-only --> An arbitrary length on a spacing utility is refused when a step states the same length: `p-[8px]` is
+`p-2` spelled so that it stays put when the scale moves. A length no step states, such as `p-[7px]`, is not this rule's; whether the
+surface should use it is [`12-density.md`][density]'s `forge-ui-density-gap-scale`, and how far apart two values on one surface sit is
 `forge-ui-layout-step-distance`'s, in [`02-layout.md`][layout] §1.
 
 - Wrong: `class="p-[8px] gap-[12px]"` — both are steps the scale already states
@@ -262,6 +264,9 @@ that set through the same factory, bound once as [the `ui` README][sprite] shows
 
 <!-- rule:forge-ui-no-fabricated-data --> No metrics, no testimonials, no placeholder identities — not "John Doe", not "Acme Inc", not "+312%".
 Render the real value, or render the empty state that `forge-ui-empty-state` requires.
+
+A wireframe the brief asked for is not an exception, because it invents nothing: each slot names the value it awaits — `[Metric]`,
+`[Customer quote]` — and holds no sample of it. "John Doe" labeled as a placeholder is still a placeholder identity.
 
 ### 2i. Forge's control, never the raw element
 
@@ -358,6 +363,7 @@ than left to be inferred.
 gets that case without one: a route named `/launch` or a draft with a hero in it moves every dial of `reference/12-density.md` on a page whose
 reader came to finish a task.
 
+[density]: ./reference/12-density.md
 [layout]: ./reference/02-layout.md#1-the-scale-is-the-vocabulary
 [media]: ./reference/15-media.md
 [sprite]: ../README.md#bind-the-icon-sprite-once

@@ -22,7 +22,6 @@ import { createSecretsHandler } from "./secrets";
 import type { HandlerBuildOptions, ResourceHandler } from "./types";
 import { createVarsHandler } from "./vars";
 
-/** The handler that reconciles each resource type; keyed by `ResourceType`, so a sync row without a handler does not compile. */
 const SYNC_HANDLERS: { readonly [K in ResourceType]: (opts: HandlerBuildOptions) => ResourceHandler } = {
   kv_namespaces: () => kvHandler,
   d1_databases: () => createD1Handler(),

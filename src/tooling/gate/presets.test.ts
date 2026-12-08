@@ -1585,7 +1585,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     writeFileSync(join(root, "src/app/env-schema.ts"), "export {};\n");
 
     expect([header, passed, existsSync(join(root, "src/app/env.schema.ts"))]).toEqual([
-      "/** GENERATED — do not edit; run `forge cf gen env --out src/app/env-schema.ts`. */",
+      "// GENERATED — do not edit; run `forge cf gen env --out src/app/env-schema.ts`.",
       true,
       false,
     ]);

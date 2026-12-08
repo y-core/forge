@@ -33,27 +33,53 @@ export function judgeStrictImport(root: string, pair: RelaxPair, file: string, s
 
 const DECLARED_EXPORT = /^export\s+(?:declare\s+)?(const|let|var|(?:async\s+)?function\*?|class)\s+([A-Za-z_$][\w$]*)/gm;
 
+// A local export list only: `export { a } from "…"` re-exports a binding this file never declares.
+const EXPORT_LIST = /^export\s*\{([^}]*)\}(?!\s*from\b)/gm;
+
 interface DeclaredExport {
   readonly name: string;
+  /** The declaring keyword, or `""` for a listed binding this file declares nowhere, such as an import. */
   readonly form: string;
   /** Where the declaration's name ends, so its annotation can be read after it. */
   readonly end: number;
   readonly line: number;
+  /** The binding an export list names, which the exported name may rename. */
+  readonly local: string;
+}
+
+function localDeclaration(masked: string, local: string): RegExpExecArray | null {
+  const escaped = local.replaceAll("$", "\\$");
+  return new RegExp(`^(?:declare\\s+)?(const|let|var|(?:async\\s+)?function\\*?|class)\\s+${escaped}(?![\\w$])`, "m").exec(masked);
+}
+
+function listedExports(source: string, masked: string): DeclaredExport[] {
+  return [...masked.matchAll(EXPORT_LIST)].flatMap((list) =>
+    (list[1] ?? "").split(",").flatMap((member): DeclaredExport[] => {
+      if (/^\s*type\s/.test(member)) return [];
+      const [local = "", name = local] = member.trim().split(/\s+as\s+/);
+      if (local === "") return [];
+      const declared = localDeclaration(masked, local);
+      if (declared === null) return [{ name, form: "", end: list.index, line: findLineAtIndex(source, list.index), local }];
+      return [{ name, form: declared[1] ?? "", end: declared.index + declared[0].length, line: findLineAtIndex(source, declared.index), local }];
+    }),
+  );
 }
 
 function declaredExports(source: string): DeclaredExport[] {
-  return [...maskSourceComments(source).matchAll(DECLARED_EXPORT)].map((match) => ({
+  const masked = maskSourceComments(source);
+  const inline = [...masked.matchAll(DECLARED_EXPORT)].map((match) => ({
     name: match[2] ?? "",
     form: match[1] ?? "",
     end: match.index + match[0].length,
     line: findLineAtIndex(source, match.index),
+    local: match[2] ?? "",
   }));
+  return [...inline, ...listedExports(source, masked)];
 }
 
 const NAMED_CLAUSE = /^import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/gm;
 const NAMESPACE_CLAUSE = /^import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']([^"']+)["']/gm;
 
-/** Each `typeof` operand in the dev file that names a strict export, keyed to that export's name. */
 function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: string): Map<string, string> {
   const fromStrict = (specifier: string): boolean => {
     const module = resolveSpecifier(dev, specifier);
@@ -88,9 +114,10 @@ export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
   const source = readFileSync(resolve(root, dev), "utf-8");
   const operands = strictTwinOperands(root, pair, dev, source);
 
-  return declaredExports(source).flatMap(({ name, form, end, line }) => {
+  return declaredExports(source).flatMap(({ name, form, end, line, local }) => {
     if (!strictNames.has(name)) return [];
-    const operand = /^(?:const|let|var)$/.test(form) ? TYPEOF_ANNOTATION.exec(source.slice(end))?.[1] : undefined;
+    // A listed binding the file declares nowhere passes only as the strict twin's own import, re-exported unchanged.
+    const operand = form === "" ? local : /^(?:const|let|var)$/.test(form) ? TYPEOF_ANNOTATION.exec(source.slice(end))?.[1] : undefined;
     if (operand !== undefined && operands.get(operand) === name) return [];
     return [
       createFailure(`dev export \`${name}\` is not annotated \`typeof\` its strict twin in \`${pair.strict}\``, {

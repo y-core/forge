@@ -99,7 +99,7 @@ describe("Carousel.Item", () => {
     expect(readClasses(html)).toEqual(["w-full", "shrink-0", "snap-start"]);
   });
 
-  it("snaps to the centre instead when told, rather than snapping to both", async () => {
+  it("snaps to the center instead when told, rather than snapping to both", async () => {
     expect(diffClasses(await render(<Carousel.Item snap='center' />), await render(<Carousel.Item />))).toEqual({
       added: ["snap-center"],
       dropped: ["snap-start"],

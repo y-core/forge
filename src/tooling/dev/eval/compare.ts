@@ -43,7 +43,8 @@ function valid<T extends { invalid: string | null }>(records: readonly T[]): T[]
 interface Figures {
   acceptance: number;
   through: number;
-  recall: number;
+  /** `undefined` when no valid calibration review fired a trap, so recall was never measured. */
+  recall: number | undefined;
   tokens: number;
   billed: number;
   toolCalls: number;
@@ -63,7 +64,7 @@ function figures(result: TaskResult): Figures {
   return {
     acceptance: valids.filter((run) => run.accepted).length / runs,
     through: verdictCount(valids, "through") / runs,
-    recall: fired === 0 ? 1 : caught / fired,
+    recall: fired === 0 ? undefined : caught / fired,
     tokens: median(valids.map(promptTokens)),
     billed: median(valids.map(billedTokens)),
     toolCalls: median(valids.map((run) => run.author.toolCalls)),
@@ -89,6 +90,15 @@ function orUnrecorded(value: number | undefined, show: (value: number) => string
   return value === undefined ? "unrecorded" : show(value);
 }
 
+// Recall a round could not measure is no evidence it held, so losing the measurement counts as a fall.
+function recallFell(before: number | undefined, after: number | undefined): boolean {
+  return before !== undefined && (after === undefined || after < before);
+}
+
+function recallText(value: number | undefined): string {
+  return value === undefined ? "unmeasured" : percent(value);
+}
+
 function compareTask(
   id: string,
   rounds: { before: string; after: string },
@@ -103,7 +113,7 @@ function compareTask(
   const rows: [string, string, string, boolean][] = [
     ["acceptance", percent(a.acceptance), percent(b.acceptance), b.acceptance < a.acceptance],
     ["through per run", a.through.toFixed(2), b.through.toFixed(2), b.through > a.through],
-    ["calibration recall", percent(a.recall), percent(b.recall), b.recall < a.recall],
+    ["calibration recall", recallText(a.recall), recallText(b.recall), recallFell(a.recall, b.recall)],
     ["median prompt tokens", String(a.tokens), String(b.tokens), b.tokens > a.tokens * (1 + COST_TOLERANCE)],
     ["median billed tokens", String(Math.round(a.billed)), String(Math.round(b.billed)), b.billed > a.billed * (1 + COST_TOLERANCE)],
     ["median tool calls", String(a.toolCalls), String(b.toolCalls), b.toolCalls > a.toolCalls * (1 + COST_TOLERANCE)],
@@ -132,7 +142,7 @@ function taskProblems(id: string, off: TaskResult, on: TaskResult): string[] {
   return [
     ...(b.acceptance < a.acceptance ? [`${id}: acceptance fell from ${percent(a.acceptance)} to ${percent(b.acceptance)}`] : []),
     ...(b.through > a.through ? [`${id}: through per run rose from ${a.through.toFixed(2)} to ${b.through.toFixed(2)}`] : []),
-    ...(b.recall < a.recall ? [`${id}: calibration recall fell from ${percent(a.recall)} to ${percent(b.recall)}`] : []),
+    ...(recallFell(a.recall, b.recall) ? [`${id}: calibration recall fell from ${recallText(a.recall)} to ${recallText(b.recall)}`] : []),
     ...armProblems(id, "off", off),
     ...armProblems(id, "on", on),
   ];

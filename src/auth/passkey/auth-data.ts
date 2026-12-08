@@ -11,7 +11,7 @@ const FLAGS_OFFSET = RP_ID_HASH_BYTES;
 const SIGN_COUNT_OFFSET = FLAGS_OFFSET + 1;
 const HEADER_BYTES = SIGN_COUNT_OFFSET + 4;
 const AAGUID_BYTES = 16;
-/** WebAuthn L3 §7.1 caps a credential id here; a zero-length one is still a valid lookup key, so both ends are refused. */
+// WebAuthn L3 §7.1 caps a credential id here; a zero-length one is still a valid lookup key, so both ends are refused.
 const CREDENTIAL_ID_MAX_BYTES = 1023;
 const EXTENSION_DATA_FLAG = 0x80;
 
@@ -25,7 +25,6 @@ function readFlags(byte: number): AuthDataFlags {
   };
 }
 
-/** Whether `bytes` ends at `offset`, or, with extensions flagged, after exactly one extensions map there. */
 function endsCleanly(bytes: Uint8Array<ArrayBuffer>, offset: number, hasExtensions: boolean): boolean {
   // Undeclared bytes are refused so that no second parser can read another structure from the same input.
   if (!hasExtensions) return offset === bytes.byteLength;

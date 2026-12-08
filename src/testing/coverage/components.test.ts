@@ -5,7 +5,7 @@ import { barrelComponents, COVERAGE_COMPONENTS } from "./components";
 const CORE_SAMPLE = { Button: () => null, FIELD_CLASSES: "x", cn: () => "", Label: function () {} };
 
 describe("barrelComponents", () => {
-  it("keeps only the capitalised functions a barrel publishes", () => {
+  it("keeps only the capitalized functions a barrel publishes", () => {
     expect(barrelComponents({ core: CORE_SAMPLE })).toEqual([
       { barrel: "core", component: "Button", key: "core/Button" },
       { barrel: "core", component: "Label", key: "core/Label" },

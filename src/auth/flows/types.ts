@@ -1,7 +1,6 @@
 import type { KeyRing } from "../../crypto/keyring/types";
 import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
-import type { AuthStoreError } from "../errors";
 import type { AuthFactorCaller } from "../factors/types";
 import type { AuthFactorReason } from "../factors/types";
 import type { AuthFactorRegistry } from "../factors/types";
@@ -28,7 +27,7 @@ export interface AuthFlowChallenge {
 }
 
 /** Why an address change was refused; `stale` is a link a newer request or a completed change has replaced. @public */
-export type AuthEmailChangeReason = "consumed" | "deactivated" | "expired" | "stale" | "too-soon" | "unavailable" | "unchanged" | "unrecognised";
+export type AuthEmailChangeReason = "consumed" | "deactivated" | "expired" | "stale" | "too-soon" | "unavailable" | "unchanged" | "unrecognized";
 
 /** Where the confirmation link a change request mailed went, and when it stops working. @public */
 export interface AuthEmailChangeRequest {
@@ -60,7 +59,7 @@ export interface AuthEmailChangeOptions {
   notifier: AuthNotifier;
   defer: AuthDeferral;
   logger?: Logger;
-  /** The link a confirmation mail carries, given the token that authorises the change. */
+  /** The link a confirmation mail carries, given the token that authorizes the change. */
   confirmUrl: (token: string) => string;
   ttlMs?: number;
   cooldownMs?: number;
@@ -70,28 +69,46 @@ export interface AuthEmailChangeOptions {
 export interface AuthEmailChangeFlow {
   request(userId: string, email: string, at: number): Promise<Result<AuthEmailChangeRequest, AuthEmailChangeReason>>;
   inspect(token: string, at: number): Promise<Result<AuthEmailChangeInspect, AuthEmailChangeReason>>;
-  confirm(token: string, at: number): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason | AuthStoreError>>;
+  confirm(token: string, at: number): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason>>;
+}
+
+/** Why an emailed-code unlock link was refused; `stale` is a link whose lock has since been cleared or replaced. @public */
+export type AuthOtpUnlockReason = "consumed" | "expired" | "stale" | "unavailable" | "unrecognized";
+
+/** @public */
+export interface AuthOtpUnlockOptions {
+  keys: KeyRing;
+  state: OtpStateStore;
+  nonces: NonceStore;
+}
+
+/** Clears an account's emailed-code lock from the link mailed when it began, signing nobody in. @public */
+export interface AuthOtpUnlockFlow {
+  /** Reads the link without spending it, so a mail scanner's prefetch clears nothing. */
+  inspect(token: string, at: number): Promise<Result<void, AuthOtpUnlockReason>>;
+  /** Spends the link, then clears the lock it was minted against, answering whose account it cleared. */
+  confirm(token: string, at: number): Promise<Result<{ readonly userId: string }, AuthOtpUnlockReason>>;
 }
 
 /** Why a sign-in was refused, in the detail an operator's log keeps. Never rendered — see `redactSigninReason`. @public */
 export type AuthSigninReason = AuthFactorReason | "deactivated";
 
 /** The one refusal a visitor may be shown, so a deactivated account and an unknown one read alike. @public */
-export type AuthSigninNotice = "throttled" | "unavailable" | "unrecognised" | "unusable";
+export type AuthSigninNotice = "locked" | "throttled" | "unavailable" | "unrecognized" | "unusable";
 
 /** What a completed sign-in establishes, including what the second-factor policy still demands. @public */
 export interface AuthSignin {
   readonly user: AuthUser;
   readonly kind: AuthFactorKind;
   readonly resolution: AuthFactorResolution;
+  /** As `AuthFactorVerified.guessed`, for the primary factor's code. */
+  readonly guessed?: { readonly factorKind: AuthFactorKind; readonly guesses: number };
 }
 
-/** The stores an unknown address is answered with, so that branch spends what a known one spends. @public */
+/** The stores an unknown address is answered with, so that branch spends what a known one spends. @internal */
 export interface AuthDecoyStores {
-  keys: KeyRing;
-  users: UserStore;
-  state: OtpStateStore;
-  nonces: NonceStore;
+  readonly keys: KeyRing;
+  readonly state: OtpStateStore;
 }
 
 /** @public */
@@ -99,7 +116,6 @@ export interface AuthSigninOptions {
   keys: KeyRing;
   users: UserStore;
   state: OtpStateStore;
-  nonces: NonceStore;
   factors: AuthFactorRegistry;
   defer: AuthDeferral;
   logger?: Logger;

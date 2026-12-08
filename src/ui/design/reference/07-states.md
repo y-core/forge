@@ -146,16 +146,9 @@ the step that flips ([`THEME_GENERATION.md`][tg-4] §4).
 
 <!-- rule:forge-ui-state-success-toast --> An `Alert` is a persistent property of a surface; a success is an event about an action.
 
-<!-- rule:forge-ui-state-flash-redirect --> Each flash primitive does one part of the work:
-
-| Primitive | What it does |
-| --- | --- |
-| `createFlash` | Sets the signed cookie on the server |
-| `FlashContainer` | Renders the queue into a positioned `Toast.Container` |
-| `Flash` | Renders the toasts alone, inside a container you already have |
-| `FlashOob` | Renders the toasts as htmx out-of-band swaps into `#flash-container` |
-
-The `ui` README shows the calls, in [Show a message after a redirect][ui-flash].
+<!-- rule:forge-ui-state-flash-redirect --> A redirect discards whatever the POST rendered, so a confirmation that has to outlive one travels in
+the flash cookie to the next page. The `ui` README shows the calls, and which renderer each way of arriving takes, in
+[Show a message after a redirect][ui-flash].
 
 <!-- rule:forge-ui-state-success-specific --> `Toast.Title` carries the object, and `Toast.Description` carries the consequence.
 

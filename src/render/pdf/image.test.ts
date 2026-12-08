@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { inflatedDuring } from "./attachments/inflate.fixture";
 import { collectPdfImages, createPdfImage, imageObject } from "./image";
-import { jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
+import { ADOBE_APP14, jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
 import { MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfPage, PdfResult } from "./types";
 import { deflate } from "./writer/deflate";
@@ -39,6 +39,15 @@ describe("a JPEG goes in as it stands", () => {
   test("reads its color space off the component count", async () => {
     expect(embedded(await createPdfImage(jpegBytes(8, 8, 1))).colorSpace).toBe("/DeviceGray");
     expect(embedded(await createPdfImage(jpegBytes(8, 8, 4))).colorSpace).toBe("/DeviceCMYK");
+  });
+
+  test("writes the /Decode array that undoes an Adobe CMYK JPEG's inverted inks, and none for an ordinary one", async () => {
+    const head = async (file: Uint8Array) => imageObject(embedded(await createPdfImage(file)), undefined).head;
+    expect(await head(jpegBytes(8, 8, 4, 0xc0, ADOBE_APP14))).toContain(
+      "/ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode /Decode [1 0 1 0 1 0 1 0] ",
+    );
+    expect(await head(jpegBytes(8, 8, 4))).not.toContain("/Decode ");
+    expect(await head(jpegBytes(8, 8, 3, 0xc0, ADOBE_APP14))).not.toContain("/Decode ");
   });
 
   test("declines a progressive frame by name rather than writing a stream a reader may not open", async () => {

@@ -9,6 +9,7 @@ import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS } from "../config";
 import { AuthStoreError } from "../errors";
+import { lateLandingLogger } from "../factors/factors.fixture";
 import { importAuthKeyRing } from "../keys/ring";
 import { encodeAuthToken } from "../keys/token";
 import type { AuthMessage, AuthUser, NonceStore, UserStore } from "../types";
@@ -156,7 +157,6 @@ function capturingLogger() {
   return { logger, records };
 }
 
-/** A payload in the flow's own encoding: each field base64url, joined by `.`. */
 function payloadOf(...fields: readonly string[]): string {
   return fields.map((field) => base64urlEncode(utf8Encode(field))).join(".");
 }
@@ -231,7 +231,7 @@ describe("createEmailChangeFlow — requesting", () => {
   });
 
   it("refuses an unknown account and a deactivated one", async () => {
-    expect(await scene([]).flow.request(USER_ID, "new@example.com", AT)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await scene([]).flow.request(USER_ID, "new@example.com", AT)).toEqual({ ok: false, error: "unrecognized" });
     expect(await scene([userRow({ deactivatedAt: 1_650_000_000_000 })]).flow.request(USER_ID, "new@example.com", AT)).toEqual({
       ok: false,
       error: "deactivated",
@@ -305,10 +305,10 @@ describe("createEmailChangeFlow — confirming", () => {
     expect(built.users.writes).toEqual([{ id: USER_ID, email: "new@example.com", emailKey: "new@example.com" }]);
   });
 
-  it("refuses a padded spelling of a live token as unrecognised, never as consumed", async () => {
+  it("refuses a padded spelling of a live token as unrecognized, never as consumed", async () => {
     const built = scene();
     const move = await approved(built);
-    expect(await built.flow.confirm(`${move}=`, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await built.flow.confirm(`${move}=`, AT + 1_000)).toEqual({ ok: false, error: "unrecognized" });
     expect((await built.flow.confirm(move, AT + 1_000)).ok).toBe(true);
   });
 
@@ -325,7 +325,7 @@ describe("createEmailChangeFlow — confirming", () => {
     const built = scene();
     const token = await requested(built);
     const flipped = `${token.slice(0, -2)}${token.slice(-2) === "AA" ? "AB" : "AA"}`;
-    expect(await built.flow.confirm(flipped, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await built.flow.confirm(flipped, AT + 1_000)).toEqual({ ok: false, error: "unrecognized" });
 
     const foreign = await encodeAuthToken(
       otherRing,
@@ -334,7 +334,7 @@ describe("createEmailChangeFlow — confirming", () => {
       TTL_MS,
       { now: AT },
     );
-    expect(await built.flow.confirm(foreign, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await built.flow.confirm(foreign, AT + 1_000)).toEqual({ ok: false, error: "unrecognized" });
 
     const wrongPurpose = await encodeAuthToken(
       ring,
@@ -343,7 +343,7 @@ describe("createEmailChangeFlow — confirming", () => {
       TTL_MS,
       { now: AT },
     );
-    expect(await built.flow.confirm(wrongPurpose, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await built.flow.confirm(wrongPurpose, AT + 1_000)).toEqual({ ok: false, error: "unrecognized" });
     expect(built.users.writes).toEqual([]);
   });
 
@@ -407,16 +407,23 @@ describe("createEmailChangeFlow — confirming", () => {
   it("reports a collision with a registered address as the same refusal an unknown account gets", async () => {
     const built = scene([userRow()], { conflict: true });
     const token = await approved(built, "taken@example.com");
-    expect(await built.flow.confirm(token, AT + 1_000)).toEqual({ ok: false, error: "unrecognised" });
+    expect(await built.flow.confirm(token, AT + 1_000)).toEqual({ ok: false, error: "unrecognized" });
   });
 
-  it("still surfaces a store outage as the store's own error, so a transient failure is not a refusal", async () => {
+  it("reports a store outage on the move as `unavailable`, so a transient failure is not a refusal", async () => {
     const built = scene([userRow()], { unavailable: true });
     const token = await approved(built, "new@example.com");
-    const confirmed = await built.flow.confirm(token, AT + 1_000);
-    if (confirmed.ok) throw new Error("the outage was accepted");
-    expect(confirmed.error).toBeInstanceOf(AuthStoreError);
-    expect((confirmed.error as AuthStoreError).code).toBe("unavailable");
+    expect(await built.flow.confirm(token, AT + 1_000)).toEqual(err("unavailable"));
+  });
+
+  it("reports an account lookup outage as `unavailable` at either stage, writing nothing", async () => {
+    for (const stage of ["approve", "move"] as const) {
+      const built = scene();
+      const token = stage === "approve" ? await requested(built) : await approved(built);
+      built.users.store.findById = () => Promise.resolve(err(new AuthStoreError("unavailable", "users.findById")));
+      expect(`${stage}: ${JSON.stringify(await built.flow.confirm(token, AT + 1_000))}`).toBe(`${stage}: {"ok":false,"error":"unavailable"}`);
+      expect(built.users.writes).toEqual([]);
+    }
   });
 
   it("refuses a deactivated account at either stage, after spending the token rather than leaving it live", async () => {
@@ -435,7 +442,7 @@ describe("createEmailChangeFlow — confirming", () => {
     for (const payload of MALFORMED_PAYLOADS) {
       const malformed = await encodeAuthToken(ring, "identity", payload, TTL_MS, { now: AT });
       expect(`${payload}: ${JSON.stringify(await built.flow.confirm(malformed, AT + 1_000))}`).toBe(
-        `${payload}: {"ok":false,"error":"unrecognised"}`,
+        `${payload}: {"ok":false,"error":"unrecognized"}`,
       );
     }
   });
@@ -444,7 +451,6 @@ describe("createEmailChangeFlow — confirming", () => {
 describe("createEmailChangeFlow — links a newer request or a completed change replaced", () => {
   const LATER = AT + AUTH_EMAIL_CHANGE_COOLDOWN_MS;
 
-  /** The link the `index`th confirmation mail carried. */
   function linkAt(built: ReturnType<typeof scene>, index: number): string {
     return tokenOf(built.mail.sent.slice(index));
   }
@@ -608,6 +614,25 @@ describe("createEmailChangeFlow — delivery", () => {
     });
   }
 
+  it("settles the deferred delivery only once its failure's log write has landed on an asynchronous channel", async () => {
+    const late = lateLandingLogger();
+    const built = scene([userRow()], {}, { notifier: { send: () => Promise.reject(outage) }, logger: late.logger });
+    await built.flow.request(USER_ID, "new@example.com", AT);
+    await Promise.all(built.scheduled);
+    expect(late.landed).toEqual(["auth.email-change.deliver.failed"]);
+  });
+
+  it("settles to unavailable and logs the error when the notifier answers an error rather than throwing", async () => {
+    const captured = capturingLogger();
+    const refusal = err(new AuthStoreError("unavailable", "notifier.send"));
+    const built = scene([userRow()], {}, { notifier: { send: () => Promise.resolve(refusal) }, logger: captured.logger });
+    expect((await built.flow.request(USER_ID, "new@example.com", AT)).ok).toBe(true);
+    expect(await Promise.all(built.scheduled)).toEqual(["unavailable"]);
+    expect(captured.records).toEqual([
+      { level: "error", message: "auth.email-change.deliver.failed", data: { thrown: { type: "AuthStoreError" } } },
+    ]);
+  });
+
   it("logs a notifier error naming the recipient by event and type alone, the address nowhere in the record", async () => {
     class ProviderError extends Error {}
     const captured = capturingLogger();
@@ -679,7 +704,7 @@ describe("createEmailChangeFlow — the notice a completed move sends", () => {
     const moved = await built.flow.confirm(await moveLink(built), AT + 1_000);
     await Promise.all(built.scheduled);
     expect({ moved, notices: built.mail.sent.filter((message) => message.kind === "security-event") }).toEqual({
-      moved: { ok: false, error: "unrecognised" },
+      moved: { ok: false, error: "unrecognized" },
       notices: [],
     });
   });
@@ -918,7 +943,7 @@ describe("createEmailChangeFlow — inspecting a link", () => {
       { name: "empty", token: "" },
     ];
     for (const { name, token: candidate } of cases) {
-      expect(`${name}: ${JSON.stringify(await built.flow.inspect(candidate, AT + 1_000))}`).toBe(`${name}: {"ok":false,"error":"unrecognised"}`);
+      expect(`${name}: ${JSON.stringify(await built.flow.inspect(candidate, AT + 1_000))}`).toBe(`${name}: {"ok":false,"error":"unrecognized"}`);
     }
   });
 
@@ -927,7 +952,7 @@ describe("createEmailChangeFlow — inspecting a link", () => {
     for (const payload of MALFORMED_PAYLOADS) {
       const malformed = await encodeAuthToken(ring, "identity", payload, TTL_MS, { now: AT });
       expect(`${payload}: ${JSON.stringify(await built.flow.inspect(malformed, AT + 1_000))}`).toBe(
-        `${payload}: {"ok":false,"error":"unrecognised"}`,
+        `${payload}: {"ok":false,"error":"unrecognized"}`,
       );
     }
   });

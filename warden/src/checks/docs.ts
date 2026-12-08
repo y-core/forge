@@ -117,10 +117,8 @@ const TALLY = new RegExp(
   "i",
 );
 
-/** `two or three pixels` is an approximation, and the unit nouns are measures rather than a population. */
 const APPROXIMATION = new RegExp(`\\b(?:${COUNT_WORD})\\s+or\\s+`, "i");
 
-/** The items themselves, following the count on the same line — the argument that the set is closed. */
 const ENUMERATION = /^(?:\s+[A-Za-z][A-Za-z-]*){0,3}\s*[—–:(]/;
 const UNIT_NOUN = new Set([
   "pixels",
@@ -285,7 +283,6 @@ export function parseSections(file: string, lines: readonly string[]): { section
   return { sections, findings };
 }
 
-/** The lines of the block a `## ` heading opens, up to the next `## `. */
 function blockAfter(lines: readonly string[], startPattern: RegExp): { start: number; lines: string[] } | null {
   const start = lines.findIndex((line) => startPattern.test(line));
   if (start === -1) return null;
@@ -329,7 +326,6 @@ export function validateNoRot(file: string, lines: readonly string[]): Finding[]
   return findings;
 }
 
-/** A title flattened for comparison: links to their text, backticks and case dropped, whitespace collapsed, trailing parenthetical removed. */
 function flattenTitle(text: string): string {
   return text
     .replace(INLINE_LINK, "$1")
@@ -340,12 +336,10 @@ function flattenTitle(text: string): string {
     .toLowerCase();
 }
 
-/** The phrase a title leads with, up to the punctuation that starts its qualifier. */
 function leadPhrase(text: string): string {
   return (flattenTitle(text).split(/\s+—\s+|\s+–\s+|:|;|,/)[0] ?? "").trim();
 }
 
-/** Every Quick Reference line must still name the heading it summarises. */
 function validateQuickReferenceAgreement(file: string, lines: readonly string[], sections: readonly Section[]): Finding[] {
   const entries = parseQuickReference(lines);
   const findings: Finding[] = [];
@@ -370,7 +364,6 @@ function validateQuickReferenceAgreement(file: string, lines: readonly string[],
   return findings;
 }
 
-/** Prose narrating a change — a governing document describes only the present. */
 function validateRotProse(file: string, lines: readonly string[]): Finding[] {
   const findings: Finding[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -380,7 +373,6 @@ function validateRotProse(file: string, lines: readonly string[]): Finding[] {
   return findings;
 }
 
-/** Every backticked repository path a governing document names must exist on disk. */
 function validatePaths(file: string, lines: readonly string[], root: string): Finding[] {
   const findings: Finding[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -393,7 +385,6 @@ function validatePaths(file: string, lines: readonly string[], root: string): Fi
   return findings;
 }
 
-/** A backticked list read as a sentence — `a`, `b` and `c`. */
 function listOf(values: readonly string[]): string {
   const quoted = values.map((value) => `\`${value}\``);
   const last = quoted.pop() ?? "";
@@ -469,7 +460,6 @@ function registerFindings(root: string, decisionsDir: string): Finding[] {
   return [createFailure(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
 }
 
-/** An inline link into another document, which a governing document writes reference-style instead. */
 function inlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
   return stripped.flatMap((line, i) =>
     [...line.replace(INLINE_CODE, " ").matchAll(INLINE_HREF)]
@@ -598,7 +588,6 @@ export function checkDocs(config: DocsCheckConfig): CheckResult {
     return beside("bin.ts") ? "cli" : "namespace";
   };
 
-  /** Whether a document belongs to a cited tree — written elsewhere, and overwritten here on sync. */
   const isCited = (file: string): boolean =>
     (config.citableDirs ?? []).some((entry) => {
       const dir = typeof entry === "string" ? entry : entry.dir;

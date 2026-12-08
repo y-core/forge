@@ -17,24 +17,21 @@ const ring = await importKeyRing([SECRET]);
 const otherRing = await importKeyRing([OTHER]);
 const rotated = await importKeyRing([OTHER, SECRET]);
 
-/** The `name=value` pair a browser would send back from a `Set-Cookie`. */
 function back(setCookieHeader: string): string {
   return setCookieHeader.split(";")[0] as string;
 }
 
-/** The base64 HMAC, padding stripped, of `signed` under the subkey cookie `name` derives for `kid` from `under`. */
 async function signatureUnder(under: KeyRing, name: string, kid: string, signed: string): Promise<string> {
   const key = resolveKeyRingKey(under, { domain: HMAC_DOMAIN, kid, purpose: `signed-cookie/${name}` }, "hmac");
   if (!key) throw new Error(`test ring has no key for "${kid}"`);
   return base64Encode(await hmacSign(await key, signed)).replace(/=+$/, "");
 }
 
-/** A wire value carrying `covered` and `kid` verbatim under a valid signature — the only way to reach a segment `serialize` would never emit. */
+// Signed verbatim — the only way to reach a segment `serialize` would never emit.
 async function forgeWire(covered: string, kid: string = ring.activeKeyId, under: KeyRing = ring): Promise<string> {
   return `c=${covered}.${kid}.${await signatureUnder(under, "c", kid, `${covered}.${kid}`)}`;
 }
 
-/** Runs `run` with `Date.now` pinned to `ms`, restoring the real clock whatever it does. */
 async function at<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   const now = spyOn(Date, "now").mockReturnValue(ms);
   try {
@@ -44,7 +41,6 @@ async function at<T>(ms: number, run: () => Promise<T> | T): Promise<T> {
   }
 }
 
-/** The instant every golden vector is signed at, and its `lifetime: 600` expiry in epoch seconds. */
 const MINTED_AT = 1_790_000_000_000;
 const MINTED_EXPIRY = 1_790_000_600;
 
@@ -60,7 +56,6 @@ const GOLDEN = {
   "ÿÿÿ~": { unsigned: "c=w7/Dv8O/fg==", signed: "c=1790000600.w7/Dv8O/fg==.k5EfTANi.4sIkU13lWoZp+zGstjyYBCBKDxy+sYRe+WzvofH0gew" },
 } as const;
 
-/** The same values as signed before every signed cookie carried an expiry: valid signatures over no expiry segment. */
 const LEGACY = {
   hello: "c=aGVsbG8=.k5EfTANi.RDhqvc13hjo33Dq+9Kozr2zu3ZxXhZk+k4WV0jkOWTE",
   "a+b/c=d": "c=YStiL2M9ZA==.k5EfTANi.sR4dNixynT+ujRCbkuQ0/S8JOib0MczaGqrKfKFGZLk",
@@ -218,14 +213,25 @@ describe("serialize — attribute override", () => {
     expect(header).toContain("Max-Age=30");
   });
 
-  it("refuses the three attributes it forces, so a caller cannot be quietly ignored", async () => {
+  it("throws on a per-call sameSite of None that slipped past the type", async () => {
     const cookie = createSignedCookie("c", { ring, lifetime: 600 });
     // @ts-expect-error -- `sameSite` is not part of SignedCookieAttributes
-    await cookie.serialize("v", { sameSite: "None" });
+    await expect(cookie.serialize("v", { sameSite: "None" })).rejects.toThrow(/sameSite must be "Strict" or "Lax"/);
+  });
+
+  it("keeps HttpOnly and Secure over a per-call attempt to drop them", async () => {
+    const cookie = createSignedCookie("c", { ring, lifetime: 600 });
     // @ts-expect-error -- `httpOnly` is not part of SignedCookieAttributes
-    await cookie.serialize("v", { httpOnly: false });
+    const loose = await cookie.serialize("v", { httpOnly: false });
+    expect(loose).toMatch(/; HttpOnly(;|$)/);
+    expect(loose).toContain("SameSite=Lax");
     // @ts-expect-error -- `secure` is not part of SignedCookieAttributes
-    expect(await cookie.serialize("v", { secure: false })).toContain("SameSite=Lax");
+    expect(await cookie.serialize("v", { secure: false })).toMatch(/; Secure(;|$)/);
+  });
+
+  it("throws at construction on a sameSite of None that slipped past the type", () => {
+    // @ts-expect-error -- `"None"` is not a SignedCookieOptions sameSite
+    expect(() => createSignedCookie("c", { ring, lifetime: 600, sameSite: "None" })).toThrow(/sameSite must be "Strict" or "Lax"/);
   });
 });
 
@@ -343,7 +349,6 @@ describe("createSignedCookie — the auth key ring", () => {
 describe("createSignedCookie — the signed expiry", () => {
   const bounded = createSignedCookie("c", { ring, maxAge: 600 });
 
-  /** The wire value `bounded` would emit for `value`, with its expiry segment replaced by `expiry`. */
   async function restamp(value: string, expiry: string): Promise<string> {
     const wire = back(await bounded.serialize(value)).slice(2);
     return `c=${expiry}${wire.slice(wire.indexOf("."))}`;
@@ -458,7 +463,6 @@ describe("createSignedCookie — the signed expiry", () => {
   });
 });
 
-/** The construction refusal for a cookie named `c` given `got` of maxAge, expires and lifetime. */
 function refusal(got: string): Error {
   return new Error(
     `createSignedCookie: "c" takes exactly one of maxAge, expires or lifetime, so every value it signs carries an expiry (got ${got})`,
@@ -668,7 +672,7 @@ describe("createSignedCookie — the construction-time maxAge", () => {
 });
 
 describe("serialize — the browser's size cap", () => {
-  /** The longest value `cookie` still serializes, found by bisection because each attempt costs an HMAC. */
+  // Found by bisection because each attempt costs an HMAC.
   async function largestFitting(cookie: SignedCookie): Promise<string> {
     let low = 0;
     let high = 4096;
@@ -774,7 +778,6 @@ describe("createSignedCookie — the __Secure- prefix", () => {
 });
 
 describe("key cache", () => {
-  /** Counts `importKey` calls while `run` executes. */
   async function countImports(run: () => Promise<unknown>): Promise<number> {
     const original = crypto.subtle.importKey.bind(crypto.subtle);
     let calls = 0;

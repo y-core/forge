@@ -3,7 +3,7 @@
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { createNameAttrs } from "../contracts/naming";
-import { FILTER_SCOPE } from "../contracts/toggle-contract";
+import { FILTER_SCOPE, FILTER_SLOTS } from "../contracts/toggle-contract";
 import type { ContainerNaming, Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
 import type { FilterAppearance } from "./types";
@@ -87,7 +87,7 @@ const FilterItem: FC<FilterItemProps> = ({
 }) => (
   <label data-slot='filter-item' class={resolveButtonClasses({ tone: "neutral", appearance, size, class: cn(ITEM_STATE, PRESSED_PAINT, cls) })}>
     <input
-      data-slot={slotToken("filter-input", inherited)}
+      data-slot={slotToken(FILTER_SLOTS.input, inherited)}
       type='radio'
       name={name}
       value={value}
@@ -102,7 +102,7 @@ const FilterItem: FC<FilterItemProps> = ({
 const FilterReset: FC<FilterResetProps> = ({ size = "sm", class: cls, children, "data-slot": inherited, "aria-label": ariaLabel, ...rest }) => (
   <button
     type='reset'
-    data-slot={slotToken("filter-reset", inherited)}
+    data-slot={slotToken(FILTER_SLOTS.reset, inherited)}
     aria-label={ariaLabel}
     class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, shape: "circle", class: cn(RESET_STATE, cls) })}
     {...rest}>

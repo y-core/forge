@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { findElement } from "../../testing/markup";
 import { infoDictionary } from "./metadata";
 import type { PdfInfo } from "./types";
 import { PDFUA_PART, xmpPacket } from "./xmp";
@@ -12,13 +13,13 @@ describe("the XMP packet", () => {
   });
 
   test("carries the title as a language alternative, which is the form dc:title takes", () => {
-    const packet = xmpPacket({ title: "Declaration of interest" }, false);
-    expect(packet).toContain("<dc:title>");
-    expect(packet).toContain('<rdf:li xml:lang="x-default">Declaration of interest</rdf:li>');
+    expect(findElement(xmpPacket({ title: "Declaration of interest" }, false), "dc:title")).toBe(
+      '<dc:title>\n        <rdf:Alt>\n          <rdf:li xml:lang="x-default">Declaration of interest</rdf:li>\n        </rdf:Alt>\n      </dc:title>',
+    );
   });
 
   test("declares the PDF/UA part only where the document is tagged", () => {
-    expect(xmpPacket({ title: "Declaration" }, true)).toContain(`<pdfuaid:part>${PDFUA_PART}</pdfuaid:part>`);
+    expect(findElement(xmpPacket({ title: "Declaration" }, true), "pdfuaid:part")).toBe(`<pdfuaid:part>${PDFUA_PART}</pdfuaid:part>`);
     expect(xmpPacket({ title: "Declaration" }, false)).not.toContain("pdfuaid:part");
   });
 
@@ -27,7 +28,9 @@ describe("the XMP packet", () => {
   });
 
   test("escapes a title that would otherwise close an element it sits inside", () => {
-    expect(xmpPacket({ title: "Smith & <Sons>" }, false)).toContain("Smith &amp; &lt;Sons&gt;");
+    expect(findElement(xmpPacket({ title: "Smith & <Sons>" }, false), "dc:title")).toBe(
+      '<dc:title>\n        <rdf:Alt>\n          <rdf:li xml:lang="x-default">Smith &amp; &lt;Sons&gt;</rdf:li>\n        </rdf:Alt>\n      </dc:title>',
+    );
   });
 });
 
@@ -52,8 +55,10 @@ describe("what an archival render declares beyond the tagged packet", () => {
       ["a-3a", "3", "A"],
     ] as const) {
       const packet = xmpPacket(INFO, true, level);
-      expect(packet).toContain(`<pdfaid:part>${part}</pdfaid:part>`);
-      expect(packet).toContain(`<pdfaid:conformance>${letter}</pdfaid:conformance>`);
+      expect([findElement(packet, "pdfaid:part"), findElement(packet, "pdfaid:conformance")]).toEqual([
+        `<pdfaid:part>${part}</pdfaid:part>`,
+        `<pdfaid:conformance>${letter}</pdfaid:conformance>`,
+      ]);
     }
   });
 
@@ -65,20 +70,24 @@ describe("what an archival render declares beyond the tagged packet", () => {
   // than a clock of its own — which is also what keeps two renders of one document identical.
   test("mirrors the caller's own dates, in XMP's form rather than PDF's", () => {
     const packet = xmpPacket(INFO, true, "a-2b");
-    expect(packet).toContain("<xmp:CreateDate>2026-09-21T09:30:00Z</xmp:CreateDate>");
-    expect(packet).toContain("<xmp:ModifyDate>2026-09-22T10:00:00Z</xmp:ModifyDate>");
+    expect([findElement(packet, "xmp:CreateDate"), findElement(packet, "xmp:ModifyDate")]).toEqual([
+      "<xmp:CreateDate>2026-09-21T09:30:00Z</xmp:CreateDate>",
+      "<xmp:ModifyDate>2026-09-22T10:00:00Z</xmp:ModifyDate>",
+    ]);
   });
 
   test("carries the producer and the creator tool from the same info the dictionary reads", () => {
     const packet = xmpPacket(INFO, true, "a-2b");
-    expect(packet).toContain("<xmp:CreatorTool>Meridian Attorneys</xmp:CreatorTool>");
-    expect(packet).toContain("<pdf:Producer>@y-core/forge</pdf:Producer>");
+    expect([findElement(packet, "xmp:CreatorTool"), findElement(packet, "pdf:Producer")]).toEqual([
+      "<xmp:CreatorTool>Meridian Attorneys</xmp:CreatorTool>",
+      "<pdf:Producer>@y-core/forge</pdf:Producer>",
+    ]);
   });
 
   // PDF/A admits only its own predefined schemas, so a tagged archival file — the thing this epic
   // exists to produce — is exactly the case that fails without the extension description.
   test("describes the pdfuaid schema where it declares both standards at once", () => {
-    expect(xmpPacket(INFO, true, "a-2a")).toContain("<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>");
+    expect(findElement(xmpPacket(INFO, true, "a-2a"), "pdfaSchema:prefix")).toBe("<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>");
     expect(xmpPacket(INFO, false, "a-2b")).not.toContain("pdfaExtension:schemas");
   });
 });
@@ -101,12 +110,11 @@ describe("every /Info value has an XMP counterpart, which PDF/A requires of each
   const dictionary = infoDictionary(EVERY) ?? "";
 
   test("writes the three Dublin Core and PDF properties in the RDF form each takes", () => {
-    expect(packet).toContain("<dc:creator>");
-    expect(packet).toContain("<rdf:Seq>");
-    expect(packet).toContain("<rdf:li>Annelie du Toit</rdf:li>");
-    expect(packet).toContain("<dc:description>");
-    expect(packet).toContain('<rdf:li xml:lang="x-default">Financial interests declared under FICA</rdf:li>');
-    expect(packet).toContain("<pdf:Keywords>fica, declaration, interests</pdf:Keywords>");
+    expect([findElement(packet, "dc:creator"), findElement(packet, "dc:description"), findElement(packet, "pdf:Keywords")]).toEqual([
+      "<dc:creator>\n        <rdf:Seq>\n          <rdf:li>Annelie du Toit</rdf:li>\n        </rdf:Seq>\n      </dc:creator>",
+      '<dc:description>\n        <rdf:Alt>\n          <rdf:li xml:lang="x-default">Financial interests declared under FICA</rdf:li>\n        </rdf:Alt>\n      </dc:description>',
+      "<pdf:Keywords>fica, declaration, interests</pdf:Keywords>",
+    ]);
   });
 
   // Sharing an input is not writing an output for each field, which is what let three of them slip.

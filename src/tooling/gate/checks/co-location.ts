@@ -13,7 +13,6 @@ const MODULE_EXTENSIONS = [".ts", ".tsx"] as const;
 // out. Neither is asserted — a callable found in one fails below, so the convention stays true.
 const DECLARED_NAMES = ["types.ts", "bin.ts"] as const;
 
-/** A source module and the sibling test names that would satisfy it. */
 interface Module {
   file: string;
   candidates: string[];
@@ -41,7 +40,6 @@ export function isDeclaredByName(file: string): boolean {
   return DECLARED_NAMES.includes(basename(file) as (typeof DECLARED_NAMES)[number]);
 }
 
-/** Whether a file is itself a test, a spec, a fixture, or a barrel — none of which need a test of their own. */
 function needsTest(name: string): boolean {
   if (!MODULE_EXTENSIONS.some((ext) => name.endsWith(ext))) return false;
   if (isTestSource(name)) return false;

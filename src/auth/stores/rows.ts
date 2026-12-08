@@ -173,6 +173,8 @@ export function readFactor(row: FactorRow): AuthFactor {
     secret: row.secret === null || row.secret === undefined ? null : blobBytes(row.secret),
     lastCounter: row.last_counter,
     failedAttempts: row.failed_attempts,
+    failedTotal: row.failed_total,
+    lockedAt: row.locked_at,
     lastVerifiedAt: row.last_verified_at,
     confirmedAt: row.confirmed_at,
     createdAt: row.created_at,
@@ -244,6 +246,20 @@ export const NOT_LAST_ADMIN: SqlFragment = sql`(is_admin = 0 OR deactivated_at I
 
 /** Matches only while the deployment has no admin who could sign in — the same predicate `countAdmins` reads. @internal */
 export const NO_ADMIN_YET: SqlFragment = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
+
+/** Names what a guarded delete batch did from its probe row and the rows its delete wrote. @internal */
+export function authGuardedDeleteOutcome<Refusal extends string>(
+  operation: string,
+  probe: { readonly present: number; readonly removable: number } | undefined,
+  removed: number,
+  refusal: Refusal,
+): AuthStoreResult<"not-found" | "changed" | Refusal> {
+  if (probe === undefined || probe.present === 0) return ok("not-found");
+  if (probe.removable === 0) return ok(refusal);
+  // The probe only names the refusal; the DELETE is what decides. Disagreeing with it inside one
+  // transaction is a backend the caller cannot reason about, so it is reported as such.
+  return removed > 0 ? ok("changed") : err(storeError(operation, "the guarded delete matched the probe but removed no row"));
+}
 
 /** Names why a guarded administrative write changed nothing, reading the row only once it has declined. @internal */
 export async function adminRefusal(

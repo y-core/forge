@@ -26,7 +26,7 @@ describe("padAlign()", () => {
     expect(padAlign("ab", 5, "right")).toBe("   ab");
   });
 
-  it("puts the odd column on the right when centred", () => {
+  it("puts the odd column on the right when centered", () => {
     expect(padAlign("ab", 5, "center")).toBe(" ab  ");
   });
 

@@ -64,7 +64,7 @@ export function assertIconPrefixOutsideAssets(publicPrefix: string, icons: Icons
   );
 }
 
-/** Imports, validates and normalises the asset config. @public */
+/** Imports, validates and normalizes the asset config. @public */
 export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedConfig> {
   const { root, configPath = "config/assets.config.ts", env: envVars = {} } = options;
   const loaded = await loadConfigModule<unknown>({ root, path: configPath, explicit: options.configPath !== undefined, what: "asset config" });
@@ -104,7 +104,11 @@ export async function loadConfig(options: LoadConfigOptions): Promise<ResolvedCo
         { ...group, sources: group.sources.map((source) => ({ ...source, path: resolveSource(root, source.path) })) },
       ]),
     ),
-    fonts: { downloads: parsed.fonts?.downloads ?? [], subsets: parsed.fonts?.subsets ?? [], emit: parsed.fonts?.emit ?? null },
+    fonts: {
+      downloads: parsed.fonts?.downloads ?? [],
+      subsets: (parsed.fonts?.subsets ?? []).map((subset) => ({ ...subset, from: resolve(root, subset.from) })),
+      emit: parsed.fonts?.emit ?? null,
+    },
     marks: parsed.marks ?? [],
     icons: icons === null ? null : { ...icons, src: resolve(root, icons.src), outDir: resolve(root, icons.outDir) },
     cursors:

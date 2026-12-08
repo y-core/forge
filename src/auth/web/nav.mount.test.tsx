@@ -17,7 +17,7 @@ import { Navbar } from "../../ui/chrome/navbar";
 import type { NavDefinition, NavGlyph } from "../../ui/chrome/types";
 import { createIcon } from "../../ui/core/icon";
 import type { ForgeIcon } from "../../ui/core/types";
-import { AUTH_SESSION_MAX_MS } from "../config";
+import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { resolveAuth } from "./guards";
 import { AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import { createAuthPaths } from "./paths";
@@ -53,7 +53,6 @@ const paths = {
 const NAV: NavDefinition = { sections: [{ items: [{ slot: AUTH_NAV_SIGNOUT_SLOT }] }] };
 const NAV_ICON = createIcon("/sprite.svg") as ForgeIcon<NavGlyph>;
 
-/** An app mounting auth at `/members`, whose shell puts `renderAuthNav` on every page it renders — its 404 and error pages included. */
 function memberApp(signedIn: boolean): Forge<MemberEnv> {
   const user = fakeAuthUser();
   const users = [user];
@@ -61,6 +60,7 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
   const resolver: AuthRequestServicesResolver<MemberEnv> = Object.assign(async () => services, {
     sessions: async () => services.sessions,
     absoluteLifetimeMs: AUTH_SESSION_MAX_MS,
+    idleTimeoutMs: AUTH_SESSION_IDLE_MS,
   });
   const options: AuthWebOptions<MemberEnv> = {
     resolveServices: resolver,
@@ -108,7 +108,6 @@ function memberApp(signedIn: boolean): Forge<MemberEnv> {
   return app;
 }
 
-/** The status, the sign-out control's every attribute but its class, and the tags that would carry a sign-out form. */
 async function chromeOf(res: Response) {
   const html = await res.text();
   return {

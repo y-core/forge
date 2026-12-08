@@ -46,10 +46,8 @@ function blockAt(lines: readonly string[], block: readonly string[], [start, end
   return -1;
 }
 
-/** The subsection headings a version section holds, in the order every released section of the changelog keeps them. */
 const SUBSECTIONS = ["### Breaking Changes", "### Added", "### Changed", "### Fixed", "### Upgrading"];
 
-/** The placeholder release promotion writes into a fresh `[Unreleased]`. */
 const PLACEHOLDER = "_Nothing yet._";
 
 function isBlank(line: string | undefined): boolean {
@@ -62,7 +60,6 @@ function trimBlank(lines: readonly string[]): string[] {
   return lines.slice(first, lines.findLastIndex((line) => !isBlank(line)) + 1);
 }
 
-/** The subsection heading a pure insertion is anchored on alone, if that is all its leading context holds. */
 function headingAnchor(hunk: ChangelogHunk): string | undefined {
   const [heading, ...rest] = trimBlank(hunk.before);
   const insertsOnly = hunk.before.every((line, index) => hunk.after[index] === line);
@@ -76,7 +73,6 @@ function lastContentLine(lines: readonly string[], [start, end]: [number, number
   return start;
 }
 
-/** Writes `heading` and `entries` into `[Unreleased]`, before the first subsection that follows it in canonical order. */
 function insertSubsection(lines: string[], heading: string, entries: readonly string[], range: [number, number]): void {
   const section = [heading, "", ...entries];
   const placeholder = lines.indexOf(PLACEHOLDER, range[0]);

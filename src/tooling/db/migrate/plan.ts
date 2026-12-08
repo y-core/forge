@@ -2,7 +2,6 @@ import { CliError } from "../../cli/errors";
 import type { ApplyPlan, Migration } from "../types";
 import type { ApplyPlanRequest } from "./types";
 
-/** The migration `--to` names, or a refusal listing what is on disk. */
 function resolveCut(discovered: readonly Migration[], to: string): Migration {
   const byName = discovered.find((m) => m.name === to);
   if (byName !== undefined) return byName;
@@ -15,7 +14,6 @@ function resolveCut(discovered: readonly Migration[], to: string): Migration {
   );
 }
 
-/** Refuses a pending migration numbered below one already applied, which is out of order. */
 function refuseOutOfOrder(pending: readonly Migration[], applied: readonly Migration[]): void {
   const highest = applied.reduce<Migration | null>((best, m) => (best === null || m.version > best.version ? m : best), null);
   if (highest === null) return;

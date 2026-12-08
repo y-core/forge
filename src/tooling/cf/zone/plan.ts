@@ -8,7 +8,6 @@ export const ZONE_RULE_REFS = { allow: "forge:firewall:allow", redirect: "forge:
 
 const FORGE_REFS: ReadonlySet<string> = new Set<string>(Object.values(ZONE_RULE_REFS));
 
-/** Fields Cloudflare sets on every write and refuses or ignores on the way back in. */
 const READ_ONLY_FIELDS = new Set(["version", "last_updated"]);
 
 /** Whether a `ref` is one of `ZONE_RULE_REFS`. @internal */
@@ -20,7 +19,6 @@ function lookalikeWarning(forgeRef: string): string {
   return `looks like ${forgeRef} from before forge marked its rules; if forge wrote it, delete it in the dashboard`;
 }
 
-/** Recursively sorts object keys, leaving array order intact, so a comparison is about values. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value === null || typeof value !== "object") return value;
@@ -32,7 +30,6 @@ function canonical(value: unknown): unknown {
   );
 }
 
-/** The fields this tool sets, so a remote rule is compared on those and not on `id` or `version`. */
 function comparable(rule: ZoneRule): string {
   return JSON.stringify(
     canonical({
@@ -45,12 +42,10 @@ function comparable(rule: ZoneRule): string {
   );
 }
 
-/** A foreign rule as it was read, less the fields Cloudflare alone writes. */
 function writeBack(rule: RemoteZoneRule): RemoteZoneRule {
   return Object.fromEntries(Object.entries(rule).filter(([field]) => !READ_ONLY_FIELDS.has(field))) as RemoteZoneRule;
 }
 
-/** Which unmarked remote rule each absent forge rule claims, refusing a slot two rules could fill. */
 function planAdoption(
   desired: readonly OwnedZoneRule[],
   remote: readonly RemoteZoneRule[],

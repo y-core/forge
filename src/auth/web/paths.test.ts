@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { listAuthEnrolmentPaths, authEnrolTarget, createAuthPaths, authWithQuery } from "./paths";
+import { listAuthEnrollmentPaths, authEnrollTarget, createAuthPaths, authWithQuery } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 
 describe("createAuthPaths", () => {
@@ -10,13 +10,14 @@ describe("createAuthPaths", () => {
 
   it("mirrors every nested group as a nested reader", () => {
     const paths = createAuthPaths(defineAuthRoutes("/auth"));
-    expect(paths.enrol.passkey()).toBe("/auth/enrol/passkey");
-    expect(paths.enrol.ceremony.finish()).toBe("/auth/enrol/passkey/register/finish");
+    expect(paths.enroll.passkey()).toBe("/auth/enroll/passkey");
+    expect(paths.enroll.ceremony.finish()).toBe("/auth/enroll/passkey/register/finish");
   });
 
   it("substitutes a route parameter", () => {
     expect(createAuthPaths(defineAccountRoutes("/account")).passkey({ id: "cred-1" })).toBe("/account/passkeys/cred-1");
     expect(createAuthPaths(defineAdminRoutes("/admin")).users.edit({ id: "user-1" })).toBe("/admin/users/user-1/edit");
+    expect(createAuthPaths(defineAdminRoutes("/admin")).users.clearLocks({ id: "user-1" })).toBe("/admin/users/user-1/factors/unlock");
   });
 
   it("follows the mount point, so remounting moves every link with it", () => {
@@ -42,13 +43,13 @@ describe("authWithQuery", () => {
   });
 });
 
-describe("listAuthEnrolmentPaths", () => {
-  it("never names recovery codes as an enrolment page, since they are issued after a step-up", () => {
-    expect(Object.keys(listAuthEnrolmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
+describe("listAuthEnrollmentPaths", () => {
+  it("never names recovery codes as an enrollment page, since they are issued after a step-up", () => {
+    expect(Object.keys(listAuthEnrollmentPaths(createAuthPaths(defineAuthRoutes("/auth"))).kinds)).not.toContain("recovery-code");
   });
 });
 
-describe("authEnrolTarget", () => {
+describe("authEnrollTarget", () => {
   const cases = [
     {
       label: "goes straight to the page of the one kind owed",
@@ -74,7 +75,7 @@ describe("authEnrolTarget", () => {
 
   for (const { label, paths, kinds, expected } of cases) {
     it(label, () => {
-      expect(authEnrolTarget(paths, kinds)).toBe(expected);
+      expect(authEnrollTarget(paths, kinds)).toBe(expected);
     });
   }
 });

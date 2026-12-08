@@ -85,7 +85,6 @@ export function checkWarden(config: WardenCheckConfig): CheckResult {
   }
 }
 
-/** The document count per corpus, in the fixed order, omitting a corpus this repository has none of. */
 function perCorpus(db: Database): string {
   const rows = db.query<{ corpus: string; n: number }, []>("SELECT corpus, count(*) AS n FROM source GROUP BY corpus").all();
   const counted = new Map(rows.map((row) => [row.corpus, row.n]));
@@ -94,7 +93,6 @@ function perCorpus(db: Database): string {
     .join(", ");
 }
 
-/** The first chunk id two sections claim, when a failed build has one to name. */
 function duplicateChunkId(sources: readonly SourceDoc[], statements: ReadonlyMap<string, string>): { id: string; file: string } | undefined {
   try {
     const seen = new Set<string>();
@@ -110,10 +108,8 @@ function duplicateChunkId(sources: readonly SourceDoc[], statements: ReadonlyMap
   return undefined;
 }
 
-/** The corpora a repository owns the files of, and may therefore be failed over. */
 const OWNED: readonly Corpus[] = ["canon", "project"];
 
-/** A document that produced no chunk has no section a citation can name. */
 function emptyDocuments(db: Database): Finding[] {
   return db
     .query<{ path: string }, string[]>(
@@ -124,7 +120,6 @@ function emptyDocuments(db: Database): Finding[] {
     .map((row) => createFailure("produced no chunk — the document has no section to cite", { file: row.path }));
 }
 
-/** Every governing section must carry a Quick Reference line (`AGENT_GUIDE.md` §7). */
 function missingGloss(db: Database, docsDir: string): Finding[] {
   return db
     .query<{ id: string; path: string }, [string]>(
@@ -136,13 +131,11 @@ function missingGloss(db: Database, docsDir: string): Finding[] {
     .map((row) => createFailure(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line (\`AGENT_GUIDE.md\` §7)`, { file: row.path }));
 }
 
-/** A citation into a canon tree this repository is not subject to — `apps/` in a library. */
 function outOfIndex(raw: string, canonRoot: string): boolean {
   const cited = raw.split(" §")[0] ?? "";
   return cited.includes("/") && existsSync(resolve(canonRoot, cited));
 }
 
-/** A citation whose target resolved to nothing, warned rather than failed. */
 function unresolvedRelations(db: Database, canonRoot: string): Finding[] {
   const rows = listUnresolvedRelations(db, OWNED).filter((row) => !outOfIndex(row.raw, canonRoot));
   if (rows.length === 0) return [];
@@ -155,7 +148,6 @@ function unresolvedRelations(db: Database, canonRoot: string): Finding[] {
   ];
 }
 
-/** A citation that named more than one indexed document. */
 function ambiguousCitations(report: BuildReport): Finding[] {
   return report.ambiguous
     .filter((entry) => OWNED.some((corpus) => entry.from.startsWith(`${corpus}:`)))
@@ -166,13 +158,11 @@ function ambiguousCitations(report: BuildReport): Finding[] {
     );
 }
 
-/** The documents the filename rule is about: the ones a citation addresses by name. */
 function nameAddressed(doc: SourceDoc): boolean {
   const segments = doc.path.split("/");
   return segments.length <= 2 && segments.at(-1) !== "README.md";
 }
 
-/** The set the filename rule is computed over, plus — in the canon's home — the tree this repository is not subject to. */
 function collisionSources(config: WardenCheckConfig, sources: readonly SourceDoc[]): readonly SourceDoc[] {
   if (config.canonHome !== true) return sources;
   const other: Tree = config.kind === "apps" ? "libs" : "apps";
@@ -180,22 +170,18 @@ function collisionSources(config: WardenCheckConfig, sources: readonly SourceDoc
   return [...sources, ...listCanonSources(other, config.canonRoot ?? CANON_ROOT).filter((doc) => doc.tree === other)];
 }
 
-/** How a colliding document is named in the finding that cites it. */
 function cite(doc: SourceDoc): string {
   return doc.corpus === "canon" ? `canon/${doc.tree ?? ""}/${doc.path}` : `${doc.corpus}:${doc.path}`;
 }
 
-/** `canon/libs/X.md` and `canon/apps/X.md` may share a name: the two are never in one index. */
 function exemptPair(left: SourceDoc, right: SourceDoc): boolean {
   return left.corpus === "canon" && right.corpus === "canon" && left.tree !== right.tree && left.tree !== "shared" && right.tree !== "shared";
 }
 
-/** Which side of a collision yields — the specialising side renames, never the canon. */
 function precedence(corpus: Corpus): number {
   return corpus === "canon" ? 0 : corpus === "dependency" ? 1 : 2;
 }
 
-/** Two name-addressed documents in one index sharing a filename. */
 function filenameCollisions(root: string, sources: readonly SourceDoc[]): Finding[] {
   const groups = new Map<string, SourceDoc[]>();
   for (const doc of sources.filter(nameAddressed)) {
@@ -220,7 +206,6 @@ function filenameCollisions(root: string, sources: readonly SourceDoc[]): Findin
   return findings;
 }
 
-/** The committed catalogue against the one the corpus produces now. */
 function catalogueDrift(root: string, cataloguePath: string, canonRoot: string): Finding[] {
   const rendered = renderCanon(canonRoot);
   const file = resolve(root, cataloguePath);

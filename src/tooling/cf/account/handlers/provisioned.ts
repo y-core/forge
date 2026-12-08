@@ -110,7 +110,6 @@ function describeForeignName(remoteName: string, derivedName: string): string {
   return `${remoteName} is not ${derivedName}, the name the project name derives, so it may be another project's; --commit --adopt binds it`;
 }
 
-/** How a failed read or write of this product renders: its own surface and the permission it needs, never the Worker script's. */
 function failureOn(spec: Pick<ProvisionSpec<never>, "displayName" | "permission">): FailureRowOptions {
   return { surface: spec.displayName, permission: spec.permission };
 }

@@ -13,20 +13,15 @@ const FORGE = fileURLToPath(new URL("../..", import.meta.url));
 const FIXTURE = join(FORGE, "tests", "fixtures", "db-compose");
 
 interface Case {
-  /** A second schema `config/db.config.ts` declares for the before state and no longer declares for the after one. */
   lib?: string;
   seed: string;
   after?: string;
-  /** Extra compose flags; the token `<digest>` is replaced with the digest the refusal printed. */
   args?: string[];
   refusedWithout?: string;
-  /** When set, the after state must be refused with this text, and nothing downstream of the compose runs. */
   composeRefused?: string;
   expectSql?: string[];
   expectStdout?: string[];
-  /** When set, the second compose must write no migration. */
   expectNoMigration?: boolean;
-  /** When set, the second migrate must fail on the seeded rows with this text, which hold a value the proof's own seeded row does not. */
   migrateFails?: string;
   query: string;
   rows: Record<string, unknown>[];
@@ -300,7 +295,6 @@ test.describe("the proof over one seeded row per table", () => {
   const DROP_CHILD = 'DROP TABLE IF EXISTS "child";\n';
   const RENAME_IN = /^ALTER TABLE "_forge_new_[^\n]* RENAME TO [^\n]*\n/gm;
 
-  /** The emit order compose once had: the dropped child goes after the renames instead of before them. */
   function oldEmitOrder(sql: string): string {
     const without = sql.replace(DROP_CHILD, "");
     const last = [...without.matchAll(RENAME_IN)].at(-1);

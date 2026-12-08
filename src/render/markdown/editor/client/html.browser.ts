@@ -13,7 +13,6 @@ declare global {
 
 const TT_ORIGIN = "http://forge.test";
 
-/** Serves an empty container as a real page under `csp`, its bundle an external script, recording violations and console errors. */
 async function openUnderCsp(page: Page, csp: string): Promise<string[]> {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {

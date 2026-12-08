@@ -47,8 +47,8 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 
 ### 1a. The definition and its item shapes
 
-`Navbar` is built from a `NavDefinition`, not from JSX children: `NavDefinition` holds `sections`, and each `NavSection` holds `items`, typed
-`NavSectionItem` — any `NavItem`, plus `NavGroup`.
+`Navbar` is built from a `NavDefinition`, not from JSX children. Its types, and what each shape renders, are the README's, in
+[Describe a navigation bar as data][readme-nav]; this section says which shape to reach for.
 
 | Shape | Use for |
 | --- | --- |
@@ -58,21 +58,8 @@ primitive the rail is built from). The one-barrel rule in `06-forms.md` applies 
 | `NavMegaMenu` | A wide panel of `NavGroup` columns opened from one bar trigger — §1c says when it earns its place |
 | `NavGroup` | A heading over destinations that stay **visible**. At section level, or as a `NavMegaMenu` column |
 
-`filters` is a visibility convenience and never a permission: every filtered item's label and `href` still reach every viewer, so the route needs
-its own guard. An item with an empty `filters` list is hidden, since no token can match it.
-
-`resolveHref` takes a route-map **key** and returns a URL, and nothing requires that URL to be a route: an in-page navigation resolves each key to a
-fragment, which is what lets one `Navbar` serve as a table of contents for a single long page.
-
-**`NavItem` does not widen to include `NavGroup`; only `NavSection.items` does.** The asymmetry is the point — a group nested inside a `NavMenu`
-would be a group inside a `role="menu"` popup, and keeping it out of `NavItem` makes that a compile error rather than a case the renderer has to
-degrade at runtime.
-
-A group renders as a `<div role="group" aria-labelledby>` labeled by a `<p>` heading, never an `<h2>`, because `Navbar` cannot know which level it
-is nested under (`forge-ui-heading-order`). Its children render as bar links, since visible destinations are the reason to reach for a group.
-
-The bar never takes `role="menubar"` (`forge-navbar-no-menubar`): forge ships no menubar controller, so the role would announce a keyboard
-interface that is not there.
+Nothing requires a resolved `href` to be a route: an in-page navigation resolves each key to a fragment, which is what lets one `Navbar` serve as a
+table of contents for a single long page.
 
 ### 1b. One bar, built from a definition
 
@@ -341,4 +328,5 @@ const AppIcon = createIcon("/assets/icons.svg");
 <Navbar config={config} resolveHref={hrefFor} icon={AppIcon} slots={{ theme: <ThemeToggle icon={AppIcon} /> }} />;
 ```
 
+[readme-nav]: ../../README.md#describe-a-navigation-bar-as-data
 [readme-tabs]: ../../README.md#open-overlays-and-tab-panels-without-javascript

@@ -200,6 +200,11 @@ would name the same thing twice.
 `explicit-transaction` states for migration files, and `forge/sql-explicit-transaction` enforces on runtime source
 ([`src/tooling/lint/README.md`][lint-readme]).
 
+**A fragment that holds two statements runs both.** The client sends a fragment's text to `prepare` whole, and workerd's D1 executes every
+statement in it, the bound values reaching whichever statement holds the `?`. So a nested `BEGIN` can follow a first statement as well as lead
+one; the lint reads only the first, and the runtime is what refuses a later one: D1 fails the call, and the statement before it does not commit.
+Both are pinned by `tests/workerd/d1-multi-statement.workerd.ts`. Write one statement per fragment, and put several in one `batch()`.
+
 **Repositories return fragments; the use case owns the batch.** A store function that other stores compose with returns a `SqlFragment` and
 never executes it, so the caller decides what is atomic. `remove` in `src/auth/stores/factors.ts` is the shipped form: its own delete, batched with
 the security-event, session-revocation and recovery-code fragments that other stores return.
@@ -217,7 +222,7 @@ that references the parent without a cascade refuses that delete, and the batch 
 lint's `auth-key-blocks-delete` refuses such a key before it is applied ([`DATABASE_MANAGEMENT.md`][dm-5] §5).
 
 <!-- rule:forge-sql-delete-authorised --> A removed row is gone for good, so the authority is written where the statement is.
-`forge/sql-delete-authorised` is opt-in, and forge's consumer baseline turns it on over runtime source
+`forge/sql-delete-authorized` is opt-in, and forge's consumer baseline turns it on over runtime source
 ([`src/tooling/lint/README.md`][lint-readme]).
 
 **The zero-rows trap.** An `UPDATE … WHERE id = ? AND balance >= ?` that matches no row is a success, and the batch commits around it. The answers,
@@ -354,11 +359,12 @@ object cannot satisfy is a `416` whose `Content-Range` is `bytes */<size>`.
 **A satisfiable ranged read is one round trip.** `serveObject` never heads an object to size a range in advance; the extra `head` is spent only
 after a backend has refused the range, which it signals by throwing `UnsatisfiableRangeError` (`@y-core/forge/storage/r2`). `serveObject` catches
 **only** that type — a third-party `ObjectStorageBackend` therefore has an importable thing to throw, where a message convention would not have been
-an API — and answers `416` with `bytes */<size>`, or `bytes */*` when the head returns nothing.
+an API — and answers `416` with `bytes */<size>`, or with no `Content-Range` when the head returns nothing: RFC 9110 section 14.4 gives an
+unsatisfied range only a complete length, so `bytes */*` is not a value it can send.
 
 **A `Range` is bounded before it reaches the backend** (RFC 9110, section 14.1.1): a first-byte-pos beyond `Number.MAX_SAFE_INTEGER` can satisfy no
-object, so it is a `416` with **no** backend call, while an oversized last-byte-pos or suffix **clamps** to the whole object. A non-safe number
-shall never reach `R2GetOptions`: R2 answers it with a `TypeError` — a 500 for what is a client's malformed header.
+object, so it is a `416` with **no** backend call and no `Content-Range`, while an oversized last-byte-pos or suffix **clamps** to the whole object.
+A non-safe number shall never reach `R2GetOptions`: R2 answers it with a `TypeError` — a 500 for what is a client's malformed header.
 
 **With no `contentDisposition` option, the object's stored `Content-Disposition` is used** — but only when it is printable ASCII. A stored value
 carrying a non-Latin-1 byte is dropped rather than set, for the same reason the ASCII fallback exists: `Headers.set` throws on it, turning a
@@ -379,7 +385,8 @@ already _is_ `text/html`:
   Inside a Forge app, or under `applySecurityHeaders`, the `sandbox` is combined with the app's CSP rather than replaced by it
   ([`SECURITY_HARDENING.md`][sh-2f] §2f).
 - **The stored string is never sent.** The outgoing `Content-Type` is the lowercased essence, plus `charset` only when its value is a bare token.
-  An absent or unparseable stored type is sent as `application/octet-stream`.
+  An absent or unparseable stored type is sent as `application/octet-stream`, and so is any WHATWG JavaScript MIME type: a `<script src>` runs
+  a response under one whatever its sandbox or disposition says, and under `nosniff` it refuses an octet-stream.
 
 Serving untrusted uploads from a separate origin is still the stronger arrangement, and `contentDisposition: "attachment"` is still available for
 types forge does not class as active.

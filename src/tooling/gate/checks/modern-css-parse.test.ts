@@ -87,7 +87,7 @@ describe("findTranslateCentering()", () => {
         file: CSS,
         line: 5,
         ruleId: "forge-ui-platform-centering",
-        detail: "`top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)` — centre the child with `place-items: center` on the container",
+        detail: "`top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)` — center the child with `place-items: center` on the container",
       },
     ]);
   });

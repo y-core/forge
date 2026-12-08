@@ -54,7 +54,6 @@ function varyTokens(value: string | null): string[] {
     .filter((token) => token !== "");
 }
 
-/** Appends each queued `Vary` token not already named, compared case-insensitively. */
 function appendVaryTokens(headers: Headers, queued: string): void {
   const tokens = varyTokens(headers.get("vary"));
   const named = new Set(tokens.map((token) => token.toLowerCase()));

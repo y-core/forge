@@ -95,3 +95,27 @@ describe("readThemeTokens() color-scheme", () => {
     expect(tokens.light!.get("--x-color-scheme")).toBe("dark");
   });
 });
+
+// A theme's map is what its selector sets unconditionally on its own: another rule that merely contains
+// the selector text would bake one theme's color into another's cursor.
+describe("readThemeTokens() reads only the selector's own unconditional rules", () => {
+  const SCOPED_CSS = [
+    "/* .dark{--signal:#0000ff} */",
+    "@layer theme{:root,:host{--signal:#111111;--edge:#222222}}",
+    "@media (prefers-color-scheme: dark){:root{--signal:#eeeeee}}",
+    ":root.dark{--signal:#00ff00}",
+    ".dark{--signal:#ffffff;& .card{--edge:#ff00ff}}",
+    ".dark .card{--signal:#ff0000}",
+    ".darker{--edge:#333333}",
+  ].join("\n");
+
+  it("keeps a media-nested and a compound :root out of the light map, and reads one inside @layer", () => {
+    const light = readThemeTokens(SCOPED_CSS, SELECTORS).light!;
+    expect([light.get("--signal"), light.get("--edge")]).toEqual(["#111111", "#222222"]);
+  });
+
+  it("keeps a descendant, a nested and a longer selector out of the dark map", () => {
+    const dark = readThemeTokens(SCOPED_CSS, SELECTORS).dark!;
+    expect([dark.get("--signal"), dark.get("--edge")]).toEqual(["#ffffff", "#222222"]);
+  });
+});

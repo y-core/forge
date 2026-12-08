@@ -40,7 +40,7 @@ describe("the comment budget's ledger-id rule", () => {
   });
 
   it("fails an id in a tooling directive, which is exempt from the budget but not from this", () => {
-    const findings = ledgerFindings("a.ts", `/*\n-- row-removal-authorised-by: ${id("decision")}\n*/\nexport const a = 1;\n`);
+    const findings = ledgerFindings("a.ts", `/*\n-- row-removal-authorized-by: ${id("decision")}\n*/\nexport const a = 1;\n`);
     expect(findings).toHaveLength(1);
   });
 

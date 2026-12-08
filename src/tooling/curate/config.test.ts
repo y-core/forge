@@ -8,7 +8,6 @@ import { defineFeatures, loadFeatures } from "./config";
 
 const roots: string[] = [];
 
-/** A root holding `source` at `path`, or no module at all. */
 function project(source: string | null, path = "config/features.config.ts"): string {
   const root = mkdtempSync(join(tmpdir(), "forge-curate-config-"));
   roots.push(root);

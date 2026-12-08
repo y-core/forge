@@ -141,7 +141,9 @@ export function flattenListItems(items: readonly ListItem[]): ListItem[] {
 
 /** Classifies every line of `source` into the blocks the rules are stated over. @public */
 export function parseMarkdown(source: string): MarkdownDoc {
-  const lines = source.split("\n");
+  // Every line pattern anchors on `$`, which a carriage return sits in front of.
+  const lines = source.split(/\r?\n/);
+  const crlf = source.includes("\r\n");
   const kinds: MarkdownLineKind[] = lines.map(() => "paragraph");
   const fences: FenceSpan[] = [];
   const tables: TableBlock[] = [];
@@ -327,7 +329,18 @@ export function parseMarkdown(source: string): MarkdownDoc {
     else blocks.push({ kind: "list", start: root.line, end: root.end });
   }
 
-  return { lines, kinds, ...(frontmatter === undefined ? {} : { frontmatter }), fences, tables, lists, headings, blocks };
+  return {
+    lines,
+    kinds,
+    ...(frontmatter === undefined ? {} : { frontmatter }),
+    fences,
+    tables,
+    lists,
+    headings,
+    blocks,
+    ...(open === undefined ? {} : { unclosedFence: open.line }),
+    ...(crlf ? { crlf } : {}),
+  };
 }
 
 function mapOutsideCode(text: string, transform: (part: string) => string): string {
@@ -397,12 +410,10 @@ function trimTrailing(line: string, next: string | undefined, rules: ResolvedMar
   return isHardBreak ? `${trimmed}${" ".repeat(width)}` : trimmed;
 }
 
-/** Whether a line may be rewritten at all — fenced, frontmatter and indented-code bytes are literal. */
 function isLiteral(kind: MarkdownLineKind | undefined): boolean {
   return kind === "fence" || kind === "frontmatter" || kind === "indented-code";
 }
 
-/** The line rewrites, applied in the order the fixer applies them. */
 function rewriteLine(line: string, kind: MarkdownLineKind, rules: ResolvedMarkdownRules): string {
   let out = line;
   if (rules.hardTabs === "forbid") out = out.replace(/\t/g, "  ");
@@ -413,7 +424,6 @@ function rewriteLine(line: string, kind: MarkdownLineKind, rules: ResolvedMarkdo
   return out;
 }
 
-/** The indent every nested item is expected to hold, keyed by its 1-indexed line. */
 function desiredIndents(lists: readonly ListItem[], parent: ListItem | undefined, out: Map<number, number>): Map<number, number> {
   for (const item of lists) {
     const desired = parent === undefined ? item.indent : (out.get(parent.line) ?? parent.indent) + (parent.contentColumn - parent.indent);
@@ -428,8 +438,6 @@ function inScope(file: string, scope: readonly string[] | undefined): boolean {
   return scope.some((prefix) => file === prefix || file.startsWith(`${prefix}/`));
 }
 
-/** The prose of a line with its code spans dropped, so a backticked regex or property path is not read as markdown. */
-/** Whether `text` holds a backslash-escaped backtick outside a code span, which in prose is almost always a code span an edit broke. */
 function hasEscapedBacktick(text: string): boolean {
   let i = 0;
   while (i < text.length) {
@@ -479,7 +487,6 @@ function strippedOfLinks(text: string): string {
     .replace(/<[^>\s]+>/g, "");
 }
 
-/** The blocks missing a blank line on one side, so the check and the fixer read one computation. */
 function missingBlankLines(doc: MarkdownDoc, kinds: readonly BlockSpan["kind"][]): { block: BlockSpan; side: "before" | "after" }[] {
   const out: { block: BlockSpan; side: "before" | "after" }[] = [];
   // A block inside a list item is left alone: `- item:` followed by its own fence is the corpus's
@@ -494,7 +501,6 @@ function missingBlankLines(doc: MarkdownDoc, kinds: readonly BlockSpan["kind"][]
   return out;
 }
 
-/** Where a reference-style document keeps its definitions: one sorted block, at the foot, one blank line off the prose. */
 function validateDefinitions(file: string, doc: MarkdownDoc, fenceLines: ReadonlySet<number>): Finding[] {
   const defined: { line: number; id: string }[] = [];
   for (const [index, line] of doc.lines.entries()) {
@@ -627,6 +633,14 @@ export function validateMarkdown(file: string, doc: MarkdownDoc, rules: Markdown
   }
 
   if (resolved.linkStyle === "reference") findings.push(...validateDefinitions(file, doc, fenceLines));
+
+  if (doc.unclosedFence !== undefined) {
+    findings.push(
+      createFailure("code fence is never closed, so every line after it is read as code and goes unchecked", { file, line: doc.unclosedFence }),
+    );
+  }
+
+  if (doc.crlf === true) findings.push(createFailure("CRLF line endings — write LF", { file, line: 1 }));
 
   if (doc.lines.at(-1) !== "" || doc.lines.at(-2)?.trim() === "") {
     findings.push(createFailure("file does not end with exactly one newline", { file, line: doc.lines.length }));

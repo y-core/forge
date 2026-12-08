@@ -39,7 +39,6 @@ const FRAGMENT = `<p id="swapped">Swapped</p><script>document.documentElement.da
 const BODY_SCRIPT_PAGE = `<!doctype html><html><head><title>Next</title></head>
 <body><h1 id="next-title">Next</h1><script type="module" src="/app.js"></script></body></html>`;
 
-/** The `/next` page as forge's own shell renders it, with its script in `<head>`. */
 async function shellPage(): Promise<string> {
   const shell = createPageShell({ script: "/bundle.js" });
   const node = await shell(undefined as never, jsx("h1", { id: "next-title", children: "Next" }), {
@@ -55,7 +54,6 @@ interface Site {
   next?: () => Promise<string>;
 }
 
-/** Serves the probe site, recording every CSP violation, every `htmx:error` and every console error the page raises. */
 async function openSite(page: Page, site: Site): Promise<string[]> {
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
@@ -84,7 +82,6 @@ async function openSite(page: Page, site: Site): Promise<string[]> {
   return consoleErrors;
 }
 
-/** Clicks `selector` and resolves once htmx reports the request finished, swapped or not. */
 async function clickAndFinish(page: Page, selector: string): Promise<void> {
   await page.evaluate(() => {
     (window as unknown as { finished: Promise<void> }).finished = new Promise((resolve) =>

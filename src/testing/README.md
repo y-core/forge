@@ -191,7 +191,7 @@ import { createFakeD1, nullLogger } from "@y-core/forge/testing";
 const db = createFakeD1((text) => (text.includes("users") ? [{ id: 1, email: "ada@example.com" }] : []));
 const found = await createD1Client(db, { logger: nullLogger }).query(sql`SELECT * FROM users WHERE id = ${1}`);
 
-expect(found).toEqual({ ok: true, data: [{ id: 1, email: "ada@example.com" }] });
+expect(found).toMatchObject({ ok: true, data: [{ id: 1, email: "ada@example.com" }] });
 expect(db.calls[0]).toEqual({ sql: "SELECT * FROM users WHERE id = ?", params: [1] });
 ```
 
@@ -205,9 +205,9 @@ import { createFakeD1 } from "@y-core/forge/testing";
 const db = createFakeD1(() => [], { rowsWritten: (text) => (text.startsWith("UPDATE") ? 1 : 0) });
 ```
 
-**These fakes refuse what the real binding refuses** — a too-short TTL, a range wholly outside an object, a column the row does not carry. When a
-test fails against one of those, the fake shows what production would do. [`TEST_RUNNERS.md`][tr-7b] §7b has the list and the reasoning, and
-[`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
+**These fakes refuse what the real binding refuses** — a too-short TTL, a KV key over 512 bytes, a list limit over 1,000, a range wholly outside
+an object, a column the row does not carry. When a test fails against one of those, the fake shows what production would do.
+[`TEST_RUNNERS.md`][tr-7b] §7b has the list and the reasoning, and [`TESTING.md`][t-4] §4 has the standing ban on mock libraries.
 
 ---
 
@@ -482,6 +482,26 @@ import { serveWorker } from "@y-core/forge/testing/harness";
 const served = await serveWorker({ config: "./wrangler.jsonc", compatibilityFlags: ["webcrypto_modern_algorithms"] });
 ```
 
+To serve another Worker beside yours — an auth host your app reaches through a service binding, say — pass it under `with`, as `forge cf dev`'s
+`with` setting does. Each companion runs from its own config, with its own `secrets.fixtures.ts` (beside `src/app/secrets.ts` or the module its
+`secretsModule` names, resolved from its config's directory), `secrets` and `vars`. `origin` and `SITE_ORIGIN` are the primary's, and `entry`,
+`dev`, `compatibilityFlags` and `protocol` apply to the primary alone. Reach a companion by its config `name`:
+
+```ts
+import { serveWorker } from "@y-core/forge/testing/harness";
+
+const served = await serveWorker({
+  config: "./wrangler.jsonc",
+  with: [{ config: "../auth-worker/wrangler.jsonc", secrets: { AUTH_KEY_A: "…" } }],
+});
+const authEnv = await served.harness.getWorker<{ DB: D1Database }>("auth-worker").getEnv();
+await served.setVars({ "task-app": { AUTH_CLIENT_ID: clientId } });
+```
+
+The set of Workers is fixed at the start: wrangler refuses to add or drop one from a started harness. `setVars` binds vars over each named Worker's
+current ones and throws on a name the harness does not serve. It reloads every Worker on the storage it already holds, so read each `getEnv()`
+binding again after it.
+
 Within one process, harness starts run one at a time, because the build conditions are read from the shared process environment. A dev harness and a
 strict harness can therefore be started together.
 
@@ -490,7 +510,19 @@ strict harness can therefore be started together.
 vars, with or without `entry`. A name in `secrets.required` that neither the fixtures nor `secrets` supplies throws, naming it. A `.dev.vars`,
 `.forge/secrets/` and your shell's environment reach neither the secrets nor the vars, so a test never runs on a developer's local value.
 
-The origin is always plain http: the config's `dev.local_protocol` is ignored, so a `fetch` needs no certificate handling.
+The origin is plain http unless you pass `protocol: "https"`; the config's `dev.local_protocol` is ignored either way. Under `https` the Worker
+is served on miniflare's own certificate for `localhost` and `127.0.0.1`, which node's `fetch` refuses, so reach the Worker from node through
+`harness.fetch(path)` and set `ignoreHTTPSErrors: true` on the Playwright project or spec. `origin` and `SITE_ORIGIN` are https, and the `with`
+companions are unaffected.
+
+Pass it for a browser journey whose session rides a `Secure` or `__Host-` cookie, because WebKit keeps no `Secure` cookie on `http://localhost`:
+
+```ts
+import { serveWorker } from "@y-core/forge/testing/harness";
+
+const served = await serveWorker({ config: "./wrangler.jsonc", siteHost: "localhost", protocol: "https" });
+await served.harness.fetch("/__reset", { method: "POST" });
+```
 
 The harness serves a copy of the config from a temp directory of its own, its relative paths made absolute, and `harness.close()` deletes the
 directory. A run killed before `close()` leaves the copy in the system temp directory, never in your tree.

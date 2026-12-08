@@ -40,14 +40,14 @@ describe("authDeviceLabel", () => {
     expect(AGENTS.map(([agent]) => labelOf(agent))).toEqual(AGENTS.map(([, label]) => label));
   });
 
-  it("names the one half it recognises when the other is unknown", () => {
+  it("names the one half it recognizes when the other is unknown", () => {
     expect([labelOf("Mozilla/5.0 (PlayStation 5) Firefox/120.0"), labelOf("Mozilla/5.0 (Windows NT 10.0) Lynx/2.9")]).toEqual([
       "Firefox",
       "Windows",
     ]);
   });
 
-  it("answers null for an agent it recognises nothing in, and for no agent at all", () => {
+  it("answers null for an agent it recognizes nothing in, and for no agent at all", () => {
     expect([labelOf("curl/8.6.0"), labelOf(""), labelOf(null)]).toEqual([null, null, null]);
   });
 

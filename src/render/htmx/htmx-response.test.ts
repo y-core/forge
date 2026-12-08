@@ -47,4 +47,48 @@ describe("createHxHeaders", () => {
     const result = createHxHeaders({ redirect: "/done", trigger: "refresh", retarget: "#result" });
     expect(result).toEqual({ "HX-Redirect": "/done", "HX-Trigger": "refresh", "HX-Retarget": "#result" });
   });
+
+  describe("URL-valued directives", () => {
+    const URL_PROPS = [
+      ["redirect", "HX-Redirect"],
+      ["pushUrl", "HX-Push-Url"],
+      ["replaceUrl", "HX-Replace-Url"],
+    ] as const;
+
+    const REFUSED = [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "  javascript:alert(1)",
+      "java\tscript:alert(1)",
+      "\njavascript:alert(1)",
+      "js:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "DATA:text/html,x",
+      "vbscript:msgbox(1)",
+      " VBScript:msgbox(1)",
+      "//evil.com",
+      "/\\evil.com",
+    ];
+
+    const KEPT = ["/next", "../up", "?q=1", "#section", "foo/bar", "https://example.com/a?b=1", "http://example.com"];
+
+    for (const [prop, header] of URL_PROPS) {
+      it(`omits ${header} for every value sanitizeUrl refuses`, () => {
+        for (const value of REFUSED) {
+          expect(createHxHeaders({ [prop]: value })).toEqual({});
+        }
+      });
+
+      it(`keeps a relative or https ${header} verbatim`, () => {
+        for (const value of KEPT) {
+          expect(createHxHeaders({ [prop]: value })).toEqual({ [header]: value });
+        }
+      });
+    }
+
+    it("omits only the refused header and keeps the other directives", () => {
+      const result = createHxHeaders({ redirect: "javascript:alert(1)", pushUrl: "/ok", trigger: "done" });
+      expect(result).toEqual({ "HX-Push-Url": "/ok", "HX-Trigger": "done" });
+    });
+  });
 });

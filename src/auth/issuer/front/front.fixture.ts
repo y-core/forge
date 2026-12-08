@@ -1,0 +1,198 @@
+import { Forge } from "../../../app/forge-app";
+import { applyMiddlewareChain } from "../../../app/middleware-chain";
+import { createPageShell } from "../../../app/shell";
+import { importKeyRing } from "../../../crypto/keyring/ring";
+import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
+import { err, ok } from "../../../result/result";
+import type { RateLimit } from "../../../security/types";
+import { createAnonymousSession } from "../../../session/anonymous";
+import { nullLogger } from "../../../testing/context";
+import { mapHandler } from "../../../testing/route";
+import { AuthStoreError } from "../../errors";
+import type { AuthFactorRegistry } from "../../factors/types";
+import type { AuthSessionStore } from "../../types";
+import { listAuthEnrollmentPaths } from "../../web/paths";
+import type { AuthWebOptions } from "../../web/types";
+import {
+  FAKE_RATE_LIMITS,
+  fakeAuthServicesResolver,
+  fakeAuthSessionStore,
+  fakeAuthUser,
+  fakeAuthWebOptions,
+  fakeFactorRegistry,
+  fakeLimiterContribution,
+  signedInSession,
+} from "../../web/web.fixture";
+import type { AuthClient, AuthCodeGrant } from "../types";
+import { createAuthIssuerGuards } from "./guards";
+import { registerAuthIssuer } from "./register";
+import { defineAuthIssuerRoutes } from "./routes";
+import type { AuthIssuerStores } from "./types";
+
+/** The bindings the front-channel mount reads. @internal */
+export interface IssuerEnv extends Record<string, unknown> {
+  readonly SESSION_SECRET: string;
+  readonly CSRF_SECRET: string;
+  readonly LIMITER: RateLimit;
+}
+
+/** The signed-in visitor every test drives. @internal */
+export const ADA = fakeAuthUser({ id: "01920000-0000-7000-8000-00000000000a", email: "ada@example.com" });
+
+/** The registered app every test signs in to. @internal */
+export const NOTES: AuthClient = {
+  id: "01920000-0000-7000-8000-000000000001",
+  slug: "notes",
+  name: "Notes",
+  redirectUris: ["https://notes.example.test/auth/callback"],
+  postLogoutUris: ["https://notes.example.test/"],
+  secretHash: new Uint8Array(32),
+  previousSecretHash: null,
+  disabledAt: null,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+/** A valid `S256` challenge: RFC 7636 Appendix B's. @internal */
+export const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+/** The routes the mount registers, at the auth host's root. @internal */
+export const ISSUER_ROUTES = defineAuthIssuerRoutes("/");
+
+/** An `/authorize` URL for `NOTES` asking with `CHALLENGE`, each parameter replaceable and removable with `null`. @internal */
+export function authorizeUrl(overrides: Record<string, string | null> = {}): string {
+  const fields: Record<string, string | null> = {
+    client_id: NOTES.id,
+    redirect_uri: NOTES.redirectUris[0] ?? "",
+    state: "s-123",
+    code_challenge: CHALLENGE,
+    code_challenge_method: "S256",
+    ...overrides,
+  };
+  const kept = Object.entries(fields).filter((entry): entry is [string, string] => entry[1] !== null);
+  return `/authorize?${new URLSearchParams(kept).toString()}`;
+}
+
+/** In-memory issuer stores over `clients`, granting `ADA` each client `granted` names, recording each code put. @internal */
+export function fakeIssuerStores(
+  clients: readonly AuthClient[] = [NOTES],
+  granted: readonly string[] = [NOTES.id],
+  failing: "clients" | "grants" | "codes" | null = null,
+): AuthIssuerStores & { readonly codes: { readonly put: AuthIssuerStores["codes"]["put"]; readonly issued: Map<string, AuthCodeGrant> } } {
+  const down = (operation: string) => err(new AuthStoreError("unavailable", operation));
+  const issued = new Map<string, AuthCodeGrant>();
+  return {
+    clients: {
+      findById: async (id) => (failing === "clients" ? down("clients.findById") : ok(clients.find((client) => client.id === id) ?? null)),
+    },
+    grants: {
+      find: async (member) => {
+        if (failing === "grants") return down("clientGrants.find");
+        const held = member.userId === ADA.id && granted.includes(member.clientId);
+        return ok(held ? { ...member, role: "member", createdAt: 1, updatedAt: 1 } : null);
+      },
+    },
+    codes: {
+      issued,
+      put: async (code, grant) => {
+        if (failing === "codes") return down("codes.put");
+        issued.set(code, grant);
+        return ok();
+      },
+    },
+  };
+}
+
+/** What a test mounts the front channel with: the stores, the account the sign-in route signs in, and the step-up mark it stamps. @internal */
+export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
+  readonly stores?: AuthIssuerStores;
+  readonly sessions?: Sessions;
+  readonly userId?: string;
+  readonly stepUpAt?: number;
+  readonly factors?: AuthFactorRegistry;
+  readonly returnParam?: string;
+}
+
+/** The front channel mounted as a host mounts it, with `GET /test/signin` signing `options.userId`, else `ADA`, in on the session. @internal */
+export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeof fakeAuthSessionStore>>(
+  options: IssuerMountOptions<Sessions> = {},
+) {
+  const sessions = options.sessions ?? (fakeAuthSessionStore([ADA]) as AuthSessionStore as Sessions);
+  const services = fakeAuthServicesResolver<IssuerEnv>({ sessions });
+  const web: AuthWebOptions<IssuerEnv> = { ...fakeAuthWebOptions(), resolveServices: services, now: undefined };
+  const app = new Forge<IssuerEnv>(nullLogger);
+  app.setShell(createPageShell({ stylesheet: "/assets/app.css" }));
+  applyMiddlewareChain<IssuerEnv>(app, {
+    securityHeaders: { styleSrc: ["'self'"] },
+    trustCfHeaders: true,
+    rateLimits: FAKE_RATE_LIMITS,
+    session: createAnonymousSession<IssuerEnv>({ ring: (bindings) => importKeyRing([bindings.SESSION_SECRET]), storage: "cookie" }),
+    csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
+    contributions: [
+      fakeLimiterContribution,
+      createAuthIssuerGuards<IssuerEnv>({
+        routes: ISSUER_ROUTES,
+        auth: { services, signinPath: web.paths.auth.signin() },
+        web: options.returnParam === undefined ? {} : { returnParam: options.returnParam },
+        enrollment: {
+          factors: () => options.factors ?? fakeFactorRegistry([]),
+          enrollmentPaths: listAuthEnrollmentPaths(web.paths.auth),
+          stepUpPath: web.paths.auth.verify.show(),
+          settledPath: "/",
+        },
+        origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: { binding: "LIMITER" },
+      }),
+    ],
+  });
+  registerAuthIssuer(app, ISSUER_ROUTES, { auth: web, stores: () => options.stores ?? fakeIssuerStores() });
+  mapHandler(app, "GET", "/test/signin", {
+    middleware: [signedInSession(sessions, options.userId ?? ADA.id, options.stepUpAt)],
+    handler: () => new Response(null, { status: 204 }),
+  });
+  return { app, sessions };
+}
+
+const BINDINGS: IssuerEnv = {
+  SESSION_SECRET: "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6",
+  CSRF_SECRET: "8b7680f6f106e5235091e5cdcc23ed1f2bd06cd47e14022ec96f670b87a7157d",
+  LIMITER: { limit: async () => ({ success: true }) },
+};
+
+/** The CSRF token the first form in `html` carries, or `""`. @internal */
+export function tokenIn(html: string): string {
+  return new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(html)?.[1] ?? "";
+}
+
+/** One browser over `app`, keeping its session cookie, sending from `client.ip` against `client.limiter` where given. @internal */
+export function issuerBrowser(app: Forge<IssuerEnv>, client: { readonly ip?: string; readonly limiter?: RateLimit } = {}) {
+  const bindings = { ...BINDINGS, ...(client.limiter === undefined ? {} : { LIMITER: client.limiter }) };
+  let cookie = "";
+  async function send(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = {
+      "cf-connecting-ip": client.ip ?? "203.0.113.7",
+      ...(init.headers as Record<string, string> | undefined),
+      ...(cookie === "" ? {} : { cookie }),
+    };
+    const res = await app.request(path, { ...init, headers }, bindings);
+    const set = res.headers.getSetCookie().find((value) => value.startsWith("__Host-session="));
+    if (set !== undefined) cookie = set.split(";")[0] ?? cookie;
+    return res;
+  }
+  async function post(path: string, fields: Record<string, string>, origin = "http://localhost"): Promise<Response> {
+    return send(path, {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+  async function submit(page: string): Promise<Response> {
+    const html = await (await send(page)).text();
+    const action = (/action="([^"]*)"/.exec(html)?.[1] ?? "").replaceAll("&amp;", "&");
+    return post(action, { [CSRF_FIELD_DEFAULT]: tokenIn(html) });
+  }
+  async function token(): Promise<string> {
+    return tokenIn(await (await send("/signout")).text());
+  }
+  return { get: (path: string) => send(path), post, submit, token, signIn: () => send("/test/signin") };
+}

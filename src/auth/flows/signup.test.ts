@@ -5,7 +5,7 @@ import type { LogRecord } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
-import { fakeFactorCaller } from "../factors/factors.fixture";
+import { fakeFactorCaller, lateLandingLogger } from "../factors/factors.fixture";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthFactorCaller, AuthFactorChallenge, ImplicitFactorService } from "../factors/types";
 import type { AuthFactor, AuthUser, AuthUserInput, FactorStore, UserStore } from "../types";
@@ -21,9 +21,9 @@ const NO_FACTOR_ROWS: FactorStore = {
   listByUser: () => Promise.resolve(ok([] as readonly AuthFactor[])),
   find: () => Promise.resolve(ok(null)),
   listConfirmedKinds: () => Promise.resolve(ok([])),
-  enrol: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enrol"))),
+  enroll: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll"))),
   confirm: () => Promise.resolve(ok(true)),
-  countAttempt: () => Promise.resolve(ok(null)),
+  countAttempt: () => Promise.resolve(ok({ factor: null, lockStarted: false })),
   recordVerification: () => Promise.resolve(ok(true)),
   replaceSecret: () => Promise.resolve(ok(true)),
   countSecretsNotUnder: () => Promise.resolve(ok(0)),
@@ -80,7 +80,7 @@ function scene(seed: readonly AuthUser[] = [], options: { conflict?: boolean } =
   const callers: AuthFactorCaller[] = [];
   const primary: ImplicitFactorService<"email-otp"> = {
     kind: "email-otp",
-    enrolment: "implicit",
+    enrollment: "implicit",
     capabilities: { stepUp: true },
     challengeTtlMs: OTP_TTL_MS,
     codeDigits: 6,
@@ -91,8 +91,8 @@ function scene(seed: readonly AuthUser[] = [], options: { conflict?: boolean } =
       callers.push(caller);
       return Promise.resolve(ok({ kind: "email-otp", expiresAt: at + 1_000 } as AuthFactorChallenge));
     },
-    verifyChallenge: () => Promise.resolve(err("unrecognised" as const)),
-    listEnrolments: () => Promise.resolve(ok([])),
+    verifyChallenge: () => Promise.resolve(err("unrecognized" as const)),
+    listEnrollments: () => Promise.resolve(ok([])),
   };
   const users = fakeUsers(seed, options);
   const deferral = fakeDeferral();
@@ -136,7 +136,7 @@ describe("createSignupFlow — anti-enumeration on request", () => {
     }
   });
 
-  it("creates the account on the new branch and challenges it, trimming and normalising the address", async () => {
+  it("creates the account on the new branch and challenges it, trimming and normalizing the address", async () => {
     const fresh = scene();
     fresh.flow.request(EMAIL, AT, fakeFactorCaller());
     await settle(fresh.deferral.scheduled);
@@ -204,6 +204,19 @@ describe("createSignupFlow — a store failure returned inside the deferred work
       });
     });
   }
+});
+
+describe("createSignupFlow — a deferred failure logged to an asynchronous channel", () => {
+  it("settles the deferred work only once the failure's log write has landed", async () => {
+    const late = lateLandingLogger();
+    const failure = new AuthStoreError("unavailable", "users.findByEmailKey");
+    const backing = fakeUsers([]);
+    const users: UserStore = { ...backing.store, findByEmailKey: () => Promise.resolve(err(failure)) };
+    const built = scene([], {}, { users, logger: late.logger });
+    built.flow.request(EMAIL, AT, fakeFactorCaller());
+    await settle(built.deferral.scheduled);
+    expect(late.landed).toEqual(["auth.signup.issue.failed"]);
+  });
 });
 
 describe("createSignupFlow — an insert that loses a race for the address", () => {
@@ -288,15 +301,15 @@ describe("createSignupFlow — a throw inside the deferred work", () => {
   const brokenUsers: UserStore = { ...fakeUsers([]).store, findByEmailKey: () => Promise.reject(outage) };
   const brokenPrimary: ImplicitFactorService<"email-otp"> = {
     kind: "email-otp",
-    enrolment: "implicit",
+    enrollment: "implicit",
     capabilities: { stepUp: true },
     challengeTtlMs: OTP_TTL_MS,
     codeDigits: 6,
     codePeriodSeconds: null,
     reissueAfterMs: null,
     createChallenge: () => Promise.reject(outage),
-    verifyChallenge: () => Promise.resolve(err("unrecognised" as const)),
-    listEnrolments: () => Promise.resolve(ok([])),
+    verifyChallenge: () => Promise.resolve(err("unrecognized" as const)),
+    listEnrollments: () => Promise.resolve(ok([])),
   };
 
   for (const { name, overrides } of [

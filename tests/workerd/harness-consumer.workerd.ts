@@ -26,7 +26,6 @@ function packageName(specifier: string): string {
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : (parts[0] ?? specifier);
 }
 
-/** The packages a bundle's static imports name, without `node:` built-ins or relative paths. */
 function bareImports(source: string): Set<string> {
   const packages = new Set<string>();
   for (const match of source.matchAll(STATIC_IMPORT)) {
@@ -118,7 +117,6 @@ try {
 }
 `;
 
-/** A consumer whose `node_modules` holds the tarball `bun pm pack` makes of forge, as the release ships it, with forge's dependencies and every package a `forge.node` bundle imports beside it. */
 async function consumerRoot(): Promise<string> {
   const root = mkdtempSync(join(tmpdir(), "forge-harness-consumer-"));
   const installed = join(root, "node_modules", "@y-core", "forge");
@@ -138,7 +136,6 @@ async function consumerRoot(): Promise<string> {
   return root;
 }
 
-/** Runs `source` as an ES module under node from `root`, where `@y-core/forge` resolves to the installed tarball. */
 function runNode(root: string, source: string): Promise<CliRun> {
   writeFileSync(join(root, "spec.mjs"), source);
   return collect("node", ["spec.mjs"], root, { timeoutMs: 120_000 });

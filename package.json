@@ -211,6 +211,16 @@
       "types": "./src/auth/client/mod.ts",
       "import": "./src/auth/client/mod.ts"
     },
+    "./auth/issuer": {
+      "types": "./src/auth/issuer/mod.ts",
+      "import": "./src/auth/issuer/mod.ts"
+    },
+    "./auth/issuer/schema.sql": "./src/auth/issuer/schema.sql",
+    "./auth/relying": {
+      "types": "./src/auth/relying/mod.ts",
+      "import": "./src/auth/relying/mod.ts"
+    },
+    "./auth/relying/schema.sql": "./src/auth/relying/schema.sql",
     "./auth/web": {
       "types": "./src/auth/web/mod.ts",
       "import": "./src/auth/web/mod.ts"

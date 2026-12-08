@@ -308,7 +308,7 @@ function cloneLogValue(value, decide) {
       const toJson = input.toJSON;
       if (typeof toJson === "function") return walk(toJson.call(input));
       if (Array.isArray(input)) return input.map((item) => walk(item));
-      if (input instanceof Map) return { type: "Map", entries: [...input].map(([key, val]) => [walk(key), walk(val)]) };
+      if (input instanceof Map) return { type: "Map", entries: [...input].flatMap(entry) };
       if (input instanceof Set) return { type: "Set", values: [...input].map((item) => walk(item)) };
       return Object.fromEntries(
         Object.entries(input).flatMap(([key, val]) => {
@@ -320,6 +320,12 @@ function cloneLogValue(value, decide) {
     } finally {
       openPath.delete(input);
     }
+  }
+  function entry([key, val]) {
+    if (typeof key !== "string") return [[walk(key), walk(val)]];
+    const verdict2 = decide(key);
+    if (verdict2 === "remove") return [];
+    return [[key, verdict2 === "mask" ? LOG_REDACTED : field(key, val)]];
   }
   function field(key, input) {
     const walked = walk(input);
@@ -1026,22 +1032,29 @@ async function checkSchemaHealth(db) {
 var SCHEMA_RECHECK_MS = 6e4;
 function createSchemaHealthMemo(recheckMs) {
   let held;
+  function readAfresh(db, env, at) {
+    const entry = { env, at, health: checkSchemaHealth(db) };
+    held = entry;
+    entry.health.then(
+      (health) => {
+        entry.state = health.state;
+      },
+      () => {
+        if (held === entry) held = void 0;
+      }
+    );
+    return entry.health;
+  }
   return {
     read(db, env, at, reuseMismatch) {
-      if (held !== void 0 && held.env === env && at - held.at < recheckMs && (reuseMismatch || held.state !== "mismatch")) {
-        return held.health;
+      const shared = held;
+      if (shared === void 0 || shared.env !== env || at - shared.at >= recheckMs || !reuseMismatch && shared.state === "mismatch") {
+        return readAfresh(db, env, at);
       }
-      const entry = { env, at, health: checkSchemaHealth(db) };
-      held = entry;
-      entry.health.then(
-        (health) => {
-          entry.state = health.state;
-        },
-        () => {
-          if (held === entry) held = void 0;
-        }
-      );
-      return entry.health;
+      return shared.health.catch(() => {
+        if (held === shared) held = void 0;
+        return readAfresh(db, env, at);
+      });
     }
   };
 }

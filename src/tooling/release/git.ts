@@ -89,9 +89,9 @@ export function remoteTags(cwd: string, remote = "origin", spawn?: SpawnSync): s
   );
 }
 
-/** Returns each `--oneline` commit entry made since `tag`. */
+/** Returns each `--oneline` commit entry made since `tag`, undecorated and uncolored whatever `log.decorate` and `color.ui` say, so the subject follows the bare sha directly. */
 export function getCommitsSinceTag(cwd: string, tag: string, spawn?: SpawnSync): string[] {
-  const output = gitExec(["log", `${tag}..HEAD`, "--oneline"], cwd, spawn);
+  const output = gitExec(["log", `${tag}..HEAD`, "--oneline", "--no-decorate", "--no-color"], cwd, spawn);
   if (!output) return [];
   return output.split("\n").filter(Boolean);
 }

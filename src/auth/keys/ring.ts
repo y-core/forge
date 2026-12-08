@@ -1,13 +1,13 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { cachePendingUntilRejected, guardResolverEnv } from "../../context/env-memo";
+import { cachePendingUntilRejected } from "../../context/env-memo";
 import { EnvKey } from "../../context/types";
 import { assertUnwrappedKeyRing } from "../../crypto/keyring/resolver";
 import { importKeyRingUnder, keyRingKeyId, lookupKeyRingKey } from "../../crypto/keyring/ring";
 import type { KeyRing, KeyRingDomain } from "../../crypto/keyring/types";
 import { assertSecretStrength } from "../../crypto/primitives/strength";
-import { AUTH_SUPPORTED_ALGORITHMS } from "../config";
 import { COSE_ML_DSA, isCoseMlDsaAlgorithm } from "../passkey/cose";
+import { passkeyAlgorithms } from "../passkey/options";
 import { importMlDsaPublicKey } from "../passkey/signature";
 import type { AuthAlgorithm } from "../types";
 import type { AuthOptions, AuthServices } from "./types";
@@ -65,9 +65,9 @@ function assertRingUsable(ring: KeyRing): void {
 
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
 async function buildAuthServices<Bindings>(context: RequestContext<any, any>, options: AuthOptions<Bindings>): Promise<AuthServices> {
-  const algorithms = options.algorithms ?? AUTH_SUPPORTED_ALGORITHMS;
+  const algorithms = passkeyAlgorithms("resolveAuthServices", options.algorithms);
   await assertAlgorithmsAvailable(algorithms);
-  const keys = await Promise.resolve(options.ring(guardResolverEnv(context.get(EnvKey) as Bindings)));
+  const keys = await Promise.resolve(options.ring(context.get(EnvKey) as Bindings));
   assertRingUsable(keys);
   return { algorithms, keys };
 }

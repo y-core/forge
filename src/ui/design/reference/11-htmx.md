@@ -80,12 +80,14 @@ import { Input, Skeleton } from "@y-core/forge/ui/core";
 <!-- rule:forge-ui-htmx-indicator-on-control --> The reader looks at the control they clicked. A spinner two hundred pixels away, in a region they
 are not looking at, does not reach them.
 
-<!-- rule:forge-ui-htmx-disable-inflight --> `createFormSubmitAttrs` defaults `disable` to `"this"`, so an HTMX form built with it already blocks a
-double submit. A form built by hand without `disable` is the common cause of two records from one submit.
+<!-- rule:forge-ui-htmx-disable-inflight --> `createFormSubmitAttrs` writes `hx-sync="this:drop"`, so an HTMX form built with it drops a second
+submit while the first is in flight. Its `disable` default, `"this"`, disables nothing on a `<form>`, which has no disabled state. To show the busy
+state on the submitting `Button` as well, pass `disable: "find [type=submit]"`. A form built by hand without `hx-sync` is the common cause of two
+records from one submit.
 
 | The wait is for… | Indicator goes on | Placeholder |
 | --- | --- | --- |
-| A form submission | the submitting `Button` (`disable: "this"`) | none — the control's own state is the signal |
+| A form submission | the submitting `Button` (`disable: "find [type=submit]"`) | none — the control's own state is the signal |
 | A region of content loading | the region | `Skeleton` at the incoming shape |
 | A live search | the search `Input`'s row | `Skeleton` rows in the reserved result box |
 | An appended page (`createInfiniteScrollAttrs`) | the sentinel at the list's end | `Skeleton` row where the next item lands |

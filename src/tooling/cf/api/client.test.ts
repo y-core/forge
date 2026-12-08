@@ -891,3 +891,31 @@ describe("createCfClient().delete()", () => {
     expect([r.ok, calls]).toEqual([false, 1]);
   });
 });
+
+describe("createCfClient() — the API token in a refusal", () => {
+  const TOKEN = "cf-token-5f0e1d2c3b4a";
+  const auth = { apiToken: TOKEN, accountId: "acc-123" };
+  const reported = (error: CfApiClientError): string =>
+    [error.message, ...(error.cfErrors ?? []).map((cfError) => cfError.message), describeCfFailure(error, "app")].join("\n");
+
+  it("withholds the token a transport's thrown text echoes", async () => {
+    const fetchFn: typeof globalThis.fetch = async () => {
+      throw new Error(`proxy refused Authorization: Bearer ${TOKEN}`);
+    };
+    const r = await createCfClient(auth, fetchFn).get("/path", ANY);
+
+    expect(r.ok ? "" : reported(r.error)).toBe(
+      [
+        "Network error: proxy refused Authorization: Bearer [CLOUDFLARE_API_TOKEN withheld]",
+        "network error — Network error: proxy refused Authorization: Bearer [CLOUDFLARE_API_TOKEN withheld]",
+      ].join("\n"),
+    );
+  });
+
+  it("withholds the token an error envelope echoes, in the message and in each Cloudflare error", async () => {
+    const fetchFn = makeFetch(400, { success: false, errors: [{ code: 7000, message: `no route for ${TOKEN}` }], messages: [], result: null });
+    const r = await createCfClient(auth, fetchFn).get("/path", ANY);
+
+    expect(r.ok ? "" : reported(r.error)).not.toContain(TOKEN);
+  });
+});

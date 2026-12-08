@@ -11,10 +11,10 @@ import { continueListCommand, draftOf, viewportKeymap } from "./commands";
 import { buildDecorations } from "./decorations";
 import { TEST_DIALECT } from "./dialect.fixture";
 import { revealActiveLines } from "./hybrid";
-import type { ViewportMode, ViewportRendering } from "./mod";
 import { createViewportState, replaceTransaction, viewportEffects } from "./mount";
 import { ROUND_TRIP_MARKDOWN } from "./round-trip.fixture";
 import { editorTheme } from "./theme";
+import type { ViewportMode, ViewportRendering } from "./types";
 import { renderedWidget } from "./widget-dom.fixture";
 
 interface Viewport {
@@ -34,7 +34,7 @@ function switched(state: EditorState, to: Viewport): EditorState {
   return state.update({ effects: viewportEffects(to.mode, to.rendering) }).state;
 }
 
-function behaviour(state: EditorState) {
+function behavior(state: EditorState) {
   return {
     readOnly: state.readOnly,
     editable: state.facet(EditorView.editable),
@@ -44,7 +44,7 @@ function behaviour(state: EditorState) {
 }
 
 // The html rendering is read-only whatever mode was asked for.
-function expectedBehaviour(at: Viewport) {
+function expectedBehavior(at: Viewport) {
   const editing = at.mode === "edit" && at.rendering !== "html";
   return { readOnly: !editing, editable: editing, reveal: editing, atomicSources: at.rendering === "styled" ? 1 : 0 };
 }
@@ -84,7 +84,7 @@ const edit = fc.record({ from: fc.nat({ max: 200 }), to: fc.nat({ max: 200 }), i
 describe("createViewportState", () => {
   for (const at of STATES) {
     it(`opens ${name(at)} editable and revealing only in edit outside html, and with the styled layer only when styled`, () => {
-      expect(behaviour(opened(at))).toEqual(expectedBehaviour(at));
+      expect(behavior(opened(at))).toEqual(expectedBehavior(at));
     });
   }
 
@@ -163,10 +163,10 @@ describe("viewportEffects", () => {
       ...RENDERINGS.filter((rendering) => rendering !== from.rendering).map((rendering) => ({ mode: from.mode, rendering })),
     ];
     for (const to of neighbours) {
-      it(`switches ${name(from)} to ${name(to)} with the text byte-identical and the new behaviour in force`, () => {
+      it(`switches ${name(from)} to ${name(to)} with the text byte-identical and the new behavior in force`, () => {
         const next = switched(opened(from), to);
 
-        expect([next.doc.toString(), behaviour(next)]).toEqual([ROUND_TRIP_MARKDOWN, expectedBehaviour(to)]);
+        expect([next.doc.toString(), behavior(next)]).toEqual([ROUND_TRIP_MARKDOWN, expectedBehavior(to)]);
       });
     }
   }
@@ -196,7 +196,7 @@ describe("the html rendering", () => {
   it("leaves html for styled editable again under the edit mode it was opened with", () => {
     const html = opened({ mode: "edit", rendering: "html" });
 
-    expect([behaviour(html).editable, behaviour(switched(html, { mode: "edit", rendering: "styled" })).editable]).toEqual([false, true]);
+    expect([behavior(html).editable, behavior(switched(html, { mode: "edit", rendering: "styled" })).editable]).toEqual([false, true]);
   });
 
   for (const dialect of [undefined, { ...TEST_DIALECT, html: undefined }]) {

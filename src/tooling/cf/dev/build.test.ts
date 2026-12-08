@@ -19,7 +19,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** What wrangler writes into `--outdir`, faked: the probe that would run it here is denied. */
 function writesBundle(_cmd: string, _args: string[], opts: SpawnOptions): SpawnOutcome {
   const outdir = join(opts.cwd ?? "", OUTDIR);
   mkdirSync(outdir, { recursive: true });

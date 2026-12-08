@@ -2,7 +2,7 @@ import { Route } from "@remix-run/fetch-router/routes";
 import type { RouteMap } from "@remix-run/fetch-router/routes";
 
 import type { AuthFactorKind } from "../types";
-import type { AuthEnrolmentPaths, AuthEntryPaths, AuthPathMap } from "./types";
+import type { AuthEnrollmentPaths, AuthEntryPaths, AuthPathMap } from "./types";
 
 // When the control was pressed and never the outcome: the visitor already knows the one, so it is
 // safe on a URL a shoulder or a log can read, and the other would bin an address list.
@@ -11,6 +11,9 @@ export const AUTH_RESENT_PARAM = "resent";
 
 /** The query flag a step-up by recovery code lands on the factors page with, so it can say what to repair. @internal */
 export const AUTH_RECOVERED_PARAM = "recovered";
+
+/** The query flag the unlock action lands on sign-in with, so the page can say codes may be asked for again. @internal */
+export const AUTH_UNLOCKED_PARAM = "unlocked";
 
 /** The query flag a replacement lands back on the authenticator-app page with when the row it was replacing went first. @internal */
 export const AUTH_TOTP_REMOVED_PARAM = "removed";
@@ -26,7 +29,6 @@ export function authWithQuery(path: string, name: string, value: string): string
   return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ [name]: value }).toString()}`;
 }
 
-/** Binds one route's `href` so the mount point stays the route map's and never the caller's. */
 function bindHref(leaf: Route): (...args: Parameters<Route["href"]>) => string {
   return (...args) => leaf.href(...args);
 }
@@ -40,16 +42,16 @@ export function createAuthPaths<routes extends RouteMap>(routeMap: routes): Auth
   return paths as AuthPathMap<routes>;
 }
 
-// Total over the kinds a user enrols in deliberately — email-OTP's enrolment is a verified address
-// and has no page — so a chain wired from this cannot own an enrolment it has nowhere to send.
-/** Every enrolment page `defineAuthRoutes` mounts, keyed by the factor kind it enrols. @public */
-export function listAuthEnrolmentPaths(paths: AuthEntryPaths): AuthEnrolmentPaths {
-  return { kinds: { passkey: paths.enrol.passkey(), "totp-app": paths.enrol.totp() } };
+// Total over the kinds a user enrolls in deliberately — email-OTP's enrollment is a verified address
+// and has no page — so a chain wired from this cannot own an enrollment it has nowhere to send.
+/** Every enrollment page `defineAuthRoutes` mounts, keyed by the factor kind it enrolls. @public */
+export function listAuthEnrollmentPaths(paths: AuthEntryPaths): AuthEnrollmentPaths {
+  return { kinds: { passkey: paths.enroll.passkey(), "totp-app": paths.enroll.totp() } };
 }
 
 // Every owed kind must be enrolled, so there is nothing to choose: the first is enrolled, and the
 // resolution after it owes the next.
 /** The page of the first kind among `kinds` that has one, or `undefined` when none does. @internal */
-export function authEnrolTarget(enrolmentPaths: AuthEnrolmentPaths, kinds: readonly AuthFactorKind[]): string | undefined {
-  return kinds.flatMap((kind) => enrolmentPaths.kinds[kind] ?? [])[0];
+export function authEnrollTarget(enrollmentPaths: AuthEnrollmentPaths, kinds: readonly AuthFactorKind[]): string | undefined {
+  return kinds.flatMap((kind) => enrollmentPaths.kinds[kind] ?? [])[0];
 }

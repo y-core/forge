@@ -15,19 +15,6 @@ export function cachePendingUntilRejected<K, T>(
   return pending;
 }
 
-const RESOLVER_HANDED_ENV = "this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`";
-
-/** A view of `env` on which reading `env` or `get`, absent from the real one, throws naming the 0.7.7 rewrite. @internal */
-export function guardResolverEnv<Bindings>(env: Bindings): Bindings {
-  if (!env || typeof env !== "object") return env;
-  return new Proxy(env, {
-    get(target, prop) {
-      if ((prop === "env" || prop === "get") && !Reflect.has(target, prop)) throw new Error(RESOLVER_HANDED_ENV);
-      return Reflect.get(target, prop, target);
-    },
-  });
-}
-
 /** Computes `compute(env)` once per `env` object, retrying after a rejection; it sees no request, so none can leak into the cache. @public */
 export function memoizePerEnv<Bindings, T>(
   compute: (env: Bindings) => T | Promise<T>,
@@ -42,7 +29,7 @@ export function memoizePerEnv<Bindings, T>(
     return cachePendingUntilRejected(
       cache,
       env,
-      Promise.resolve().then(() => compute(guardResolverEnv(env))),
+      Promise.resolve().then(() => compute(env)),
     );
   };
 }

@@ -51,7 +51,6 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
 
   // Both steps run caller-supplied code — the spread invokes getters, and the walk `toJSON` — so
   // both are inside the guard: a logging call may not fail the work it describes.
-  /** The record's `data`, redacted; a failure here drops it rather than passing it through unredacted. */
   function safeData(data?: Record<string, unknown>): { data?: Record<string, unknown> } {
     if (Object.keys(bindings).length === 0 && !data) return {};
     try {

@@ -1,13 +1,13 @@
 import { base64urlDecodeOrNull, concatBytes, sha256 } from "../../crypto/primitives/mod";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { AUTH_SUPPORTED_ALGORITHMS } from "../config";
+import { AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import type { AuthStoreError } from "../errors";
 import type { AuthCredential, AuthStoreResult, AuthUser } from "../types";
 import { verifyAuthData } from "./auth-data";
 import { verifyClientData } from "./client-data";
 import { decodeCosePublicKey } from "./cose";
-import { passkeyChallengeKey } from "./options";
+import { passkeyAlgorithms, passkeyChallengeKey } from "./options";
 import { verifyPasskeySignature } from "./signature";
 import type { CosePublicKey } from "./types";
 import type { PasskeyAuthentication, PasskeyAuthenticationInput, PasskeyAuthenticationReason, PasskeyAuthenticationVerifyOptions } from "./types";
@@ -20,7 +20,6 @@ function storedKey(credential: AuthCredential): CosePublicKey | null {
   }
 }
 
-/** Concatenates the two halves WebAuthn signs: the authenticator data, then the client data's hash. */
 async function signedBytes(authenticatorData: Uint8Array<ArrayBuffer>, clientData: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   return concatBytes(authenticatorData, await sha256(clientData));
 }
@@ -28,8 +27,8 @@ async function signedBytes(authenticatorData: Uint8Array<ArrayBuffer>, clientDat
 function resolveSubject(options: PasskeyAuthenticationVerifyOptions, credential: AuthCredential, handle: string | undefined) {
   if (handle === undefined) return options.users.findById(credential.userId);
   const bytes = base64urlDecodeOrNull(handle);
-  // A discoverable login: the authenticator names the account through its own user handle, which is
-  // a BLOB column and so is decoded once here rather than compared in the base64url the wire uses.
+  // A user handle the authenticator sends must name the credential's own account (WebAuthn L3 §7.2). It is
+  // a BLOB column, so it is decoded once here rather than compared in the base64url the wire uses.
   if (!bytes) return Promise.resolve(ok(null) as AuthStoreResult<AuthUser | null>);
   return options.users.findByWebAuthnId(bytes);
 }
@@ -40,6 +39,7 @@ export async function verifyPasskeyAuthentication(
   input: PasskeyAuthenticationInput,
   at: number,
 ): Promise<Result<PasskeyAuthentication, PasskeyAuthenticationReason | AuthStoreError>> {
+  const allowed = passkeyAlgorithms("verifyPasskeyAuthentication", options.algorithms);
   // Taken before anything is judged, for the reason registration takes it first: a challenge that
   // survives a refusal is a challenge an attacker may keep guessing against.
   const taken = await options.challenges.take(passkeyChallengeKey("authenticate", input.sessionId));
@@ -57,13 +57,6 @@ export async function verifyPasskeyAuthentication(
   const signature = base64urlDecodeOrNull(response.signature);
   if (!authenticatorDataBytes || !signature) return err("malformed");
 
-  const found = await options.credentials.findByCredentialId(input.credential.id);
-  if (!found.ok) return err(found.error);
-  // The same reason a bad signature answers with, so the response never distinguishes a credential
-  // this deployment has never seen from one whose signature simply did not check out.
-  if (found.data === null) return err("unrecognised");
-  const credential = found.data;
-
   const authData = await verifyAuthData(authenticatorDataBytes, {
     rpId: options.rpId,
     requireUserVerification: options.requireUserVerification ?? true,
@@ -71,27 +64,29 @@ export async function verifyPasskeyAuthentication(
   });
   if (!authData.ok) return err(authData.error);
 
-  // WebAuthn L3 §6.1.3 fixes BE for the life of a credential, so a presented value differing from
-  // the enrolled one is an authenticator misreporting its own state.
-  if (authData.data.flags.backupEligible !== credential.backupEligible) return err("invalid-backup-state");
+  const found = await options.credentials.findByCredentialId(input.credential.id);
+  if (!found.ok) return err(found.error);
+  // The same reason a bad signature answers with, so the response never distinguishes a credential
+  // this deployment has never seen from one whose signature simply did not check out.
+  if (found.data === null) return err("unrecognized");
+  const credential = found.data;
 
   const key = storedKey(credential);
   if (!key) return err("unsupported-key");
   // Judged off the decoded key rather than the `algorithm` column, because the key bytes are what
   // actually verifies the signature. A column disagreeing with its own blob is refused with them.
-  const allowed = options.algorithms ?? AUTH_SUPPORTED_ALGORITHMS;
   if (!allowed.includes(key.algorithm) || key.algorithm !== credential.algorithm) return err("unsupported-algorithm");
-  if (!(await verifyPasskeySignature(key, signature, await signedBytes(authenticatorDataBytes, clientDataBytes)))) return err("unrecognised");
+  if (!(await verifyPasskeySignature(key, signature, await signedBytes(authenticatorDataBytes, clientDataBytes)))) return err("unrecognized");
 
-  // A challenge naming no `userId` is the discoverable case: nothing but the authenticator's own
-  // user handle says whose account this is, so an assertion carrying neither answered nothing.
-  if (taken.data.userId === undefined && response.userHandle === undefined) return err("unrecognised");
+  // WebAuthn L3 §6.1.3 fixes BE for the life of a credential, so a presented value differing from
+  // the enrolled one is an authenticator misreporting its own state.
+  if (authData.data.flags.backupEligible !== credential.backupEligible) return err("invalid-backup-state");
 
   const subject = await resolveSubject(options, credential, response.userHandle);
   if (!subject.ok) return err(subject.error);
   const user = subject.data;
-  if (!user || user.id !== credential.userId) return err("unrecognised");
-  if (taken.data.userId !== undefined && taken.data.userId !== user.id) return err("unrecognised");
+  if (!user || user.id !== credential.userId) return err("unrecognized");
+  if (taken.data.userId !== user.id) return err("unrecognized");
   // Held however the credential row came to exist: a passkey enrolled during an abandoned signup
   // must not pass the email verification it skipped, and a disabled account must not still sign in.
   if (user.deactivatedAt !== null) return err("account-deactivated");
@@ -103,11 +98,12 @@ export async function verifyPasskeyAuthentication(
   if (!(credential.signCount === 0 && presented === 0) && presented <= credential.signCount) return err("sign-count-reused");
 
   const backedUp = authData.data.flags.backedUp;
-  const recorded = await options.credentials.recordUse(credential.id, presented, backedUp, at);
+  const recorded = await options.credentials.recordUse(credential.id, presented, backedUp, at, AUTH_TOTP_MAX_ATTEMPTS, input.origin);
   if (!recorded.ok) return err(recorded.error);
   // The statement's own counter guard is where the race is decided. The rarer no-row case — the
   // credential deleted mid-ceremony — reads as this too, mis-naming one rather than losing both.
-  if (!recorded.data) return err("sign-count-reused");
+  if (!recorded.data.used) return err("sign-count-reused");
 
-  return ok({ user, credential, signCount: presented, backedUp, userVerified: authData.data.flags.userVerified });
+  const userVerified = authData.data.flags.userVerified;
+  return ok({ user, credential, signCount: presented, backedUp, userVerified, guesses: recorded.data.guesses });
 }

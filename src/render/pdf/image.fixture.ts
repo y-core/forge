@@ -64,13 +64,17 @@ export function pngRawIdat(options: { width: number; height: number; depth: numb
   ]);
 }
 
-/** A JPEG carrying nothing but the frame header the embedder reads, and the entropy-coded byte after it. */
-export function jpegBytes(width: number, height: number, components: number, marker = 0xc0): Uint8Array {
+/** The APP14 segment Adobe writes ahead of the frame: version 100, no flags, and transform 0. */
+export const ADOBE_APP14: readonly number[] = [0xff, 0xee, 0x00, 0x0e, 0x41, 0x64, 0x6f, 0x62, 0x65, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00];
+
+/** A JPEG carrying nothing but the segments given, the frame header the embedder reads, and the entropy-coded byte after it. */
+export function jpegBytes(width: number, height: number, components: number, marker = 0xc0, segments: readonly number[] = []): Uint8Array {
   const frame = [8, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff, components];
   const length = 8 + components * 3;
   return new Uint8Array([
     0xff,
     0xd8,
+    ...segments,
     0xff,
     marker,
     (length >> 8) & 0xff,

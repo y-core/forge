@@ -6,9 +6,10 @@ import { join, resolve } from "node:path";
 
 import { spawnSync } from "bun";
 
-import { createPdfFontSet, readPdfFontPack } from "../../render/pdf/fonts/mod";
+import { readPdfFontPack } from "../../render/pdf/fonts/pack";
+import { createPdfFontSet } from "../../render/pdf/fonts/set";
 import type { PdfFontPackData } from "../../render/pdf/fonts/types";
-import { createPdfRenderer } from "../../render/pdf/mod";
+import { createPdfRenderer } from "../../render/pdf/renderer";
 import type { PdfArtwork, PdfLetterhead } from "../../render/pdf/types";
 import type { SpawnOptions, SpawnOutcome } from "../cli/types";
 import { validateCommentBudget } from "../gate/checks/comment-budget-parse";
@@ -43,6 +44,12 @@ const ASSET_SECURITY_LINES = [
 ];
 
 const headerRule = (path: string, cache: string): string => `${[path, `  Cache-Control: ${cache}`, ...ASSET_SECURITY_LINES].join("\n")}\n`;
+
+const securityRule = (path: string): string => `${[path, ...ASSET_SECURITY_LINES].join("\n")}\n`;
+
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+const immutableRule = (path: string): string => `${path}\n  Cache-Control: ${IMMUTABLE}\n`;
 
 const DATA_BLOCK = "const DATA: Record<string, string> = {";
 
@@ -224,7 +231,7 @@ describe("buildAll() — emitHeaders", () => {
 
       expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(
         [
-          headerRule("/assets/*", "public, max-age=31536000, immutable"),
+          securityRule("/assets/*"),
           headerRule("/static/favicon.svg", "public, max-age=86400, stale-while-revalidate=604800"),
           headerRule("/favicon.ico", "public, max-age=86400, stale-while-revalidate=604800"),
           headerRule("/static/site.webmanifest", "public, max-age=0, must-revalidate"),
@@ -235,19 +242,20 @@ describe("buildAll() — emitHeaders", () => {
     }
   });
 
-  it("emits immutable for hashed (prod) builds", async () => {
-    const tmpDir = join(tmpdir(), "forge-pipeline-emitHeaders-prod");
+  it("claims immutable only for hashed outputs on a hashed build, never for a copied file under the same prefix", async () => {
+    const tmpDir = join(tmpdir(), `forge-pipeline-emitHeaders-prod-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public", "assets");
     mkdirSync(publicDir, { recursive: true });
+    writeFileSync(join(tmpDir, "logo.png"), "PNG");
 
     try {
       await buildAll(
         {
           root: tmpDir,
           paths: { sourceDir: tmpDir, publicDir, publicPrefix: "/assets" },
-          css: [],
+          css: [{ tool: "tailwindcss", input: "src/app.css", output: "css/app.css" }],
           js: { bundles: [], serviceWorker: null },
-          copy: [],
+          copy: [{ from: join(tmpDir, "logo.png"), to: "email/logo.png" }],
           rasters: [],
           sprites: {},
           fonts: { downloads: [], subsets: [], emit: null },
@@ -258,12 +266,14 @@ describe("buildAll() — emitHeaders", () => {
           securityHeaders: {},
         },
         { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
+        stubTailwind(),
       );
 
-      const headersPath = join(tmpDir, "public", "_headers");
-      expect(existsSync(headersPath)).toBe(true);
-      const body = readFileSync(headersPath, "utf-8");
-      expect(body).toContain("Cache-Control: public, max-age=31536000, immutable");
+      const [hashedCss] = readdirSync(join(publicDir, "css"));
+      expect(hashedCss).toMatch(/^app\.[0-9a-f]{8}\.css$/);
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(
+        [securityRule("/assets/*"), immutableRule(`/assets/css/${hashedCss}`)].join("\n"),
+      );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -294,7 +304,7 @@ describe("buildAll() — emitHeaders", () => {
         { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
       );
 
-      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(headerRule("/static/*", "public, max-age=31536000, immutable"));
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule("/static/*"));
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -328,7 +338,6 @@ describe("buildAll() — emitHeaders", () => {
       expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(
         [
           "/assets/*",
-          "  Cache-Control: public, max-age=31536000, immutable",
           "  x-content-type-options: nosniff",
           "  cross-origin-resource-policy: cross-origin",
           "  content-security-policy: default-src 'none'; frame-ancestors 'none'; sandbox",
@@ -342,7 +351,7 @@ describe("buildAll() — emitHeaders", () => {
 });
 
 describe("buildAll() — rasters", () => {
-  it("writes a configured raster under publicDir and still emits the immutable header on a hashed build", async () => {
+  it("writes a configured raster under publicDir, which no immutable rule covers on a hashed build", async () => {
     // `sharp` is an optional peer, so a test that loads it for real passes or fails on the platform.
     const resizes: Record<string, number>[] = [];
     await mock.module("sharp", () => ({
@@ -392,7 +401,7 @@ describe("buildAll() — rasters", () => {
       expect(existsSync(dest)).toBe(true);
       expect(resizes).toEqual([{ width: 360 }]);
 
-      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(headerRule("/assets/*", "public, max-age=31536000, immutable"));
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule("/assets/*"));
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -533,7 +542,9 @@ describe("buildAll() — the service worker", () => {
       expect(chunkHolding(publicDir, "EDITOR_MARKER")).toMatch(/^editor\.mount-[A-Z0-9]+\.js$/);
       expect(chunkHolding(publicDir, "AUDIT_MARKER")).toMatch(/^audit-[A-Z0-9]+\.js$/);
       expect(existsSync(join(publicDir, "sw.js"))).toBe(false);
-      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(headerRule("/assets/*", "public, max-age=31536000, immutable"));
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(
+        [securityRule("/assets/*"), immutableRule(seen.main), immutableRule(seen.admin), immutableRule("/assets/js/chunks/*")].join("\n"),
+      );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -678,7 +689,7 @@ describe("buildAll() — the service worker", () => {
 });
 
 describe("buildAll() — a service worker under the root prefix", () => {
-  it("refuses a publicPrefix of / before building anything, since the asset rule would mark /sw.js immutable", async () => {
+  it("refuses a publicPrefix of / before building anything, since the asset rule would give /sw.js the asset CSP", async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "forge-pipeline-sw-root-"));
     const publicDir = join(tmpDir, "public");
     try {
@@ -701,7 +712,9 @@ describe("buildAll() — a service worker under the root prefix", () => {
         { assetsPath: join(tmpDir, ".forge", "assets.ts") },
       );
 
-      await expect(build).rejects.toThrow('js.serviceWorker needs a publicPrefix other than "/"');
+      await expect(build).rejects.toThrow(
+        'js.serviceWorker needs a publicPrefix other than "/", or the asset rule in _headers would give /sw.js the asset CSP, under which it can fetch nothing',
+      );
       expect(existsSync(publicDir)).toBe(false);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });

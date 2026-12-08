@@ -4,7 +4,6 @@ import { createLogger } from "../../logging/logger";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { AUTH_EMAIL_CHANGE_COOLDOWN_MS, AUTH_NOTIFY_TIMEOUT_MS } from "../config";
-import type { AuthStoreError } from "../errors";
 import { summarizeAuthFailure } from "../errors";
 import { deriveAuthNonceKey, authNonceTtlSeconds, decodeAuthToken, encodeAuthToken } from "../keys/token";
 import { authLimit } from "../limits";
@@ -21,7 +20,6 @@ const MAX_COOLDOWN_MS = 86_400_000;
 const PAYLOAD_SEPARATOR = ".";
 const PAYLOAD_FIELDS = 5;
 
-/** What one link authorizes, and the account state it was minted against. */
 interface EmailChangeLink {
   readonly stage: AuthEmailChangeStage;
   readonly userId: string;
@@ -85,14 +83,18 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       { to, kind: "email-change", url: options.confirmUrl(token), expiresAt },
       AbortSignal.timeout(AUTH_NOTIFY_TIMEOUT_MS),
     );
-    return sent.ok ? "challenged" : "unavailable";
+    if (sent.ok) return "challenged";
+    logger.error("auth.email-change.deliver.failed", { thrown: summarizeAuthFailure(sent.error) });
+    return "unavailable";
   }
 
-  function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
-    return work.catch((error: unknown) => {
+  async function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
+    const outcome = await work.catch((error: unknown) => {
       logger.error("auth.email-change.deliver.failed", { thrown: summarizeAuthFailure(error) });
-      return "unavailable";
+      return "unavailable" as const;
     });
+    await logger.flush();
+    return outcome;
   }
 
   async function forward(link: EmailChangeLink, at: number): Promise<{ sentTo: string; expiresAt: number }> {
@@ -102,10 +104,10 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
     return { sentTo: link.address, expiresAt };
   }
 
-  async function move(link: EmailChangeLink, at: number): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason | AuthStoreError>> {
+  async function move(link: EmailChangeLink, at: number): Promise<Result<AuthEmailChangeConfirm, AuthEmailChangeReason>> {
     const found = await options.users.findById(link.userId);
-    if (!found.ok) return err(found.error);
-    if (!found.data) return err("unrecognised");
+    if (!found.ok) return err("unavailable");
+    if (!found.data) return err("unrecognized");
     if (found.data.deactivatedAt !== null) return err("deactivated");
 
     const emailKey = normalizeEmail(link.address);
@@ -115,7 +117,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
     });
     // The unique index catching the address in the meantime is the enumeration answer `request`
     // withheld, so it is folded into the same refusal an unknown account gets.
-    if (!changed.ok) return err(changed.error.code === "conflict" ? "unrecognised" : changed.error);
+    if (!changed.ok) return err(changed.error.code === "conflict" ? "unrecognized" : "unavailable");
     if (!changed.data) return err("stale");
 
     deliverAuthSecurityNotice(options, found.data.email, { type: "email-changed", factorKind: null, at });
@@ -124,9 +126,9 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
 
   async function read(token: string, at: number): Promise<Result<EmailChangeLink, AuthEmailChangeReason>> {
     const decoded = await decodeAuthToken(options.keys, "identity", token, { now: at });
-    if (!decoded.ok) return err(decoded.error === "expired" ? "expired" : "unrecognised");
+    if (!decoded.ok) return err(decoded.error === "expired" ? "expired" : "unrecognized");
     const payload = readPayload(decoded.data.payload);
-    if (!payload) return err("unrecognised");
+    if (!payload) return err("unrecognized");
     return ok(payload);
   }
 
@@ -134,7 +136,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
     async request(userId, email, at) {
       const found = await options.users.findById(userId);
       if (!found.ok) return err("unavailable");
-      if (!found.data) return err("unrecognised");
+      if (!found.data) return err("unrecognized");
       if (found.data.deactivatedAt !== null) return err("deactivated");
 
       const address = email.trim();
@@ -168,7 +170,7 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       const payload = link.data;
 
       const nonce = await deriveAuthNonceKey(options.keys, token);
-      if (!nonce.ok) return err("unrecognised");
+      if (!nonce.ok) return err("unrecognized");
       const fresh = await options.nonces.markConsumed(nonce.data, authNonceTtlSeconds(ttlMs));
       if (!fresh.ok) return err("unavailable");
       if (!fresh.data) return err("consumed");
@@ -176,8 +178,8 @@ export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmai
       if (payload.stage === "move") return move(payload, at);
 
       const found = await options.users.findById(payload.userId);
-      if (!found.ok) return err(found.error);
-      if (!found.data) return err("unrecognised");
+      if (!found.ok) return err("unavailable");
+      if (!found.data) return err("unrecognized");
       if (found.data.deactivatedAt !== null) return err("deactivated");
       if (found.data.emailKey !== payload.heldKey || found.data.emailChangeRequestedAt !== payload.requestedAt) return err("stale");
       return ok({ status: "forwarded", ...(await forward(payload, at)) });

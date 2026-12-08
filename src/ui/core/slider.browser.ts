@@ -14,7 +14,6 @@ async function markup(html: string): Promise<string> {
 
 type Thickness = "vertical" | "horizontal";
 
-/** The loaded theme's `--track` color, as the `r,g,b` triple a screenshot pixel carries. */
 async function resolveTrackPixel(page: Page): Promise<string> {
   const hex = await paintedHex(page, "var(--track)");
   return [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16)).join(",");

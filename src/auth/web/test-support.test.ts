@@ -158,12 +158,12 @@ describe("factorChoices", () => {
 });
 
 describe("factorDemand", () => {
-  it("demands an enrolment of the mandatory kind alone when nothing is enrolled", async () => {
+  it("demands an enrollment of the mandatory kind alone when nothing is enrolled", async () => {
     const cell = authFactorGrid([]).find((entry) => entry.label === "passkey+totp-app / mandatory:totp-app");
-    expect(await factorDemand(cell as never)).toEqual({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] });
+    expect(await factorDemand(cell as never)).toEqual({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] });
   });
 
-  it("demands a step-up once the mandatory kind is enrolled, which is the state the enrolment demand is not", async () => {
+  it("demands a step-up once the mandatory kind is enrolled, which is the state the enrollment demand is not", async () => {
     const cell = authFactorGrid(["totp-app"]).find((entry) => entry.label === "passkey+totp-app / mandatory:totp-app");
     expect(await factorDemand(cell as never)).toEqual({ status: "step-up-required", kinds: ["totp-app"] });
   });
@@ -183,11 +183,16 @@ describe("fakeRecoveryCodeStore", () => {
     await store.commit("u1", "f1", hash(1), 1, { keep: null });
     await store.stage("u1", [hash(2), hash(3)], 2);
 
-    const before = [await store.consume("u1", "f1", hash(2), 2, { keep: null }), await store.remaining("u1")];
+    const before = [await store.consume("u1", "f1", hash(2), 2, 5, { keep: null }), await store.remaining("u1")];
     await store.commit("u1", "f1", hash(3), 3, { keep: null });
-    const after = [await store.consume("u1", "f1", hash(1), 3, { keep: null }), await store.remaining("u1")];
+    const after = [await store.consume("u1", "f1", hash(1), 3, 5, { keep: null }), await store.remaining("u1")];
 
-    expect([...before, ...after].map((answer) => (answer.ok ? answer.data : null))).toEqual([false, 1, false, 2]);
+    expect([...before, ...after].map((answer) => (answer.ok ? answer.data : null))).toEqual([
+      { consumed: false, guesses: null },
+      1,
+      { consumed: false, guesses: null },
+      2,
+    ]);
   });
 
   it("commits nothing when the staged set no longer holds the confirmed code", async () => {
@@ -204,11 +209,11 @@ describe("fakeRecoveryCodeStore", () => {
     await store.commit("u1", "f1", hash(1), 1, { keep: null });
 
     const answers = [
-      await store.consume("u2", "f2", hash(1), 2, { keep: null }),
-      await store.consume("u1", "f1", hash(1), 2, { keep: null }),
-      await store.consume("u1", "f1", hash(1), 3, { keep: null }),
+      await store.consume("u2", "f2", hash(1), 2, 5, { keep: null }),
+      await store.consume("u1", "f1", hash(1), 2, 5, { keep: null }),
+      await store.consume("u1", "f1", hash(1), 3, 5, { keep: null }),
     ];
-    expect(answers.map((answer) => (answer.ok ? answer.data : null))).toEqual([false, true, false]);
+    expect(answers.map((answer) => (answer.ok ? answer.data.consumed : null))).toEqual([false, true, false]);
   });
 });
 

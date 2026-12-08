@@ -22,7 +22,6 @@ import type {
 
 // `changes` first: it is the exact "did my write match a row" signal every guard rests on, and the
 // one `ROWS_WRITTEN_GUARD` is built from. `rows_written` is an IO metric that counts index rows too.
-/** The write count and last row id a D1 result carries, under the names forge reports. */
 function writtenOf(meta: D1Result["meta"]): { rowsWritten: number; lastRowId?: number | null } {
   return { rowsWritten: meta.changes ?? meta.rows_written ?? 0, ...(meta.last_row_id !== undefined ? { lastRowId: meta.last_row_id } : {}) };
 }
@@ -32,27 +31,23 @@ interface Answer<T> {
   metas: readonly D1Result["meta"][];
 }
 
-/** What D1 billed a call on, or `undefined` where it reported none of it — a fake binding, say. */
 function costOf(metas: readonly D1Result["meta"][]): D1Cost | undefined {
   if (!metas.some((meta) => meta.rows_read !== undefined || meta.rows_written !== undefined || meta.duration !== undefined)) return undefined;
   const sum = (pick: (meta: D1Result["meta"]) => number | undefined) => metas.reduce((total, meta) => total + (pick(meta) ?? 0), 0);
   return { rowsRead: sum((meta) => meta.rows_read), rowsWritten: sum((meta) => meta.rows_written), durationMs: sum((meta) => meta.duration) };
 }
 
-/** Where the first statement that says so ran, or `undefined` where none does. */
 function servedByOf(metas: readonly D1Result["meta"][]): D1ServedBy | undefined {
   const placed = metas.find((meta) => meta.served_by_region !== undefined || meta.served_by_primary !== undefined);
   return placed === undefined ? undefined : { region: placed.served_by_region ?? null, primary: placed.served_by_primary ?? null };
 }
 
-/** D1's own read retries for a call: the most any of its statements took. */
 function totalAttemptsOf(metas: readonly D1Result["meta"][]): number {
   return Math.max(1, ...metas.map((meta) => meta.total_attempts ?? 1));
 }
 
 const encoder = new TextEncoder();
 
-/** The limit failure for the first statement D1 would refuse for its size, or `null` when every one fits. */
 function oversized(fragments: readonly SqlFragment[]): D1Failure | null {
   for (const [i, fragment] of fragments.entries()) {
     const at = fragments.length === 1 ? "the statement" : `statement ${i + 1}`;
@@ -74,7 +69,6 @@ function oversized(fragments: readonly SqlFragment[]): D1Failure | null {
 const SELECT = /^\s*SELECT\b/i;
 const PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 
-/** Whether a statement carries its own `LIMIT` outside every parenthesis, its strings, quoted names and comments blanked first. */
 function limitsItself(text: string): boolean {
   let depth = 0;
   for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
@@ -85,7 +79,6 @@ function limitsItself(text: string): boolean {
   return false;
 }
 
-/** The statement `queryOne` sends: a `SELECT` with no limit of its own gains `LIMIT 1`, so D1 stops at its first row, and any other statement goes as written. */
 function firstRowOf(fragment: SqlFragment): SqlFragment {
   if (!SELECT.test(fragment.text) || limitsItself(fragment.text)) return fragment;
   return { ...fragment, text: `${withoutTrailingTerminators(fragment.text)}\nLIMIT 1` };
@@ -93,7 +86,6 @@ function firstRowOf(fragment: SqlFragment): SqlFragment {
 
 type CallOp = "batch" | "execute" | "query" | "queryOne";
 
-/** Runs one call, retrying a transient failure only when `retry` is set, classifies whatever it finally throws, and logs one `d1.query` record without any bound value; a statement over D1's limits fails unsent. */
 async function call<T>(
   op: CallOp,
   fragments: readonly SqlFragment[],

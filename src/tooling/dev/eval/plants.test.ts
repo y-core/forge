@@ -31,7 +31,6 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** The lines a patch adds, by the file it adds them to. */
 function addedLines(patch: string): Map<string, string[]> {
   const files = new Map<string, string[]>();
   let current: string[] | undefined;
@@ -47,7 +46,6 @@ function addedLines(patch: string): Map<string, string[]> {
 
 type Override = { files: string[]; rules: Record<string, unknown> };
 
-/** A config holding only `config`'s import bans, so oxlint runs them without the plugin or the type-aware driver. */
 function importBansOf(config: { rules?: Record<string, unknown>; overrides?: Override[] }): object {
   const key = "eslint/no-restricted-imports";
   return {

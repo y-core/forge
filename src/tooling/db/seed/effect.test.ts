@@ -46,7 +46,6 @@ const DATA_PROGRAM = [op("Init", 7), op("OpenWrite", 2), op("Insert"), op("Halt"
 const UNIQUE_INDEX_PROGRAM = [op("Init", 36), op("CreateBtree", 1), op("IdxInsert"), op("SetCookie", 1), op("ParseSchema"), op("Halt")];
 const ADD_COLUMN_PROGRAM = [op("Init", 69), op("SetCookie", 2), op("SetCookie", 1), op("ParseSchema"), op("Halt")];
 
-/** Answers the copy's model reads from `schema`, its `EXPLAIN` of a statement from `explain`, and hands every other statement on the copy to `react`. */
 function wireCopy(
   io: FakeDbIo,
   schema: CopySchema,
@@ -271,6 +270,77 @@ describe("refuseSchemaChangingSeeds()", () => {
         `seeds:004_bad fails on a copy of app-db (local)'s schema at \`INSRT INTO t (a) VALUES (1)\`, so no seed was applied — fix the statement:\nD1_ERROR: ${detail}`,
       );
       expect(statementsOnCopy(io)).toEqual(["INSRT INTO t (a) VALUES (1)"]);
+    });
+  }
+
+  describe("a seed holding an environment value", () => {
+    const SECRET = "sk_live_O'Brien";
+    const raw = "INSERT INTO t (a, c) VALUES ('admin', '${ADMIN_TOKEN}');";
+    const withSecret = (): { run: DbRunContext; io: FakeDbIo } => {
+      const { run, io } = context();
+      const env = { ...io.env, ADMIN_TOKEN: SECRET };
+      const withEnv = Object.assign(io, { env });
+      return { run: { ...run, io: withEnv }, io: withEnv };
+    };
+    const expanded = (seed: Seed) => new Map([[seed, "INSERT INTO t (a, c) VALUES ('admin', 'sk_live_O''Brien');"]]);
+
+    it("quotes the statement as written, never as substituted, when it fails on the copy", async () => {
+      const { run, io } = withSecret();
+      wireCopy(io, { inventory: [TABLE_T], columns: COLUMNS_T }, (statement) => {
+        if (statement.startsWith("INSERT")) throw refusal("table t has no column named c: SQLITE_ERROR");
+      });
+      const seed = seedOf("001_admin", raw);
+
+      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), INVENTORY).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+      expect(String(error)).toContain("at `INSERT INTO t (a, c) VALUES ('admin', '${ADMIN_TOKEN}')`");
+      expect(String(error)).toContain("D1_ERROR: table t has no column named c");
+      expect(String(error)).not.toContain("sk_live");
+    });
+
+    it("withholds the database's message when it repeats the substituted value", async () => {
+      const { run, io } = withSecret();
+      wireCopy(io, { inventory: [TABLE_T], columns: COLUMNS_T }, (statement) => {
+        if (statement.startsWith("INSERT")) throw refusal(`near "'sk_live_O''Brien'": syntax error: SQLITE_ERROR`);
+      });
+      const seed = seedOf("001_admin", raw);
+
+      const error = await refuseSchemaChangingSeeds(run, [seed], expanded(seed), INVENTORY).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+      expect(String(error)).toContain("(the database's message repeats a substituted value, so it is not shown)");
+      expect(String(error)).not.toContain("sk_live");
+    });
+  });
+
+  for (const [what, react] of [
+    ["passes", () => {}],
+    [
+      "refuses",
+      (statement: string) => {
+        if (statement.startsWith("INSERT")) throw refusal("no such table: x: SQLITE_ERROR");
+      },
+    ],
+  ] as const) {
+    it(`clears the copy, which holds the substituted rows, when the check ${what}`, async () => {
+      const { run, io } = context();
+      wireCopy(io, { inventory: [TABLE_T], columns: COLUMNS_T }, react);
+      const removed: [string, number][] = [];
+      const remove = io.remove.bind(io);
+      io.remove = (path) => {
+        removed.push([path, io.d1Calls.length]);
+        remove(path);
+      };
+
+      await refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), INVENTORY).catch(() => {});
+
+      expect(statementsOnCopy(io)).toContain("INSERT INTO t (a) VALUES (1)");
+      expect(removed.at(-1)).toEqual([`${COPY}/.wrangler/state/v3/d1/miniflare-D1DatabaseObject`, io.d1Calls.length]);
     });
   }
 

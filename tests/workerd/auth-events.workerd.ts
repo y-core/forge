@@ -81,7 +81,7 @@ function setColumn(userId: string, column: "is_admin" | "deactivated_at", value:
 }
 
 async function enrolled(userId: string, kind: AuthFactorKind, confirmedAt: number | null = null): Promise<string> {
-  const factor = await stores.factors.enrol({ userId, kind, confirmedAt }, ARRANGED_AT);
+  const factor = await stores.factors.enroll({ userId, kind, confirmedAt }, ARRANGED_AT);
   if (!factor.ok) throw factor.error;
   return factor.data.id;
 }
@@ -119,11 +119,9 @@ interface Scene {
 
 interface EventCase {
   title: string;
-  /** Writes what the call needs before the owner's sessions exist, so arranging revokes none of them. */
   prepare: (owner: string) => Promise<(scene: Scene) => Promise<unknown>>;
   outcome: unknown;
   event: { type: AuthSecurityEventType; factorKind: AuthFactorKind | null; session: "keep" | null; admin: "actor" | "owner" | null } | null;
-  /** Which of the owner's sessions survive; unset where the contract names none. */
   sessions?: "kept" | "all" | "none";
 }
 
@@ -246,9 +244,9 @@ const cases: EventCase[] = [
     title: "recoveryCodes.consume of a live code records recovery-code-used and revokes the owner's other sessions",
     prepare: async (owner) => {
       const { factorId, hashes } = await committedCodes(owner);
-      return (scene) => stores.recovery.consume(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, { keep: scene.keep });
+      return (scene) => stores.recovery.consume(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, 5, { keep: scene.keep });
     },
-    outcome: { ok: true, data: true },
+    outcome: { ok: true, data: { consumed: true, guesses: null } },
     event: { type: "recovery-code-used", factorKind: "recovery-code", session: "keep", admin: null },
     sessions: "kept",
   },
@@ -256,9 +254,9 @@ const cases: EventCase[] = [
     title: "recoveryCodes.consume of a code the owner never held records nothing and revokes nothing",
     prepare: async (owner) => {
       const { factorId } = await committedCodes(owner);
-      return (scene) => stores.recovery.consume(scene.owner, factorId, tokenHash(), AT, { keep: scene.keep });
+      return (scene) => stores.recovery.consume(scene.owner, factorId, tokenHash(), AT, 5, { keep: scene.keep });
     },
-    outcome: { ok: true, data: false },
+    outcome: { ok: true, data: { consumed: false, guesses: null } },
     event: null,
     sessions: "all",
   },
@@ -518,7 +516,6 @@ async function recoveryCodeCount(userId: string): Promise<number> {
   return row?.n ?? -1;
 }
 
-/** The confirmed recoverable kinds `userId` holds, whether a recovery-code factor row is left, and how many codes. */
 async function recoveryHeld(userId: string) {
   const kinds = await stores.factors.listConfirmedKinds(userId, ["passkey", "totp-app"]);
   const recoveryFactor = await stores.factors.find(userId, "recovery-code");
@@ -530,7 +527,6 @@ async function recoveryHeld(userId: string) {
 }
 
 test.describe("credentials.removeForUser on the passkey factor and the recovery codes", () => {
-  /** Enrols a confirmed passkey with `credentials` credentials and committed recovery codes, removes one credential, and reads what is left. */
   async function afterRemovingOne(credentials: number, alsoTotp: boolean) {
     const owner = await verifiedAccount();
     await enrolled(owner, "passkey", ARRANGED_AT);
@@ -582,7 +578,6 @@ test.describe("credentials.removeForUser on the passkey factor and the recovery 
 });
 
 test.describe("recoveryCodes.stage against D1's bound-parameter limit", () => {
-  /** The owner's staged codes as hex, sorted, with the columns a staged row must carry. */
   async function stagedRows(userId: string) {
     const listed = await db.binding
       .prepare("SELECT hex(code_hash) AS hash, staged, used_at, created_at FROM auth_recovery_codes WHERE user_id = ? ORDER BY hash")
@@ -630,7 +625,6 @@ test.describe("replacing an authenticator app's secret", () => {
   const DAY = 86_400_000;
   const FLOOR = ["totp-app", "passkey"] as const;
   let ring: KeyRing;
-  /** The same key demoted behind a newer one, as a rotation leaves it. */
   let rotated: KeyRing;
 
   test.beforeAll(async () => {
@@ -643,13 +637,13 @@ test.describe("replacing an authenticator app's secret", () => {
   const codeAt = (secret: Uint8Array<ArrayBuffer>, at: number) => hotpCode(secret, totpCounter(Math.floor(at / 1000), { period: 30 }));
   const secretOf = (challenge: { options?: Readonly<Record<string, unknown>> }) => base32Decode((challenge.options as { secret: string }).secret);
 
-  /** A confirmed app enrolled at `at` under `keys`, before any session exists, so its confirmation revokes none the test counts. */
   async function enrolledApp(owner: string, keys: KeyRing = ring, at = AT): Promise<Uint8Array<ArrayBuffer>> {
     const factor = factorOver(keys);
-    const begun = await factor.beginEnrolment(owner, at);
+    const keep = tokenHash();
+    const begun = await factor.beginEnrollment(owner, at, { binding: null, keep });
     if (!begun.ok) throw new Error(begun.error);
     const secret = secretOf(begun.data);
-    const confirmed = await factor.completeEnrolment(owner, await codeAt(secret, at), at, { binding: null, keep: null });
+    const confirmed = await factor.completeEnrollment(owner, await codeAt(secret, at), at, { binding: null, keep });
     if (!confirmed.ok) throw new Error(confirmed.error);
     return secret;
   }
@@ -705,7 +699,6 @@ test.describe("replacing an authenticator app's secret", () => {
     expect(await verifies(owner, live, lapsedAt + STEP)).toBe(true);
   });
 
-  /** Runs both writes together, issuing `replace` first or second, and answers them as `[replace, remove]` either way. */
   async function raced<A, B>(replace: () => Promise<A>, remove: () => Promise<B>, replaceFirst: boolean): Promise<[A, B]> {
     if (replaceFirst) return Promise.all([replace(), remove()]);
     const [removed, replaced] = await Promise.all([remove(), replace()]);
@@ -756,12 +749,12 @@ test.describe("replacing an authenticator app's secret", () => {
     test(`a verification under the old frame racing a replacement never leaves the old secret (replace issued ${replaceFirst ? "first" : "second"})`, async () => {
       const owner = await verifiedAccount();
       const old = new Uint8Array([1, 1, 1]);
-      const created = await stores.factors.enrol({ userId: owner, kind: "totp-app", secret: old, confirmedAt: ARRANGED_AT }, ARRANGED_AT);
+      const created = await stores.factors.enroll({ userId: owner, kind: "totp-app", secret: old, confirmedAt: ARRANGED_AT }, ARRANGED_AT);
       if (!created.ok) throw created.error;
       const fresh = new Uint8Array([2, 2, 2]);
       await raced(
         () => stores.factors.replaceSecret(created.data.id, owner, fresh, 70, AT, { keep: null }),
-        () => stores.factors.recordVerification(created.data.id, owner, 71, AT, old, new Uint8Array([3, 3, 3])),
+        () => stores.factors.recordVerification(created.data.id, owner, 71, AT, old, null, { keep: null }, new Uint8Array([3, 3, 3])),
         replaceFirst,
       );
       const row = await stores.factors.find(owner, "totp-app");

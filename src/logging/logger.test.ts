@@ -381,7 +381,6 @@ function collector(): { errors: unknown[]; onChannelError: (error: unknown) => v
   };
 }
 
-/** A `Promise` that counts the handlers attached to this instance. */
 class TrackedPromise<T> extends Promise<T> {
   attachments = 0;
   // oxlint-disable-next-line unicorn/no-thenable -- deliberate override on a real Promise subclass.

@@ -9,8 +9,12 @@ import { UnsatisfiableRangeError } from "../storage/r2/errors";
 import type { R2BucketLike, R2ListLike, R2ObjectBodyLike, R2ObjectLike, R2PutLike } from "../storage/r2/types";
 import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions } from "./types";
 
-/** The floor a real KV binding enforces on `expirationTtl` (STORAGE_BINDINGS §2c). */
+// The floor a real KV binding enforces on `expirationTtl` (STORAGE_BINDINGS §2c).
 const KV_EXPIRATION_TTL_MIN = 60;
+const KV_KEY_BYTES_MAX = 512;
+const KV_METADATA_BYTES_MAX = 1024;
+const KV_LIST_LIMIT_MAX = 1000;
+const R2_LIST_LIMIT_MAX = 1000;
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
@@ -23,11 +27,39 @@ interface StoredEntry {
 
 type KVReadType = "text" | "json" | "arrayBuffer" | "stream";
 
-/** Resolves the absolute unix-seconds expiry a real KV binding would record for a write. */
 function resolveExpiration(now: number, options?: KVPutOptions): number | undefined {
   if (options?.expiration !== undefined) return options.expiration;
   if (options?.expirationTtl !== undefined) return now + options.expirationTtl;
   return undefined;
+}
+
+function assertKVKey(operation: string, key: string): void {
+  if (key === "") throw new Error(`KV ${operation}: key names must not be empty`);
+  if (key === "." || key === "..") throw new Error(`KV ${operation}: illegal key name "${key}"`);
+  const bytes = TEXT_ENCODER.encode(key).byteLength;
+  if (bytes > KV_KEY_BYTES_MAX) {
+    throw new Error(`KV ${operation}: UTF-8 encoded length of ${bytes} exceeds key length limit of ${KV_KEY_BYTES_MAX}`);
+  }
+}
+
+function assertKVPutOptions(nowSeconds: number, options?: KVPutOptions): void {
+  if (options?.expirationTtl !== undefined && !(options.expirationTtl >= KV_EXPIRATION_TTL_MIN)) {
+    throw new Error(`KV put: expirationTtl must be at least ${KV_EXPIRATION_TTL_MIN} seconds, received ${options.expirationTtl}`);
+  }
+  if (options?.expiration !== undefined && !(options.expiration >= nowSeconds + KV_EXPIRATION_TTL_MIN)) {
+    throw new Error(`KV put: expiration must be at least ${KV_EXPIRATION_TTL_MIN} seconds in the future, received ${options.expiration}`);
+  }
+  if (options?.metadata !== undefined) {
+    const bytes = TEXT_ENCODER.encode(JSON.stringify(options.metadata)).byteLength;
+    if (bytes > KV_METADATA_BYTES_MAX) throw new Error(`KV put: metadata length of ${bytes} exceeds limit of ${KV_METADATA_BYTES_MAX}`);
+  }
+}
+
+function assertListLimit(binding: string, limit: number | undefined, max: number): void {
+  if (limit === undefined) return;
+  if (!Number.isInteger(limit) || limit < 1 || limit > max) {
+    throw new Error(`${binding} list: limit must be an integer from 1 to ${max}, received ${limit}`);
+  }
 }
 
 /** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honouring `expirationTtl` and `expiration` against an injectable clock. @public */
@@ -60,17 +92,20 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
 
   const impl = {
     delete: async (key: string): Promise<void> => {
+      assertKVKey("delete", key);
       data.delete(key);
     },
-    get: async (key: string, options?: KVReadType | { type?: KVReadType }) => read(key, options),
-    getWithMetadata: async (key: string, options?: KVReadType | { type?: KVReadType }) => ({
-      value: read(key, options),
-      metadata: live(key)?.metadata ?? null,
-    }),
+    get: async (key: string, options?: KVReadType | { type?: KVReadType }) => {
+      assertKVKey("get", key);
+      return read(key, options);
+    },
+    getWithMetadata: async (key: string, options?: KVReadType | { type?: KVReadType }) => {
+      assertKVKey("getWithMetadata", key);
+      return { value: read(key, options), metadata: live(key)?.metadata ?? null };
+    },
     put: async (key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream, options?: KVPutOptions): Promise<void> => {
-      if (options?.expirationTtl !== undefined && options.expirationTtl < KV_EXPIRATION_TTL_MIN) {
-        throw new Error(`KV put: expirationTtl must be at least ${KV_EXPIRATION_TTL_MIN} seconds, received ${options.expirationTtl}`);
-      }
+      assertKVKey("put", key);
+      assertKVPutOptions(seconds(), options);
       // Decoding to a string here would replace every invalid UTF-8 sequence with U+FFFD
       // and silently corrupt binary values.
       const bytes = await toBytes(value);
@@ -84,8 +119,9 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
     list: async <M = unknown>(options?: KVListOptions): Promise<KVListResult<M>> => {
       let names = [...data.keys()].sort().filter((n) => live(n) !== undefined);
       if (options?.prefix) names = names.filter((n) => n.startsWith(options.prefix as string));
+      assertListLimit("KV", options?.limit, KV_LIST_LIMIT_MAX);
       const start = options?.cursor !== undefined ? Number.parseInt(options.cursor, 10) : 0;
-      const limit = options?.limit ?? names.length;
+      const limit = options?.limit ?? KV_LIST_LIMIT_MAX;
       const page = names.slice(start, start + limit);
       const next = start + page.length;
       const complete = next >= names.length;
@@ -171,7 +207,6 @@ interface StoredR2Entry {
   customMetadata?: Record<string, string>;
 }
 
-/** Deterministic djb2 content hash rendered as hex — a stand-in for an R2 etag. */
 function hashBytes(bytes: Uint8Array): string {
   let h = 5381;
   for (const b of bytes) h = ((h << 5) + h + b) >>> 0;
@@ -237,7 +272,6 @@ interface R2GetLike {
   range?: { offset?: number; length?: number; suffix?: number };
 }
 
-/** Resolves an R2 range option to a `[start, end)` byte window clamped to the object size. */
 function resolveRange(key: string, size: number, range?: R2GetLike["range"]): { start: number; end: number } {
   if (!range) return { start: 0, end: size };
   if (range.suffix !== undefined) return { start: Math.max(0, size - range.suffix), end: size };
@@ -347,8 +381,9 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
         ...names.map((name) => ({ name, isPrefix: false })),
         ...prefixes.map((name) => ({ name, isPrefix: true })),
       ];
+      assertListLimit("R2", options?.limit, R2_LIST_LIMIT_MAX);
       const start = options?.cursor !== undefined ? Number.parseInt(options.cursor, 10) : 0;
-      const limit = options?.limit ?? entries.length;
+      const limit = options?.limit ?? R2_LIST_LIMIT_MAX;
       const page = entries.slice(start, start + limit);
       const next = start + page.length;
       const truncated = next < entries.length;
@@ -374,7 +409,6 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
   return impl as unknown as R2BucketLike;
 }
 
-/** The statements a real `changes()` counts — the signal `requireRowsWritten()` rests on. */
 const D1_WRITE = /^\s*(insert|update|delete|replace)\b/i;
 
 interface FakeD1Statement extends D1PreparedStatement {

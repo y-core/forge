@@ -1,30 +1,20 @@
 import type { UuidByteInput, Uuidv7Options } from "./types";
-/** Version nibble (7) pre-shifted into position for the 16-bit `rand_a` word. @internal */
 const VERSION_7 = 0x7000;
-/** Clears the two variant bits in octet 8 before they are set. @internal */
 const VARIANT_CLEAR_MASK = 0x3f;
-/** RFC 9562 variant bits (`0b10`) for octet 8. @internal */
+// RFC 9562 variant bits (`0b10`) for octet 8.
 const VARIANT_BITS = 0x80;
-/** `rand_a` is 12 bits, so this is the counter's inclusive maximum. @internal */
 const COUNTER_MAX = 0x0fff;
-/** Masks the per-millisecond counter seed to 10 bits. @internal */
 const COUNTER_SEED_MASK = 0x03ff;
-/** Maximum value of the 48-bit `unix_ts_ms` field — 10889-08-02T05:31:50.655Z. @internal */
 const MAX_UNIX_TS_MS = 0xffff_ffff_ffff;
-/** A UUID is 16 octets. @internal */
 const BYTE_LENGTH = 16;
-/** Octet indices that a hyphen precedes in the 8-4-4-4-12 string form. @internal */
 const HYPHEN_BEFORE_OCTET = new Set([4, 6, 8, 10]);
-/** The canonical 36-character hyphenated form, any version, either case. @internal */
 const CANONICAL_UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-/** Draws a fresh 10-bit counter seed. @internal */
 function randomCounterSeed(): number {
   const seed = crypto.getRandomValues(new Uint8Array(2));
   return new DataView(seed.buffer).getUint16(0) & COUNTER_SEED_MASK;
 }
 
-/** Normalises any accepted byte encoding to a `Uint8Array` view without copying when avoidable. @internal */
 function asBytes(value: UuidByteInput): Uint8Array {
   if (value instanceof Uint8Array) return value;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
@@ -110,7 +100,6 @@ export function createUuidv7(options?: Uuidv7Options): () => string {
   return (): string => convertBytesToUuid(generate());
 }
 
-/** The process-wide default generator, shared by {@link generateUuidv7} and {@link generateUuidv7Bytes}. @internal */
 const defaultGenerator = createUuidv7Bytes();
 
 /** Generates a UUIDv7 — a time-ordered identifier suitable for a D1 primary key. @public */

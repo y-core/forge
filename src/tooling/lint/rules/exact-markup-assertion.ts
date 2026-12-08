@@ -2,19 +2,16 @@ import { childrenOf } from "../ast.ts";
 import { defineLintRule } from "../report.ts";
 import type { AstNode, CallNode, IdentifierNode, LiteralNode, RuleContext, VariableDeclaratorNode } from "../types.ts";
 
-/** The SSR helpers markup comes out of, before any local wrapper is traced back to them, called or passed by name to `.then`, `.map` or `.flatMap`; a `.text()` awaited or returned is the other seed. */
 const SEED_RENDERER = /^render(?:[A-Z]\w*)?$/;
 
-/** A matcher that passes on markup the assertion never pinned. */
-const SUBSTRING_MATCHERS = new Set(["toContain", "toMatch"]);
+const SUBSTRING_MATCHERS = new Set(["toContain", "toMatch", "toInclude", "toStartWith", "toEndWith"]);
 
-/** Derivations that yield a list, whose `toContain` is exact membership rather than a substring. */
+const ASYMMETRIC_MATCHERS = new Set(["stringContaining", "stringMatching"]);
+
 const LIST_METHODS = new Set(["split", "map", "filter", "flatMap", "concat", "matchAll"]);
 
-/** Fixture helpers whose declared return is a list, reached by import so no annotation is in the file. */
 const LIST_HELPERS = ["readClasses", "findTags", "findElements", "readAttributeValues"];
 
-/** A function whose body is judged for the renderer it calls. */
 interface FunctionNode extends AstNode {
   id?: AstNode | undefined;
   body?: AstNode | undefined;
@@ -22,20 +19,17 @@ interface FunctionNode extends AstNode {
 
 const nameOf = (node: AstNode | null | undefined): string | undefined => (node?.type === "Identifier" ? (node as IdentifierNode).name : undefined);
 
-/** The property a non-computed member expression names. */
 function memberName(node: AstNode | null | undefined): string | undefined {
   if (node?.type !== "MemberExpression" || (node as unknown as { computed?: boolean }).computed === true) return undefined;
   return nameOf((node as unknown as { property?: AstNode }).property);
 }
 
-/** Whether `child` is a name `node` spells rather than reads — `x.out`'s `out`, or the key of `{ out: … }`. */
 function spellsName(node: AstNode, child: AstNode): boolean {
   if (memberName(node) !== undefined) return child === (node as unknown as { property?: AstNode }).property;
   const property = node as unknown as { key?: AstNode; computed?: boolean; shorthand?: boolean };
   return node.type === "Property" && property.computed !== true && property.shorthand !== true && child === property.key;
 }
 
-/** `await x` and `(x)` say nothing about what `x` is, so a shape test looks through them. */
 function unwrap(node: AstNode | null | undefined): AstNode | null | undefined {
   if (node?.type === "AwaitExpression") return unwrap((node as unknown as { argument?: AstNode }).argument);
   if (node?.type === "TSAsExpression" || node?.type === "TSNonNullExpression" || node?.type === "ChainExpression") {
@@ -48,7 +42,6 @@ function isFunction(node: AstNode | null | undefined): boolean {
   return node?.type === "ArrowFunctionExpression" || node?.type === "FunctionExpression" || node?.type === "FunctionDeclaration";
 }
 
-/** Whether the value `node` evaluates to is a list rather than a string to match inside. */
 function producesList(node: AstNode | null | undefined, isList: (identifier: AstNode) => boolean): boolean {
   const value = unwrap(node);
   if (value == null) return false;
@@ -68,7 +61,6 @@ function producesList(node: AstNode | null | undefined, isList: (identifier: Ast
   return method === "from" && nameOf((callee as unknown as { object?: AstNode }).object) === "Array";
 }
 
-/** A type annotation naming an array, through the wrappers a return type is written in. */
 function annotatesList(node: AstNode | null | undefined): boolean {
   if (node == null) return false;
   if (node.type === "TSArrayType" || node.type === "TSTupleType") return true;
@@ -86,7 +78,6 @@ function annotatesList(node: AstNode | null | undefined): boolean {
 
 const returnTypeOf = (node: AstNode): AstNode | null | undefined => (node as unknown as { returnType?: AstNode | null }).returnType;
 
-/** Whether any `return` this block owns yields a list — a nested function's returns are its own. */
 function blockReturnsList(node: AstNode, isList: (identifier: AstNode) => boolean): boolean {
   return childrenOf(node).some((child) => {
     if (isFunction(child)) return false;
@@ -95,7 +86,6 @@ function blockReturnsList(node: AstNode, isList: (identifier: AstNode) => boolea
   });
 }
 
-/** Whether the binding at `node` yields a list — as a value, or as what a helper hands back. */
 function yieldsList(node: AstNode | null | undefined, isList: (identifier: AstNode) => boolean): boolean {
   const value = unwrap(node);
   if (value == null) return false;
@@ -107,12 +97,10 @@ function yieldsList(node: AstNode | null | undefined, isList: (identifier: AstNo
   return producesList(value, isList);
 }
 
-/** The matchers that compare a whole tuple or record, each slot exactly. */
 const EQUALITY_MATCHERS = new Set(["toEqual", "toStrictEqual"]);
 
 const itemsOf = (node: AstNode): (AstNode | null)[] => (node as unknown as { elements?: (AstNode | null)[] }).elements ?? [];
 
-/** The key a non-computed property spells, by name or by string literal. */
 function keyOf(node: AstNode | null | undefined): string | undefined {
   const property = node as unknown as { key?: AstNode; computed?: boolean } | null | undefined;
   if (node?.type !== "Property" || property?.computed === true) return undefined;
@@ -122,16 +110,13 @@ function keyOf(node: AstNode | null | undefined): string | undefined {
   );
 }
 
-/** The argument of the matcher call `matcher` names, when `matcher` is the member it is called through. */
 function matcherArgument(matcher: AstNode | null | undefined): AstNode | undefined {
   const call = matcher?.parent;
   return call?.type === "CallExpression" ? (call as CallNode).arguments[0] : undefined;
 }
 
-/** Whether `node` is a literal `value`. */
 const isLiteral = (node: AstNode | null | undefined, value: boolean): boolean => node?.type === "Literal" && (node as LiteralNode).value === value;
 
-/** What a `toEqual` expects in the slot `node` holds in its subject's tuple or record, when it holds one. */
 function expectedInSlot(node: AstNode): AstNode | null | undefined {
   const holder = node.parent;
   let subject: AstNode | null | undefined;
@@ -163,9 +148,18 @@ function expectedInSlot(node: AstNode): AstNode | null | undefined {
   return slot?.type === "Property" ? (slot as unknown as { value?: AstNode }).value : slot;
 }
 
+const isMinusOne = (node: AstNode | null | undefined): boolean => {
+  const negation = node as unknown as { operator?: string; argument?: AstNode } | null | undefined;
+  return (
+    node?.type === "UnaryExpression" &&
+    negation?.operator === "-" &&
+    negation.argument?.type === "Literal" &&
+    (negation.argument as LiteralNode).value === 1
+  );
+};
+
 // Absence is the one claim an exact match cannot make: `not.toContain` and an `includes` asserted
 // `false` both say a string appears *nowhere* in the document, so there is no element to pin.
-/** Whether `node` is the subject of an assertion that its result is absent. */
 function assertsAbsence(node: AstNode): boolean {
   if (isLiteral(expectedInSlot(node), false)) return true;
   const asserted = node.parent;
@@ -176,7 +170,33 @@ function assertsAbsence(node: AstNode): boolean {
   return isLiteral(matcherArgument(matcher), negated);
 }
 
-/** The declaration `identifier` names from the scope it is read in — `undefined` for a global or an unresolved name. */
+const PRESENCE_COMPARISONS = new Set(["!==", "!=", ">"]);
+
+// An `indexOf` is usually a position, which orders elements; it is a substring claim only when it is
+// compared against `-1`, or asserted `.not.toBe(-1)`.
+function claimsPresence(node: AstNode): boolean {
+  const holder = node.parent;
+  if (holder?.type === "BinaryExpression") {
+    const { operator, left, right } = holder as unknown as { operator: string; left: AstNode; right: AstNode };
+    return PRESENCE_COMPARISONS.has(operator) && isMinusOne(left === node ? right : left);
+  }
+  if (holder?.type !== "CallExpression" || nameOf((holder as CallNode).callee) !== "expect" || memberName(holder.parent) !== "not") return false;
+  const matcher = holder.parent?.parent;
+  return memberName(matcher) === "toBe" && isMinusOne(matcherArgument(matcher));
+}
+
+// `expect(x).toEqual(expect.stringContaining(…))` is the same substring claim, about the subject of the `expect` it sits in.
+function asymmetricSubject(node: AstNode): AstNode | undefined {
+  for (let at = node.parent; at != null; at = at.parent) {
+    if (at.type !== "CallExpression") continue;
+    const callee = (at as CallNode).callee;
+    const receiver = (callee as unknown as { object?: AstNode }).object;
+    if (receiver?.type === "CallExpression" && nameOf((receiver as CallNode).callee) === "expect") return (receiver as CallNode).arguments[0];
+    if (memberName(receiver) === "not") return undefined;
+  }
+  return undefined;
+}
+
 function declarationOf(identifier: AstNode, sourceCode: RuleContext["sourceCode"]): AstNode | undefined {
   const name = nameOf(identifier);
   if (name === undefined) return undefined;
@@ -187,7 +207,6 @@ function declarationOf(identifier: AstNode, sourceCode: RuleContext["sourceCode"
   return undefined;
 }
 
-/** The declarations a marked-up value can be reached through, grown until they stop growing. */
 interface MarkupBindings {
   functions: Set<AstNode>;
   values: Set<AstNode>;
@@ -195,21 +214,18 @@ interface MarkupBindings {
   responseText: boolean;
 }
 
-/** The arguments of each method that hold a callback whose result the call hands back. */
 const CALLBACK_RESULT_ARGS = new Map<string, readonly number[]>([
   ["then", [0, 1]],
   ["map", [0]],
   ["flatMap", [0]],
 ]);
 
-/** Whether `ref` names a renderer or a local helper already known to return markup. */
 function namesMarkupFunction(ref: AstNode, markup: MarkupBindings, resolve: (identifier: AstNode) => AstNode | undefined): boolean {
   if (SEED_RENDERER.test(nameOf(ref) ?? "")) return true;
   const declared = resolve(ref);
   return declared !== undefined && markup.functions.has(declared);
 }
 
-/** Whether a callback returns markup — an inline function by its returns, a name by what it names. */
 function callbackReturnsMarkup(
   callback: AstNode | undefined,
   markup: MarkupBindings,
@@ -221,7 +237,6 @@ function callbackReturnsMarkup(
   return fn.type === "Identifier" && namesMarkupFunction(fn, markup, resolve);
 }
 
-/** Whether the subtree at `node` reaches a renderer, by call or by a name already known to hold markup. */
 function reachesMarkup(node: AstNode | undefined, markup: MarkupBindings, resolve: (identifier: AstNode) => AstNode | undefined): boolean {
   if (node === undefined) return false;
   if (markup.responseText && node.type === "AwaitExpression" && memberName((unwrap(node) as CallNode | undefined)?.callee) === "text") return true;
@@ -238,13 +253,11 @@ function reachesMarkup(node: AstNode | undefined, markup: MarkupBindings, resolv
   return childrenOf(node).some((child) => !spellsName(node, child) && reachesMarkup(child, markup, resolve));
 }
 
-/** What `node` evaluates to, past the elements a sequence evaluates and discards. */
 function resultOf(node: AstNode): AstNode {
   const last = node.type === "SequenceExpression" ? (node as unknown as { expressions: AstNode[] }).expressions.at(-1) : undefined;
   return last === undefined ? node : resultOf(last);
 }
 
-/** The arguments of every `return` this block owns — a nested function's returns are its own. */
 function blockReturns(node: AstNode): AstNode[] {
   return childrenOf(node).flatMap((child) => {
     if (isFunction(child)) return [];
@@ -254,13 +267,11 @@ function blockReturns(node: AstNode): AstNode[] {
   });
 }
 
-/** Whether `node` is a `.text()` call — markup once awaited, whether here or by the caller it is handed to. */
 const readsText = (node: AstNode | null | undefined): boolean => {
   const value = unwrap(node);
   return value?.type === "CallExpression" && memberName((value as CallNode).callee) === "text";
 };
 
-/** Whether what a function returns reaches a renderer — markup its body only reads does not make it a markup helper. */
 function returnsMarkup(node: AstNode, markup: MarkupBindings, resolve: (identifier: AstNode) => AstNode | undefined): boolean {
   const fn = unwrap(node);
   const body = isFunction(fn) ? (fn as FunctionNode).body : fn;
@@ -269,7 +280,6 @@ function returnsMarkup(node: AstNode, markup: MarkupBindings, resolve: (identifi
   return returned.some((expression) => (markup.responseText && readsText(expression)) || reachesMarkup(expression, markup, resolve));
 }
 
-/** One declaration and the expression it binds — a declarator's initializer, or a function's body. */
 interface Binding {
   declaration: AstNode;
   body: AstNode;
@@ -278,7 +288,6 @@ interface Binding {
   returnType?: AstNode | null | undefined;
 }
 
-/** A substring assertion whose subject decides whether it is reported. */
 interface Candidate {
   subject: AstNode;
   matcher: string;
@@ -289,7 +298,9 @@ interface Candidate {
 export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
   meta: {
     type: "problem",
-    docs: { description: "`toContain`, `toMatch` and `.includes` on rendered markup pass on markup that moved to the wrong element." },
+    docs: {
+      description: "A substring assertion — `toContain`, `toMatch`, `.includes` and their kin — on rendered markup passes on markup that moved.",
+    },
     // `responseText: false` is for a tree whose responses are not all markup, where a 429's plain-text body is not.
     schema: [{ type: "object", properties: { responseText: { type: "boolean" } }, additionalProperties: false }],
   },
@@ -322,6 +333,15 @@ export const exactMarkupAssertion = defineLintRule("libs-testing-exact-match", {
 
       if (method === "includes") {
         if (receiver !== undefined && !assertsAbsence(node)) candidates.push({ subject: receiver, matcher: ".includes", loc: node.loc });
+        return;
+      }
+      if (method === "indexOf") {
+        if (receiver !== undefined && claimsPresence(node)) candidates.push({ subject: receiver, matcher: ".indexOf", loc: node.loc });
+        return;
+      }
+      if (ASYMMETRIC_MATCHERS.has(method) && nameOf(receiver) === "expect") {
+        const subject = asymmetricSubject(node);
+        if (subject !== undefined) candidates.push({ subject, matcher: `expect.${method}`, loc: node.loc });
         return;
       }
       if (!SUBSTRING_MATCHERS.has(method)) return;

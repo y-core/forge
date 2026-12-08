@@ -12,7 +12,6 @@ function headerOf(column: GridColumn): string {
   return column.header ?? column.key;
 }
 
-/** The characters a line spends on borders, separators and padding — everything that is not a cell. */
 function chromeWidth(count: number, border: BorderStyle, padding: number, gap: number): number {
   const vertical = border.bodyJoin.width > 0 ? border.bodyJoin.width : gap;
   const left = border.bodyLeft.width + padding;
@@ -20,13 +19,10 @@ function chromeWidth(count: number, border: BorderStyle, padding: number, gap: n
   return left + right + (count - 1) * (padding + vertical + padding);
 }
 
-/** Narrowest a wrapping column is worth making: below about a word, wrapping stops being reading. */
 const MIN_WRAP = 12;
 
-/** Narrowest a truncating column is worth making: enough for a stem and the ellipsis. */
 const MIN_FIXED = 4;
 
-/** Shrinks the widest column still above its floor, repeatedly, until the grid fits `available`. */
 function fit(natural: number[], columns: readonly GridColumn[], available: number): number[] {
   const widths = [...natural];
   let over = widths.reduce((sum, w) => sum + w, 0) - available;
@@ -47,7 +43,6 @@ function fit(natural: number[], columns: readonly GridColumn[], available: numbe
   return widths;
 }
 
-/** A horizontal rule, or `null` when the style's body slot is zero-width and the line is skipped. */
 function rule(slots: [BorderSlot, BorderSlot, BorderSlot, BorderSlot], widths: readonly number[], padding: number, gap: number): string | null {
   const [left, body, join, right] = slots;
   if (body.width === 0) return null;

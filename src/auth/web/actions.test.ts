@@ -17,6 +17,7 @@ import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import type { CsrfFailure, CsrfPolicyOptions } from "../../form/types";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
+import type { Result } from "../../result/types";
 import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createTestContext, nullLogger } from "../../testing/context";
@@ -31,7 +32,7 @@ import { createFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
 import { sealTotpSecret } from "../factors/totp-secret";
 import type { AuthSecondFactorKind, AuthSecondFactorRequirement, AuthSecondFactorService, RecoveryCodeFactorService } from "../factors/types";
-import type { AuthFactorCaller, AuthFactorReason, TotpAppEnrolment, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
+import type { AuthFactorCaller, AuthFactorReason, TotpAppEnrollment, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
 import { createSigninFlow } from "../flows/signin";
 import type { AuthSigninFlow } from "../flows/types";
@@ -47,6 +48,7 @@ import type {
   AuthFactorKind,
   AuthMessage,
   AuthSessionStore,
+  AuthStoreResult,
   AuthUser,
   CredentialStore,
   FactorStore,
@@ -59,8 +61,8 @@ import {
   createAdminElevateActions,
   createAdminUserActions,
   createEmailChangeActions,
-  createPasskeyAccountEnrolActions,
-  createPasskeyEnrolActions,
+  createPasskeyAccountEnrollActions,
+  createPasskeyEnrollActions,
   createPasskeyManageActions,
   createPasskeyStepUpActions,
   createRecoveryCodeActions,
@@ -70,12 +72,13 @@ import {
   createSigninActions,
   createSignoutActions,
   createSignupActions,
-  createTotpEnrolActions,
+  createTotpEnrollActions,
   createTotpManageActions,
+  createUnlockActions,
   createVerifyActions,
 } from "./actions";
 import { APPROVAL_TURNSTILE_ACTION } from "./approval";
-import { requireApproval, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
+import { requireApproval, requireAuth, requireFreshStepUp, requirePendingEnrollment, resolveAuth } from "./guards";
 import {
   AUTH_PENDING_SIGNIN_SESSION_KEY,
   AUTH_SESSION_TOKEN_KEY,
@@ -86,7 +89,7 @@ import {
   resolveAuthIdentity,
 } from "./identity";
 import { AUTH_TURNSTILE_ACTIONS } from "./options";
-import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
 import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
@@ -96,6 +99,7 @@ import {
   attrOf,
   demoteAuthIdentity,
   elementOf,
+  elementsOf,
   HOSTILE_TEXT,
   fakeAdminGuardChain,
   fakeAdminUserStore,
@@ -103,6 +107,7 @@ import {
   fakeAuthCredential,
   fakeAuthCredentialStore,
   fakeAuthEmailChangeFlow,
+  fakeOtpUnlockFlow,
   fakeAuthServices,
   fakeAuthServicesResolver,
   fakeAuthSessionStore,
@@ -135,28 +140,36 @@ afterEach(restoreAuthSiteverify);
 
 interface Seed {
   readonly userId?: string;
-  /** The address the seeded identity carries; the pages an action re-renders name it. */
   readonly email?: string;
-  /** Whether the seeded identity is an administrator, as `requireAdmin` would have found it. */
   readonly admin?: boolean;
   readonly pendingEmail?: string;
   readonly stepUpWrites?: number[];
-  /** When the seeded identity last stepped up, as `requireAuth` would have read it off the session. */
   readonly stepUpAt?: number;
   readonly stepUpAfter?: unknown[];
+  // The onboarding actions measure the seeded sign-in against the options' clock.
+  readonly signedInAt?: number;
 }
 
 const SEEDED_SESSION_ID = "0190f3a0-0000-7000-8000-000000000001";
 
-/** The session rows every `optionsWith` service set and every seeded `actionApp` session share. */
-const actionSessions = fakeAuthSessionStore([]);
+const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+
+const actionStepUpLog: number[] = [];
+const actionRows = fakeAuthSessionStore([signedIn]);
+
+const actionSessions: typeof actionRows = {
+  ...actionRows,
+  rotate: (replaces, tokenHash, stepUp) => {
+    if (stepUp !== undefined) actionStepUpLog.push(stepUp.at);
+    return actionRows.rotate(replaces, tokenHash, stepUp);
+  },
+};
 
 async function actionRowStepUp(token: unknown): Promise<number | null> {
   if (typeof token !== "string") return null;
   return actionSessions.rows.get(bytesToHex(await sha256(token)))?.stepUpAt ?? null;
 }
 
-/** The `requireAuth` a guard reading the identity needs in front of it, admitting the identity `actionApp` seeds over a registry owing nothing. */
 function seededRequireAuth(now: () => number): Middleware {
   return requireAuth({
     services: fakeAuthServicesResolver({ sessions: actionSessions }),
@@ -167,7 +180,21 @@ function seededRequireAuth(now: () => number): Middleware {
   });
 }
 
-/** A `Forge` app with a seeded session and a deterministic CSRF minter, but no CSRF verification. */
+function withFreshWindow(app: Forge, now: () => number = Date.now): Forge {
+  app.use(
+    "*",
+    seededRequireAuth(now),
+    requireFreshStepUp({
+      factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
+      enrollmentPaths: { kinds: {} },
+      stepUpPath: "/auth/verify",
+      settledPath: "/account",
+      now,
+    }),
+  );
+  return app;
+}
+
 function actionApp(seed: Seed = {}): Forge {
   const app = new Forge();
   app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -175,7 +202,7 @@ function actionApp(seed: Seed = {}): Forge {
     const session = sessionCtx.get(context);
     let identity: AuthIdentity | undefined;
     if (seed.userId !== undefined) {
-      const now = Date.now();
+      const now = seed.signedInAt ?? Date.now();
       await establishAuthSession(session, actionSessions, seed.userId, now, now, { kind: "email-otp" });
       if (seed.stepUpAt !== undefined) await markAuthStepUp(session, actionSessions, seed.stepUpAt, seed.stepUpAt, "email-otp");
       identity = {
@@ -188,23 +215,13 @@ function actionApp(seed: Seed = {}): Forge {
       };
     }
     if (seed.pendingEmail !== undefined) session.set(AUTH_PENDING_SIGNIN_SESSION_KEY, seed.pendingEmail);
-    const marks = seed.stepUpWrites;
-    const rotate = actionSessions.rotate;
-    if (marks !== undefined) {
-      actionSessions.rotate = (replaces, tokenHash, stepUp) => {
-        if (stepUp !== undefined) marks.push(stepUp.at);
-        return rotate(replaces, tokenHash, stepUp);
-      };
-    }
+    const seeded = actionStepUpLog.length;
     csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
     csrfFieldCtx.set(context, "_csrf");
-    try {
-      const response = await (identity === undefined ? next() : admitAuthIdentity(context, identity, next));
-      seed.stepUpAfter?.push(await actionRowStepUp(session.get(AUTH_SESSION_TOKEN_KEY)));
-      return response;
-    } finally {
-      actionSessions.rotate = rotate;
-    }
+    const response = await (identity === undefined ? next() : admitAuthIdentity(context, identity, next));
+    seed.stepUpWrites?.push(...actionStepUpLog.slice(seeded));
+    seed.stepUpAfter?.push(await actionRowStepUp(session.get(AUTH_SESSION_TOKEN_KEY)));
+    return response;
   });
   return app;
 }
@@ -214,7 +231,6 @@ function mounted(app: Forge, method: "POST" | "PATCH" | "DELETE", pattern: strin
   return app;
 }
 
-/** `app` behind the admin stack `createAuthGuards` wires from `onRefuse`, which admits the seeded administrator before a demotion lands. */
 function demotedBehindAdminChain(app: Forge, onRefuse: AuthAdminGuardOptions["onRefuse"]): Forge {
   app.use("*", ...fakeAdminGuardChain(onRefuse), demoteAuthIdentity);
   return app;
@@ -229,13 +245,11 @@ function formBody(fields: Record<string, string>, method = "POST"): RequestInit 
   return { method, body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } };
 }
 
-/** `formBody(fields)` carrying a token siteverify answers as solved for `action`, as the guarded form posts it once its challenge passes. */
 function solvedBody(action: string, fields: Record<string, string>, method = "POST"): RequestInit {
   fakeAuthSiteverify(solvedTurnstile(action));
   return formBody({ ...fields, ...SOLVED_TURNSTILE_FIELD }, method);
 }
 
-/** `fakeAuthWebOptions` under ordinary Turnstile keys, which a guarded post verifies against the stubbed siteverify. */
 function postingOptions(overrides: Partial<AuthWebOptions> = {}): AuthWebOptions {
   return fakeAuthWebOptions({ turnstile: FAKE_TURNSTILE, ...overrides });
 }
@@ -246,12 +260,113 @@ function jsonBody(body: unknown): RequestInit {
 
 const HX_REQUEST = { "HX-Request": "true" };
 
-const signedIn = fakeAuthUser({ id: "u9", email: "grace@example.com" });
+function refusalIn(body: string): string {
+  if (body.startsWith("{")) return (JSON.parse(body) as { error?: string }).error ?? "";
+  return textOf(body, "div", 'data-slot="alert-description"') || textOf(body, "p", 'data-slot="field-error"') || body;
+}
+
+async function adminRefusalOf(res: Response): Promise<{ status: number; reason: string }> {
+  const body = await res.text();
+  return { status: res.status, reason: textOf(body, "div", 'data-slot="alert-description"') || body };
+}
+
+const SELF_REFUSAL = "That would have locked you out of your own account, so nothing was changed.";
+
+const GONE_REFUSAL = "That account no longer exists, so nothing was changed.";
 
 function optionsWith(overrides: Partial<AuthRequestServices>): AuthWebOptions {
   const services = fakeAuthServices({ sessions: actionSessions, ...overrides });
   return postingOptions({ resolveServices: () => services });
 }
+
+describe("createUnlockActions", () => {
+  const NOW = 20_000_000;
+  const TOKEN = "dW5sb2NrLXRva2Vu";
+
+  async function unlockWith(
+    confirm: AuthRequestServices["otpUnlock"]["confirm"],
+    body: Record<string, string> = { token: TOKEN },
+    users = [signedIn],
+  ) {
+    const notices = fakeSecurityNotices();
+    const confirmed: string[] = [];
+    const services = fakeAuthServices({
+      sessions: actionSessions,
+      notices,
+      users: fakeAuthUserStore(users),
+      otpUnlock: fakeOtpUnlockFlow({ confirm: async (token, at) => (confirmed.push(token), confirm(token, at)) }),
+    });
+    const options = postingOptions({ resolveServices: () => services, now: () => NOW });
+    const app = mounted(actionApp(), "POST", "/auth/unlock", createUnlockActions(options).unlockSubmit);
+    const res = await app.request("/auth/unlock", formBody(body));
+    const html = await res.text();
+    return {
+      status: res.status,
+      location: res.headers.get("location"),
+      refused: elementsOf(html, "div", 'data-ref="unlock-refused"').length,
+      forms: elementsOf(html, "form", 'data-slot="form"').length,
+      confirmed,
+      sent: notices.sent,
+    };
+  }
+
+  it("spends the posted link, lands on sign-in saying codes may be asked for again, and tells the holder the lock was cleared, once", async () => {
+    expect(await unlockWith(async () => ok({ userId: signedIn.id }))).toEqual({
+      status: 303,
+      location: "/auth/signin?unlocked=1",
+      refused: 0,
+      forms: 0,
+      confirmed: [TOKEN],
+      sent: [{ to: signedIn.email, notice: { type: "locks-cleared", factorKind: "email-otp", at: NOW } }],
+    });
+  });
+
+  for (const reason of ["consumed", "stale", "expired", "unrecognized"] as const) {
+    it(`re-renders the refusal at 422, with no form and no notice, for a link refused as ${reason}`, async () => {
+      expect(await unlockWith(async () => err(reason))).toEqual({
+        status: 422,
+        location: null,
+        refused: 1,
+        forms: 0,
+        confirmed: [TOKEN],
+        sent: [],
+      });
+    });
+  }
+
+  it("answers 503 and tells nobody where the stores behind the link are down", async () => {
+    expect(await unlockWith(async () => err("unavailable" as const))).toEqual({
+      status: 503,
+      location: null,
+      refused: 0,
+      forms: 0,
+      confirmed: [TOKEN],
+      sent: [],
+    });
+  });
+
+  it("refuses a body that is no token at the schema, spending nothing", async () => {
+    const refusals = [
+      await unlockWith(async () => ok({ userId: signedIn.id }), { token: "not a token!" }),
+      await unlockWith(async () => ok({ userId: signedIn.id }), { token: TOKEN, extra: "1" }),
+      await unlockWith(async () => ok({ userId: signedIn.id }), { token: "a".repeat(513) }),
+    ];
+    expect(refusals.map(({ status, refused, confirmed, sent }) => ({ status, refused, confirmed, sent }))).toEqual(
+      refusals.map(() => ({ status: 422, refused: 1, confirmed: [], sent: [] })),
+    );
+  });
+
+  it("still lands on sign-in when the cleared account's address cannot be read, telling nobody", async () => {
+    expect(await unlockWith(async () => ok({ userId: "someone-gone" }))).toEqual({
+      status: 303,
+      location: "/auth/signin?unlocked=1",
+      refused: 0,
+      forms: 0,
+      confirmed: [TOKEN],
+      sent: [],
+    });
+  });
+});
 
 describe("createSigninActions", () => {
   it("redirects to the verification page once the challenge is asked for", async () => {
@@ -415,22 +530,22 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     });
   }
 
-  it("redirects an owed enrolment to the enrolment page rather than refusing the sign-in", async () => {
-    const options = completing({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] });
+  it("redirects an owed enrollment to the enrollment page rather than refusing the sign-in", async () => {
+    const options = completing({ status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
     const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/enrol/passkey");
+    expect(res.headers.get("location")).toBe("/auth/enroll/passkey");
   });
 
-  it("carries the return-to onto the enrolment page an owed enrolment redirects to", async () => {
-    const options = completing({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] });
+  it("carries the return-to onto the enrollment page an owed enrollment redirects to", async () => {
+    const options = completing({ status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] });
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
     const res = await app.request("/auth/verify?next=%2Faccount%2Ftotp", solvedBody("auth-verify", { code: "123456" }));
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/auth/enrol/passkey?next=%2Faccount%2Ftotp");
+    expect(res.headers.get("location")).toBe("/auth/enroll/passkey?next=%2Faccount%2Ftotp");
   });
 
   it("redirects an owed step-up back to the verification page", async () => {
@@ -451,7 +566,6 @@ describe("createVerifyActions on the second half of a sign-in", () => {
     const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
     expect((await app.request("/auth/verify", solvedBody("auth-verify", { code: "12345678" }))).status).toBe(303);
-    // A six-digit code is the wrong shape for this factor, however correct it looks.
     expect((await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }))).status).toBe(422);
   });
 
@@ -474,7 +588,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
   });
 
   const emailNotices = [
-    ["unrecognised", "That did not match. Ask for a new code and try again."],
+    ["unrecognized", "That did not match. Ask for a new code and try again."],
     ["too-many-attempts", "Too many attempts. Wait a while before asking for another code."],
   ] as const;
 
@@ -497,14 +611,14 @@ describe("createVerifyActions on the second half of a sign-in", () => {
       const users = fakeAuthUserStore([member]);
       const factors = createFactorRegistry(fakeFactorStore([]), { primary });
       const state: OtpStateStore = {
-        issue: async () => ok(true),
-        countAttempt: async () => ok(null),
+        issue: async () => ok({ status: "issued" as const }),
+        countAttempt: async () => ok({ state: null, lockStarted: false, lockedAt: null }),
         read: async () => ok(null),
         discard: async () => ok(),
-        clear: async () => ok(),
+        clear: async () => ok(null),
+        unlock: async () => ok(false),
       };
-      const nonces = { markConsumed: async () => ok(true) };
-      const signin = createSigninFlow({ keys, users, state, nonces, factors, defer: () => undefined });
+      const signin = createSigninFlow({ keys, users, state, factors, defer: () => undefined });
       const options = optionsWith({ users, factors, signin });
       const app = mounted(actionApp({ pendingEmail: member.email }), "POST", "/auth/verify", createVerifyActions(options).submit);
 
@@ -514,12 +628,12 @@ describe("createVerifyActions on the second half of a sign-in", () => {
 
     it("answers a member's code that did not match at 422 with the did-not-match notice and no Retry-After", async () => {
       const checked: string[] = [];
-      const unrecognised = await answer("unrecognised", checked);
+      const unrecognized = await answer("unrecognized", checked);
       expect({
         checked,
-        status: unrecognised.status,
-        retryAfter: unrecognised.retryAfter,
-        notice: textOf(unrecognised.body, "div", 'data-slot="alert-description"'),
+        status: unrecognized.status,
+        retryAfter: unrecognized.retryAfter,
+        notice: textOf(unrecognized.body, "div", 'data-slot="alert-description"'),
       }).toEqual({ checked: ["u9"], status: 422, retryAfter: null, notice: "That did not match. Ask for a new code and try again." });
     });
 
@@ -527,7 +641,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
       it(`answers a member's ${reason} with exactly what a code that did not match answers, so the status reveals no membership`, async () => {
         const checked: string[] = [];
         const throttled = await answer(reason, checked);
-        expect({ checked, answer: throttled }).toEqual({ checked: ["u9"], answer: await answer("unrecognised") });
+        expect({ checked, answer: throttled }).toEqual({ checked: ["u9"], answer: await answer("unrecognized") });
       });
     }
   });
@@ -551,7 +665,7 @@ describe("createVerifyActions on a step-up", () => {
     }),
   };
 
-  it("sends a signed-in session owing an enrolment to the first owed kind's page, rather than asking for a code", async () => {
+  it("sends a signed-in session owing an enrollment to the first owed kind's page, rather than asking for a code", async () => {
     const landing = async (mandatory: readonly AuthSecondFactorKind[]) => {
       const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey", "totp-app"], mandatory) });
       const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
@@ -559,8 +673,8 @@ describe("createVerifyActions on a step-up", () => {
       return { status: res.status, location: res.headers.get("location") };
     };
     expect({ app: await landing(["totp-app"]), both: await landing(["passkey", "totp-app"]) }).toEqual({
-      app: { status: 303, location: "/auth/enrol/totp" },
-      both: { status: 303, location: "/auth/enrol/passkey" },
+      app: { status: 303, location: "/auth/enroll/totp" },
+      both: { status: 303, location: "/auth/enroll/passkey" },
     });
   });
 
@@ -646,7 +760,7 @@ describe("createVerifyActions on a step-up", () => {
 
   it("logs nothing for a code that simply did not match, which is the visitor's mistake and no operator's", async () => {
     const warnings: unknown[] = [];
-    const options = optionsWith({ ...holdingBoth, signin: fakeAuthSigninFlow({ stepUp: async () => err("unrecognised" as const) }) });
+    const options = optionsWith({ ...holdingBoth, signin: fakeAuthSigninFlow({ stepUp: async () => err("unrecognized" as const) }) });
     const app = loggedApp({ userId: "u9" }, options, warnings);
 
     const res = await app.request("/auth/verify?factor=totp-app", solvedBody("auth-verify", { code: "123456" }));
@@ -654,9 +768,9 @@ describe("createVerifyActions on a step-up", () => {
   });
 
   const stepUpNotices = [
-    ["totp-app", "123456", "unrecognised", 422, "That code did not match. Enter the code your app shows now."],
+    ["totp-app", "123456", "unrecognized", 422, "That code did not match. Enter the code your app shows now."],
     ["totp-app", "123456", "too-many-attempts", 429, "Too many attempts. Wait a while, then try again."],
-    ["recovery-code", "ABCD-EFGH", "unrecognised", 422, "That recovery code did not match. Check it and try again."],
+    ["recovery-code", "ABCD-EFGH", "unrecognized", 422, "That recovery code did not match. Check it and try again."],
     ["recovery-code", "ABCD-EFGH", "too-many-attempts", 429, "Too many attempts. Wait a while, then try again."],
   ] as const;
 
@@ -675,6 +789,62 @@ describe("createVerifyActions on a step-up", () => {
       }).toEqual({ status, retryAfter: null, title: "We could not confirm that", notice });
     });
   }
+
+  describe("an authenticator app locked by wrong codes across windows", () => {
+    const NOW = 10_000_000;
+    const LOCKED_NOTICE =
+      "Too many wrong codes, so this method is locked. Choose another method below, or ask an administrator to reset your account if you have none.";
+
+    async function lockedStepUp(reason: "lock-started" | "locked") {
+      const notices = fakeSecurityNotices();
+      const services = fakeAuthServices({
+        sessions: actionSessions,
+        ...holdingBoth,
+        notices,
+        signin: fakeAuthSigninFlow({ stepUp: async () => err(reason) }),
+      });
+      const options = postingOptions({ resolveServices: () => services, now: () => NOW });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
+      const res = await app.request("/auth/verify?factor=totp-app", solvedBody("auth-verify", { code: "123456" }));
+      const html = await res.text();
+      return {
+        status: res.status,
+        retryAfter: res.headers.get("retry-after"),
+        notice: textOf(html, "div", 'data-slot="alert-description"'),
+        choice: attrOf(html, 'data-ref="verify-choice"', "href"),
+        sent: notices.sent,
+      };
+    }
+
+    const page = { status: 422, retryAfter: null, notice: LOCKED_NOTICE, choice: "/auth/verify?factor=recovery-code" };
+
+    it("answers the guess that began the lock at 422 with the locked notice, no Retry-After, and tells the account holder once", async () => {
+      expect(await lockedStepUp("lock-started")).toEqual({
+        ...page,
+        sent: [{ to: signedIn.email, notice: { type: "factor-locked", factorKind: "totp-app", at: NOW } }],
+      });
+    });
+
+    it("answers every later guess against the lock with the same page and tells nobody again", async () => {
+      expect(await lockedStepUp("locked")).toEqual({ ...page, sent: [] });
+    });
+
+    it("says the method is locked once on a refused code against a row the store holds locked, the POST's notice standing alone", async () => {
+      const options = optionsWith({
+        users: fakeAuthUserStore([signedIn]),
+        factors: createFactorRegistry(fakeFactorStore([{ kind: "totp-app", lockedAt: 1 }, "recovery-code"]), {
+          primary: fakeFactorService("email-otp"),
+          second: fakeSecondFactorOffering([fakeFactorService("totp-app")]),
+        }),
+        signin: fakeAuthSigninFlow({ stepUp: async () => err("locked" as const) }),
+      });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
+      const res = await app.request("/auth/verify?factor=totp-app", solvedBody("auth-verify", { code: "123456" }));
+      const html = await res.text();
+      const notices = elementsOf(html, "div", 'data-slot="alert-description"').map((one) => textOf(one, "div", 'data-slot="alert-description"'));
+      expect({ status: res.status, notices }).toEqual({ status: 422, notices: [LOCKED_NOTICE] });
+    });
+  });
 
   describe("an emailed step-up code whose attempt budget is spent", () => {
     function emailedStepUp(reason: AuthFactorReason, primary = fakeFactorService("email-otp")): Forge {
@@ -728,7 +898,7 @@ describe("createVerifyActions on a step-up", () => {
 
     it("answers an emailed code that did not match at 422 with no Retry-After, though the factor states a window", async () => {
       const primary = { ...fakeFactorService("email-otp"), attemptWindowMs: 900_000 };
-      const res = await emailedStepUp("unrecognised", primary).request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
+      const res = await emailedStepUp("unrecognized", primary).request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
       expect({
         status: res.status,
         retryAfter: res.headers.get("retry-after"),
@@ -737,10 +907,40 @@ describe("createVerifyActions on a step-up", () => {
     });
   });
 
+  describe("emailed codes locked by wrong codes across windows", () => {
+    const NOW = 10_000_000;
+    const OTP_LOCKED =
+      "Too many wrong codes, so sign-in codes are locked. Open the unlock link we emailed you, or ask for a new code to have it sent again.";
+
+    async function lockedEmailStepUp(reason: "lock-started" | "locked") {
+      const notices = fakeSecurityNotices();
+      const services = fakeAuthServices({
+        sessions: actionSessions,
+        notices,
+        users: fakeAuthUserStore([signedIn]),
+        factors: createFactorRegistry(fakeFactorStore([]), { primary: { ...fakeFactorService("email-otp"), attemptWindowMs: 900_000 } }),
+        signin: fakeAuthSigninFlow({ stepUp: async () => err(reason) }),
+      });
+      const options = postingOptions({ resolveServices: () => services, now: () => NOW });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
+      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
+      return {
+        status: res.status,
+        retryAfter: res.headers.get("retry-after"),
+        notice: textOf(await res.text(), "div", 'data-slot="alert-description"'),
+        sent: notices.sent,
+      };
+    }
+
+    it("tells the signed-in holder their codes are locked, at 422 with no Retry-After, and sends no factor-locked notice — the factor mails the link itself", async () => {
+      const page = { status: 422, retryAfter: null, notice: OTP_LOCKED, sent: [] };
+      expect([await lockedEmailStepUp("lock-started"), await lockedEmailStepUp("locked")]).toEqual([page, page]);
+    });
+  });
+
   describe("a second factor whose attempt budget the real factor spends", () => {
     const TOTP_SECRET = new Uint8Array(20).fill(7);
 
-    /** The real sign-in flow over a real authenticator-app and recovery-code factor, each admitting one wrong guess. */
     async function secondFactorStepUp(lockoutMs: number | undefined): Promise<Forge> {
       const keys = await importAuthKeyRing(["2c83943e16eb5c3741d74260b4751de91afeab397689cfd139f7263b21aec037"]);
       const row = (kind: AuthFactorKind, secret: Uint8Array<ArrayBuffer> | null): AuthFactor => ({
@@ -750,6 +950,8 @@ describe("createVerifyActions on a step-up", () => {
         secret,
         lastCounter: null,
         failedAttempts: 0,
+        failedTotal: 0,
+        lockedAt: null,
         lastVerifiedAt: null,
         confirmedAt: 1,
         createdAt: 1,
@@ -763,14 +965,14 @@ describe("createVerifyActions on a step-up", () => {
         find: async (userId, kind) => ok(rows[held(userId, kind)] ?? null),
         listConfirmedKinds: async (userId, kinds) =>
           ok(rows.filter((entry) => entry.userId === userId && kinds.includes(entry.kind)).map((entry) => entry.kind)),
-        countAttempt: async (userId, kind, maxAttempts, at, windowMs) => {
+        countAttempt: async (userId, kind, at, { maxAttempts, lockoutMs: windowMs }) => {
           const index = held(userId, kind);
           const found = rows[index];
-          if (found === undefined) return ok(null);
-          if (found.failedAttempts >= maxAttempts && found.updatedAt > at - windowMs) return ok(null);
+          if (found === undefined) return ok({ factor: null, lockStarted: false });
+          if (found.failedAttempts >= maxAttempts && found.updatedAt > at - windowMs) return ok({ factor: null, lockStarted: false });
           const spent = { ...found, failedAttempts: found.failedAttempts >= maxAttempts ? 1 : found.failedAttempts + 1, updatedAt: at };
           rows[index] = spent;
-          return ok(spent);
+          return ok({ factor: spent, lockStarted: false });
         },
       };
       const limits = { maxAttempts: 1, ...(lockoutMs === undefined ? {} : { lockoutMs }) };
@@ -782,20 +984,21 @@ describe("createVerifyActions on a step-up", () => {
         account: () => signedIn.email,
         ...limits,
       });
-      const recovery = createRecoveryCodeFactor({ factors: store, codes: fakeRecoveryCodeStore(), ...limits });
+      const recovery = createRecoveryCodeFactor({ factors: store, codes: fakeRecoveryCodeStore(), challenges: fakeChallengeStore(), ...limits });
       const users = fakeAuthUserStore([signedIn]);
       const factors = createFactorRegistry(store, {
         primary: fakeFactorService("email-otp"),
         second: fakeSecondFactorOffering([totp], [], recovery),
       });
       const state: OtpStateStore = {
-        issue: async () => ok(true),
-        countAttempt: async () => ok(null),
+        issue: async () => ok({ status: "issued" as const }),
+        countAttempt: async () => ok({ state: null, lockStarted: false, lockedAt: null }),
         read: async () => ok(null),
         discard: async () => ok(),
-        clear: async () => ok(),
+        clear: async () => ok(null),
+        unlock: async () => ok(false),
       };
-      const signin = createSigninFlow({ keys, users, state, nonces: { markConsumed: async () => ok(true) }, factors, defer: () => undefined });
+      const signin = createSigninFlow({ keys, users, state, factors, defer: () => undefined });
       return mounted(
         actionApp({ userId: signedIn.id }),
         "POST",
@@ -804,7 +1007,6 @@ describe("createVerifyActions on a step-up", () => {
       );
     }
 
-    /** A six-digit code neither step the drift window reaches at the fixed clock accepts, found rather than assumed. */
     async function wrongTotpCode(): Promise<string> {
       const live = await Promise.all([0, 1].map((counter) => hotpCode(TOTP_SECRET, counter)));
       return ["000000", "111111", "222222"].find((candidate) => !live.includes(candidate)) ?? "";
@@ -893,8 +1095,11 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     const stepUpAfter: unknown[] = [];
     const app = mounted(actionApp({ ...seed, stepUpWrites, stepUpAfter }), "POST", route, action);
     const res = await app.request(url, init);
-    return { status: res.status, location: res.headers.get("location"), stepUpWrites, stepUpAt: stepUpAfter[0] };
+    const body = await res.text();
+    return { status: res.status, location: res.headers.get("location"), refusal: refusalIn(body), stepUpWrites, stepUpAt: stepUpAfter[0] };
   }
+
+  const TOTP_MISMATCH = "That code did not match. Enter the code your app shows now.";
 
   const acceptingStepUp = fakeAuthSigninFlow({ stepUp: async (userId, kind, _code, at) => ok({ kind, userId, verifiedAt: at }) });
 
@@ -911,19 +1116,20 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
 
   const refusedStepUps = (
     [
-      ["unrecognised", 422],
-      ["too-many-attempts", 429],
-      ["unavailable", 422],
-      ["unusable", 422],
-      ["expired", 422],
+      ["unrecognized", 422, TOTP_MISMATCH],
+      ["too-many-attempts", 429, "Too many attempts. Wait a while, then try again."],
+      ["unavailable", 422, "We could not reach the sign-in service. Please try again in a moment."],
+      ["unusable", 422, "This sign-in method can&#39;t be checked right now. Choose another method below."],
+      ["expired", 422, TOTP_MISMATCH],
     ] as const
-  ).map(([reason, status]) => ({
+  ).map(([reason, status, refusal]) => ({
     outcome: `a step-up code the flow refuses as ${reason}`,
     services: { ...secondFactor(["totp-app"], "optional"), signin: fakeAuthSigninFlow({ stepUp: async () => err(reason) }) },
     url: "/auth/verify",
     code: "123456",
     status,
     location: null,
+    refusal,
   }));
 
   const refusedBeforeTheFlow = [
@@ -934,14 +1140,16 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       code: "12",
       status: 422,
       location: null,
+      refusal: "That code is not the shape we sent. Enter the digits exactly as they appear.",
     },
     {
-      outcome: "the enrolment detour, taken before an attempt is spent",
+      outcome: "the enrollment detour, taken before an attempt is spent",
       services: { ...secondFactor([], "mandatory"), signin: acceptingStepUp },
       url: "/auth/verify",
       code: "123456",
       status: 303,
-      location: "/auth/enrol/totp",
+      location: "/auth/enroll/totp",
+      refusal: "",
     },
     {
       outcome: "the detour of a session whose factor standing cannot be read",
@@ -954,10 +1162,11 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       code: "123456",
       status: 503,
       location: null,
+      refusal: "Service Unavailable",
     },
   ];
 
-  for (const { outcome, services, url, code, status, location } of [...refusedStepUps, ...refusedBeforeTheFlow]) {
+  for (const { outcome, services, url, code, status, location, refusal } of [...refusedStepUps, ...refusedBeforeTheFlow]) {
     for (const [held, stepUpAt] of [
       ["no earlier mark", null],
       ["an earlier mark", EARLIER],
@@ -967,6 +1176,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
         expect(await marked(verifySubmit(services), "/auth/verify", url, solvedBody("auth-verify", { code }), seed)).toEqual({
           status,
           location,
+          refusal,
           stepUpWrites: [],
           stepUpAt,
         });
@@ -998,6 +1208,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     expect({ ...result, stepped }).toEqual({
       status: 303,
       location: "/app",
+      refusal: "",
       stepUpWrites: [VERIFIED_AT],
       stepUpAt: VERIFIED_AT,
       stepped: ["email-otp"],
@@ -1017,13 +1228,14 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     });
   });
 
-  for (const { outcome, signin, seed, status, location, stepUpAt } of [
+  for (const { outcome, signin, seed, status, location, refusal, stepUpAt } of [
     {
       outcome: "a sign-in code the flow refuses",
       signin: acceptingStepUp,
       seed: { pendingEmail: "grace@example.com" },
       status: 422,
       location: null,
+      refusal: "That did not match. Ask for a new code and try again.",
       stepUpAt: null,
     },
     {
@@ -1032,6 +1244,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       seed: {},
       status: 303,
       location: "/auth/signin",
+      refusal: "",
       stepUpAt: null,
     },
     {
@@ -1044,6 +1257,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       seed: { pendingEmail: "grace@example.com", stepUpAt: EARLIER },
       status: 303,
       location: "/auth/verify?next=%2Fapp",
+      refusal: "",
       stepUpAt: null,
     },
   ]) {
@@ -1051,7 +1265,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       const services = { ...secondFactor(["totp-app"], "optional"), signin };
       expect(
         await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", solvedBody("auth-verify", { code: "123456" }), seed),
-      ).toEqual({ status, location, stepUpWrites: [], stepUpAt });
+      ).toEqual({ status, location, refusal, stepUpWrites: [], stepUpAt });
     });
   }
 
@@ -1064,7 +1278,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       await marked(verifySubmit(services), "/auth/verify", "/auth/verify?next=%2Fapp", solvedBody("auth-verify", { code: "123456" }), {
         pendingEmail: "grace@example.com",
       }),
-    ).toEqual({ status: 303, location: "/app", stepUpWrites: [], stepUpAt: VERIFIED_AT });
+    ).toEqual({ status: 303, location: "/app", refusal: "", stepUpWrites: [], stepUpAt: VERIFIED_AT });
   });
 
   const FINISH = "/auth/verify/passkey/finish";
@@ -1073,7 +1287,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     const passkey = {
       ...fakeFactorService("passkey"),
       verifyChallenge: async (userId: string, _presented: string, at: number) =>
-        verifies ? ok({ kind: "passkey" as const, userId, verifiedAt: at }) : err("unrecognised" as const),
+        verifies ? ok({ kind: "passkey" as const, userId, verifiedAt: at }) : err("unrecognized" as const),
     } as AuthSecondFactorService;
     const factors = createFactorRegistry(
       fakeFactorStore(offered ? ["passkey"] : []),
@@ -1093,21 +1307,32 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     });
   });
 
-  for (const { outcome, action, init, seed, status } of [
+  const NOT_ACCEPTED = "The passkey was not accepted.";
+
+  for (const { outcome, action, init, seed, status, refusal } of [
     {
       outcome: "a passkey assertion the factor refuses",
       action: passkeyFinish(false),
       init: jsonBody(assertion),
       seed: { userId: "u9" },
       status: 401,
+      refusal: NOT_ACCEPTED,
     },
-    { outcome: "a passkey finish carrying no credential", action: passkeyFinish(true), init: jsonBody({}), seed: { userId: "u9" }, status: 400 },
+    {
+      outcome: "a passkey finish carrying no credential",
+      action: passkeyFinish(true),
+      init: jsonBody({}),
+      seed: { userId: "u9" },
+      status: 400,
+      refusal: NOT_ACCEPTED,
+    },
     {
       outcome: "a passkey finish whose JSON does not parse",
       action: passkeyFinish(true),
       init: { method: "POST", body: '{"credential":', headers: { "content-type": "application/json" } },
       seed: { userId: "u9" },
       status: 400,
+      refusal: NOT_ACCEPTED,
     },
     {
       outcome: "a passkey finish a cross-site form posted as text/plain",
@@ -1115,6 +1340,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       init: { method: "POST", body: JSON.stringify(assertion), headers: { "content-type": "text/plain;charset=UTF-8" } },
       seed: { userId: "u9" },
       status: 415,
+      refusal: NOT_ACCEPTED,
     },
     {
       outcome: "a passkey finish past the ceremony cap",
@@ -1122,6 +1348,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       init: jsonBody({ credential: { id: "c", padding: "x".repeat(AUTH_CEREMONY_MAX_BYTES) } }),
       seed: { userId: "u9" },
       status: 413,
+      refusal: "That request was too large.",
     },
     {
       outcome: "a passkey finish from a session signed in as nobody",
@@ -1129,6 +1356,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       init: jsonBody(assertion),
       seed: {},
       status: 401,
+      refusal: NOT_ACCEPTED,
     },
     {
       outcome: "a passkey finish where the deployment offers no passkey",
@@ -1136,12 +1364,14 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
       init: jsonBody(assertion),
       seed: { userId: "u9" },
       status: 401,
+      refusal: NOT_ACCEPTED,
     },
   ]) {
     it(`leaves an earlier mark as it was on ${outcome}`, async () => {
       const result = await marked(action, FINISH, FINISH, init, { ...seed, stepUpAt: EARLIER });
-      expect({ status: result.status, stepUpWrites: result.stepUpWrites, stepUpAt: result.stepUpAt }).toEqual({
+      expect({ status: result.status, refusal: result.refusal, stepUpWrites: result.stepUpWrites, stepUpAt: result.stepUpAt }).toEqual({
         status,
+        refusal,
         stepUpWrites: [],
         stepUpAt: "userId" in seed ? EARLIER : null,
       });
@@ -1210,7 +1440,6 @@ describe("createSignoutActions", () => {
     expect(owedCookies(await app.request("/auth/signout", formBody({})))).toEqual([]);
   });
 
-  /** A browser's cookie jar: keeps what each response sets, drops what it expires, and sends the rest. */
   function cookieJar() {
     const held = new Map<string, string>();
     return {
@@ -1228,7 +1457,6 @@ describe("createSignoutActions", () => {
     };
   }
 
-  /** Signs out under `options`, then posts the site-data clear `times` times, carrying every cookie the sign-out left. */
   async function siteDataAfterSignout(options: AuthWebOptions, times: number): Promise<Response[]> {
     const actions = createSignoutActions(options);
     const app = mounted(actionApp(), "POST", "/auth/signout", actions.signout);
@@ -1281,7 +1509,6 @@ describe("createSignoutActions", () => {
     expect(answerOf(res)).toEqual([204, '"storage"', [OWED_CLEARED]]);
   });
 
-  /** Signs out under `signoutClearsSiteData`, signs in again and posts the site-data clear, carrying every cookie as a browser would. */
   async function signinAfterSignout(signOutFirst: boolean, sessions: AuthSessionStore = actionSessions) {
     const options = {
       ...optionsWith({
@@ -1335,7 +1562,6 @@ describe("createAuthCsrfRecovery", () => {
     restore = [];
   });
 
-  /** An app whose sign-out and sign-in POSTs sit behind a CSRF policy, recording every handler that ran. */
   function guarded(base: string, options: Partial<CsrfPolicyOptions> = {}, onRefuse?: RefuseHook) {
     const ran: string[] = [];
     const app = new Forge();
@@ -1359,13 +1585,12 @@ describe("createAuthCsrfRecovery", () => {
     return guarded(base, options, createAuthCsrfRecovery(createAuthPaths(defineAuthRoutes(base))));
   }
 
-  /** A token for `path` minted at `MINTED_AT`, with the clock then moved `ageMs` past it. */
-  async function agedToken(path: string, ageMs: number): Promise<string> {
-    const clock = spyOn(Date, "now").mockReturnValue(MINTED_AT);
-    restore.push(() => clock.mockRestore());
-    const token = await createCsrfToken(await importKeyRing([CSRF_SECRET]), path);
-    clock.mockReturnValue(MINTED_AT + ageMs);
-    return token;
+  async function mintedToken(path: string): Promise<string> {
+    return createCsrfToken(await importKeyRing([CSRF_SECRET]), path, { at: MINTED_AT });
+  }
+
+  function agedBy(ageMs: number): Partial<CsrfPolicyOptions> {
+    return { now: () => MINTED_AT + ageMs };
   }
 
   function post(fields: Record<string, string>, headers: Record<string, string> = {}, method = "POST"): RequestInit {
@@ -1377,8 +1602,8 @@ describe("createAuthCsrfRecovery", () => {
   }
 
   it("sends a sign-out whose token aged a minute past a day to the confirm page without running the sign-out", async () => {
-    const { app, ran } = refusing();
-    const token = await agedToken("/auth/signout", DAY + MINUTE);
+    const { app, ran } = refusing("/auth", agedBy(DAY + MINUTE));
+    const token = await mintedToken("/auth/signout");
 
     const res = await app.request("/auth/signout", post({ _csrf: token }));
     expect({ answer: await answerOf(res), ran }).toEqual({
@@ -1388,16 +1613,16 @@ describe("createAuthCsrfRecovery", () => {
   });
 
   it("admits a sign-out whose token aged a minute short of a day to the sign-out handler", async () => {
-    const { app, ran } = refusing();
-    const token = await agedToken("/auth/signout", DAY - MINUTE);
+    const { app, ran } = refusing("/auth", agedBy(DAY - MINUTE));
+    const token = await mintedToken("/auth/signout");
 
     const res = await app.request("/auth/signout", post({ _csrf: token }));
     expect({ status: res.status, ran }).toEqual({ status: 200, ran: ["POST /auth/signout"] });
   });
 
   it("answers an htmx sign-out refused for its token with a 204 carrying HX-Redirect to the confirm page", async () => {
-    const { app, ran } = refusing();
-    const token = await agedToken("/auth/signout", DAY + MINUTE);
+    const { app, ran } = refusing("/auth", agedBy(DAY + MINUTE));
+    const token = await mintedToken("/auth/signout");
 
     const res = await app.request("/auth/signout", post({ _csrf: token }, HX_REQUEST));
     expect({ answer: await answerOf(res), ran }).toEqual({
@@ -1423,9 +1648,9 @@ describe("createAuthCsrfRecovery", () => {
   });
 
   it("answers a refusal on any other path exactly as the guard's own default does", async () => {
-    const token = await agedToken("/auth/signin", DAY + MINUTE);
-    const recovering = refusing();
-    const plain = guarded("/auth");
+    const token = await mintedToken("/auth/signin");
+    const recovering = refusing("/auth", agedBy(DAY + MINUTE));
+    const plain = guarded("/auth", agedBy(DAY + MINUTE));
 
     const recovered = await recovering.app.request("/auth/signin", post({ _csrf: token }));
     const fallback = await plain.app.request("/auth/signin", post({ _csrf: token }));
@@ -1487,9 +1712,9 @@ describe("createAuthCsrfRecovery", () => {
     expect({ status: res.status, body: await res.text(), ran }).toEqual({ status: 403, body: "Forbidden", ran: [] });
   });
 
-  it("follows the auth routes to a /login mount point and no longer recognises /auth/signout", async () => {
-    const login = refusing("/login");
-    const loginToken = await agedToken("/login/signout", DAY + MINUTE);
+  it("follows the auth routes to a /login mount point and no longer recognizes /auth/signout", async () => {
+    const login = refusing("/login", agedBy(DAY + MINUTE));
+    const loginToken = await mintedToken("/login/signout");
     const atLogin = await login.app.request("/login/signout", post({ _csrf: loginToken }));
 
     const authAnswer = await createAuthCsrfRecovery(createAuthPaths(defineAuthRoutes("/login")))(
@@ -1504,7 +1729,7 @@ describe("createAuthCsrfRecovery", () => {
   });
 });
 
-describe("createPasskeyEnrolActions — the nickname the ceremony carries", () => {
+describe("createPasskeyEnrollActions — the nickname the ceremony carries", () => {
   const RP_ID = "example.com";
   const ORIGIN = "https://example.com";
   const CREDENTIAL_ID = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]) as Uint8Array<ArrayBuffer>;
@@ -1515,7 +1740,6 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
     key = await createPasskeyKeyPair(-7);
   });
 
-  /** A writable credential store, so what the ceremony stored can be read back. */
   function writableCredentials() {
     const rows: AuthCredential[] = [];
     const store: CredentialStore = {
@@ -1531,7 +1755,6 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
     return { store, rows };
   }
 
-  /** The enrol app, its stores, and a `finish` driven through the real registration ceremony. */
   function enrolling() {
     let held = signedIn;
     const minting: UserStore = {
@@ -1544,7 +1767,7 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
     };
     const credentials = writableCredentials();
     const challenges = new Map<string, AuthChallenge>();
-    const enrolments = fakeFactorStore([]);
+    const enrollments = fakeFactorStore([]);
     const passkey = createPasskeyFactor({
       rpId: RP_ID,
       rpName: "Forge Demo",
@@ -1552,14 +1775,16 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
       sessionId: "s1",
       users: minting,
       factors: {
-        ...enrolments,
-        enrol: async (input, at) =>
+        ...enrollments,
+        enroll: async (input, at) =>
           ok({
             ...input,
             id: "f1",
             secret: null,
             lastCounter: null,
             failedAttempts: 0,
+            failedTotal: 0,
+            lockedAt: null,
             lastVerifiedAt: null,
             confirmedAt: at,
             createdAt: at,
@@ -1584,20 +1809,23 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
       credentials: credentials.store,
-      enrolments,
-      factors: createFactorRegistry(fakeFactorStore([]), { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([passkey]) }),
+      enrollments,
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([passkey], ["passkey"]),
+      }),
     });
-    const actions = createPasskeyEnrolActions(options);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/enrol/passkey/register/begin", actions.begin);
-    mapHandler(app, "POST", "/auth/enrol/passkey/register/finish", actions.finish);
+    const actions = createPasskeyEnrollActions(options);
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/auth/enroll/passkey/register/begin", actions.begin);
+    mapHandler(app, "POST", "/auth/enroll/passkey/register/finish", actions.finish);
 
     async function finish(nickname?: string) {
-      const begun = await app.request("/auth/enrol/passkey/register/begin", jsonBody({}));
+      const begun = await app.request("/auth/enroll/passkey/register/begin", jsonBody({}));
       expect(begun.status).toBe(200);
       const challenge = challenges.get("passkey:register:s1")?.challenge;
       if (challenge === undefined) throw new Error("the begin endpoint stored no registration challenge");
       const credential = await fakePasskeyRegistration({ key, rpId: RP_ID, origin: ORIGIN, challenge, credentialId: CREDENTIAL_ID });
-      return app.request("/auth/enrol/passkey/register/finish", jsonBody({ credential, nickname }));
+      return app.request("/auth/enroll/passkey/register/finish", jsonBody({ credential, nickname }));
     }
 
     return { credentials, finish };
@@ -1637,7 +1865,7 @@ describe("createPasskeyEnrolActions — the nickname the ceremony carries", () =
   });
 });
 
-describe("where a passkey enrolment's finish lands", () => {
+describe("a passkey enrollment's finish", () => {
   const FINISH = "/account/passkeys/register/finish";
 
   const confirmedRow = (kind: AuthFactorKind): AuthFactor => ({
@@ -1647,66 +1875,42 @@ describe("where a passkey enrolment's finish lands", () => {
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
     updatedAt: 1,
   });
 
-  /** Options whose offered factors report `held` as confirmed, the recovery-code one counting `remaining` unused codes, and whose settled page is not the passkey list. */
-  function standing(held: readonly AuthFactorKind[], remaining: number): AuthWebOptions {
-    const listed = (kind: AuthFactorKind) => ({
-      ...fakeFactorService(kind),
-      listEnrolments: async () => ok(held.includes(kind) ? [confirmedRow(kind)] : []),
-    });
-    const passkey = { ...listed("passkey"), completeEnrolment: async () => ok(confirmedRow("passkey")) } as AuthSecondFactorService;
-    const codes = Object.assign(listed("recovery-code"), { remaining: async () => ok(remaining) }) as RecoveryCodeFactorService;
+  function standing(reads: string[]): AuthWebOptions {
+    let stored = false;
+    const log = (read: string) => {
+      if (stored) reads.push(read);
+    };
+    const listed = (kind: AuthFactorKind) => ({ ...fakeFactorService(kind), listEnrollments: async () => (log(`${kind} enrollments`), ok([])) });
+    const passkey = {
+      ...listed("passkey"),
+      completeEnrollment: async () => ((stored = true), ok(confirmedRow("passkey"))),
+    } as AuthSecondFactorService;
+    const codes = Object.assign(listed("recovery-code"), { remaining: async () => (log("codes remaining"), ok(0)) }) as RecoveryCodeFactorService;
     const services = fakeAuthServices({
       users: fakeAuthUserStore([signedIn]),
-      factors: createFactorRegistry(fakeFactorStore(held), {
+      sessions: actionSessions,
+      factors: createFactorRegistry(fakeFactorStore([], { onRead: () => log("factor rows") }), {
         primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([listed("totp-app") as AuthSecondFactorService, passkey], [], codes),
+        second: fakeSecondFactorOffering([listed("totp-app") as AuthSecondFactorService, passkey], ["passkey"], codes),
       }),
     });
     return postingOptions({ resolveServices: () => services, settledPath: "/app/home" });
   }
 
-  const LANDINGS = [
-    {
-      label: "sends an account enrolment of the first recoverable factor on to generate recovery codes",
-      build: createPasskeyAccountEnrolActions,
-      held: [],
-      remaining: 0,
-      expected: "/account/recovery-codes",
-    },
-    {
-      label: "returns an account enrolment to the passkey list once the account holds unspent codes",
-      build: createPasskeyAccountEnrolActions,
-      held: ["totp-app", "recovery-code"],
-      remaining: 10,
-      expected: "/account/passkeys",
-    },
-    {
-      label: "sends an account enrolment on to recovery codes when every code is spent",
-      build: createPasskeyAccountEnrolActions,
-      held: ["totp-app", "recovery-code"],
-      remaining: 0,
-      expected: "/account/recovery-codes",
-    },
-    {
-      label: "lands an owed enrolment on the settled page, not the passkey list the account variant returns to",
-      build: createPasskeyEnrolActions,
-      held: ["totp-app", "recovery-code"],
-      remaining: 10,
-      expected: "/app/home",
-    },
-  ] as const;
-
-  for (const { label, build, held, remaining, expected } of LANDINGS) {
-    it(label, async () => {
-      const app = mounted(actionApp({ userId: "u9" }), "POST", FINISH, build(standing(held, remaining)).finish);
+  for (const build of [createPasskeyEnrollActions, createPasskeyAccountEnrollActions]) {
+    it(`answers ${build.name}'s finish with an empty body, naming no onward target and reading nothing to find one`, async () => {
+      const reads: string[] = [];
+      const app = mounted(withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })), "POST", FINISH, build(standing(reads)).finish);
       const res = await app.request(FINISH, jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" }));
-      expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { redirect: expected } });
+      expect({ status: res.status, body: await res.json(), reads }).toEqual({ status: 200, body: {}, reads: [] });
     });
   }
 });
@@ -1722,11 +1926,14 @@ describe("the passkey begin endpoints", () => {
     const passkey = {
       ...fakeFactorService("passkey"),
       createChallenge: async () => ok({ kind: "passkey" as const, expiresAt: 1_000, options: offered }),
-      beginEnrolment: async () => ok({ kind: "passkey" as const, expiresAt: 1_000, options: offered }),
+      beginEnrollment: async () => ok({ kind: "passkey" as const, expiresAt: 1_000, options: offered }),
     } as AuthSecondFactorService;
     return {
       users: fakeAuthUserStore([signedIn]),
-      factors: createFactorRegistry(fakeFactorStore([]), { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([passkey]) }),
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([passkey], ["passkey"]),
+      }),
     };
   }
 
@@ -1739,43 +1946,196 @@ describe("the passkey begin endpoints", () => {
     expect(await res.json()).toEqual(offered);
   });
 
-  it("answers the enrolment begin with the factor's options verbatim, extensions included", async () => {
-    const actions = createPasskeyEnrolActions(optionsWith(passkeyServices()));
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/enrol/passkey/register/begin", actions.begin);
+  it("answers the enrollment begin with the factor's options verbatim, extensions included", async () => {
+    const actions = createPasskeyEnrollActions(optionsWith(passkeyServices()));
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/auth/enroll/passkey/register/begin", actions.begin);
 
-    const res = await app.request("/auth/enrol/passkey/register/begin", jsonBody({}));
+    const res = await app.request("/auth/enroll/passkey/register/begin", jsonBody({}));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(offered);
   });
 
-  it("answers the account enrolment begin with the factor's options verbatim, extensions included", async () => {
-    const actions = createPasskeyAccountEnrolActions(optionsWith(passkeyServices()));
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/passkeys/register/begin", actions.begin);
+  it("answers the account enrollment begin with the factor's options verbatim, extensions included", async () => {
+    const actions = createPasskeyAccountEnrollActions(optionsWith(passkeyServices()));
+    const app = mounted(
+      withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })),
+      "POST",
+      "/account/passkeys/register/begin",
+      actions.begin,
+    );
 
     const res = await app.request("/account/passkeys/register/begin", jsonBody({}));
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: offered });
   });
 
-  it("refuses the account enrolment begin to a request no guard established an identity on", async () => {
-    const actions = createPasskeyAccountEnrolActions(optionsWith(passkeyServices()));
+  it("refuses the account enrollment begin to a request no guard established an identity on", async () => {
+    const actions = createPasskeyAccountEnrollActions(optionsWith(passkeyServices()));
     const app = mounted(actionApp(), "POST", "/account/passkeys/register/begin", actions.begin);
 
     expect((await app.request("/account/passkeys/register/begin", jsonBody({}))).status).toBe(401);
   });
 });
 
+describe("the account passkey enrollment ceremony's fresh step-up", () => {
+  const STALE = { status: 403, body: { error: "This change needs a fresh verification." } };
+  const FINISH_BODY = jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" });
+  const ENROLLED: AuthFactor = {
+    id: "f-passkey",
+    userId: "u9",
+    kind: "passkey",
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
+    lastVerifiedAt: null,
+    confirmedAt: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  function ceremonyOptions(calls: string[]): AuthWebOptions {
+    const passkey = {
+      ...fakeFactorService("passkey"),
+      beginEnrollment: async () => (calls.push("begin"), ok({ kind: "passkey" as const, expiresAt: 1_000, options: {} })),
+      completeEnrollment: async () => (calls.push("complete"), ok(ENROLLED)),
+    } as AuthSecondFactorService;
+    return optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(fakeFactorStore([]), {
+        primary: fakeFactorService("email-otp"),
+        second: fakeSecondFactorOffering([passkey], ["passkey"]),
+      }),
+    });
+  }
+
+  async function answered(app: Forge, step: "begin" | "finish", build = createPasskeyAccountEnrollActions) {
+    const calls: string[] = [];
+    const path = `/ceremony/${step}`;
+    const res = await mounted(app, "POST", path, build(ceremonyOptions(calls))[step]).request(path, step === "begin" ? jsonBody({}) : FINISH_BODY);
+    return { status: res.status, body: await res.json(), calls };
+  }
+
+  for (const step of ["begin", "finish"] as const) {
+    it(`refuses the account ${step} where no \`requireFreshStepUp\` published a window, before any factor method runs`, async () => {
+      expect(await answered(actionApp({ userId: "u9", stepUpAt: Date.now() }), step)).toEqual({ ...STALE, calls: [] });
+    });
+
+    it(`admits the account ${step} for a step-up inside the window`, async () => {
+      const app = withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() }));
+      expect(await answered(app, step)).toEqual({ status: 200, body: {}, calls: [step === "begin" ? "begin" : "complete"] });
+    });
+
+    it(`admits the sign-up ${step} on a sign-in inside the window, since an owed first enrollment holds no step-up`, async () => {
+      const res = await answered(actionApp({ userId: "u9", signedInAt: 1_000 }), step, createPasskeyEnrollActions);
+      expect(res).toEqual({ status: 200, body: {}, calls: [step === "begin" ? "begin" : "complete"] });
+    });
+  }
+});
+
+describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`", () => {
+  const NOW = 50_000_000;
+  const FRESH_MS = 900_000;
+  const BEGIN = "/auth/enroll/passkey/register/begin";
+  const TOTP_BEGIN = "/auth/enroll/totp/begin";
+  const STALE_PROOF = { status: 403, body: { error: "This change needs a fresh verification." } };
+  const BEGUN = { status: 200, body: {} };
+
+  // `held` are the confirmed rows; `owed` the mandatory kinds, passkey and authenticator app both offered.
+  function onboarding(held: readonly AuthFactorKind[], owed: readonly AuthSecondFactorKind[]) {
+    const calls: string[] = [];
+    const passkey = {
+      ...fakeFactorService("passkey"),
+      beginEnrollment: async () => (calls.push("passkey"), ok({ kind: "passkey" as const, expiresAt: NOW, options: {} })),
+    } as AuthSecondFactorService;
+    const totp = {
+      ...fakeFactorService("totp-app"),
+      beginEnrollment: async () => (calls.push("totp-app"), ok({ kind: "totp-app" as const, expiresAt: NOW })),
+    } as AuthSecondFactorService;
+    const factors = createFactorRegistry(fakeFactorStore(held), {
+      primary: fakeFactorService("email-otp"),
+      second: fakeSecondFactorOffering([passkey, totp], owed),
+    });
+    const services = fakeAuthServices({ users: fakeAuthUserStore([signedIn]), sessions: actionSessions, factors });
+    const options = postingOptions({ resolveServices: () => services, now: () => NOW });
+    const guard = (medium: "json" | "html") =>
+      requirePendingEnrollment({
+        factors: () => factors,
+        enrollmentPaths: listAuthEnrollmentPaths(options.paths.auth),
+        stepUpPath: "/auth/verify",
+        settledPath: "/account",
+        medium,
+        now: () => NOW,
+      });
+    const begin = async (seed: Seed) => {
+      const app = actionApp({ userId: "u9", ...seed });
+      app.use("*", guard("json"));
+      const res = await mounted(app, "POST", BEGIN, createPasskeyEnrollActions(options).begin).request(BEGIN, jsonBody({}));
+      return { status: res.status, body: await res.json(), calls };
+    };
+    const beginTotp = async (seed: Seed) => {
+      const app = actionApp({ userId: "u9", ...seed });
+      app.use("*", guard("html"));
+      const res = await mounted(app, "POST", TOTP_BEGIN, createTotpEnrollActions(options).totpBegin).request(TOTP_BEGIN, formBody({}));
+      return { status: res.status, location: res.headers.get("location"), calls };
+    };
+    return { begin, beginTotp };
+  }
+
+  it("admits a user holding no factor whose sign-in is inside the window", async () => {
+    expect(await onboarding([], ["passkey"]).begin({ signedInAt: NOW - FRESH_MS + 1 })).toEqual({ ...BEGUN, calls: ["passkey"] });
+  });
+
+  it("refuses a user holding no factor whose sign-in is as old as the window, before the factor begins", async () => {
+    expect(await onboarding([], ["passkey"]).begin({ signedInAt: NOW - FRESH_MS })).toEqual({ ...STALE_PROOF, calls: [] });
+  });
+
+  it("admits a user holding a factor whose step-up is inside the window, however old the sign-in", async () => {
+    const seed = { signedInAt: NOW - 2 * FRESH_MS, stepUpAt: NOW - FRESH_MS + 1 };
+    expect(await onboarding(["totp-app"], ["passkey", "totp-app"]).begin(seed)).toEqual({ ...BEGUN, calls: ["passkey"] });
+  });
+
+  it("refuses a user holding a factor whose step-up is as old as the window, though it is inside `stepUpMaxAgeMs` and the sign-in is fresh", async () => {
+    const seed = { signedInAt: NOW - 1, stepUpAt: NOW - FRESH_MS };
+    expect(await onboarding(["totp-app"], ["passkey", "totp-app"]).begin(seed)).toEqual({ ...STALE_PROOF, calls: [] });
+  });
+
+  it("refuses a kind the account does not owe, while another one is owed", async () => {
+    const refused = { status: 403, body: { error: "The passkey was not accepted." }, calls: [] };
+    expect(await onboarding([], ["totp-app"]).begin({ signedInAt: NOW - 1 })).toEqual(refused);
+  });
+
+  it("sends a stale authenticator-app begin to renew its proof and back: a holder to verify, anyone else to sign in", async () => {
+    const back = `?next=${encodeURIComponent("/auth/enroll/totp")}`;
+    expect({
+      holder: await onboarding(["passkey"], ["passkey", "totp-app"]).beginTotp({ signedInAt: NOW - 1, stepUpAt: NOW - FRESH_MS - 1 }),
+      none: await onboarding([], ["totp-app"]).beginTotp({ signedInAt: NOW - FRESH_MS - 1 }),
+      notOwed: await onboarding([], ["passkey"]).beginTotp({ signedInAt: NOW - 1 }),
+    }).toEqual({
+      holder: { status: 303, location: `/auth/verify${back}`, calls: [] },
+      none: { status: 303, location: `/auth/signin${back}`, calls: [] },
+      notOwed: { status: 404, location: null, calls: [] },
+    });
+  });
+});
+
 describe("the ceremony endpoints cap what they read", () => {
   const oversized = JSON.stringify({ credential: { id: "c", padding: "x".repeat(AUTH_CEREMONY_MAX_BYTES) } });
-  const CEREMONY_PATH = "/auth/enrol/passkey/register/finish";
+  const CEREMONY_PATH = "/auth/enroll/passkey/register/finish";
+
+  const TOO_LARGE = { status: 413, body: { error: "That request was too large." } };
+  const UNSUPPORTED = { status: 415, body: { error: "The passkey was not accepted." } };
 
   function ceremonyApp() {
-    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    return mounted(actionApp({ userId: "u9" }), "POST", CEREMONY_PATH, createPasskeyEnrolActions(options).finish);
+    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"], ["passkey"]) });
+    return mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", CEREMONY_PATH, createPasskeyEnrollActions(options).finish);
   }
+
+  const answerOf = async (res: Response) => ({ status: res.status, body: await res.json() });
 
   it("answers 413 on a body whose Content-Length already says too much", async () => {
     const res = await ceremonyApp().request(CEREMONY_PATH, { method: "POST", body: oversized, headers: { "content-type": "application/json" } });
-    expect(res.status).toBe(413);
+    expect(await answerOf(res)).toEqual(TOO_LARGE);
   });
 
   it("answers 413 on a streamed body that overruns the cap with no Content-Length to declare it", async () => {
@@ -1791,7 +2151,7 @@ describe("the ceremony endpoints cap what they read", () => {
       headers: { "content-type": "application/json" },
       duplex: "half",
     } as RequestInit);
-    expect(res.status).toBe(413);
+    expect(await answerOf(res)).toEqual(TOO_LARGE);
   });
 
   it("still reads a body inside the cap, so the bound refuses nothing real", async () => {
@@ -1806,15 +2166,17 @@ describe("the ceremony endpoints cap what they read", () => {
       headers: { "content-type": "text/plain;charset=UTF-8" },
     });
 
-    expect(res.status).toBe(415);
+    expect(await answerOf(res)).toEqual(UNSUPPORTED);
   });
 
   it("answers 415 to the other two enctypes a form may post without a preflight", async () => {
     const body = JSON.stringify({ credential: { id: "c" } });
     const post = (contentType: string) => ceremonyApp().request(CEREMONY_PATH, { method: "POST", body, headers: { "content-type": contentType } });
 
-    expect((await post("application/x-www-form-urlencoded")).status).toBe(415);
-    expect((await post("multipart/form-data; boundary=x")).status).toBe(415);
+    expect([
+      await answerOf(await post("application/x-www-form-urlencoded")),
+      await answerOf(await post("multipart/form-data; boundary=x")),
+    ]).toEqual([UNSUPPORTED, UNSUPPORTED]);
   });
 
   it("reads a Content-Type carrying a charset parameter, which is the same media type", async () => {
@@ -1940,8 +2302,19 @@ describe("createPasskeyManageActions", () => {
   });
 });
 
-describe("createTotpEnrolActions", () => {
-  it("sends a confirmed enrolment on to the step-up the policy now owes, not to the account page", async () => {
+// The owed enrollment before its code and after: no factor until `confirm`, then a confirmed
+// authenticator app, so the enrollment is owed on the way in and held on the way out.
+function enrollingStore(): { readonly store: FactorStore; readonly confirm: () => void } {
+  const before = fakeFactorStore([]);
+  const after = fakeFactorStore(["totp-app"]);
+  let confirmed = false;
+  const current = () => (confirmed ? after : before) as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const store = Object.fromEntries(Object.keys(before).map((name) => [name, (...args: unknown[]) => current()[name]?.(...args)]));
+  return { store: store as unknown as FactorStore, confirm: () => void (confirmed = true) };
+}
+
+describe("createTotpEnrollActions", () => {
+  it("sends a confirmed enrollment on to the step-up the policy now owes, not to the account page", async () => {
     const confirmed: AuthFactor = {
       id: "f-totp-app",
       userId: "u9",
@@ -1949,25 +2322,31 @@ describe("createTotpEnrolActions", () => {
       secret: null,
       lastCounter: null,
       failedAttempts: 0,
+      failedTotal: 0,
+      lockedAt: null,
       lastVerifiedAt: null,
       confirmedAt: 1,
       createdAt: 1,
       updatedAt: 1,
     };
-    const totp = { ...fakeFactorService("totp-app"), completeEnrolment: async () => ok(confirmed) } as AuthSecondFactorService;
+    const enrolling = enrollingStore();
+    const totp = {
+      ...fakeFactorService("totp-app"),
+      completeEnrollment: async () => (enrolling.confirm(), ok(confirmed)),
+    } as AuthSecondFactorService;
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
-      factors: createFactorRegistry(fakeFactorStore(["totp-app"]), {
+      factors: createFactorRegistry(enrolling.store, {
         primary: fakeFactorService("email-otp"),
         second: fakeSecondFactorOffering([totp], ["totp-app"]),
       }),
     });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/enrol/totp", createTotpEnrolActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/auth/enroll/totp", createTotpEnrollActions(options).totpEnroll);
 
-    const res = await app.request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const res = await app.request("/auth/enroll/totp", formBody({ code: "123456" }));
     expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 303, location: "/auth/verify" });
   });
-  it("answers 503 when the factor demand cannot be read after the enrolment confirms, rather than guessing a page", async () => {
+  it("answers 503 when the factor demand cannot be read after the enrollment confirms, rather than guessing a page", async () => {
     const confirmed: AuthFactor = {
       id: "f-totp-app",
       userId: "u9",
@@ -1975,36 +2354,100 @@ describe("createTotpEnrolActions", () => {
       secret: null,
       lastCounter: null,
       failedAttempts: 0,
+      failedTotal: 0,
+      lockedAt: null,
       lastVerifiedAt: null,
       confirmedAt: 1,
       createdAt: 1,
       updatedAt: 1,
     };
-    const totp = { ...fakeFactorService("totp-app"), completeEnrolment: async () => ok(confirmed) } as AuthSecondFactorService;
-    const factors = createFactorRegistry(fakeFactorStore(["totp-app"]), {
+    let stored = false;
+    const totp = { ...fakeFactorService("totp-app"), completeEnrollment: async () => ((stored = true), ok(confirmed)) } as AuthSecondFactorService;
+    const factors = createFactorRegistry(fakeFactorStore([]), {
       primary: fakeFactorService("email-otp"),
       second: fakeSecondFactorOffering([totp], ["totp-app"]),
     });
-    const down = { ...factors, resolve: async () => err(new AuthStoreError("unavailable", "factors.resolve")) };
+    const down = {
+      ...factors,
+      resolve: async (userId: string) => (stored ? err(new AuthStoreError("unavailable", "factors.resolve")) : factors.resolve(userId)),
+    };
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: down });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/enrol/totp", createTotpEnrolActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/auth/enroll/totp", createTotpEnrollActions(options).totpEnroll);
 
-    const res = await app.request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const res = await app.request("/auth/enroll/totp", formBody({ code: "123456" }));
     expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 503, location: null });
   });
 
-  /** The enrol mount over an authenticator app whose begin records its caller and whose peek answers `peeked`, or which has no peek where `peeks` is false. */
-  function enrolMount(peeked: TotpAppEnrolment | null, peeks = true) {
+  it("tells the account holder only of a confirmed enrollment, sending nothing for any refusal, a lock's included", async () => {
+    const answers: unknown[] = [];
+    const outcomes: [string, Result<AuthFactor, AuthFactorReason>][] = [
+      [
+        "accepted",
+        ok({
+          id: "f-totp-app",
+          userId: "u9",
+          kind: "totp-app",
+          secret: null,
+          lastCounter: null,
+          failedAttempts: 0,
+          failedTotal: 0,
+          lockedAt: null,
+          lastVerifiedAt: null,
+          confirmedAt: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      ],
+      ...(["lock-started", "locked", "too-many-attempts", "unrecognized"] as const).map(
+        (reason): [string, Result<AuthFactor, AuthFactorReason>] => [reason, err(reason)],
+      ),
+    ];
+    for (const [name, outcome] of outcomes) {
+      const notices = fakeSecurityNotices();
+      const enrolling = enrollingStore();
+      const totp = {
+        ...fakeFactorService("totp-app"),
+        completeEnrollment: async () => (outcome.ok && enrolling.confirm(), outcome),
+      } as AuthSecondFactorService;
+      const services = fakeAuthServices({
+        sessions: actionSessions,
+        notices,
+        users: fakeAuthUserStore([signedIn]),
+        factors: createFactorRegistry(enrolling.store, {
+          primary: fakeFactorService("email-otp"),
+          second: fakeSecondFactorOffering([totp], ["totp-app"]),
+        }),
+      });
+      const options = postingOptions({ resolveServices: () => services, now: () => 10_000_000 });
+      const app = mounted(
+        actionApp({ userId: "u9", signedInAt: 10_000_000 }),
+        "POST",
+        "/auth/enroll/totp",
+        createTotpEnrollActions(options).totpEnroll,
+      );
+      const res = await app.request("/auth/enroll/totp", formBody({ code: "123456" }));
+      answers.push([name, res.status, notices.sent.map((sent) => sent.notice.type)]);
+    }
+    expect(answers).toEqual([
+      ["accepted", 303, ["factor-added"]],
+      ["lock-started", 422, []],
+      ["locked", 422, []],
+      ["too-many-attempts", 422, []],
+      ["unrecognized", 422, []],
+    ]);
+  });
+
+  function enrollMount(peeked: TotpAppEnrollment | null, peeks = true) {
     const calls: string[] = [];
     const totp: Partial<TotpAppFactorService> = {
       ...fakeFactorService("totp-app"),
-      beginEnrolment: async (userId: string) => {
+      beginEnrollment: async (userId: string) => {
         calls.push(`begin:${userId}`);
         return ok({ kind: "totp-app" as const, expiresAt: 1_000 });
       },
-      peekEnrolment: async () => ok(peeked === null ? null : { kind: "totp-app" as const, expiresAt: 1_000, options: peeked }),
+      peekEnrollment: async () => ok(peeked === null ? null : { kind: "totp-app" as const, expiresAt: 1_000, options: peeked }),
     };
-    if (!peeks) delete totp.peekEnrolment;
+    if (!peeks) delete totp.peekEnrollment;
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
       factors: createFactorRegistry(fakeFactorStore([]), {
@@ -2012,39 +2455,39 @@ describe("createTotpEnrolActions", () => {
         second: fakeSecondFactorOffering([totp as AuthSecondFactorService], ["totp-app"]),
       }),
     });
-    const actions = createTotpEnrolActions(options);
+    const actions = createTotpEnrollActions(options);
     const app = (seed: Seed) => {
-      const built = mounted(actionApp(seed), "POST", "/auth/enrol/totp/begin", actions.totpBegin);
-      return mounted(built, "POST", "/auth/enrol/totp", actions.totpEnrol);
+      const built = mounted(actionApp({ signedInAt: 1_000, ...seed }), "POST", "/auth/enroll/totp/begin", actions.totpBegin);
+      return mounted(built, "POST", "/auth/enroll/totp", actions.totpEnroll);
     };
     return { calls, app };
   }
 
-  it("begins the enrolment a sign-in owes and returns to its page, with no fresh step-up asked of the session", async () => {
-    const { calls, app } = enrolMount(null);
-    const res = await app({ userId: "u9" }).request("/auth/enrol/totp/begin", formBody({}));
+  it("begins the enrollment a sign-in owes and returns to its page, with no fresh step-up asked of the session", async () => {
+    const { calls, app } = enrollMount(null);
+    const res = await app({ userId: "u9" }).request("/auth/enroll/totp/begin", formBody({}));
     expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({
       status: 303,
-      location: "/auth/enrol/totp",
+      location: "/auth/enroll/totp",
       calls: ["begin:u9"],
     });
   });
 
   it("answers 404 to a begin, beginning nothing, where the offered app cannot show what it would leave pending", async () => {
-    const { calls, app } = enrolMount(null, false);
-    const res = await app({ userId: "u9" }).request("/auth/enrol/totp/begin", formBody({}));
+    const { calls, app } = enrollMount(null, false);
+    const res = await app({ userId: "u9" }).request("/auth/enroll/totp/begin", formBody({}));
     expect({ status: res.status, calls }).toEqual({ status: 404, calls: [] });
   });
 
   it("sends an anonymous begin to sign-in without beginning anything", async () => {
-    const { calls, app } = enrolMount(null);
-    const res = await app({}).request("/auth/enrol/totp/begin", formBody({}));
+    const { calls, app } = enrollMount(null);
+    const res = await app({}).request("/auth/enroll/totp/begin", formBody({}));
     expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({ status: 303, location: "/auth/signin", calls: [] });
   });
 
   it("re-renders a refused code at 422 beside the same pending secret, beginning nothing", async () => {
-    const { calls, app } = enrolMount({ secret: "JBSWY3DP", uri: "otpauth://totp/x" });
-    const res = await app({ userId: "u9" }).request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const { calls, app } = enrollMount({ secret: "JBSWY3DP", uri: "otpauth://totp/x" });
+    const res = await app({ userId: "u9" }).request("/auth/enroll/totp", formBody({ code: "123456" }));
     const html = await res.text();
     expect({
       status: res.status,
@@ -2055,8 +2498,8 @@ describe("createTotpEnrolActions", () => {
   });
 
   it("tells a refused code that finds nothing pending the setup expired and to remove the app's entry, never to enter a code", async () => {
-    const { calls, app } = enrolMount(null);
-    const res = await app({ userId: "u9" }).request("/auth/enrol/totp", formBody({ code: "123456" }));
+    const { calls, app } = enrollMount(null);
+    const res = await app({ userId: "u9" }).request("/auth/enroll/totp", formBody({ code: "123456" }));
     const html = await res.text();
     const restart = textOf(elementOf(html, "div", 'data-ref="totp-restart"'), "div", 'data-slot="alert-description"');
     expect({
@@ -2069,7 +2512,7 @@ describe("createTotpEnrolActions", () => {
     }).toEqual({
       status: 422,
       field: "",
-      posts: "/auth/enrol/totp/begin",
+      posts: "/auth/enroll/totp/begin",
       restart: "That setup expired. Remove the entry you just added to your app, then start again below.",
       asksForCode: false,
       calls: [],
@@ -2081,8 +2524,8 @@ describe("createTotpManageActions", () => {
   const HELD = { kind: "totp-app" as const, expiresAt: 1_000, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } };
   const totpService = {
     ...fakeFactorService("totp-app"),
-    beginEnrolment: async () => ok(HELD),
-    peekEnrolment: async () => ok(HELD),
+    beginEnrollment: async () => ok(HELD),
+    peekEnrollment: async () => ok(HELD),
   } as AuthSecondFactorService;
 
   const totpServices: Partial<AuthRequestServices> = {
@@ -2095,16 +2538,16 @@ describe("createTotpManageActions", () => {
 
   it("re-renders at 422 when the confirmation code is refused", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const res = await app.request("/account/totp", formBody({ code: "123456" }));
     expect(res.status).toBe(422);
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("says a well-formed code that enrolment refused did not match, never that it was the wrong shape", async () => {
+  it("says a well-formed code that enrollment refused did not match, never that it was the wrong shape", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
     expect([elementOf(html, "p", 'data-slot="field-error"'), html.includes("not the shape we sent")]).toEqual([
@@ -2115,7 +2558,7 @@ describe("createTotpManageActions", () => {
 
   it("says a malformed code was the wrong shape, never that it did not match", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "12ab" }))).text();
     expect([elementOf(html, "p", 'data-slot="field-error"'), html.includes("did not match")]).toEqual([
@@ -2126,7 +2569,7 @@ describe("createTotpManageActions", () => {
 
   it("re-renders a refused code beside the pending secret it was read from", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
     expect(textOf(html, "code", 'data-ref="totp-secret"')).toBe("JBSWY3DP");
@@ -2140,7 +2583,7 @@ describe("createTotpManageActions", () => {
         second: fakeSecondFactorOffering(["totp-app"]),
       }),
     });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const res = await app.request("/account/totp", formBody({ code: "123456" }));
     const html = await res.text();
@@ -2159,7 +2602,7 @@ describe("createTotpManageActions", () => {
     });
   });
 
-  it("returns to the authenticator page once every enrolment row is gone", async () => {
+  it("returns to the authenticator page once every enrollment row is gone", async () => {
     const options = optionsWith(totpServices);
     const app = mounted(actionApp({ userId: "u9" }), "DELETE", "/account/totp", createTotpManageActions(options).totpRemove);
 
@@ -2180,6 +2623,8 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     secret: null,
     lastCounter: 41,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: NOW,
     confirmedAt: 1,
     createdAt: 1,
@@ -2187,11 +2632,10 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
   };
   const TO_VERIFY = "/auth/verify?next=%2Faccount%2Ftotp%2Freplace";
 
-  /** The confirm POST over a replaceable factor that answers `answer` and peeks `peeked`, behind the guard `guard` describes. */
   function replacePost(
     answer: Awaited<ReturnType<TotpReplaceableFactorService["completeReplacement"]>>,
     guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
-    peeked: TotpAppEnrolment | null = PENDING,
+    peeked: TotpAppEnrollment | null = PENDING,
   ) {
     const calls: string[] = [];
     const totp = {
@@ -2210,12 +2654,12 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
       notices,
       users: fakeAuthUserStore([signedIn]),
       factors: createFactorRegistry(store, { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([totp]) }),
-      enrolments: store,
+      enrollments: store,
     });
     const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
+      enrollmentPaths: listAuthEnrollmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -2247,7 +2691,7 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
   });
 
   it("re-renders at 422 on a wrong code, with the same pending secret still shown and nothing sent", async () => {
-    const { notices, request } = replacePost(err("unrecognised"));
+    const { notices, request } = replacePost(err("unrecognized"));
     const res = await request(fresh);
     const html = await res.text();
     expect({
@@ -2283,7 +2727,7 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
   });
 
   it("offers to start again, not to retype, when a malformed code reaches a replacement whose pending secret lapsed", async () => {
-    const res = await replacePost(err("unrecognised"), {}, null).request(fresh, "12345");
+    const res = await replacePost(err("unrecognized"), {}, null).request(fresh, "12345");
     const html = await res.text();
     expect({
       status: res.status,
@@ -2306,7 +2750,6 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     expect({ status: (await request(fresh)).status, sent: notices.sent }).toEqual({ status: 503, sent: [] });
   });
 
-  // The guard can be opted out of, and then only the action stands between a cookie and a new secret.
   it("sends a stale step-up to verify, returning to the replacement, wherever the guard does not refuse it first", async () => {
     const answers = [];
     const calls = [];
@@ -2341,19 +2784,18 @@ describe("createTotpManageActions — beginning a setup", () => {
   type Begin = "totpBegin" | "totpReplaceBegin";
   const PATHS: Readonly<Record<Begin, string>> = { totpBegin: "/account/totp/begin", totpReplaceBegin: "/account/totp/replace/begin" };
 
-  /** `begin`'s POST over a factor whose two begins answer `answers` and which lacks the members `without` names, behind the guard `guard` describes. */
   function beginPost(
     begin: Begin,
-    answers: { readonly enrol?: AuthFactorReason; readonly replace?: AuthFactorReason } = {},
+    answers: { readonly enroll?: AuthFactorReason; readonly replace?: AuthFactorReason } = {},
     guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
-    without: readonly ("peekEnrolment" | "peekReplacement")[] = [],
+    without: readonly ("peekEnrollment" | "peekReplacement")[] = [],
   ) {
     const calls: string[] = [];
     const totp = {
       ...fakeFactorService("totp-app"),
-      beginEnrolment: async (userId: string) => {
-        calls.push(`enrol:${userId}`);
-        return answers.enrol === undefined ? ok(BEGUN) : err(answers.enrol);
+      beginEnrollment: async (userId: string) => {
+        calls.push(`enroll:${userId}`);
+        return answers.enroll === undefined ? ok(BEGUN) : err(answers.enroll);
       },
       beginReplacement: async (userId: string, _at: number, caller: AuthFactorCaller) => {
         calls.push(`replace:${userId}:${caller.keep === null ? "no-keep" : "keep"}`);
@@ -2371,12 +2813,12 @@ describe("createTotpManageActions — beginning a setup", () => {
         primary: fakeFactorService("email-otp"),
         second: fakeSecondFactorOffering([totp as AuthSecondFactorService]),
       }),
-      enrolments: store,
+      enrollments: store,
     });
     const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
+      enrollmentPaths: listAuthEnrollmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -2399,15 +2841,15 @@ describe("createTotpManageActions — beginning a setup", () => {
 
   const fresh: Seed = { userId: "u9", stepUpAt: NOW - 1 };
 
-  it("begins an enrolment once and returns to the authenticator page, an enrolled account included", async () => {
+  it("begins an enrollment once and returns to the authenticator page, an enrolled account included", async () => {
     const begun = beginPost("totpBegin");
-    const enrolled = beginPost("totpBegin", { enrol: "already-enrolled" });
+    const enrolled = beginPost("totpBegin", { enroll: "already-enrolled" });
     expect([
       { answer: await begun.request(fresh), calls: begun.calls },
       { answer: await enrolled.request(fresh), calls: enrolled.calls },
     ]).toEqual([
-      { answer: { status: 303, location: "/account/totp" }, calls: ["enrol:u9"] },
-      { answer: { status: 303, location: "/account/totp" }, calls: ["enrol:u9"] },
+      { answer: { status: 303, location: "/account/totp" }, calls: ["enroll:u9"] },
+      { answer: { status: 303, location: "/account/totp" }, calls: ["enroll:u9"] },
     ]);
   });
 
@@ -2425,7 +2867,7 @@ describe("createTotpManageActions — beginning a setup", () => {
 
   it("answers 503 when either begin cannot reach its store", async () => {
     const answers = [
-      await beginPost("totpBegin", { enrol: "unavailable" }).request(fresh),
+      await beginPost("totpBegin", { enroll: "unavailable" }).request(fresh),
       await beginPost("totpReplaceBegin", { replace: "unavailable" }).request(fresh),
     ];
     expect(answers.map((answer) => answer.status)).toEqual([503, 503]);
@@ -2433,8 +2875,8 @@ describe("createTotpManageActions — beginning a setup", () => {
 
   it("answers 404 and begins nothing where the offered app cannot show what a begin would leave pending", async () => {
     const posts = [
-      beginPost("totpBegin", {}, {}, ["peekEnrolment"]),
-      beginPost("totpReplaceBegin", {}, {}, ["peekEnrolment"]),
+      beginPost("totpBegin", {}, {}, ["peekEnrollment"]),
+      beginPost("totpReplaceBegin", {}, {}, ["peekEnrollment"]),
       beginPost("totpReplaceBegin", {}, {}, ["peekReplacement"]),
     ];
     const answers = [];
@@ -2499,7 +2941,7 @@ describe("createTotpManageActions — beginning a setup", () => {
         { status: 303, location: "/auth/verify" },
         { status: 303, location: "/account/totp/replace" },
       ],
-      calls: ["enrol:u9", "replace:u9:keep"],
+      calls: ["enroll:u9", "replace:u9:keep"],
     });
   });
 });
@@ -2508,7 +2950,6 @@ describe("removing a mandatory second factor", () => {
   const PASSKEY_REFUSAL = "Your account requires a passkey. Add another before you remove this one.";
   const TOTP_REFUSAL = "Your account requires an authenticator app, so it can&#39;t be removed. Replace it instead.";
 
-  /** Removes `u9`'s one passkey with `mandatory` mandatory, from a store that refuses it whenever the floor names a passkey, as the D1 guard does for a last passkey. */
   async function removeOnlyPasskey(mandatory: readonly AuthSecondFactorKind[]) {
     const held = new Set(["c1"]);
     const floors: unknown[] = [];
@@ -2523,13 +2964,13 @@ describe("removing a mandatory second factor", () => {
         return ok("changed" as const);
       },
     };
-    const enrolments = fakeFactorStore(["passkey"]);
+    const enrollments = fakeFactorStore(["passkey"]);
     const notices = fakeSecurityNotices();
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
       credentials,
-      enrolments,
-      factors: fakeFactorRegistry(["passkey", "totp-app"], mandatory, enrolments),
+      enrollments,
+      factors: fakeFactorRegistry(["passkey", "totp-app"], mandatory, enrollments),
       notices,
     });
     const app = mounted(actionApp({ userId: "u9" }), "DELETE", "/account/passkeys/:id", createPasskeyManageActions(options).passkeyRemove);
@@ -2544,17 +2985,16 @@ describe("removing a mandatory second factor", () => {
     };
   }
 
-  /** Removes `u9`'s confirmed authenticator app with `mandatory` mandatory, from a store that refuses it whenever the floor names the app. */
   async function removeOnlyApp(mandatory: readonly AuthSecondFactorKind[]) {
     const store = fakeFactorStore(["totp-app"]);
     let kept = true;
     const floors: unknown[] = [];
     const listed = async (userId: string) => (kept ? store.listByUser(userId) : ok([]));
-    const totp = { ...fakeFactorService("totp-app"), listEnrolments: listed } as AuthSecondFactorService;
+    const totp = { ...fakeFactorService("totp-app"), listEnrollments: listed } as AuthSecondFactorService;
     const notices = fakeSecurityNotices();
     const options = optionsWith({
       users: fakeAuthUserStore([signedIn]),
-      enrolments: {
+      enrollments: {
         ...store,
         listByUser: listed,
         remove: async (_id, _userId, _at, _origin, floor) => {
@@ -2626,6 +3066,8 @@ describe("createRecoveryCodeActions", () => {
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
@@ -2641,13 +3083,13 @@ describe("createRecoveryCodeActions", () => {
     const store = fakeFactorStore(holds);
     const recovery = {
       ...fakeRecoveryCodeService(),
-      beginEnrolment: async (userId: string, at: number) => {
+      beginEnrollment: async (userId: string, at: number) => {
         calls.push(`begin:${userId}`);
         return ok({ kind: "recovery-code" as const, expiresAt: at, options: { codes: ISSUED } });
       },
-      completeEnrolment: async (userId: string, presented: string) => {
+      completeEnrollment: async (userId: string, presented: string) => {
         calls.push(`complete:${userId}:${presented}`);
-        return presented === ISSUED[1] ? ok(confirmedRow("recovery-code")) : err("unrecognised" as const);
+        return presented === ISSUED[1] ? ok(confirmedRow("recovery-code")) : err("unrecognized" as const);
       },
     };
     const notices = fakeSecurityNotices();
@@ -2658,13 +3100,13 @@ describe("createRecoveryCodeActions", () => {
         primary: fakeFactorService("email-otp"),
         second: fakeSecondFactorOffering([fakeFactorService("totp-app"), fakeFactorService("passkey")], [], recovery),
       }),
-      enrolments: store,
+      enrollments: store,
     });
     const options = postingOptions({ resolveServices: () => services, now: () => NOW, ...(returnParam === undefined ? {} : { returnParam }) });
     const actions = createRecoveryCodeActions(options);
     const freshStepUp = requireFreshStepUp({
       factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-      enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
+      enrollmentPaths: listAuthEnrollmentPaths(options.paths.auth),
       stepUpPath: options.paths.auth.verify.show(),
       settledPath: "/account",
       now: () => NOW,
@@ -2760,7 +3202,8 @@ describe("createRecoveryCodeActions", () => {
     ],
     calls: ["begin:u9", `complete:u9:${ISSUED[1]}`],
   };
-  const REFUSED = { answers: [TO_VERIFY, TO_VERIFY], calls: [] };
+  const TO_VERIFY_KEEPING_NEXT = { status: 303, location: "/auth/verify?next=%2Faccount%2Frecovery-codes%3Fnext%3D%252Fapp" };
+  const REFUSED = { answers: [TO_VERIFY, TO_VERIFY_KEEPING_NEXT], calls: [] };
   const GUARD_REFUSED = { answers: [GUARD_REFUSAL, GUARD_REFUSAL], calls: [] };
   const MINUTE = 60_000;
 
@@ -2843,6 +3286,20 @@ describe("createRecoveryCodeActions", () => {
     }
     const toVerify = { status: 303, location: "/auth/verify?back=%2Faccount%2Frecovery-codes" };
     expect({ answers, calls }).toEqual({ answers: [toVerify, toVerify], calls: [] });
+  });
+
+  it.each([
+    ["keeps the codes page's own `next` through verify", "?next=%2Fnotes", "/auth/verify?next=%2Faccount%2Frecovery-codes%3Fnext%3D%252Fnotes"],
+    ["returns to the bare codes page when it carried no `next`", "", "/auth/verify?next=%2Faccount%2Frecovery-codes"],
+    [
+      "drops an off-origin `next` rather than carry it through verify",
+      "?next=https%3A%2F%2Fevil.example",
+      "/auth/verify?next=%2Faccount%2Frecovery-codes",
+    ],
+  ])("on a stale step-up, a generate POST %s", async (_label, query, location) => {
+    const { calls, app } = codePages(["totp-app"], { mounted: false });
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request(`/account/recovery-codes${query}`, formBody({}));
+    expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({ status: 303, location, calls: [] });
   });
 
   it("names why an account without an authenticator is refused codes", async () => {
@@ -2959,27 +3416,128 @@ describe("createAdminUserActions — resetFactors", () => {
   it("refuses an administrator resetting their own account at 409, whatever case the id is spelled in", async () => {
     const { resets, app } = resetApp({ userId: "u9", admin: true });
     const answers = [
-      (await app.request("/admin/users/u9/factors/reset", formBody({}))).status,
-      (await app.request("/admin/users/U9/factors/reset", formBody({}))).status,
+      await adminRefusalOf(await app.request("/admin/users/u9/factors/reset", formBody({}))),
+      await adminRefusalOf(await app.request("/admin/users/U9/factors/reset", formBody({}))),
     ];
-    expect({ answers, resets }).toEqual({ answers: [409, 409], resets: [] });
+    const self = { status: 409, reason: SELF_REFUSAL };
+    expect({ answers, resets }).toEqual({ answers: [self, self], resets: [] });
   });
 
-  it("answers 404 for an account that is not there, before any write", async () => {
+  it("answers 404 for an account that is not there, before any write, with the factors panel naming the refusal", async () => {
     const { resets, app } = resetApp({ userId: "u9", admin: true });
     const res = await app.request("/admin/users/u404/factors/reset", formBody({}));
-    expect({ status: res.status, resets }).toEqual({ status: 404, resets: [] });
+    expect({ answer: await adminRefusalOf(res), resets }).toEqual({ answer: { status: 404, reason: GONE_REFUSAL }, resets: [] });
+  });
+
+  it("answers each refusal with the factors panel its forms target, never the account's edit card", async () => {
+    const { app } = resetApp({ userId: "u9", admin: true });
+    const bodies = await Promise.all(
+      ["/admin/users/u404/factors/reset", "/admin/users/u9/factors/reset"].map(async (path) => (await app.request(path, formBody({}))).text()),
+    );
+    expect(bodies.map((html) => [elementsOf(html, "section", 'id="auth-factors"').length, html.includes('id="auth-admin-user-edit"')])).toEqual([
+      [1, false],
+      [1, false],
+    ]);
   });
 
   it("answers 404 when the account went between the read and the write", async () => {
     const { app } = resetApp({ userId: "u9", admin: true }, "not-found");
-    expect((await app.request("/admin/users/u2/factors/reset", formBody({}))).status).toBe(404);
+    expect(await adminRefusalOf(await app.request("/admin/users/u2/factors/reset", formBody({})))).toEqual({ status: 404, reason: GONE_REFUSAL });
   });
 
   it("sends an anonymous request to sign-in", async () => {
     const { resets, app } = resetApp({});
     const res = await app.request("/admin/users/u2/factors/reset", formBody({}));
     expect({ answer: await answerOf(res), resets }).toEqual({ answer: { status: 303, location: "/auth/signin" }, resets: [] });
+  });
+});
+
+describe("createAdminUserActions — clearLocks", () => {
+  const target = fakeAuthUser({ id: "u2", email: "member@example.com" });
+  const actor = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
+
+  function unlockApp(seed: Seed, outcome: AuthStoreResult<AdminUserOutcome> = ok("changed")) {
+    const cleared: string[] = [];
+    const notices = fakeSecurityNotices();
+    const admin = fakeAdminUserStore([target, actor], {
+      clearLocks: async (id, at, adminId) => {
+        cleared.push(`${id}@${at} by ${adminId}`);
+        return outcome;
+      },
+    });
+    const options = optionsWith({ users: fakeAuthUserStore([target, actor]), admin, notices });
+    return {
+      cleared,
+      notices,
+      app: mounted(actionApp(seed), "POST", "/admin/users/:id/factors/unlock", createAdminUserActions(options).clearLocks),
+    };
+  }
+
+  const answerOf = async (res: Response) => ({ status: res.status, location: res.headers.get("location") });
+
+  it("clears another account's locks as the acting administrator, tells its own address, and returns to its factors panel", async () => {
+    const { cleared, notices, app } = unlockApp({ userId: "u9", admin: true });
+    const res = await app.request("/admin/users/u2/factors/unlock", formBody({}));
+    expect({ answer: await answerOf(res), cleared, sent: notices.sent }).toEqual({
+      answer: { status: 303, location: "/admin/users/u2/factors" },
+      cleared: ["u2@1000 by u9"],
+      sent: [{ to: "member@example.com", notice: { type: "locks-cleared", factorKind: null, at: 1_000 } }],
+    });
+  });
+
+  it("returns to the factors panel and tells nobody when the account held no lock", async () => {
+    const { cleared, notices, app } = unlockApp({ userId: "u9", admin: true }, ok("unchanged"));
+    const res = await app.request("/admin/users/u2/factors/unlock", formBody({}));
+    expect({ answer: await answerOf(res), cleared, sent: notices.sent }).toEqual({
+      answer: { status: 303, location: "/admin/users/u2/factors" },
+      cleared: ["u2@1000 by u9"],
+      sent: [],
+    });
+  });
+
+  it("refuses an administrator clearing their own locks at 409, whatever case the id is spelled in, and admits another account's id", async () => {
+    const { cleared, app } = unlockApp({ userId: "u9", admin: true });
+    const answers = [
+      await adminRefusalOf(await app.request("/admin/users/u9/factors/unlock", formBody({}))),
+      await adminRefusalOf(await app.request("/admin/users/U9/factors/unlock", formBody({}))),
+      await adminRefusalOf(await app.request("/admin/users/u2/factors/unlock", formBody({}))),
+    ];
+    const self = { status: 409, reason: SELF_REFUSAL };
+    expect({ answers, cleared }).toEqual({ answers: [self, self, { status: 303, reason: "" }], cleared: ["u2@1000 by u9"] });
+  });
+
+  it("refuses a signed-in non-administrator with a plain-text 403 without clearing anything", async () => {
+    const { cleared, notices, app } = unlockApp({ userId: "u9", admin: false });
+    const res = await app.request("/admin/users/u2/factors/unlock", formBody({}));
+    expect({ status: res.status, body: await res.text(), cleared, sent: notices.sent }).toEqual({
+      status: 403,
+      body: "Forbidden",
+      cleared: [],
+      sent: [],
+    });
+  });
+
+  it("answers 404 for an account that is not there before any write, and for one that went between the read and the write", async () => {
+    const absent = unlockApp({ userId: "u9", admin: true });
+    const gone = unlockApp({ userId: "u9", admin: true }, ok("not-found"));
+    expect({
+      absent: await adminRefusalOf(await absent.app.request("/admin/users/u404/factors/unlock", formBody({}))),
+      absentCleared: absent.cleared,
+      gone: await adminRefusalOf(await gone.app.request("/admin/users/u2/factors/unlock", formBody({}))),
+      goneSent: gone.notices.sent,
+    }).toEqual({ absent: { status: 404, reason: GONE_REFUSAL }, absentCleared: [], gone: { status: 404, reason: GONE_REFUSAL }, goneSent: [] });
+  });
+
+  it("answers 503 and tells nobody when the store is down", async () => {
+    const { notices, app } = unlockApp({ userId: "u9", admin: true }, err(new AuthStoreError("unavailable", "adminUsers.clearLocks")));
+    const res = await app.request("/admin/users/u2/factors/unlock", formBody({}));
+    expect({ status: res.status, body: await res.text(), sent: notices.sent }).toEqual({ status: 503, body: "Service Unavailable", sent: [] });
+  });
+
+  it("sends an anonymous request to sign-in", async () => {
+    const { cleared, app } = unlockApp({});
+    const res = await app.request("/admin/users/u2/factors/unlock", formBody({}));
+    expect({ answer: await answerOf(res), cleared }).toEqual({ answer: { status: 303, location: "/auth/signin" }, cleared: [] });
   });
 });
 
@@ -3006,7 +3564,10 @@ describe("createEmailChangeActions", () => {
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/email-change", createEmailChangeActions(options).emailChangeSubmit);
 
     const res = await app.request("/account/email-change", solvedBody("auth-email-change", { email: "new@example.com" }));
-    expect(res.status).toBe(422);
+    expect({ status: res.status, refusal: refusalIn(await res.text()) }).toEqual({
+      status: 422,
+      refusal: "We could not start that change. Check the address and try again.",
+    });
   });
 
   it("refuses a second request inside the cooldown with the form and its notice, and mails nothing for it", async () => {
@@ -3076,7 +3637,10 @@ describe("createAdminUserActions", () => {
     const app = mounted(actionApp({ userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u2", formBody({ role: "member", status: "active" }, "PATCH"));
-    expect(res.status).toBe(409);
+    expect(await adminRefusalOf(res)).toEqual({
+      status: 409,
+      reason: "This is the last admin who can still sign in — promote another admin before removing this role.",
+    });
   });
 
   it("answers 404 for an account that is no longer there", async () => {
@@ -3084,7 +3648,7 @@ describe("createAdminUserActions", () => {
     const app = mounted(actionApp({ userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u2", formBody({ role: "member", status: "active" }, "PATCH"));
-    expect(res.status).toBe(404);
+    expect(await adminRefusalOf(res)).toEqual({ status: 404, reason: "Not Found" });
   });
 
   it("returns to the listing once an account is deleted", async () => {
@@ -3110,30 +3674,24 @@ describe("createAdminUserActions", () => {
 
   it("refuses an administrator deactivating their own account, writing nothing", async () => {
     const self = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
-    const admin = fakeAdminUserStore([self]);
+    const deactivated: string[] = [];
+    const admin = fakeAdminUserStore([self], { setDeactivated: async (id: string) => (deactivated.push(id), ok("changed" as const)) });
     const options = optionsWith({ users: fakeAuthUserStore([self]), admin });
     const app = mounted(actionApp({ userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u9", formBody({ role: "admin", status: "deactivated" }, "PATCH"));
-    expect(res.status).toBe(409);
-    expect((await admin.findById("u9")).ok).toBe(true);
+    expect({ answer: await adminRefusalOf(res), deactivated }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, deactivated: [] });
   });
 
   it("refuses an administrator demoting their own account, writing nothing", async () => {
     const self = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
-    let demoteCalls = 0;
-    const admin = fakeAdminUserStore([self], {
-      setAdmin: async () => {
-        demoteCalls += 1;
-        return ok("changed" as const);
-      },
-    });
+    const demoted: string[] = [];
+    const admin = fakeAdminUserStore([self], { setAdmin: async (id: string) => (demoted.push(id), ok("changed" as const)) });
     const options = optionsWith({ users: fakeAuthUserStore([self]), admin });
     const app = mounted(actionApp({ userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u9", formBody({ role: "member", status: "active" }, "PATCH"));
-    expect(res.status).toBe(409);
-    expect(demoteCalls).toBe(0);
+    expect({ answer: await adminRefusalOf(res), demoted }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, demoted: [] });
   });
 
   it("still lets an administrator demote somebody else", async () => {
@@ -3156,11 +3714,13 @@ describe("createAdminUserActions", () => {
 
   it("refuses an administrator deleting their own account, which is not even reversible", async () => {
     const self = fakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
-    const options = optionsWith({ users: fakeAuthUserStore([self]), admin: fakeAdminUserStore([self]) });
+    const removed: string[] = [];
+    const admin = fakeAdminUserStore([self], { remove: async (id: string) => (removed.push(id), ok("changed" as const)) });
+    const options = optionsWith({ users: fakeAuthUserStore([self]), admin });
     const app = mounted(actionApp({ userId: "u9", admin: true }), "DELETE", "/admin/users/:id", createAdminUserActions(options).remove);
 
     const res = await app.request("/admin/users/u9", { method: "DELETE" });
-    expect(res.status).toBe(409);
+    expect({ answer: await adminRefusalOf(res), removed }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, removed: [] });
   });
 
   it("still lets an administrator reactivate their own account, which locks nobody out", async () => {
@@ -3185,8 +3745,7 @@ describe("createAdminUserActions", () => {
     const app = mounted(actionApp({ userId: self.id, admin: true }), "DELETE", "/admin/users/:id", createAdminUserActions(options).remove);
 
     const res = await app.request(`/admin/users/${self.id.toUpperCase()}`, { method: "DELETE" });
-    expect(res.status).toBe(409);
-    expect(removals).toBe(0);
+    expect({ answer: await adminRefusalOf(res), removals }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, removals: 0 });
   });
 
   it("answers 409 with the account still rendered, not 503, when an app table still references the account", async () => {
@@ -3298,8 +3857,6 @@ describe("createAdminUserActions — the write path refuses an unprivileged requ
   });
 
   it("refuses a signed-in non-administrator's DELETE rather than deleting the account it names", async () => {
-    // The target is seeded, and is not the actor: without it the handler answers `not-found` before
-    // it ever reaches the store, and the assertion below would hold with the role check deleted.
     const target = fakeAuthUser({ id: "u3", email: "target@example.com" });
     let removals = 0;
     const admin = fakeAdminUserStore([member, target], {
@@ -3350,7 +3907,10 @@ describe("createAdminElevateActions", () => {
     const app = mounted(approved(actionApp({ userId: "u9" })), "POST", "/admin/elevate", createAdminElevateActions(options).submit);
 
     const res = await app.request("/admin/elevate", formBody({ confirm: "yes" }));
-    expect(res.status).toBe(409);
+    expect({ status: res.status, refusal: refusalIn(await res.text()) }).toEqual({
+      status: 409,
+      refusal: "This deployment already has an administrator, so the first-admin claim is closed. Ask one of them to grant you the role.",
+    });
   });
 
   it("grants exactly one of two claims racing an empty deployment, because the write decides", async () => {
@@ -3363,8 +3923,6 @@ describe("createAdminElevateActions", () => {
         return ok("changed" as const);
       },
     });
-    // One service across both requests: `optionsWith` builds a fresh one per call, and two services
-    // would each hold their own count, which is the race rather than a test of it.
     const options = optionsWith({ users: fakeAuthUserStore([signedIn]), admin: service });
     const app = mounted(approved(actionApp({ userId: "u9" })), "POST", "/admin/elevate", createAdminElevateActions(options).submit);
 
@@ -3468,7 +4026,6 @@ describe("the Turnstile guard on the anonymous forms", () => {
     });
   }
 
-  /** Mounts `action` behind the session, recording the pending sign-in the session holds once it answers. */
   function sessionApp(route: string, action: TestAction, seed: Seed = {}): { app: Forge; pending: unknown[] } {
     const pending: unknown[] = [];
     const app = actionApp(seed);
@@ -3564,7 +4121,11 @@ describe("the Turnstile guard on the anonymous forms", () => {
         const { app } = signin(guarded({ signin: recordingSignin(requested) }));
 
         const res = await app.request("/auth/signin", formBody({ email: "ada@example.com", "cf-turnstile-response": "solved" }));
-        expect({ status: res.status, requested }).toEqual({ status: 422, requested: [] });
+        expect({ status: res.status, refusal: refusalIn(await res.text()), requested }).toEqual({
+          status: 422,
+          refusal: "Verification failed. Please try again.",
+          requested: [],
+        });
       });
     }
 
@@ -4039,12 +4600,9 @@ describe("every auth form that mails or checks a code costs a challenge solved f
     readonly action: string;
     readonly path: string;
     readonly fields: Record<string, string>;
-    /** The form mounted over services recording each flow call in `calls`. */
     readonly build: (calls: string[]) => Forge;
     readonly admitted: { readonly status: number; readonly location: string | null };
-    /** The flow call a token solved for this form reaches. */
     readonly reached: string;
-    /** The text where the re-rendered form tells the visitor a submission was refused. */
     readonly refusalOf: (html: string) => string;
   }
 
@@ -4097,7 +4655,7 @@ describe("every auth form that mails or checks a code costs a challenge solved f
       path: "/auth/verify",
       fields: { code: "123456" },
       build: (calls) => {
-        const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognised" as const)) });
+        const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognized" as const)) });
         return mounted(
           actionApp({ pendingEmail: "grace@example.com" }),
           "POST",
@@ -4215,7 +4773,6 @@ describe("the auth-session row each action acts on", () => {
   const assertion = { credential: { id: "c", response: {} } };
   const down = (operation: string) => async () => err(new AuthStoreError("unavailable", operation));
 
-  /** The row store every request of one test resolves and writes through, with any of its writes made to fail. */
   function rowStore(failing: readonly ("create" | "remove" | "revoke" | "revokeOthers" | "rotate")[] = []) {
     const inner = fakeAuthSessionStore([signedIn, fakeAuthUser({ id: OTHER, email: "other@example.com" })]);
     const sessions: AuthSessionStore = {
@@ -4230,7 +4787,6 @@ describe("the auth-session row each action acts on", () => {
     return { sessions, inner, rows: inner.rows };
   }
 
-  /** `action` mounted behind a real `resolveAuth`, and `requireAuth` outside `/auth/`, over `sessions`, with a seeding route and a route naming who the request resolved as. */
   function rowApp(
     sessions: AuthSessionStore,
     services: Partial<AuthRequestServices>,
@@ -4263,7 +4819,6 @@ describe("the auth-session row each action acts on", () => {
       stepUpPath: "/auth/verify",
       now: () => CLOCK,
     });
-    // The `auth` routes these tests mount sit in groups that run no `requireAuth`; the account and admin ones do.
     const mountedAction = action(options);
     if (pattern.startsWith("/auth/")) mapHandler(app, method, pattern, mountedAction);
     else if (typeof mountedAction === "function") mapHandler(app, method, pattern, { middleware: [required], handler: mountedAction });
@@ -4284,7 +4839,6 @@ describe("the auth-session row each action acts on", () => {
 
   const keyOf = async (token: unknown) => bytesToHex(await sha256(String(token)));
 
-  /** A row for `userId` created out of band, as another browser's sign-in would have. */
   async function elsewhere(inner: AuthSessionStore, userId = "u9"): Promise<string> {
     const scratch = createCookieSessionStorage();
     const session = await scratch.read(null);
@@ -4458,7 +5012,6 @@ describe("the auth-session row each action acts on", () => {
   });
 
   describe("removing a factor signs every other session out", () => {
-    /** A credential store holding one passkey for `u9`, whose removal revokes over `inner`'s rows in one all-or-nothing step, as the D1 batch does. */
     function passkeyStore(inner: ReturnType<typeof rowStore>["inner"], failing: { revoke: boolean }) {
       const held = new Set(["c1"]);
       const credentials: CredentialStore = {
@@ -4479,16 +5032,15 @@ describe("the auth-session row each action acts on", () => {
       credentials,
       factors: fakeFactorRegistry(["passkey"]),
     });
-    /** An enrolment store whose removal of the confirmed `totp-app` row revokes over `inner`'s rows in one all-or-nothing step, as the D1 batch does. */
     function totpServices(inner: ReturnType<typeof rowStore>["inner"], failing = false): Partial<AuthRequestServices> {
       const enrolled = fakeFactorStore(["totp-app"]);
       const totp = {
         ...fakeFactorService("totp-app"),
-        listEnrolments: async (userId: string) => enrolled.listByUser(userId),
+        listEnrollments: async (userId: string) => enrolled.listByUser(userId),
       } as AuthSecondFactorService;
       return {
         users: fakeAuthUserStore([signedIn]),
-        enrolments: {
+        enrollments: {
           ...enrolled,
           remove: async (_id, userId, at, origin) => {
             if (failing) return err(new AuthStoreError("unavailable", "factors.remove"));
@@ -4625,6 +5177,31 @@ describe("the auth-session row each action acts on", () => {
         rows: [await keyOf((await stored(cookie)).data[AUTH_SESSION_TOKEN_KEY]), others].sort(),
         still: "u9",
       });
+    });
+
+    it("sends an admitted visitor whose session holds no token to sign in, as removing a passkey does, revoking nothing", async () => {
+      const revokedFor: string[] = [];
+      const sessions: AuthSessionStore = {
+        ...actionSessions,
+        revokeOthers: (userId, at, origin) => (revokedFor.push(userId), actionSessions.revokeOthers(userId, at, origin)),
+      };
+      const options = optionsWith({ ...services, sessions });
+      const app = new Forge();
+      app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+      const identity: AuthIdentity = {
+        userId: "u9",
+        email: signedIn.email,
+        isAdmin: false,
+        sessionId: SEEDED_SESSION_ID,
+        stepUpAt: null,
+        stepUpKind: null,
+      };
+      app.use("*", (context, next) => admitAuthIdentity(context, identity, next));
+      mapHandler(app, "POST", "/account/sessions/revoke-others", revokeOthers(options));
+
+      const res = await app.request("/account/sessions/revoke-others", formBody({}));
+
+      expect({ location: res.headers.get("location"), revokedFor }).toEqual({ location: options.paths.auth.signin(), revokedFor: [] });
     });
 
     it("signs out the one session the form names, and nothing else", async () => {
@@ -4820,7 +5397,6 @@ describe("the auth-session row each action acts on", () => {
   });
 
   describe("a single-factor re-proof through the resend action", () => {
-    /** A real sign-in flow over an emailed-code primary on a settable clock, behind `resolveAuth`, with a cookie jar and one guarded mutation. */
     async function reproofScene(guessWindowMs?: number) {
       let clock = CLOCK;
       const now = () => clock;
@@ -4833,20 +5409,21 @@ describe("the auth-session row each action acts on", () => {
       const state: OtpStateStore = {
         issue: async (userId, code, cooldownMs, binding) => {
           const held = codes.get(userId);
-          if (held !== undefined && held.issuedAt > code.issuedAt - cooldownMs) return ok(false);
+          if (held !== undefined && held.issuedAt > code.issuedAt - cooldownMs) return ok({ status: "refused" as const });
           codes.set(userId, { ...code, attempts: held?.attempts ?? 0, binding: bytesToHex(binding) });
-          return ok(true);
+          return ok({ status: "issued" as const });
         },
-        countAttempt: async (userId, maxAttempts, at, _windowMs, binding) => {
+        countAttempt: async (userId, at, { maxAttempts }, binding) => {
           const held = live(userId, at, binding);
-          if (held === undefined || held.attempts >= maxAttempts) return ok(null);
+          if (held === undefined || held.attempts >= maxAttempts) return ok({ state: null, lockStarted: false, lockedAt: null });
           const spent = { ...held, attempts: held.attempts + 1 };
           codes.set(userId, spent);
-          return ok(spent);
+          return ok({ state: spent, lockStarted: false, lockedAt: null });
         },
         read: async (userId, at, binding) => ok(live(userId, at, binding) ?? null),
         discard: async () => ok(),
-        clear: async (userId) => (codes.delete(userId), ok()),
+        clear: async (userId) => (codes.delete(userId), ok(null)),
+        unlock: async () => ok(false),
       };
       const consumed = new Set<string>();
       const nonces = {
@@ -4864,12 +5441,14 @@ describe("the auth-session row each action acts on", () => {
         nonces,
         notifier,
         address: async () => ok(signedIn.email),
+        defer: () => undefined,
+        unlockUrl: (token) => `https://app.example/auth/unlock/${token}`,
         ...(guessWindowMs === undefined ? {} : { guessWindowMs }),
       });
       const users = fakeAuthUserStore([signedIn]);
       const factors = createFactorRegistry(fakeFactorStore([]), { primary: emailOtp });
       const sessions = fakeAuthSessionStore([signedIn]);
-      const signin = createSigninFlow({ keys, users, state, nonces, factors, defer: () => undefined });
+      const signin = createSigninFlow({ keys, users, state, factors, defer: () => undefined });
       const services = fakeAuthServices({ users, factors, signin, sessions });
       const options = postingOptions({ resolveServices: () => services, now });
 
@@ -4890,7 +5469,7 @@ describe("the auth-session row each action acts on", () => {
       mapHandler(app, "POST", "/auth/verify", verify.submit);
       const fresh = requireFreshStepUp({
         factors: () => factors,
-        enrolmentPaths: { kinds: {} },
+        enrollmentPaths: { kinds: {} },
         stepUpPath: "/auth/verify",
         settledPath: "/account",
         now,
@@ -5012,7 +5591,6 @@ describe("the auth-session row each action acts on", () => {
       handler: createAdminElevateActions(options).submit,
     });
 
-    /** An admin store whose claim and rotation land together or not at all, as the D1 batch does, over `users` and `inner`'s rows. */
     function claimingStore(users: AuthUser[], inner: AuthSessionStore, failing: { rotation: boolean }): AdminUserStore {
       return fakeAdminUserStore(users, {
         claimFirstAdmin: async (id, _at, rotation) => {
@@ -5103,6 +5681,8 @@ describe("the security notice each account-changing action sends", () => {
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
@@ -5200,14 +5780,14 @@ describe("the security notice each account-changing action sends", () => {
       const notices = fakeSecurityNotices();
       const passkey = {
         ...fakeFactorService("passkey"),
-        completeEnrolment: async () => (completed ? ok(confirmed("passkey")) : err("unrecognised" as const)),
+        completeEnrollment: async () => (completed ? ok(confirmed("passkey")) : err("unrecognized" as const)),
       } as AuthSecondFactorService;
       const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: offering(passkey), notices });
       const app = mounted(
-        actionApp({ userId: "u9" }),
+        withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })),
         "POST",
         "/account/passkeys/register/finish",
-        createPasskeyAccountEnrolActions(options).finish,
+        createPasskeyAccountEnrollActions(options).finish,
       );
       await app.request("/account/passkeys/register/finish", jsonBody({ credential: { id: "c1" } }));
       return notices.sent;
@@ -5218,30 +5798,38 @@ describe("the security notice each account-changing action sends", () => {
     });
   });
 
-  it("tells the holder an authenticator app was added, from either enrolment page, and nobody when the code is refused", async () => {
-    const sentFor = async (completed: boolean, actions: typeof createTotpEnrolActions | typeof createTotpManageActions) => {
+  it("tells the holder an authenticator app was added, from either enrollment page, and nobody when the code is refused", async () => {
+    const sentFor = async (completed: boolean, actions: typeof createTotpEnrollActions | typeof createTotpManageActions) => {
       const notices = fakeSecurityNotices();
       const totp = {
         ...fakeFactorService("totp-app"),
-        completeEnrolment: async () => (completed ? ok(confirmed("totp-app")) : err("unrecognised" as const)),
+        completeEnrollment: async () => (completed ? ok(confirmed("totp-app")) : err("unrecognized" as const)),
       } as AuthSecondFactorService;
-      const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: offering(totp), notices });
-      const app = mounted(actionApp({ userId: "u9" }), "POST", "/totp", actions(options).totpEnrol);
+      // The sign-up page enrolls only an owed app; the account page, one already offered.
+      const factors =
+        actions === createTotpEnrollActions
+          ? createFactorRegistry(fakeFactorStore([]), {
+              primary: fakeFactorService("email-otp"),
+              second: fakeSecondFactorOffering([totp], ["totp-app"]),
+            })
+          : offering(totp);
+      const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors, notices });
+      const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/totp", actions(options).totpEnroll);
       await app.request("/totp", formBody({ code: "123456" }));
       return notices.sent;
     };
     const added = [{ to: "grace@example.com", notice: { type: "factor-added", factorKind: "totp-app", at: 1_000 } }];
     expect([
-      await sentFor(true, createTotpEnrolActions),
+      await sentFor(true, createTotpEnrollActions),
       await sentFor(true, createTotpManageActions),
-      await sentFor(false, createTotpEnrolActions),
+      await sentFor(false, createTotpEnrollActions),
     ]).toEqual([added, added, []]);
   });
 
   it("tells the holder an authenticator app was removed, and nobody when there was none or only an unfinished one", async () => {
     const sentFor = async (held: readonly AuthFactor[]) => {
       const notices = fakeSecurityNotices();
-      const totp = { ...fakeFactorService("totp-app"), listEnrolments: async () => ok(held) } as AuthSecondFactorService;
+      const totp = { ...fakeFactorService("totp-app"), listEnrollments: async () => ok(held) } as AuthSecondFactorService;
       const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: offering(totp), notices });
       const app = mounted(actionApp({ userId: "u9" }), "DELETE", "/account/totp", createTotpManageActions(options).totpRemove);
       await app.request("/account/totp", { method: "DELETE" });
@@ -5274,11 +5862,84 @@ describe("the security notice each account-changing action sends", () => {
     expect({
       recovery: await sentFor(async (userId, _kind, _code, at) => ok({ kind: "recovery-code" as const, userId, verifiedAt: at })),
       totp: await sentFor(async (userId, kind, _code, at) => ok({ kind, userId, verifiedAt: at })),
-      refused: await sentFor(async () => err("unrecognised" as const)),
+      refused: await sentFor(async () => err("unrecognized" as const)),
     }).toEqual({
       recovery: [{ to: "grace@example.com", notice: { type: "recovery-code-used", factorKind: "recovery-code", at: 1_000 } }],
       totp: [],
       refused: [],
+    });
+  });
+
+  it("tells the holder how many wrong codes went before a step-up that reports them, naming the factor they were entered against, and nobody of one that reports none", async () => {
+    const sentFor = async (stepUp: AuthSigninFlow["stepUp"]) => {
+      const notices = fakeSecurityNotices();
+      const options = optionsWith({
+        users: fakeAuthUserStore([signedIn]),
+        factors: offering(fakeFactorService("totp-app")),
+        signin: fakeAuthSigninFlow({ stepUp }),
+        notices,
+      });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
+      await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
+      return notices.sent;
+    };
+    const guessed = { factorKind: "totp-app", guesses: 5 } as const;
+    expect({
+      totp: await sentFor(async (userId, kind, _code, at) => ok({ kind, userId, verifiedAt: at, guessed })),
+      recovery: await sentFor(async (userId, _kind, _code, at) => ok({ kind: "recovery-code" as const, userId, verifiedAt: at, guessed })),
+      none: await sentFor(async (userId, kind, _code, at) => ok({ kind, userId, verifiedAt: at })),
+    }).toEqual({
+      totp: [{ to: "grace@example.com", notice: { type: "factor-guesses", factorKind: "totp-app", at: 1_000, guesses: 5 } }],
+      recovery: [
+        { to: "grace@example.com", notice: { type: "recovery-code-used", factorKind: "recovery-code", at: 1_000 } },
+        { to: "grace@example.com", notice: { type: "factor-guesses", factorKind: "totp-app", at: 1_000, guesses: 5 } },
+      ],
+      none: [],
+    });
+  });
+
+  it("tells the signed-in address how many wrong emailed codes went before a completed sign-in, even where the session write then fails", async () => {
+    const sentFor = async (guessed: { readonly factorKind: "email-otp"; readonly guesses: number } | undefined, sessionsFail: boolean) => {
+      const notices = fakeSecurityNotices();
+      const completed = {
+        user: signedIn,
+        kind: "email-otp" as const,
+        resolution: { status: "satisfied" as const },
+        ...(guessed ? { guessed } : {}),
+      };
+      const options = optionsWith({
+        signin: fakeAuthSigninFlow({ complete: async () => ok(completed) }),
+        notices,
+        ...(sessionsFail ? { sessions: { ...actionSessions, create: async () => err(new AuthStoreError("unavailable", "sessions.create")) } } : {}),
+      });
+      const app = mounted(actionApp({ pendingEmail: "grace@example.com" }), "POST", "/auth/verify", createVerifyActions(options).submit);
+      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
+      return { status: res.status, sent: notices.sent };
+    };
+    const told = [{ to: "grace@example.com", notice: { type: "factor-guesses", factorKind: "email-otp", at: 1_000, guesses: 3 } }];
+    expect({
+      counted: await sentFor({ factorKind: "email-otp", guesses: 3 }, false),
+      failedSession: await sentFor({ factorKind: "email-otp", guesses: 3 }, true),
+      uncounted: await sentFor(undefined, false),
+    }).toEqual({ counted: { status: 303, sent: told }, failedSession: { status: 503, sent: told }, uncounted: { status: 303, sent: [] } });
+  });
+
+  it("tells the holder how many wrong authenticator-app codes a passkey step-up cleared, and nobody where it cleared none", async () => {
+    const sentFor = async (guessed: { readonly factorKind: "totp-app"; readonly guesses: number } | undefined) => {
+      const notices = fakeSecurityNotices();
+      const passkey = {
+        ...fakeFactorService("passkey"),
+        verifyChallenge: async (userId: string, _presented: string, at: number) =>
+          ok({ kind: "passkey" as const, userId, verifiedAt: at, ...(guessed ? { guessed } : {}) }),
+      } as AuthSecondFactorService;
+      const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: offering(passkey), notices });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/passkey/finish", createPasskeyStepUpActions(options).finish);
+      await app.request("/auth/verify/passkey/finish", jsonBody({ credential: { id: "c", response: {} } }));
+      return notices.sent;
+    };
+    expect({ counted: await sentFor({ factorKind: "totp-app", guesses: 7 }), uncounted: await sentFor(undefined) }).toEqual({
+      counted: [{ to: "grace@example.com", notice: { type: "factor-guesses", factorKind: "totp-app", at: 1_000, guesses: 7 } }],
+      uncounted: [],
     });
   });
 });
@@ -5291,13 +5952,14 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
     updatedAt: 1,
   });
 
-  /** A registry over `held` offering `kind`, whose demand stops reading from the moment the factor accepts what it was handed. */
   function goingDown(kind: "totp-app" | "passkey", held: readonly AuthFactorKind[]) {
     let down = false;
     const accepting = {
@@ -5306,7 +5968,7 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
         down = true;
         return ok({ kind, userId, verifiedAt: at });
       },
-      completeEnrolment: async () => {
+      completeEnrollment: async () => {
         down = true;
         return ok(confirmedRow(kind));
       },
@@ -5330,41 +5992,48 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
   }
 
   const PLAIN = { status: 503, body: "Service Unavailable" };
-  const CEREMONY = { status: 503, body: JSON.stringify({ error: "The passkey service is unavailable." }) };
 
-  const callers = [
+  const ceremonies = [
     {
       label: "a step-up by passkey",
       route: "/auth/verify/passkey/finish",
       action: () => createPasskeyStepUpActions(goingDown("passkey", ["passkey", "recovery-code"])).finish,
       init: jsonBody({ credential: { id: "c", response: {} } }),
-      expected: CEREMONY,
     },
     {
-      label: "an owed passkey enrolment",
-      route: "/auth/enrol/passkey/register/finish",
-      action: () => createPasskeyEnrolActions(goingDown("passkey", [])).finish,
+      label: "an owed passkey enrollment",
+      route: "/auth/enroll/passkey/register/finish",
+      action: () => createPasskeyEnrollActions(goingDown("passkey", [])).finish,
       init: jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" }),
-      expected: CEREMONY,
     },
     {
-      label: "a passkey enrolment from the account pages",
+      label: "a passkey enrollment from the account pages",
       route: "/account/passkeys/register/finish",
-      action: () => createPasskeyAccountEnrolActions(goingDown("passkey", [])).finish,
+      action: () => createPasskeyAccountEnrollActions(goingDown("passkey", [])).finish,
       init: jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" }),
-      expected: CEREMONY,
     },
+  ] as const;
+
+  for (const { label, route, action, init } of ceremonies) {
+    it(`answers ${label} with 200 and an empty body, since its page names where the browser goes and the finish reads no demand`, async () => {
+      const app = withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() }));
+      const res = await mounted(app, "POST", route, action()).request(route, init);
+      expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: {} });
+    });
+  }
+
+  const callers = [
     {
-      label: "an owed authenticator-app enrolment",
-      route: "/auth/enrol/totp",
-      action: () => createTotpEnrolActions(goingDown("totp-app", [])).totpEnrol,
+      label: "an owed authenticator-app enrollment",
+      route: "/auth/enroll/totp",
+      action: () => createTotpEnrollActions(goingDown("totp-app", [])).totpEnroll,
       init: formBody({ code: "123456" }),
       expected: PLAIN,
     },
     {
-      label: "an authenticator-app enrolment from the account pages",
+      label: "an authenticator-app enrollment from the account pages",
       route: "/account/totp",
-      action: () => createTotpManageActions(goingDown("totp-app", [])).totpEnrol,
+      action: () => createTotpManageActions(goingDown("totp-app", [])).totpEnroll,
       init: formBody({ code: "123456" }),
       expected: PLAIN,
     },
@@ -5372,7 +6041,7 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
 
   for (const { label, route, action, init, expected } of callers) {
     it(`answers ${label} with 503 and no redirect`, async () => {
-      const res = await mounted(actionApp({ userId: "u9" }), "POST", route, action()).request(route, init);
+      const res = await mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", route, action()).request(route, init);
       expect({ answer: { status: res.status, body: await res.text() }, location: res.headers.get("location") }).toEqual({
         answer: expected,
         location: null,
@@ -5381,9 +6050,7 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
   }
 });
 
-// The onward target reuses the resolution the demand already read, so the read left to fail is the code count.
 describe("the verify POST's onward redirect after a step-up by code", () => {
-  /** Options holding a confirmed authenticator app and recovery codes counted by `remaining`, with every read of the demand tallied in `reads`. */
   function steppingUp(remaining: RecoveryCodeFactorService["remaining"]) {
     const reads: string[] = [];
     const codes = Object.assign(fakeFactorService("recovery-code"), { remaining }) as RecoveryCodeFactorService;
@@ -5425,7 +6092,6 @@ const RAISED_POLICY_CAP = 1024 * 1024;
 const TOO_LARGE_COPY = "That form was too large to read. Please try again.";
 const URLENCODED = { "content-type": "application/x-www-form-urlencoded" };
 
-/** `fields` urlencoded and padded to exactly `bytes` in the CSRF field, which every auth action drops before it validates. */
 function formOfBytes(fields: Record<string, string>, bytes: number): string {
   const prefix = `${new URLSearchParams(fields).toString()}&_csrf=`;
   return `${prefix}${"x".repeat(bytes - prefix.length)}`;
@@ -5457,7 +6123,6 @@ function multipartForm(fields: Record<string, string>, csrfPadding = 0): Request
   return { method: "POST", body: form };
 }
 
-/** Parses the body at 1 MiB ahead of the action, as the CSRF policy does for an app that raised its cap for one large route. */
 function behindRaisedPolicy(app: Forge): Forge {
   app.use("*", async (context, next) => {
     await parseFormData(context, { maxBytes: RAISED_POLICY_CAP });
@@ -5478,20 +6143,21 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
     updatedAt: 1,
   };
 
-  /** A TOTP offering recording every enrolment and replacement it is asked to complete; `enrolled` holds a confirmed app to replace. */
   function totpOffering(calls: string[], enrolled: boolean) {
     const totp = {
       ...fakeFactorService("totp-app"),
-      peekEnrolment: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
-      completeEnrolment: async (userId: string, code: string) => {
-        calls.push(`enrol:${userId}:${code}`);
-        return err("unrecognised" as const);
+      peekEnrollment: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "JBSWY3DP", uri: "otpauth://totp/x" } }),
+      completeEnrollment: async (userId: string, code: string) => {
+        calls.push(`enroll:${userId}:${code}`);
+        return err("unrecognized" as const);
       },
       beginReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "KRSXG5CT", uri: "otpauth://totp/r" } }),
       peekReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: { secret: "KRSXG5CT", uri: "otpauth://totp/r" } }),
@@ -5502,35 +6168,17 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
     } as unknown as TotpReplaceableFactorService;
     const store = fakeFactorStore(enrolled ? ["totp-app"] : []);
     return {
-      enrolments: store,
+      enrollments: store,
       factors: createFactorRegistry(store, { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering([totp], ["totp-app"]) }),
     };
-  }
-
-  function freshlySteppedUp(app: Forge, options: AuthWebOptions): Forge {
-    app.use(
-      "*",
-      seededRequireAuth(() => NOW),
-      requireFreshStepUp({
-        factors: () => ({ resolve: async () => ok({ status: "satisfied" as const }) }),
-        enrolmentPaths: listAuthEnrolmentPaths(options.paths.auth),
-        stepUpPath: options.paths.auth.verify.show(),
-        settledPath: "/account",
-        now: () => NOW,
-      }),
-    );
-    return app;
   }
 
   interface CappedAction {
     readonly action: string;
     readonly method: "POST" | "PATCH";
     readonly path: string;
-    /** A submission the action acts on when it is small enough to read. */
     readonly fields: Record<string, string>;
-    /** What acting on `fields` records. */
     readonly acted: readonly string[];
-    /** The copy the re-rendered page shows for a body over the cap. */
     readonly refusal: string;
     readonly read: (html: string) => string;
     readonly build: (calls: string[], ahead: (app: Forge) => Forge) => Forge;
@@ -5575,7 +6223,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       read: fieldError,
       build: (calls, ahead) => {
         fakeAuthSiteverify(solvedTurnstile("auth-verify"));
-        const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognised" as const)) });
+        const signin = fakeAuthSigninFlow({ complete: async () => (calls.push("complete"), err("unrecognized" as const)) });
         const app = ahead(actionApp({ pendingEmail: "grace@example.com" }));
         return mounted(app, "POST", "/auth/verify", createVerifyActions(optionsWith({ signin })).submit);
       },
@@ -5598,29 +6246,34 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       },
     },
     {
-      action: "the TOTP enrolment a sign-in owes",
+      action: "the TOTP enrollment a sign-in owes",
       method: "POST",
-      path: "/auth/enrol/totp",
+      path: "/auth/enroll/totp",
       fields: { code: "123456" },
-      acted: ["enrol:u9:123456"],
+      acted: ["enroll:u9:123456"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
         const options = optionsWith({ users: fakeAuthUserStore([signedIn]), ...totpOffering(calls, false) });
-        return mounted(ahead(actionApp({ userId: "u9" })), "POST", "/auth/enrol/totp", createTotpEnrolActions(options).totpEnrol);
+        return mounted(
+          ahead(actionApp({ userId: "u9", signedInAt: 1_000 })),
+          "POST",
+          "/auth/enroll/totp",
+          createTotpEnrollActions(options).totpEnroll,
+        );
       },
     },
     {
-      action: "a TOTP enrolment from the account pages",
+      action: "a TOTP enrollment from the account pages",
       method: "POST",
       path: "/account/totp",
       fields: { code: "123456" },
-      acted: ["enrol:u9:123456"],
+      acted: ["enroll:u9:123456"],
       refusal: TOO_LARGE_COPY,
       read: fieldError,
       build: (calls, ahead) => {
         const options = optionsWith({ users: fakeAuthUserStore([signedIn]), ...totpOffering(calls, false) });
-        return mounted(ahead(actionApp({ userId: "u9" })), "POST", "/account/totp", createTotpManageActions(options).totpEnrol);
+        return mounted(ahead(actionApp({ userId: "u9" })), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
       },
     },
     {
@@ -5634,7 +6287,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       build: (calls, ahead) => {
         const services = fakeAuthServices({ sessions: actionSessions, users: fakeAuthUserStore([signedIn]), ...totpOffering(calls, true) });
         const options = postingOptions({ resolveServices: () => services, now: () => NOW });
-        const app = freshlySteppedUp(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), options);
+        const app = withFreshWindow(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), () => NOW);
         return mounted(app, "POST", "/account/totp/replace", createTotpManageActions(options).totpReplaceConfirm);
       },
     },
@@ -5649,7 +6302,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       build: (calls, ahead) => {
         const recovery = {
           ...fakeRecoveryCodeService(),
-          completeEnrolment: async (userId: string, code: string) => (calls.push(`complete:${userId}:${code}`), err("unrecognised" as const)),
+          completeEnrollment: async (userId: string, code: string) => (calls.push(`complete:${userId}:${code}`), err("unrecognized" as const)),
         };
         const store = fakeFactorStore(["totp-app"]);
         const services = fakeAuthServices({
@@ -5658,10 +6311,10 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
             primary: fakeFactorService("email-otp"),
             second: fakeSecondFactorOffering([fakeFactorService("totp-app"), fakeFactorService("passkey")], [], recovery),
           }),
-          enrolments: store,
+          enrollments: store,
         });
         const options = postingOptions({ resolveServices: () => services, now: () => NOW });
-        const app = freshlySteppedUp(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), options);
+        const app = withFreshWindow(ahead(actionApp({ userId: "u9", stepUpAt: NOW - 1 })), () => NOW);
         return mounted(app, "POST", "/account/recovery-codes/confirm", createRecoveryCodeActions(options).recoveryCodesConfirm);
       },
     },
@@ -5821,26 +6474,28 @@ describe("the auth form cap on sign-in, by transport", () => {
 
 describe("the passkey ceremony cap, which stays at 64 KiB beside the form cap", () => {
   const CEREMONY_CAP = 64 * 1024;
-  const CEREMONY_PATH = "/auth/enrol/passkey/register/finish";
+  const CEREMONY_PATH = "/auth/enroll/passkey/register/finish";
 
-  /** A ceremony body the endpoint reads and refuses as no passkey, padded to exactly `bytes`. */
   function ceremonyOfBytes(bytes: number): string {
     const shell = JSON.stringify({ credential: { id: "c", padding: "" } });
     return JSON.stringify({ credential: { id: "c", padding: "x".repeat(bytes - shell.length) } });
   }
 
   async function answerTo(bytes: number, declared: boolean) {
-    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"]) });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", CEREMONY_PATH, createPasskeyEnrolActions(options).finish);
+    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), factors: fakeFactorRegistry(["passkey"], ["passkey"]) });
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", CEREMONY_PATH, createPasskeyEnrollActions(options).finish);
     const headers = { "content-type": "application/json", ...(declared ? { "content-length": String(bytes) } : {}) };
-    return (await app.request(CEREMONY_PATH, { method: "POST", body: ceremonyOfBytes(bytes), headers })).status;
+    const res = await app.request(CEREMONY_PATH, { method: "POST", body: ceremonyOfBytes(bytes), headers });
+    return `${res.status} ${((await res.json()) as { error: string }).error}`;
   }
 
   it("reads a ceremony body of exactly 64 KiB and refuses one a byte longer, streamed or declared", async () => {
+    const read = "400 The passkey was not accepted.";
+    const refused = "413 That request was too large.";
     expect({
       streamed: [await answerTo(CEREMONY_CAP, false), await answerTo(CEREMONY_CAP + 1, false)],
       declared: [await answerTo(CEREMONY_CAP, true), await answerTo(CEREMONY_CAP + 1, true)],
-    }).toEqual({ streamed: [400, 413], declared: [400, 413] });
+    }).toEqual({ streamed: [read, refused], declared: [read, refused] });
   });
 });
 
@@ -5855,21 +6510,28 @@ describe("every action a signed-in account reaches answers only a request `requi
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt: 1,
     createdAt: 1,
     updatedAt: 1,
   });
 
-  /** Services over `sessions` offering a passkey, an authenticator app and recovery codes, every store write and factor ceremony recorded in `writes`. */
-  function recordingServices(sessions: AuthSessionStore, writes: string[]) {
+  // `owesTotp` makes the authenticator app owed until its enrollment completes, as the sign-up page requires.
+  function recordingServices(sessions: AuthSessionStore, writes: string[], owesTotp = false) {
+    const enrolling = enrollingStore();
     const write =
       <T>(name: string, answer: T) =>
-      async (first: unknown) => (writes.push(`${name}:${String(first)}`), answer);
+      async (first: unknown) => {
+        writes.push(`${name}:${String(first)}`);
+        if (name === "totp-app.completeEnrollment") enrolling.confirm();
+        return answer;
+      };
     const enrollable = <kind extends "passkey" | "totp-app" | "recovery-code">(kind: kind) => ({
       ...fakeFactorService(kind),
-      beginEnrolment: write(`${kind}.beginEnrolment`, ok({ kind, expiresAt: 2_000, options: { codes: ["code-1"] } })),
-      completeEnrolment: write(`${kind}.completeEnrolment`, ok(confirmedRow(kind))),
+      beginEnrollment: write(`${kind}.beginEnrollment`, ok({ kind, expiresAt: 2_000, options: { codes: ["code-1"] } })),
+      completeEnrollment: write(`${kind}.completeEnrollment`, ok(confirmedRow(kind))),
     });
     const totp = { ...enrollable("totp-app"), completeReplacement: write("totp-app.completeReplacement", ok(confirmedRow("totp-app"))) };
     const recovery = enrollable("recovery-code") as unknown as RecoveryCodeFactorService;
@@ -5882,10 +6544,14 @@ describe("every action a signed-in account reaches answers only a request `requi
         relabel: write("credentials.relabel", ok(true)),
         removeForUser: write("credentials.removeForUser", ok("changed" as const)),
       },
-      enrolments: { ...fakeFactorStore([]), remove: write("enrolments.remove", ok("changed" as const)) },
-      factors: createFactorRegistry(fakeFactorStore([]), {
+      enrollments: { ...fakeFactorStore([]), remove: write("enrollments.remove", ok("changed" as const)) },
+      factors: createFactorRegistry(owesTotp ? enrolling.store : fakeFactorStore([]), {
         primary: fakeFactorService("email-otp"),
-        second: fakeSecondFactorOffering([enrollable("passkey") as AuthSecondFactorService, totp as AuthSecondFactorService], [], recovery),
+        second: fakeSecondFactorOffering(
+          [enrollable("passkey") as AuthSecondFactorService, totp as AuthSecondFactorService],
+          owesTotp ? ["totp-app"] : [],
+          recovery,
+        ),
       }),
       emailChange: fakeAuthEmailChangeFlow({ request: write("emailChange.request", ok({ expiresAt: 2_000, sentTo: owner.email })) }),
       admin: fakeAdminUserStore([target], {
@@ -5893,6 +6559,7 @@ describe("every action a signed-in account reaches answers only a request `requi
         setDeactivated: write("admin.setDeactivated", ok("changed" as const)),
         remove: write("admin.remove", ok("changed" as const)),
         resetFactors: write("admin.resetFactors", ok("changed" as const)),
+        clearLocks: write("admin.clearLocks", ok("changed" as const)),
         claimFirstAdmin: write("admin.claimFirstAdmin", ok("changed" as const)),
       }),
       notices,
@@ -5907,20 +6574,18 @@ describe("every action a signed-in account reaches answers only a request `requi
     readonly path: string;
     readonly action: (options: AuthWebOptions) => RequestHandler;
     readonly body?: RequestInit;
-    /** The Turnstile action the form's token is solved for, on a guarded form. */
     readonly challenge?: string;
     readonly admin?: boolean;
     readonly approval?: boolean;
     readonly ceremony?: boolean;
   }
 
-  /** `row` mounted behind a global `resolveAuth` over a real session for `owner`, stepped up at `stepUpAt` when given, and behind `requireAuth` when `required`. */
-  async function answerOf(row: Row, stepUpAt: number | undefined, required: boolean) {
+  async function answerOf(row: Row, stepUpAt: number | undefined, required: boolean, owesTotp = false) {
     const user = row.admin === true ? { ...owner, isAdmin: true } : owner;
     const sessions = fakeAuthSessionStore([user, target]);
     const writes: string[] = [];
-    const { services, notices } = recordingServices(sessions, writes);
-    const options = postingOptions({ resolveServices: () => services });
+    const { services, notices } = recordingServices(sessions, writes, owesTotp);
+    const options = postingOptions({ resolveServices: () => services, ...(owesTotp ? { now: () => Date.now() } : {}) });
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), signedInSession(sessions, user.id, stepUpAt));
     app.use("*", resolveAuth({ services: fakeAuthServicesResolver({ sessions }) }));
@@ -5973,6 +6638,14 @@ describe("every action a signed-in account reaches answers only a request `requi
       pattern: "/admin/users/:id/factors",
       path: "/admin/users/u2/factors",
       action: (o) => createAdminUserActions(o).resetFactors,
+      admin: true,
+    },
+    {
+      name: "admin user lock clearing",
+      method: "POST",
+      pattern: "/admin/users/:id/factors/unlock",
+      path: "/admin/users/u2/factors/unlock",
+      action: (o) => createAdminUserActions(o).clearLocks,
       admin: true,
     },
     {
@@ -6041,45 +6714,45 @@ describe("every action a signed-in account reaches answers only a request `requi
     {
       name: "pending passkey enrollment begin",
       method: "POST",
-      pattern: "/auth/enrol/passkey/begin",
-      path: "/auth/enrol/passkey/begin",
-      action: (o) => createPasskeyEnrolActions(o).begin,
+      pattern: "/auth/enroll/passkey/begin",
+      path: "/auth/enroll/passkey/begin",
+      action: (o) => createPasskeyEnrollActions(o).begin,
       body: jsonBody({}),
       ceremony: true,
     },
     {
       name: "pending passkey enrollment finish",
       method: "POST",
-      pattern: "/auth/enrol/passkey/finish",
-      path: "/auth/enrol/passkey/finish",
-      action: (o) => createPasskeyEnrolActions(o).finish,
+      pattern: "/auth/enroll/passkey/finish",
+      path: "/auth/enroll/passkey/finish",
+      action: (o) => createPasskeyEnrollActions(o).finish,
       body: ceremony,
       ceremony: true,
     },
     {
       name: "account passkey enrollment begin",
       method: "POST",
-      pattern: "/account/passkeys/enrol/begin",
-      path: "/account/passkeys/enrol/begin",
-      action: (o) => createPasskeyAccountEnrolActions(o).begin,
+      pattern: "/account/passkeys/enroll/begin",
+      path: "/account/passkeys/enroll/begin",
+      action: (o) => createPasskeyAccountEnrollActions(o).begin,
       body: jsonBody({}),
       ceremony: true,
     },
     {
       name: "account passkey enrollment finish",
       method: "POST",
-      pattern: "/account/passkeys/enrol/finish",
-      path: "/account/passkeys/enrol/finish",
-      action: (o) => createPasskeyAccountEnrolActions(o).finish,
+      pattern: "/account/passkeys/enroll/finish",
+      path: "/account/passkeys/enroll/finish",
+      action: (o) => createPasskeyAccountEnrollActions(o).finish,
       body: ceremony,
       ceremony: true,
     },
     {
       name: "pending authenticator-app enrollment",
       method: "POST",
-      pattern: "/auth/enrol/totp",
-      path: "/auth/enrol/totp",
-      action: (o) => createTotpEnrolActions(o).totpEnrol,
+      pattern: "/auth/enroll/totp",
+      path: "/auth/enroll/totp",
+      action: (o) => createTotpEnrollActions(o).totpEnroll,
       body: formBody({ code: "123456" }),
     },
     {
@@ -6087,7 +6760,7 @@ describe("every action a signed-in account reaches answers only a request `requi
       method: "POST",
       pattern: "/account/totp",
       path: "/account/totp",
-      action: (o) => createTotpManageActions(o).totpEnrol,
+      action: (o) => createTotpManageActions(o).totpEnroll,
       body: formBody({ code: "123456" }),
     },
     {
@@ -6148,13 +6821,270 @@ describe("every action a signed-in account reaches answers only a request `requi
     });
   });
 
-  it("confirms the authenticator app behind `requireAuth` once the step-up is done, landing on the settled page", async () => {
-    const answer = await answerOf(byName("pending authenticator-app enrollment"), Date.now(), true);
+  it("confirms the owed authenticator app behind `requireAuth`, then sends the user to prove it once on verify", async () => {
+    const answer = await answerOf(byName("pending authenticator-app enrollment"), Date.now(), true, true);
     expect({ status: answer.status, location: answer.location, writes: answer.writes, notices: answer.notices }).toEqual({
       status: 303,
-      location: "/account/passkeys",
-      writes: ["totp-app.completeEnrolment:u9"],
+      location: "/auth/verify",
+      writes: ["totp-app.completeEnrollment:u9"],
       notices: ["factor-added:grace@example.com"],
     });
+  });
+});
+
+describe("each store call an action makes answers 503 when it fails, telling nobody", () => {
+  const down = (operation: string) => async () => err(new AuthStoreError("unavailable", operation));
+  const PLAIN = { status: 503, body: "Service Unavailable" };
+  const CEREMONY_DOWN = { status: 503, body: JSON.stringify({ error: "The passkey service is unavailable." }) };
+  const member = fakeAuthUser({ id: "u2", email: "member@example.com" });
+
+  function offering(second: readonly AuthSecondFactorService[], holds: readonly AuthFactorKind[] = [], recovery?: RecoveryCodeFactorService) {
+    const store = fakeFactorStore(holds);
+    const notices = fakeSecurityNotices();
+    const overrides: Partial<AuthRequestServices> = {
+      notices,
+      users: fakeAuthUserStore([signedIn]),
+      enrollments: store,
+      factors: createFactorRegistry(store, { primary: fakeFactorService("email-otp"), second: fakeSecondFactorOffering(second, [], recovery) }),
+    };
+    return { overrides, sent: notices.sent };
+  }
+
+  async function answerOf(app: Forge, path: string, init: RequestInit) {
+    const res = await app.request(path, init);
+    return { status: res.status, body: await res.text() };
+  }
+
+  it("answers the passkey step-up begin with the ceremony's 503 when no challenge can be made", async () => {
+    const passkey = { ...fakeFactorService("passkey"), createChallenge: async () => err("unavailable" as const) } as AuthSecondFactorService;
+    const { overrides } = offering([passkey], ["passkey"]);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/begin", createPasskeyStepUpActions(optionsWith(overrides)).begin);
+    expect(await answerOf(app, "/begin", jsonBody({}))).toEqual(CEREMONY_DOWN);
+  });
+
+  it("answers the passkey enrollment begin with the ceremony's 503 when the enrollment cannot begin", async () => {
+    const passkey = { ...fakeFactorService("passkey"), beginEnrollment: async () => err("unavailable" as const) } as AuthSecondFactorService;
+    const { overrides } = offering([passkey]);
+    const owed = createFactorRegistry(fakeFactorStore([]), {
+      primary: fakeFactorService("email-otp"),
+      second: fakeSecondFactorOffering([passkey], ["passkey"]),
+    });
+    const app = mounted(
+      actionApp({ userId: "u9", signedInAt: 1_000 }),
+      "POST",
+      "/begin",
+      createPasskeyEnrollActions(optionsWith({ ...overrides, factors: owed })).begin,
+    );
+    expect(await answerOf(app, "/begin", jsonBody({}))).toEqual(CEREMONY_DOWN);
+  });
+
+  it("answers a passkey rename with 503 when the relabel fails", async () => {
+    const options = optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      credentials: { ...fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]), relabel: down("credentials.relabel") },
+      factors: fakeFactorRegistry(["passkey"]),
+    });
+    const app = mounted(actionApp({ userId: "u9" }), "PATCH", "/account/passkeys/:id", createPasskeyManageActions(options).passkeyRename);
+    expect(await answerOf(app, "/account/passkeys/c1", formBody({ label: "Phone" }, "PATCH"))).toEqual(PLAIN);
+  });
+
+  it("answers an authenticator-app removal with 503 when its enrollments cannot be listed, removing nothing", async () => {
+    const removed: string[] = [];
+    const totp = { ...fakeFactorService("totp-app"), listEnrollments: down("factors.listByUser") } as AuthSecondFactorService;
+    const { overrides, sent } = offering([totp], ["totp-app"]);
+    const enrollments = overrides.enrollments as FactorStore;
+    const options = optionsWith({
+      ...overrides,
+      enrollments: { ...enrollments, remove: async (id) => (removed.push(id), ok("changed" as const)) },
+    });
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp/remove", createTotpManageActions(options).totpRemove);
+    expect({ answer: await answerOf(app, "/account/totp/remove", formBody({})), removed, sent }).toEqual({ answer: PLAIN, removed: [], sent: [] });
+  });
+
+  it("answers either authenticator-app confirmation with 404, confirming nothing, where the deployment offers no such app", async () => {
+    const confirmed: string[] = [];
+    const passkey = {
+      ...fakeFactorService("passkey"),
+      completeEnrollment: async (userId: string) => (confirmed.push(userId), err("unrecognized" as const)),
+    } as AuthSecondFactorService;
+    const { overrides, sent } = offering([passkey]);
+    const options = optionsWith(overrides);
+    const answers = [];
+    for (const handler of [createTotpEnrollActions(options).totpEnroll, createTotpManageActions(options).totpEnroll]) {
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/totp", handler);
+      answers.push(await answerOf(app, "/totp", formBody({ code: "123456" })));
+    }
+    const absent = { status: 404, body: "Not Found" };
+    expect({ answers, confirmed, sent }).toEqual({ answers: [absent, absent], confirmed: [], sent: [] });
+  });
+
+  describe("recovery codes generate", () => {
+    const fresh = () => withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() }));
+    const generate = (overrides: Partial<AuthRequestServices>) =>
+      mounted(fresh(), "POST", "/account/recovery-codes", createRecoveryCodeActions(optionsWith(overrides)).recoveryCodesGenerate);
+    const recoveryWith = (beginEnrollment: RecoveryCodeFactorService["beginEnrollment"]) =>
+      ({ ...fakeRecoveryCodeService(), beginEnrollment }) as RecoveryCodeFactorService;
+
+    it("answers 503 when the enrollments its standing rests on cannot be read", async () => {
+      const { overrides } = offering([fakeFactorService("totp-app")], ["totp-app"], fakeRecoveryCodeService());
+      const enrollments = { ...(overrides.enrollments as FactorStore), listByUser: down("factors.listByUser") };
+      expect(await answerOf(generate({ ...overrides, enrollments }), "/account/recovery-codes", formBody({}))).toEqual(PLAIN);
+    });
+
+    it("answers 503 when the new set cannot be staged", async () => {
+      const recovery = recoveryWith(async () => err("unavailable" as const));
+      const { overrides } = offering([fakeFactorService("totp-app")], ["totp-app"], recovery);
+      expect(await answerOf(generate(overrides), "/account/recovery-codes", formBody({}))).toEqual(PLAIN);
+    });
+
+    it("answers 503 when the staged set carries no codes to show", async () => {
+      const recovery = recoveryWith(async (_userId, at) => ok({ kind: "recovery-code" as const, expiresAt: at, options: {} }));
+      const { overrides } = offering([fakeFactorService("totp-app")], ["totp-app"], recovery);
+      expect(await answerOf(generate(overrides), "/account/recovery-codes", formBody({}))).toEqual(PLAIN);
+    });
+  });
+
+  describe("the admin writes", () => {
+    const writes: readonly {
+      readonly name: string;
+      readonly method: "PATCH" | "DELETE" | "POST";
+      readonly path: string;
+      readonly pattern: string;
+      readonly body: RequestInit;
+      readonly handler: (actions: ReturnType<typeof createAdminUserActions>) => RequestHandler;
+    }[] = [
+      {
+        name: "update",
+        method: "PATCH",
+        pattern: "/admin/users/:id",
+        path: "/admin/users/u2",
+        body: formBody({ role: "admin", status: "active" }, "PATCH"),
+        handler: (actions) => actions.update,
+      },
+      {
+        name: "remove",
+        method: "DELETE",
+        pattern: "/admin/users/:id",
+        path: "/admin/users/u2",
+        body: { method: "DELETE" },
+        handler: (actions) => actions.remove,
+      },
+      {
+        name: "factor reset",
+        method: "POST",
+        pattern: "/admin/users/:id/factors/reset",
+        path: "/admin/users/u2/factors/reset",
+        body: formBody({}),
+        handler: (actions) => actions.resetFactors,
+      },
+      {
+        name: "lock clearing",
+        method: "POST",
+        pattern: "/admin/users/:id/factors/unlock",
+        path: "/admin/users/u2/factors/unlock",
+        body: formBody({}),
+        handler: (actions) => actions.clearLocks,
+      },
+    ];
+
+    function adminApp(store: Partial<AdminUserStore>, write: (typeof writes)[number]) {
+      const notices = fakeSecurityNotices();
+      const options = optionsWith({ users: fakeAuthUserStore([signedIn, member]), admin: fakeAdminUserStore([member], store), notices });
+      const app = mounted(actionApp({ userId: "u9", admin: true }), write.method, write.pattern, write.handler(createAdminUserActions(options)));
+      return { app, sent: notices.sent };
+    }
+
+    for (const write of writes) {
+      it(`answers the ${write.name} with 503 when the account cannot be read, though a page re-rendered after it could read it`, async () => {
+        let reads = 0;
+        const readable = fakeAdminUserStore([member]);
+        const findById: AdminUserStore["findById"] = async (id) =>
+          reads++ === 0 ? err(new AuthStoreError("unavailable", "adminUsers.findById")) : readable.findById(id);
+        const { app, sent } = adminApp({ findById }, write);
+        expect({ answer: await answerOf(app, write.path, write.body), sent }).toEqual({ answer: PLAIN, sent: [] });
+      });
+    }
+
+    const byName = (name: string) => writes.find((write) => write.name === name) as (typeof writes)[number];
+
+    it("answers a role change with 503 when the role cannot be written", async () => {
+      const { app, sent } = adminApp({ setAdmin: down("adminUsers.setAdmin") }, byName("update"));
+      expect({ answer: await answerOf(app, "/admin/users/u2", formBody({ role: "admin", status: "active" }, "PATCH")), sent }).toEqual({
+        answer: PLAIN,
+        sent: [],
+      });
+    });
+
+    it("answers a deactivation with 503 when the status cannot be written", async () => {
+      const { app, sent } = adminApp({ setDeactivated: down("adminUsers.setDeactivated") }, byName("update"));
+      expect({ answer: await answerOf(app, "/admin/users/u2", formBody({ role: "member", status: "deactivated" }, "PATCH")), sent }).toEqual({
+        answer: PLAIN,
+        sent: [],
+      });
+    });
+
+    it("answers a deletion with 503 when the account cannot be removed", async () => {
+      const { app, sent } = adminApp({ remove: down("adminUsers.remove") }, byName("remove"));
+      expect({ answer: await answerOf(app, "/admin/users/u2", { method: "DELETE" }), sent }).toEqual({ answer: PLAIN, sent: [] });
+    });
+
+    it("answers a factor reset with 503 when the reset cannot be written", async () => {
+      const { app, sent } = adminApp({ resetFactors: down("adminUsers.resetFactors") }, byName("factor reset"));
+      expect({ answer: await answerOf(app, "/admin/users/u2/factors/reset", formBody({})), sent }).toEqual({ answer: PLAIN, sent: [] });
+    });
+  });
+});
+
+describe("an admitted request whose session holds no token", () => {
+  const identity: AuthIdentity = {
+    userId: "u9",
+    email: signedIn.email,
+    isAdmin: false,
+    sessionId: SEEDED_SESSION_ID,
+    stepUpAt: null,
+    stepUpKind: null,
+  };
+
+  function tokenless(method: "POST" | "DELETE", pattern: string, handler: RequestHandler, guards: readonly Middleware[] = []): Forge {
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", (context, next) => admitAuthIdentity(context, identity, next));
+    for (const guard of guards) app.use("*", guard);
+    mapHandler(app, method, pattern, handler);
+    return app;
+  }
+
+  it("is sent to sign in from a passkey removal, which removes nothing and tells nobody", async () => {
+    const removed: string[] = [];
+    const notices = fakeSecurityNotices();
+    const options = optionsWith({
+      users: fakeAuthUserStore([signedIn]),
+      credentials: {
+        ...fakeAuthCredentialStore([fakeAuthCredential({ id: "c1", userId: "u9" })]),
+        removeForUser: async (id) => (removed.push(id), ok("changed" as const)),
+      },
+      factors: fakeFactorRegistry(["passkey"]),
+      notices,
+    });
+    const app = tokenless("DELETE", "/account/passkeys/:id", createPasskeyManageActions(options).passkeyRemove);
+    const res = await app.request("/account/passkeys/c1", { method: "DELETE" });
+    expect({ status: res.status, location: res.headers.get("location"), removed, sent: notices.sent }).toEqual({
+      status: 303,
+      location: "/auth/signin",
+      removed: [],
+      sent: [],
+    });
+  });
+
+  it("is sent to sign in from the first-admin claim, which claims nothing", async () => {
+    const claimed: string[] = [];
+    const admin = fakeAdminUserStore([signedIn], { claimFirstAdmin: async (userId) => (claimed.push(userId), ok("changed" as const)) });
+    const options = optionsWith({ users: fakeAuthUserStore([signedIn]), admin });
+    const app = tokenless("POST", "/admin/elevate", createAdminElevateActions(options).submit, [
+      approvedSession(),
+      requireApproval(fakeApproval()),
+    ]);
+    const res = await app.request("/admin/elevate", formBody({ confirm: "yes" }));
+    expect({ status: res.status, location: res.headers.get("location"), claimed }).toEqual({ status: 303, location: "/auth/signin", claimed: [] });
   });
 });

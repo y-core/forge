@@ -50,7 +50,6 @@ function append(request: SessionRequest, ...records: object[]): void {
   writeFileSync(path, before + records.map((record) => JSON.stringify(record) + "\n").join(""), "utf-8");
 }
 
-/** A clock that runs each scheduled step once the time it names has passed. */
 function fakeClock(steps: [number, () => void][] = []): SessionDeps["clock"] & { at: (ms: number, step: () => void) => void } {
   let now = 0;
   const pending = [...steps];
@@ -81,7 +80,6 @@ interface FakePty {
   closed: () => boolean;
 }
 
-/** A PTY whose process exits on `/exit` and on the signals `honours` names. */
 function fakePty(clock: SessionDeps["clock"], honours: { exit: boolean; term: boolean } = { exit: true, term: true }): FakePty {
   let spawned: { argv: string[]; options: PtySpawnOptions } | undefined;
   let finish: (code: number) => void = () => {};

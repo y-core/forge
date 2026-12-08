@@ -191,7 +191,8 @@ message is announced assertively when it arrives. **`FormField.Error` carries no
 `forge-ui-state-spinner-scope`, `forge-ui-state-one-indicator`); this rule adds that a skeleton-only region announces nothing at all. A region
 that swaps under the reader carries `aria-busy` while it is in flight. A `Spinner` carries no role: the busy channel speaks its `sr-only` `label`
 while the request runs, and a request answered inside the settle ([`UI_CLIENT_RUNTIME.md`][ucr-2m] §2m) is never spoken at all. The label is the
-utterance, so `forge-ui-state-spinner-label` in [`07-states.md`][states] §1 asks for one that names the wait.
+utterance, so `forge-ui-state-spinner-label` in [`07-states.md`][states] §1 asks for one that names the wait. Beside a skeleton the `Spinner` takes
+`class="sr-only"`: the skeleton is the one indicator a sighted reader sees, and the hidden `Spinner` is the region's announcer.
 
 ```tsx
 import { Skeleton, Spinner } from "@y-core/forge/ui/core";
@@ -202,10 +203,10 @@ import { Skeleton, Spinner } from "@y-core/forge/ui/core";
 // Costs: sighted readers know the content is coming; everyone else hears silence and then, later,
 // content that appeared from nowhere.
 
-// Right — the visual placeholder keeps its shape, and one announcement carries the wait.
+// Right — the skeleton is the one visible indicator, and a visually hidden Spinner announces the wait.
 <div aria-busy="true">
-  <Spinner icon={AppIcon} size="sm" label="Loading activity" />
-  <div class="mt-2 space-y-2" aria-hidden="true">
+  <Spinner icon={AppIcon} label="Loading activity" class="sr-only" />
+  <div class="space-y-2" aria-hidden="true">
     <Skeleton class="h-4 w-full" />
     <Skeleton class="h-4 w-2/3" />
   </div>

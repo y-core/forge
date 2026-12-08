@@ -11,11 +11,13 @@ import type { AuthSignupFlow, AuthSignupOptions } from "./types";
 export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
   const logger = options.logger ?? createLogger("auth/flows");
 
-  function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
-    return work.catch((error: unknown) => {
+  async function settled(work: Promise<AuthIssueOutcome>): Promise<AuthIssueOutcome> {
+    const outcome = await work.catch((error: unknown) => {
       logger.error("auth.signup.issue.failed", { thrown: summarizeAuthFailure(error) });
-      return "unavailable";
+      return "unavailable" as const;
     });
+    await logger.flush();
+    return outcome;
   }
 
   async function accountFor(email: string, at: number): Promise<AuthStoreResult<AuthUser>> {

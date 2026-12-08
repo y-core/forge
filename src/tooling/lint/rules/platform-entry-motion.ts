@@ -3,7 +3,6 @@ import type { AstNode, CallNode, IdentifierNode } from "../types.ts";
 
 const CLASS_LIST_METHODS = new Set(["add", "remove", "toggle"]);
 
-/** A member expression, read one link at a time. */
 interface MemberNode extends AstNode {
   object: AstNode;
   property: AstNode;
@@ -12,7 +11,6 @@ interface MemberNode extends AstNode {
 const nameOf = (node: AstNode | undefined): string | undefined =>
   node?.type === "Identifier" || node?.type === "JSXIdentifier" ? (node as IdentifierNode).name : undefined;
 
-/** Whether `node` calls `classList.add`, `.remove` or `.toggle`. */
 function isClassListCall(node: AstNode): boolean {
   if (node.type !== "CallExpression") return false;
   const callee = (node as CallNode).callee;
@@ -23,7 +21,6 @@ function isClassListCall(node: AstNode): boolean {
   return owner.type === "MemberExpression" && nameOf((owner as MemberNode).property) === "classList";
 }
 
-/** Whether `node` calls `requestAnimationFrame`. */
 function isFrameCall(node: AstNode): boolean {
   return node.type === "CallExpression" && nameOf((node as CallNode).callee) === "requestAnimationFrame";
 }

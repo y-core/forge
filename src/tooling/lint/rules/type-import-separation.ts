@@ -1,13 +1,11 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
 
-/** One name of an import statement; `importKind` is `"type"` for an inline `type X` specifier. */
 interface SpecifierNode extends AstNode {
   importKind?: string | undefined;
   local?: { name?: string | undefined } | undefined;
 }
 
-/** An `import …` statement, `"type"` when the whole statement is `import type`. */
 interface ImportNode extends AstNode {
   importKind?: string | undefined;
   specifiers?: readonly SpecifierNode[] | undefined;

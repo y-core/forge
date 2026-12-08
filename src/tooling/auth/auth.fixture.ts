@@ -1,0 +1,125 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { openBunD1 } from "../../testing/d1/bun";
+import type { TestD1 } from "../../testing/d1/bun";
+import { execute } from "../cli/execute";
+import type { BackupDatabase } from "../db/backup/types";
+import { bufferedIO, cfEnvelope, fakeDbIo, minimalWranglerConfig } from "../db/db.fixture";
+import type { FakeDbIo } from "../db/types";
+import { createAuthCommands } from "./commands";
+
+const SECRETS_SOURCE = join(import.meta.dir, "../../config/secrets.ts");
+const VALIDATION_SOURCE = join(import.meta.dir, "../../validation/validation.ts");
+const BASE_SCHEMA = join(import.meta.dir, "../../auth/schema.sql");
+const ISSUER_SCHEMA = join(import.meta.dir, "../../auth/issuer/schema.sql");
+
+/** The D1 id the auth host's fixture config names, which a `--target remote` query is addressed by. */
+export const AUTH_DB_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+
+const roots: string[] = [];
+
+function tempRoot(prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(root);
+  return root;
+}
+
+/** Removes every root this fixture made. */
+export function removeAuthRoots(): void {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+}
+
+/** An auth host's root: a wrangler config binding its D1 as `DB`. */
+export function authHostRoot(): string {
+  const root = tempRoot("forge-auth-host-");
+  const { path, text } = minimalWranglerConfig(root, { name: "auth-forge" });
+  writeFileSync(path, text, "utf-8");
+  return root;
+}
+
+/** A relying app named `notes` whose secrets declaration holds `AUTH_CLIENT_SECRET` as a provided secret, unless `declared` is false. */
+export function relyingAppRoot(declared = true): string {
+  const root = tempRoot("forge-auth-app-");
+  writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "notes", compatibility_date: "2026-01-01", env: { staging: {} } }));
+  mkdirSync(join(root, "src", "app"), { recursive: true });
+  const secrets = declared ? `AUTH_CLIENT_SECRET: { kind: "provided", source: "forge auth client add", schema: v.string() },` : "";
+  writeFileSync(
+    join(root, "src", "app", "secrets.ts"),
+    `import { defineSecrets } from ${JSON.stringify(SECRETS_SOURCE)};
+import { v } from ${JSON.stringify(VALIDATION_SOURCE)};
+
+export default defineSecrets({
+  ${secrets}
+  OTHER_KEY: { kind: "provided", source: "another dashboard", schema: v.string() },
+});
+`,
+  );
+  return root;
+}
+
+/** The value the app's `.forge/secrets/provided.json` holds for `name`. */
+export function localSecret(appRoot: string, name = "AUTH_CLIENT_SECRET"): string | undefined {
+  const parsed = JSON.parse(readFileSync(join(appRoot, ".forge", "secrets", "provided.json"), "utf-8")) as Record<string, string>;
+  return parsed[name];
+}
+
+/** An in-memory auth host database holding the base and issuer schemas. */
+export async function openIssuerD1(): Promise<TestD1> {
+  const root = tempRoot("forge-auth-d1-");
+  mkdirSync(join(root, "migrations"));
+  writeFileSync(join(root, "migrations", "0001_auth.sql"), readFileSync(BASE_SCHEMA));
+  writeFileSync(join(root, "migrations", "0002_auth_issuer.sql"), readFileSync(ISSUER_SCHEMA));
+  return openBunD1({ root, migrations: "migrations" });
+}
+
+/** A fake I/O whose local `DB` is `d1`, and whose D1 REST queries and Worker secret writes are answered: queries run on `d1`, writes succeed. */
+export function authIo(d1: TestD1, env?: Record<string, string>): FakeDbIo {
+  const io = fakeDbIo({}, env === undefined ? {} : { env });
+  // The fake types its bindings by the backup verbs' narrower surface; `forge auth` reads this one as D1.
+  io.databases.set("DB", d1.binding as unknown as BackupDatabase);
+  io.restRules.push({
+    match: (url) => new URL(url).pathname.endsWith(`/d1/database/${AUTH_DB_ID}/query`),
+    reply: async (_url, init) => {
+      const { batch } = JSON.parse(String(init?.body)) as { batch: { sql: string }[] };
+      const answers = [];
+      for (const { sql } of batch) answers.push({ results: (await d1.binding.prepare(sql).all()).results, success: true, meta: {} });
+      return cfEnvelope(answers);
+    },
+  });
+  io.restRules.push({ match: (url) => new URL(url).pathname.includes("/workers/scripts/"), reply: () => cfEnvelope(null) });
+  return io;
+}
+
+/** Runs `forge auth …argv` in process, answering the buffered streams and the exit code. */
+export async function runAuth(io: FakeDbIo, argv: string[]): Promise<ReturnType<typeof bufferedIO>> {
+  const cli = bufferedIO();
+  try {
+    await execute(createAuthCommands({ io }), argv, cli);
+  } catch (thrown) {
+    if ((thrown as Error).message !== "exit 1") throw thrown;
+  }
+  return cli;
+}
+
+/** Everything a run printed or logged, joined, for asserting that a value never appeared. */
+export function everythingPrinted(io: FakeDbIo, cli: ReturnType<typeof bufferedIO>): string {
+  return [...cli.out, ...cli.err, ...io.logs].join("\n");
+}
+
+/** The client row's secret slots, as bytes. */
+export async function clientSlots(
+  d1: TestD1,
+  slug: string,
+): Promise<{ secretHash: Uint8Array; previousSecretHash: Uint8Array | null; disabledAt: number | null }> {
+  const [row] = await d1.rows<{ secret_hash: number[]; previous_secret_hash: number[] | null; disabled_at: number | null }>(
+    `SELECT secret_hash, previous_secret_hash, disabled_at FROM auth_clients WHERE slug = '${slug}'`,
+  );
+  if (row === undefined) throw new Error(`no client ${slug}`);
+  return {
+    secretHash: new Uint8Array(row.secret_hash),
+    previousSecretHash: row.previous_secret_hash === null ? null : new Uint8Array(row.previous_secret_hash),
+    disabledAt: row.disabled_at,
+  };
+}

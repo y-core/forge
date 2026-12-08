@@ -37,7 +37,7 @@ function sidecarOf(dump: string, over: Partial<D1BackupSidecar> = {}): D1BackupS
   };
 }
 
-// Key order differs from the schema's, so a copy that re-serialised the sidecar would show.
+// Key order differs from the schema's, so a copy that re-serialized the sidecar would show.
 const SIDECAR_TEXT = ({ rows, ...rest }: D1BackupSidecar) => JSON.stringify({ rows, ...rest });
 
 const CONFIG: DbConfig = {
@@ -56,7 +56,6 @@ const CONFIG: DbConfig = {
 
 const REMOTE_HOME: Home = { ...appHome(CONFIG), label: "remote", persistTo: null, place: "remote", databaseId: DB_ID, auth: REMOTE_AUTH };
 
-/** A run over a bucket holding `dump` and, unless `sidecar` is null, its sidecar — the dev session's own, or the deployed one over REST. */
 async function context(
   where: "local" | "remote",
   dump: string | null = DUMP,

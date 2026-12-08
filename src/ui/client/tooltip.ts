@@ -1,5 +1,5 @@
 import { STATE_ATTRS } from "../contracts/state-attrs";
-import { TOOLTIP_MOUNTED_ATTR } from "../contracts/toggle-contract";
+import { TOOLTIP_MOUNTED_ATTR, TOOLTIP_SLOTS } from "../contracts/toggle-contract";
 import { readOwnerWindow } from "./dom";
 import type { TooltipOptions } from "./types";
 
@@ -11,7 +11,6 @@ interface Warmth {
   holder: HTMLElement | null;
 }
 
-/** Per realm, because the warm window is the reader's sweep across one page, and a frame is another page. */
 const warmth = new WeakMap<Window, Warmth>();
 
 function warmthOf(win: Window): Warmth {
@@ -29,10 +28,10 @@ function openTips(state: Warmth): Set<HTMLElement> {
   return state.open;
 }
 
-/** Mounts a tooltip's delayed show/hide behaviour and returns a disposer. */
+/** Mounts a tooltip's delayed show/hide behavior and returns a disposer. */
 export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): () => void {
-  const trigger = root.querySelector<HTMLElement>("[data-slot~='tooltip-trigger']");
-  const content = root.querySelector<HTMLElement>("[data-slot~='tooltip-content']");
+  const trigger = root.querySelector<HTMLElement>(`[data-slot~='${TOOLTIP_SLOTS.trigger}']`);
+  const content = root.querySelector<HTMLElement>(`[data-slot~='${TOOLTIP_SLOTS.content}']`);
   if (!trigger || !content) return () => {};
 
   const win = readOwnerWindow(root);

@@ -3,11 +3,12 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { mixedMarkdown, structuredMarkdown } from "./arbitraries.fixture";
+import { scanBlocks } from "./block";
 import { parseDialect } from "./dialect.fixture";
-import { createUnitCache, parseMarkdown, scanBlocks } from "./mod";
-import type { UnitCache } from "./mod";
+import { createUnitCache, parseMarkdown } from "./document";
 import { COMMONMARK } from "./syntax";
 import { shapeOf } from "./tree.fixture";
+import type { UnitCache } from "./types";
 import { walkMarkdown } from "./walk";
 
 const SEED = 261003;
@@ -121,6 +122,18 @@ describe("parseMarkdown with a unit cache", () => {
       }),
       { seed: SEED, numRuns: RUNS },
     );
+  });
+
+  test("is not reused from a list item's entry for the same text left of a paragraph once its definitions were taken", () => {
+    const cache = createUnitCache();
+    parseMarkdown("1. x\n2) a\n", COMMONMARK, cache);
+    expect(parseMarkdown("[a]: /u\n2) a\n", COMMONMARK, cache)).toEqual(parseMarkdown("[a]: /u\n2) a\n"));
+  });
+
+  test("starts a table at its header's first character whether the header opened a paragraph or continued one", () => {
+    const cache = createUnitCache();
+    parseMarkdown("p\n a | b |\n|---|---|\n", COMMONMARK, cache);
+    expect(parseMarkdown("- x\n\n a | b |\n|---|---|\n", COMMONMARK, cache)).toEqual(parseMarkdown("- x\n\n a | b |\n|---|---|\n"));
   });
 
   test("re-parses exactly the units whose link or footnote lookups a new definition changes", () => {

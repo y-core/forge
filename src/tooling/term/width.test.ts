@@ -149,4 +149,12 @@ describe("truncate()", () => {
       index: RED.length + 7,
     });
   });
+
+  it("measures an OSC or DCS string as nothing and never cuts inside one, so no sequence is left open", () => {
+    const title = `${ESC}]0;abcdefghijkl${BEL}`;
+    const dcs = `${ESC}Pq#0;2;0;0;0${ESC}\\`;
+    expect([measureStringWidth(`${title}tail`), measureStringWidth(`${dcs}tail`)]).toEqual([4, 4]);
+    expect(truncate(`${title}tail`, 5)).toEqual({ text: `${title}tail`, width: 4, truncated: false, index: title.length + 4 });
+    expect(truncate(`${title}tail and more`, 5).text).toBe(`${title}tail${RESET}…`);
+  });
 });

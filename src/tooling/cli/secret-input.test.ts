@@ -7,7 +7,6 @@ import type { SecretInputSignals } from "./types";
 
 type Terminal = PassThrough & { isTTY: boolean; setRawMode(mode: boolean): void };
 
-/** A terminal stand-in recording each raw-mode switch, also into `log`, fed `keys` (one chunk each) once raw mode is on; `end` closes it after them. */
 function terminal(keys: readonly (string | Uint8Array)[], end = false, log: string[] = []): { input: Terminal; modes: boolean[] } {
   const modes: boolean[] = [];
   const input: Terminal = Object.assign(new PassThrough(), {
@@ -37,7 +36,6 @@ function piped(...chunks: (string | Uint8Array)[]): PassThrough {
   return input;
 }
 
-/** A process stand-in holding its signal listeners, logging each `kill` into `log`; `heard` lists every registration, `emit` delivers a signal and `count` says how many listeners remain. */
 function signalSource(log: string[]): {
   signals: SecretInputSignals;
   heard: string[];

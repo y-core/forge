@@ -65,7 +65,6 @@ function context(root: string, io: FakeDbIo, over: Partial<SharedDbFlags> = {}):
   return resolveDbContext(flags(root, over), undefined, { io, host: {} });
 }
 
-/** A local database holding `rows` per table, with a state file and a BACKUPS bucket holding `dumps`. */
 async function database(root: string, rows: Readonly<Record<string, number>>, dumps: readonly D1BackupSidecar[] = []): Promise<FakeDbIo> {
   const io = fakeDbIo({ [join(root, ".wrangler", "state", ...STATE, "db.sqlite")]: "" }, { now: NOW });
   io.d1Rules.push({
@@ -244,6 +243,40 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     expect((await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: false, dump: foreign.key }))).message).toBe(
       `app-db holds 2 rows and ${foreign.key} was taken from database other and this target is ${DB_ID}`,
     );
+  });
+
+  describe("a standby's dumps, kept apart from the live database's", () => {
+    const STANDBY_ID = "standby:app-db-standby";
+    const standbyDump = sidecar({ databaseId: STANDBY_ID, key: backupKey(undefined, STANDBY_ID, new Date("2026-09-11T09:30:00Z"), "local-9") });
+
+    async function both(dumps: readonly D1BackupSidecar[]): Promise<{ root: string; io: FakeDbIo }> {
+      const root = appRoot();
+      const io = await database(root, LIVE, dumps);
+      io.writeText(join(root, ".forge", "standby", "app-db-standby", ".wrangler", "state", ...STATE, "db.sqlite"), "");
+      return { root, io };
+    }
+
+    it("refuses a standby reset that only the live database's dump would back", async () => {
+      const { root, io } = await both([sidecar()]);
+      const run = await context(root, io, { target: "standby" });
+
+      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", allowUnbacked: false }))).message).toBe(
+        `app-db-standby holds 2 rows and no complete dump of app-db-standby under BACKUPS:d1-backups/${STANDBY_ID}/ — run \`forge db backup\` first`,
+      );
+      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", allowUnbacked: false, dump: sidecar().key }))).message).toBe(
+        `app-db-standby holds 2 rows and ${sidecar().key} was taken from database ${DB_ID} and this target is ${STANDBY_ID}`,
+      );
+    });
+
+    it("refuses a live reset that only the standby's dump would back, and relies on it for the standby", async () => {
+      const { root, io } = await both([standbyDump]);
+
+      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toBe(
+        `app-db holds 2 rows and no complete dump of app-db under BACKUPS:d1-backups/${DB_ID}/ — run \`forge db backup\` first`,
+      );
+      const standby = await context(root, io, { target: "standby" });
+      expect((await prepareReset(standby, { expect: "app-db-standby", allowUnbacked: false })).backedUpBy).toBe(standbyDump.key);
+    });
   });
 
   it("reads the dumps from the bucket --bucket names, and refuses when none is BACKUPS", async () => {

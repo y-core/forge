@@ -51,7 +51,7 @@ function passkeys(props: Partial<PasskeyListViewProps> = {}) {
       rows={[row(credential())]}
       mandatory={false}
       paths={ACCOUNT}
-      enrolPath={ACCOUNT.passkeyEnrol()}
+      enrollPath={ACCOUNT.passkeyEnroll()}
       backupPrompt={false}
       icon={AppIcon}
       {...props}
@@ -67,7 +67,7 @@ describe("PasskeyListView", () => {
     );
   });
 
-  it("renders the name enrolment stored, rather than the placeholder meant for a credential with none", async () => {
+  it("renders the name enrollment stored, rather than the placeholder meant for a credential with none", async () => {
     const html = await passkeys({ rows: [row(credential({ label: "Work laptop" }))] });
     expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Work laptop");
   });
@@ -104,7 +104,7 @@ describe("PasskeyListView", () => {
     const html = await passkeys({ rows: [] });
     expect(tagOf(html, 'data-ref="credential-list"')).toBe("");
     expect(textOf(html, "h2", 'data-slot="empty-state-title"')).toBe("No passkeys yet");
-    expect(attrOf(html, 'data-ref="passkey-enrol-empty"', "href")).toBe("/account/passkeys/new");
+    expect(attrOf(html, 'data-ref="passkey-enroll-empty"', "href")).toBe("/account/passkeys/new");
   });
 
   it("puts the empty state's title one level below the view's heading", async () => {
@@ -113,9 +113,9 @@ describe("PasskeyListView", () => {
     expect(textOf(html, "h4", 'data-slot="empty-state-title"')).toBe("No passkeys yet");
   });
 
-  it("points the header action and the empty state's action at the one enrolment path it was handed", async () => {
-    const html = await passkeys({ rows: [], enrolPath: "/settings/keys/add" });
-    expect([attrOf(html, 'data-ref="passkey-enrol"', "href"), attrOf(html, 'data-ref="passkey-enrol-empty"', "href")]).toEqual([
+  it("points the header action and the empty state's action at the one enrollment path it was handed", async () => {
+    const html = await passkeys({ rows: [], enrollPath: "/settings/keys/add" });
+    expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), attrOf(html, 'data-ref="passkey-enroll-empty"', "href")]).toEqual([
       "/settings/keys/add",
       "/settings/keys/add",
     ]);
@@ -130,7 +130,16 @@ describe("PasskeyListView and a mandatory passkey", () => {
       describedBy: attrOf(html, 'data-ref="credential-remove"', "aria-describedby"),
       id: attrOf(html, 'data-ref="credential-mandatory"', "id"),
       reason: textOf(html, "span", 'data-ref="credential-mandatory"'),
-    }).toEqual({ disabled: "", describedBy: "passkey-mandatory", id: "passkey-mandatory", reason: MANDATORY_REASON });
+    }).toEqual({ disabled: "", describedBy: "passkey-mandatory-c1", id: "passkey-mandatory-c1", reason: MANDATORY_REASON });
+  });
+
+  it("gives each row's reason its own id, so a list of several repeats none and each control is described by its own row's", async () => {
+    const html = await passkeys({ mandatory: true, rows: [row(credential()), row(credential({ id: "c2" }), "csrf-2")] });
+    const ids = valuesOf(html, "id");
+    expect({ unique: new Set(ids).size === ids.length, describedBy: valuesOf(html, "aria-describedby") }).toEqual({
+      unique: true,
+      describedBy: ["passkey-mandatory-c1", "passkey-mandatory-c2"],
+    });
   });
 
   it("leaves the remove control live and gives no reason when passkeys are optional", async () => {
@@ -172,12 +181,12 @@ describe("PasskeyListView and the backup prompt", () => {
     expect(textOf(html, "div", 'data-slot="alert-description"').split(" <a ")[0]).toBe(
       "This is your only passkey. If you lose this device, you&#39;ll need a recovery code to finish signing in.",
     );
-    expect(textOf(html, "a", 'data-ref="passkey-backup-enrol"')).toBe("Add a second passkey on another device or a security key");
+    expect(textOf(html, "a", 'data-ref="passkey-backup-enroll"')).toBe("Add a second passkey on another device or a security key");
   });
 
-  it("links the prompt to the enrolment path it was handed", async () => {
-    const html = await passkeys({ backupPrompt: true, enrolPath: "/settings/keys/add" });
-    expect(attrOf(html, 'data-ref="passkey-backup-enrol"', "href")).toBe("/settings/keys/add");
+  it("links the prompt to the enrollment path it was handed", async () => {
+    const html = await passkeys({ backupPrompt: true, enrollPath: "/settings/keys/add" });
+    expect(attrOf(html, 'data-ref="passkey-backup-enroll"', "href")).toBe("/settings/keys/add");
   });
 
   it("renders no prompt when the resolver did not ask for one", async () => {
@@ -202,7 +211,7 @@ describe("PasskeyListView paths", () => {
     expect(attrOf(await passkeys(), 'data-slot="form"', "hx-headers")).toBe("{&quot;X-CSRF-Token&quot;:&quot;csrf-1&quot;}");
   });
 
-  it("renders no hidden token field, which htmx would serialise into the DELETE's URL", async () => {
+  it("renders no hidden token field, which htmx would serialize into the DELETE's URL", async () => {
     expect(await passkeys()).not.toContain('name="_csrf"');
   });
 
@@ -225,7 +234,7 @@ describe("PasskeyListView and the per-row token", () => {
   });
 
   // Pinned rather than assumed: the CSRF policy keys on the pathname, so one token per row
-  // authorises both writes only while both routes stay on the one path.
+  // authorizes both writes only while both routes stay on the one path.
   it("holds the rename and the remove to one pathname, which is what lets one token cover both", () => {
     expect(ACCOUNT.passkeyRename({ id: "c1" })).toBe(ACCOUNT.passkeyRemove({ id: "c1" }));
   });

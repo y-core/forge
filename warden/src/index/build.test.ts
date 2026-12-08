@@ -73,7 +73,7 @@ describe("build()", () => {
     db.close();
   });
 
-  it("keeps an organising heading addressable while marking it unsearchable", () => {
+  it("keeps an organizing heading addressable while marking it unsearchable", () => {
     const db = openDatabase(":memory:");
     const source = [
       "---",
@@ -93,7 +93,7 @@ describe("build()", () => {
       "The honeypot table.",
       "",
     ].join("\n");
-    build(db, fixture({ "docs/A.md": source }, "warden-organising-"));
+    build(db, fixture({ "docs/A.md": source }, "warden-organizing-"));
 
     // Addressable, so a `§3` citation resolves.
     expect(db.query<{ c: number }, []>("SELECT count(*) AS c FROM chunk WHERE section = '3'").get()?.c).toBe(1);
@@ -119,7 +119,7 @@ describe("build()", () => {
     db.close();
   });
 
-  it("stamps the schema version a stale index is recognised by", () => {
+  it("stamps the schema version a stale index is recognized by", () => {
     const db = openDatabase(":memory:");
     build(db, fixture({ "docs/A.md": doc("A", "Body.") }, "warden-stamp-"));
 

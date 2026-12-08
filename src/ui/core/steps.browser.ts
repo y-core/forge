@@ -10,7 +10,6 @@ import type { StepState } from "./utils/types";
 
 const STATES: readonly StepState[] = ["complete", "current", "upcoming"];
 
-/** One item per state rendered as that state, and one per state the client will move to another. */
 async function trails(): Promise<string> {
   const items = (item: typeof Steps.Step | typeof Timeline.Item) =>
     STATES.flatMap((state) => [
@@ -24,7 +23,6 @@ async function trails(): Promise<string> {
 
 type Paint = { background: string; border: string; text: string };
 
-/** Moves each `data-moved` item from its rendered state to `to`, then reads its marker beside the marker of an item rendered as `to`. */
 function moveAndRead(page: Page, root: string, marker: string, to: StepState): Promise<{ moved: Paint[]; rendered: Paint }> {
   return page.evaluate(
     (args) => {

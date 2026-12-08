@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client, D1Database } from "../../storage/db/types";
+import type { D1Client } from "../../storage/db/types";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
@@ -14,7 +14,7 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rowsWritten: (sql: string, params: unknown[]) => number = () => 1, options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1(() => [], { rowsWritten, ...options });
-  return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+  return [createD1Client(db, { logger: nullLogger }), db];
 }
 
 function normalized(sql: string | undefined): string {
@@ -22,8 +22,6 @@ function normalized(sql: string | undefined): string {
 }
 
 describe("createNonceStore", () => {
-  // The whole reason this store left KV: a read then a write lets two verifications each be told
-  // the nonce was theirs to spend. Here the primary key decides, and no read precedes it.
   it("claims the key in one insert, with no prior read to race", async () => {
     const [client, db] = clientOf();
     expect(await createNonceStore(client).markConsumed("n1", TTL)).toEqual({ ok: true, data: true });
@@ -63,7 +61,7 @@ describe("createNonceStore", () => {
     expect(() => createNonceStore(client, { prefix })).toThrow("createNonceStore: `prefix` must not hold `||` or end in `|`");
   });
 
-  it("accepts a lifetime under a minute, which the KV floor used to refuse", async () => {
+  it("accepts a lifetime under a minute", async () => {
     const [client] = clientOf();
     expect(await createNonceStore(client).markConsumed("n1", 30)).toEqual({ ok: true, data: true });
   });

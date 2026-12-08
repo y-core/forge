@@ -110,7 +110,7 @@ describe("listScaleVars", () => {
 
 describe("listLiveRatios", () => {
   // No dial position fails a floor, so the failing branch is only reachable from a theme the
-  // customiser cannot produce. Built here rather than swept for, so the branch stays covered.
+  // customizer cannot produce. Built here rather than swept for, so the branch stays covered.
   it("marks a pair that misses its floor with ✗", () => {
     const theme = buildTheme(DEFAULTS);
     (theme.accent.dark.solid as unknown as string[])[8] = "#fdfdfd";

@@ -17,7 +17,7 @@ import type { RateLimit, RateLimitTable } from "./types";
 
 type Env = { LIMITER?: RateLimit };
 
-/** A request whose method reads back as written, as workerd's does: Bun's `Request` upper-cases `patch`, so it cannot carry one. */
+// Bun's `Request` upper-cases `patch` and workerd's does not, so this one reads its method back as written.
 class AsWrittenMethodRequest extends Request {
   readonly #method: string;
   constructor(url: string, method: string) {
@@ -29,7 +29,6 @@ class AsWrittenMethodRequest extends Request {
   }
 }
 
-/** Publishes trust in the CF headers on every request, as a trusting chain does. */
 const trustingCf: Middleware = (context, next) => {
   cfHeadersTrustedCtx.set(context, true);
   return next();
@@ -314,6 +313,97 @@ describe("createRateLimiter middleware", () => {
     const res = await app.request("/test", { method: "POST" }, { LIMITER: { limit: async () => ({ success: false }) } });
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 429, body: "own" });
   });
+});
+
+describe("createRateLimiter — the default key for an IPv6 client", () => {
+  function keyedApp(opts?: Partial<Parameters<typeof createRateLimiter>[0]>) {
+    const app = makeApp(opts, TRUSTED);
+    const keys: string[] = [];
+    const LIMITER: RateLimit = {
+      limit: async ({ key }) => {
+        keys.push(key);
+        return { success: true };
+      },
+    };
+    const send = (ip: string) => app.request("/test", { method: "POST", headers: { "CF-Connecting-IP": ip } }, { LIMITER }).then((r) => r.status);
+    return { keys, send };
+  }
+
+  const cases: { name: string; ips: string[]; expected: string[] }[] = [
+    {
+      name: "keys two addresses in one /64, spelled differently, by one /64 prefix",
+      ips: ["2001:db8:0:1::7", "2001:0DB8:0000:0001:ABCD:0:0:9", "2001:db8::1:ffff:ffff:ffff:ffff"],
+      expected: ["2001:db8:0:1::/64", "2001:db8:0:1::/64", "2001:db8:0:1::/64"],
+    },
+    {
+      name: "keys addresses in different /64s apart",
+      ips: ["2001:db8:0:1::7", "2001:db8:0:2::7"],
+      expected: ["2001:db8:0:1::/64", "2001:db8:0:2::/64"],
+    },
+    { name: "keys an IPv4 address unchanged", ips: ["203.0.113.9"], expected: ["203.0.113.9"] },
+    {
+      name: "keys an IPv4-mapped address, in any spelling, as the bare IPv4 address",
+      ips: ["::ffff:203.0.113.9", "::FFFF:cb00:7109", "0:0:0:0:0:ffff:203.0.113.9"],
+      expected: ["203.0.113.9", "203.0.113.9", "203.0.113.9"],
+    },
+  ];
+
+  for (const { name, ips, expected } of cases) {
+    it(name, async () => {
+      const { keys, send } = keyedApp();
+      const statuses: number[] = [];
+      for (const ip of ips) statuses.push(await send(ip));
+      expect({ statuses, keys }).toEqual({ statuses: ips.map(() => 200), keys: expected });
+    });
+  }
+
+  it("counts two addresses in one /64 against one bucket", async () => {
+    const hits = new Map<string, number>();
+    const onePerKey: RateLimit = {
+      limit: async ({ key }) => {
+        const count = (hits.get(key) ?? 0) + 1;
+        hits.set(key, count);
+        return { success: count <= 1 };
+      },
+    };
+    const app = makeApp({}, TRUSTED);
+    const send = (ip: string) =>
+      app.request("/test", { method: "POST", headers: { "CF-Connecting-IP": ip } }, { LIMITER: onePerKey }).then((r) => r.status);
+
+    expect([await send("2001:db8:0:1::7"), await send("2001:DB8:0:1:0:0:0:8"), await send("2001:db8:0:2::7")]).toEqual([200, 429, 200]);
+  });
+
+  it("keys by `<prefix>:<suffix>` when keySuffix is set", async () => {
+    const { keys, send } = keyedApp({ keySuffix: () => "route" });
+    await send("2001:db8:0:1::7");
+    expect(keys).toEqual(["2001:db8:0:1::/64:route"]);
+  });
+
+  for (const ip of [
+    "2001:db8::1::2",
+    "2001:db8:0:1:0:0:0:0:9",
+    "2001:db8:0:1:0:0:0",
+    "2001:db8:0:1::g",
+    "::ffff:203.0.113.256",
+    "fe80::1%eth0",
+    ":",
+  ]) {
+    it(`answers 503 key-failed, without spending, for the malformed address ${JSON.stringify(ip)}`, async () => {
+      const seen: Refusal[] = [];
+      let limitCalls = 0;
+      const app = makeApp({ onRefuse: (_c, refusal) => (seen.push(refusal), new Response(null, { status: 503 })) }, TRUSTED);
+      const res = await app.request(
+        "/test",
+        { method: "POST", headers: { "CF-Connecting-IP": ip } },
+        { LIMITER: { limit: async () => ((limitCalls += 1), { success: true }) } },
+      );
+      expect({ status: res.status, seen, limitCalls }).toEqual({
+        status: 503,
+        seen: [{ guard: "rate-limit", status: 503, reason: "key-failed" }],
+        limitCalls: 0,
+      });
+    });
+  }
 });
 
 describe("createRateLimiter — a failing binding or key", () => {

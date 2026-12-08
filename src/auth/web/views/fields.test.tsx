@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
-import type { AuthCredential, AuthUser } from "../../types";
+import type { AuthCredential, AuthSessionRecord, AuthUser } from "../../types";
 import { createAuthPaths } from "../paths";
 import { defineAdminRoutes } from "../routes";
 import {
@@ -15,9 +15,11 @@ import {
   createAuthAdminUserSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
+  createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
-  createAuthTotpEnrolSchema,
+  createAuthTotpEnrollSchema,
+  createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "../schemas";
 import { valuesOf } from "../web.fixture";
@@ -26,9 +28,11 @@ import { AdminUserEditView } from "./admin-user-edit";
 import { ApprovalView } from "./approval";
 import { EmailChangeView } from "./email-change";
 import { PasskeyEditView } from "./passkey-edit";
+import { SessionListView } from "./session-list";
 import { SigninView } from "./signin";
 import { SignupView } from "./signup";
-import { TotpEnrolView } from "./totp-enrol";
+import { TotpEnrollView } from "./totp-enroll";
+import { UnlockView } from "./unlock";
 import { VerifyView } from "./verify";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert" | "key" | "mail">;
@@ -66,6 +70,16 @@ const USER: AuthUser = {
   emailChangeRequestedAt: null,
 };
 
+const SESSIONS: readonly AuthSessionRecord[] = ["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"].map((id) => ({
+  id,
+  signedInAt: CREATED_AT,
+  expiresAt: CREATED_AT + 1,
+  lastSeenAt: CREATED_AT,
+  stepUpAt: null,
+  stepUpKind: null,
+  device: null,
+}));
+
 const TOTP_ENROLLING = {
   status: "enrolling",
   secret: "JBSWY3DPEHPK3PXP",
@@ -73,8 +87,7 @@ const TOTP_ENROLLING = {
 } as const;
 
 // `admin-users` submits a GET query and carries no CSRF field, `passkey-list` parses against no
-// schema, and `passkey-enrol`'s nickname sits outside any form — it travels in the WebAuthn JSON.
-/** The name of every field a view submits, and the schema the action parses those fields against. */
+// schema, and `passkey-enroll`'s nickname sits outside any form — it travels in the WebAuthn JSON.
 const SUBMITTING_VIEWS = [
   {
     view: "SigninView",
@@ -131,9 +144,9 @@ const SUBMITTING_VIEWS = [
       ),
   },
   {
-    view: "TotpEnrolView",
-    schema: createAuthTotpEnrolSchema(),
-    html: () => render(<TotpEnrolView state={TOTP_ENROLLING} enrolPath='/account/totp' csrfToken='csrf-1' mandatory={false} icon={AppIcon} />),
+    view: "TotpEnrollView",
+    schema: createAuthTotpEnrollSchema(),
+    html: () => render(<TotpEnrollView state={TOTP_ENROLLING} enrollPath='/account/totp' csrfToken='csrf-1' mandatory={false} icon={AppIcon} />),
   },
   {
     view: "AdminElevateView",
@@ -147,10 +160,28 @@ const SUBMITTING_VIEWS = [
     html: () =>
       render(<AdminUserEditView user={USER} lastAdmin={false} self={false} outcome={null} paths={ADMIN} csrfToken='csrf-1' icon={AppIcon} />),
   },
+  {
+    view: "UnlockView",
+    schema: createAuthUnlockSchema(),
+    html: () => render(<UnlockView submitPath='/auth/unlock' signinPath='/auth/signin' csrfToken='csrf-1' token='dG9rZW4' icon={AppIcon} />),
+  },
+  {
+    view: "SessionListView",
+    schema: createAuthSessionRevokeSchema(),
+    html: () =>
+      render(
+        <SessionListView
+          rows={SESSIONS}
+          currentId={SESSIONS[0]?.id ?? ""}
+          revokePath='/account/sessions/revoke'
+          revokeToken='csrf-1'
+          revokeOthersPath='/account/sessions/revoke-others'
+          revokeOthersToken='csrf-2'
+        />,
+      ),
+  },
 ] as const;
 
-// Every auth schema is a `v.strictObject`, so a field the view injects and the action does not drop
-// refuses the whole submission. This is the one test that fails the moment a view grows a field.
 describe("every auth view submits exactly the fields its schema declares", () => {
   for (const { view, schema, html } of SUBMITTING_VIEWS) {
     it(`${view} submits its schema's fields and the CSRF token, and nothing besides`, async () => {

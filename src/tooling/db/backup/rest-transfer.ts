@@ -14,6 +14,11 @@ import type { D1ExportState, D1ImportSource, D1ImportState, D1Transfer } from ".
 
 const D1_POLL_MS = 1_000;
 
+/** How long forge waits on one export or import, which D1 answers `active` until it ends and documents no upper bound for. @internal */
+export const D1_TRANSFER_DEADLINE_MS = 60 * 60_000;
+
+const DEADLINE_MINUTES = D1_TRANSFER_DEADLINE_MS / 60_000;
+
 type D1ImportReply = v.InferOutput<typeof CF_OPERATIONS.importD1Database.result>;
 
 function failed(what: string, e: CfApiClientError): CliError {
@@ -74,7 +79,11 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     return { status: "complete", bookmark: state.at_bookmark ?? null, signedUrl: state.result.signed_url };
   }
 
+  const overdue = (since: number): boolean => io.now().getTime() - since >= D1_TRANSFER_DEADLINE_MS;
+  const importsSince = new Map<string, number>();
+
   async function awaitExport(bookmark: string): Promise<string> {
+    const since = io.now().getTime();
     for (;;) {
       const state = await requestExport(bookmark);
       if (state.status === "error") throw new CliError("external", `D1 reported the export failed: ${state.error || "no detail"}`);
@@ -84,6 +93,12 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
         return state.signedUrl;
       }
       if (state.bookmark !== bookmark) throw new CliError("external", "D1 moved the export's bookmark while it ran");
+      if (overdue(since)) {
+        throw new CliError(
+          "external",
+          `D1 still reports the export running after ${DEADLINE_MINUTES} minutes, so nothing was stored — run the backup again`,
+        );
+      }
       await io.sleep(D1_POLL_MS);
     }
   }
@@ -154,6 +169,7 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
     },
     openTarget: async (into) => ("fresh" in into ? createDatabase(into.fresh) : readDatabase(into.standby)),
     async startImport(target, source) {
+      importsSince.set(target.databaseId, io.now().getTime());
       const init = await client.post(importPath(target), { action: "init", etag: source.md5 }, CF_OPERATIONS.importD1Database);
       if (!init.ok) throw failed("import", init.error);
       const { upload_url: uploadUrl, filename } = init.data;
@@ -167,10 +183,19 @@ export function restTransfer(io: DbIo, auth: CfAuth, databaseId: string): D1Tran
       return readImportState(ingest.data);
     },
     async pollImport(target, bookmark) {
+      const since = importsSince.get(target.databaseId) ?? io.now().getTime();
+      importsSince.set(target.databaseId, since);
       await io.sleep(D1_POLL_MS);
       const reply = await client.post(importPath(target), { action: "poll", current_bookmark: bookmark }, CF_OPERATIONS.pollD1Import);
       if (!reply.ok) throw failed("import", reply.error);
-      return readImportState(reply.data);
+      const state = readImportState(reply.data);
+      if (state.status === "active" && overdue(since)) {
+        throw new CliError(
+          "external",
+          `D1 still reports the import into ${target.name} running after ${DEADLINE_MINUTES} minutes, and it may yet finish — restore again into a new or empty database, never this one`,
+        );
+      }
+      return state;
     },
     async query(target, sql) {
       const reply = await client.post(`${d1DatabasePath(auth.accountId, target.databaseId)}/query`, { sql }, CF_OPERATIONS.readD1Database);

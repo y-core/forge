@@ -85,8 +85,9 @@ an R2 bucket or a queue. A var or a secret keeps its local name. The lookup orde
 with no flag.
 
 **A resource that carries the project prefix and that no deployment declares is an orphan**, reported `remote-only`, and `--check` fails on it.
-Delete one with `--commit --prune-resource NAME`. A D1 database or an R2 bucket also needs `--prune-data`, which `IS_SANDBOX=1` refuses, and a
-bucket that still holds objects is refused. Under `--no-prefix` no orphan is reported. The ownership rule is [`BUILD_TOOLING.md`][bt-4f] §4f.
+Delete one with `--commit --prune-resource NAME --prune-data`, since every delete destroys what the resource holds. `IS_SANDBOX=1` refuses
+it, and a bucket that still holds objects is refused. Under `--no-prefix` no orphan is reported. The ownership rule is
+[`BUILD_TOOLING.md`][bt-4f] §4f.
 
 ---
 
@@ -179,6 +180,7 @@ prints a value.
 | stray | a `.dev.vars*`, a `.secrets.local.json`, or a `.env*` line that holds a secret or a var, its name matched in any letter case | a root's slot: delete the line, `forge cf dev` generates it; a var: delete the line, `vars` supplies it; a provided secret or a whole file: move the value to `provided.json`, then delete the line or file |
 | tracked | a file under `.forge/secrets` that git tracks | `git rm --cached` it, then add `.forge/` to `.gitignore` |
 | unignored | git would commit the file | add `.forge/` to `.gitignore` |
+| git failed | git could not list the work tree, as with a corrupt index, so whether it commits a file is unknown | repair the repository; the row names git's reason |
 
 1. Run `forge cf secret status`.
 2. If a provided value is `missing`, get it from where the row's `source` says, then set it:
@@ -472,7 +474,8 @@ The Workers Builds API accepts only a **user-scoped** token: an account-scoped o
 The dashboard lists that permission as "Workers Builds Configuration".
 
 **An auth failure does not tell you which.** Cloudflare returns one code for a token it rejects and for a valid token missing a permission, so the
-row names both and prints Cloudflare's own message beneath the table. To separate them without guessing, ask Cloudflare about the token itself:
+row names both, with Cloudflare's error code; it does not print Cloudflare's message. To separate them without guessing, ask Cloudflare about the
+token itself:
 
 ```bash
 curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -562,8 +565,8 @@ is [`src/config/README.md`][config-readme]:
 1. **`config/env.config.ts`**: optional hand-written policy, default-exporting `defineEnvConfig({...})`: `optional: new Set(["RATE_LIMITER"])`
    for bindings absent under `wrangler dev`, or `refinements: { ANALYTICS_ID: { minLength: 8 } }` for per-var constraints.
 2. **`src/app/env.schema.ts`** — the generated module, committed and regenerated whenever `wrangler.jsonc` bindings change.
-3. **`validateBindings(EnvSchema)`** ([`@y-core/forge/app`][app-readme]) — registered as middleware, so the contract is enforced on the first
-   request.
+3. **`validateBindings(EnvSchema)`** ([`@y-core/forge/context`][context-readme]) — registered as middleware, so the contract is enforced on the
+   first request.
 
 **Secret names come from the top-level `secrets.required`**, which `forge cf sync --commit` writes from your declaration
 ([Keeping `secrets.required` in step with the declaration](#keeping-secretsrequired-in-step-with-the-declaration)). A config with no `secrets`
@@ -648,6 +651,28 @@ export type Env = GeneratedEnv & { LIMITER: RateLimit };
 
 A `pipelines` binding is typed `Pipeline<PipelineRecord>`, the generic type, because the record schema lives on the account.
 
+### Binding another Worker's entrypoint
+
+**A `services` entry binds another Worker, and its `entrypoint` names one of that Worker's exported entrypoints.** A central-mode app reaches the
+auth host's back channel this way ([`docs/AUTH_MOUNTING.md`][am-9] §9):
+
+```jsonc
+{ "services": [{ "binding": "AUTH", "service": "auth-forge", "entrypoint": "AuthBackChannel" }] }
+```
+
+`service` is the other Worker's `name`, and `entrypoint` the class it exports. Without `entrypoint` the binding reaches that Worker's default
+`fetch`, which for an auth host serves the public pages and never the back channel.
+
+**`forge cf gen env` types the binding as a `Fetcher`**, and `validateBindings` refuses an env where it is missing with "AUTH must be a service
+binding". A `Fetcher` names no entrypoint's RPC methods, so narrow the binding's type yourself where the app calls them, as for a binding
+`gen env` leaves out:
+
+```ts
+import type { AuthBackChannelBinding } from "@y-core/forge/auth/relying";
+import type { Env as GeneratedEnv } from "./env.schema";
+export type Env = Omit<GeneratedEnv, "AUTH"> & { AUTH: AuthBackChannelBinding };
+```
+
 ---
 
 ## Running the app locally
@@ -695,12 +720,12 @@ each developer keeps their own. Its sections are `dev` and `tests`, and each tak
 | `ip` | The address served on: an IPv4 address or `localhost`. `0.0.0.0` listens everywhere, and `SITE_ORIGIN` then names `127.0.0.1` |
 | `liveReload` | Live reload, `true` or `false` |
 | `persistTo` | The state directory: a relative path inside `.wrangler/`, never shared with the other profile's |
-| `with` | Other Workers' configs, served beside the app's; only the app's Worker is armed |
+| `with` | Other Workers' configs, served beside the app's and reached only through its service bindings: wrangler gives them no port, and only the app's Worker is armed |
 | `vars` | Non-secret vars, each passed as a `--var` over the config's `vars` |
 | `origin` | The public origin passed as `SITE_ORIGIN`, where a proxy or tunnel serves the app on another one: `https://` and a host, with an optional port and no path, query, fragment or userinfo. It defaults to the served `https://ip:port` and leaves the address served on as `ip` and `port` say |
 
 ```json
-{ "dev": { "port": 8790, "vars": { "FORGE_DEV_ORIGINS": "https://localhost:8790" } }, "tests": { "with": ["../auth-worker/wrangler.jsonc"] } }
+{ "dev": { "port": 8790, "vars": { "FORGE_DEV_ORIGINS": "https://localhost:8790" } }, "tests": { "with": ["../queue-worker/wrangler.jsonc"] } }
 ```
 
 `forge cf dev` refuses a file that is not JSON, a key it does not read, a value of the wrong type, and a var name that is not a binding name. It
@@ -748,11 +773,14 @@ A plain `wrangler dev` gets none of these, and neither does `wrangler deploy`, s
 
 To make code of your own behave differently under `forge cf dev`, put it on your app's `#app/relax` pair ([`src/relax/README.md`][relax-readme]).
 
-**Serve another Worker beside the app's with `with` in `.forge/settings.json`.** Only the app's Worker is armed:
+**Serve another Worker beside the app's with `with` in `.forge/settings.json`** when the app reaches it only through a service binding:
 
 ```json
-{ "dev": { "with": ["../auth-worker/wrangler.jsonc"] } }
+{ "dev": { "with": ["../queue-worker/wrangler.jsonc"] } }
 ```
+
+A `with` Worker gets no port of its own and is not armed. A Worker a browser must reach, such as a central-mode auth host, runs as its own
+`forge cf dev` instead, on its own port ([`AUTH_MOUNTING.md`][am-9d] §9d).
 
 **`forge cf dev` and `forge cf build --dev` set `forge-dev` in `WRANGLER_BUILD_CONDITIONS` for wrangler's own process and leave your shell
 alone** ([`BUILD_TOOLING.md`][bt-8b] §8b). A deploy from a shell that carries it bundles every development module, and `validate-deploy-unarmed`
@@ -859,10 +887,11 @@ preview builds too, since `forge cf preview` and `forge cf upload` run the secre
 
 ## Inspecting local data while the app runs
 
-**Add `/cdn-cgi/local/explorer` to the URL `forge cf dev` prints and open it in a browser** — `http://localhost:8787/cdn-cgi/local/explorer` on
-wrangler's default port. This is Cloudflare's Local Explorer. It reads and edits the local data the running app uses: KV keys, R2 objects, D1
-tables, a Durable Object's SQLite tables, and Workflow instances. It finds the bindings `wrangler.jsonc` declares by itself. What it can view and
-edit for each binding is listed on [Cloudflare's Local Explorer page](https://developers.cloudflare.com/workers/local-development/local-explorer/).
+**Add `/cdn-cgi/local/explorer` to the URL `forge cf dev` prints and open it in a browser** — `https://127.0.0.1:8787/cdn-cgi/local/explorer` on
+the dev profile's default origin. This is Cloudflare's Local Explorer. It reads and edits the local data the running app uses: KV keys, R2
+objects, D1 tables, a Durable Object's SQLite tables, and Workflow instances. It finds the bindings `wrangler.jsonc` declares by itself. What it
+can view and edit for each binding is listed on
+[Cloudflare's Local Explorer page](https://developers.cloudflare.com/workers/local-development/local-explorer/).
 
 ### Running a cron handler on demand
 
@@ -870,11 +899,12 @@ Local development never fires a Cron Trigger on its own. Run your `scheduled()` 
 script:
 
 ```bash
-curl -X POST "http://localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=my-app" \
+curl -k -X POST "https://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=my-app" \
   -H "Content-Type: application/json" --data '{"cron":"0 * * * *"}'
 ```
 
-The `worker` value is the Worker's name, matched exactly, and a `GET` on `/cdn-cgi/local/explorer/api/local/workers` lists the names.
+`-k` accepts the self-signed certificate wrangler serves locally. The `worker` value is the Worker's name, matched exactly, and a `GET` on
+`/cdn-cgi/local/explorer/api/local/workers` lists the names.
 **A request that succeeds does not mean the handler did**: read `result.outcome` in the response. The request fields are on
 [Cloudflare's Cron Triggers page](https://developers.cloudflare.com/workers/configuration/cron-triggers/#use-the-local-explorer-api).
 
@@ -969,11 +999,12 @@ on another environment keeps the slot it had.
 - [`docs/CRYPTOGRAPHY.md`][c-7c] §7c — the key-root slots, and the guards a rotation checks
 - [`src/site/README.md`][site-readme] — the zone block this reconciles
 - [`src/config/README.md`][config-readme] — the three-part env setup `gen env` is one third of
-- [`src/app/README.md`][app-readme] — `validateBindings`, which enforces the generated schema
+- [`src/context/README.md`][context-readme] — `validateBindings`, which enforces the generated schema
 - [`docs/NAMESPACES.md`][n-5i] §5i — why a development relaxation is a module the build selects, never an option
 
 [am-7]: ../../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
-[app-readme]: ../../app/README.md
+[am-9]: ../../../docs/AUTH_MOUNTING.md#9-central-mode-one-auth-host-for-every-app
+[am-9d]: ../../../docs/AUTH_MOUNTING.md#9d-running-both-workers-locally-and-in-tests
 [auth-turnstile]: ../../auth/README.md#challenging-bots-on-the-sign-in-and-sign-up-forms
 [bt-2g]: ../../../docs/BUILD_TOOLING.md#2g-createcloudflareworkersteps--the-fleet-preset
 [bt-4]: ../../../docs/BUILD_TOOLING.md#4-reconciling-a-worker-with-cloudflare
@@ -992,6 +1023,7 @@ on another environment keeps the slot it had.
 [config-fixtures]: ../../config/README.md#giving-tests-a-value-for-each-secret
 [config-readme]: ../../config/README.md
 [config-secrets]: ../../config/README.md#declaring-your-secrets
+[context-readme]: ../../context/README.md
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-readme]: ../gate/README.md
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration

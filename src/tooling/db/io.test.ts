@@ -38,14 +38,12 @@ const APP_CONFIG = {
   env: { staging: { d1_databases: [{ binding: "DB", database_name: "app-db-staging", database_id: "app-db-staging-local" }] } },
 };
 
-/** A temp application root whose `wrangler.jsonc` binds an internal Durable Object and a queue beside its D1 and R2 entries. */
 function appRoot(): string {
   const root = tempRoot();
   writeFileSync(join(root, "wrangler.jsonc"), `${JSON.stringify(APP_CONFIG, null, 2)}\n`);
   return root;
 }
 
-/** What a recorded open's config file held when the proxy read it. */
 function derivedConfig(options: Record<string, unknown> | undefined): Record<string, unknown> {
   return JSON.parse(String(options?.derived).replace(/^\/\/.*\n/, "")) as Record<string, unknown>;
 }
@@ -182,7 +180,6 @@ const BUSY_REFUSAL = "D1_ERROR: Failed to parse body as JSON, got: Error: intern
 let refusals: string[] = [];
 const batches: string[][] = [];
 
-/** A binding that answers every statement with no rows, or with the next of `refusals` while any remain. */
 const stubDb = () => ({
   prepare: (sql: string) => sql,
   batch: (statements: string[]) => {
@@ -195,7 +192,6 @@ const stubDb = () => ({
 
 const DUMP = new Uint8Array([0x41, 0x3b, 0x0a, 0xff, 0x42, 0x3b]);
 
-/** An R2 binding as the proxy answers it under Bun: an object body that refuses every read, and an `arrayBuffer` that works. */
 const proxyBucket = {
   put: () => Promise.resolve(null),
   list: () => Promise.resolve({ objects: [], truncated: false }),

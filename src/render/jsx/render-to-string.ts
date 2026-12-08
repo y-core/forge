@@ -72,14 +72,12 @@ export const ENUMERATED_ATTRS: ReadonlyMap<string, readonly [whenTrue: string, w
   ["autocapitalize", ["on", "off"]],
 ]);
 
-/** SVG animation elements whose `to`/`from`/`values` become the animated attribute's value. */
 const ANIMATION_ELEMENTS: ReadonlySet<string> = new Set(["set", "animate"]);
 
 const ANIMATION_VALUE_ATTRS: ReadonlySet<string> = new Set(["to", "from", "values"]);
 
 const ANIMATED_URL_ATTRS: ReadonlySet<string> = new Set(["href", "xlink:href"]);
 
-/** Whether an SVG `<set>`/`<animate>` may write its values into a URL attribute; with no rendered `attributeName`, it may. */
 function animatesUrlAttr(lowerTag: string, props: Record<string, unknown>): boolean {
   if (!ANIMATION_ELEMENTS.has(lowerTag)) return false;
   const targets = Object.entries(props)
@@ -88,7 +86,6 @@ function animatesUrlAttr(lowerTag: string, props: Record<string, unknown>): bool
   return targets.length === 0 || targets.some((target) => ANIMATED_URL_ATTRS.has(target));
 }
 
-/** An animation value with `sanitizeUrl` applied to each `;`-separated entry of a `values` list, or to the whole of `to`/`from`. */
 function safeAnimationValue(lowerName: string, raw: string): string {
   return lowerName === "values" ? raw.split(";").map(sanitizeUrl).join(";") : sanitizeUrl(raw);
 }

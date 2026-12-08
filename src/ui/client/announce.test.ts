@@ -14,7 +14,6 @@ import { announce, announceFailure, announceFieldError, announceSpinner, announc
 import { fakeTree } from "./dom.fixture";
 import type { FakeDocument, FakeElement } from "./dom.fixture";
 
-/** A document holding an `<Announcer />`'s two regions, and the window whose clock drives them. */
 function page() {
   const { doc, el } = fakeTree();
   const polite = el("DIV", { "data-slot": ANNOUNCER_REGION_SLOTS.polite });
@@ -23,12 +22,10 @@ function page() {
   return { doc, el, win: doc.defaultView, polite, assertive, within: doc as unknown as Node };
 }
 
-/** The messages `region` holds now, one per node. */
 function heldBy(region: FakeElement): string[] {
   return region.children.map((node) => node.textContent);
 }
 
-/** Records every message node appended to `region`, including those that have since lingered out. */
 function spokenIn(region: FakeElement): string[] {
   const spoken: string[] = [];
   const append = region.append.bind(region);
@@ -341,7 +338,6 @@ describe("announce — no Announcer", () => {
   });
 });
 
-/** A form whose first and second fields both failed. */
 function failedForm(doc: FakeDocument, el: ReturnType<typeof fakeTree>["el"]): FakeElement {
   const form = el("FORM");
   const first = el("P", { "data-slot": "field-error" });
@@ -405,7 +401,6 @@ describe("announceFieldError", () => {
 });
 
 describe("announceFailure", () => {
-  /** A swapped-in fragment holding two failure panels, the first the one that speaks. */
   function failurePanels() {
     const setup = page();
     const fragment = setup

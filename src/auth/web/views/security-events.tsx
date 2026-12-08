@@ -21,6 +21,10 @@ const EVENT_LABEL: Readonly<Record<AuthSecurityEventType, string>> = {
   "factor-added": "Factor added",
   "factor-removed": "Factor removed",
   "factor-replaced": "Factor replaced",
+  "factor-locked": "Factor locked",
+  "factor-guesses": "Many wrong codes entered",
+  "otp-locked": "Sign-in codes locked",
+  "locks-cleared": "Locks cleared",
   "recovery-codes-issued": "New recovery codes issued",
   "recovery-code-used": "Recovery code used",
   "email-changed": "Email address changed",
@@ -31,8 +35,6 @@ const EVENT_LABEL: Readonly<Record<AuthSecurityEventType, string>> = {
   "account-reactivated": "Account reactivated",
 };
 
-// Design Read: a signed-in visitor checking what has happened to their account; there is no action, only
-// reading; failure is an account with no events left — an empty state, not an error.
 /** An account's security events, each named with its factor, its time and whether an administrator made it. @public */
 export const SecurityEventListView: FC<SecurityEventListViewProps> = ({ rows, class: cls, level }) => {
   const own = level ?? 1;

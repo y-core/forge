@@ -10,6 +10,8 @@ const LABEL_CRV = -1;
 const LABEL_X = -2;
 const LABEL_Y = -3;
 const LABEL_PUB = -1;
+const LABEL_N = -1;
+const LABEL_E = -2;
 
 const KTY_OKP = 1;
 const KTY_EC2 = 2;
@@ -19,7 +21,7 @@ const KTY_AKP = 7;
 const CRV_P256 = 1;
 const CRV_ED25519 = 6;
 
-/** RSASSA-PKCS1-v1_5 at 2048 bits is the floor WebAuthn deployments use; the ceiling bounds what a key costs to verify. */
+// RSASSA-PKCS1-v1_5 at 2048 bits is the floor WebAuthn deployments use; the ceiling bounds what a key costs to verify.
 const RSA_MODULUS_MIN_BYTES = 256;
 const RSA_MODULUS_MAX_BYTES = 1024;
 const RSA_EXPONENT_MAX_BYTES = 8;
@@ -51,7 +53,6 @@ function bytesAt(key: Map<CborValue, CborValue>, label: number, expectedLength?:
   return value;
 }
 
-/** The shortest unsigned big-endian form, which is what a JWK integer is and what a bound must be read against. */
 function significant(value: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   let start = 0;
   while (start < value.byteLength - 1 && value[start] === 0) start++;
@@ -91,14 +92,14 @@ export function decodeCoseKey(key: Map<CborValue, CborValue>): CosePublicKey {
   if (algorithm === -257) {
     if (kty !== KTY_RSA) throw new Error("decodeCoseKey: algorithm -257 requires an RSA key");
     // Bounded here rather than at import: WebCrypto accepts an eight-byte modulus and an exponent of
-    // one, so a key no signature could ever be trusted under otherwise decodes and enrols cleanly.
-    const modulus = significant(bytesAt(key, LABEL_CRV));
+    // one, so a key no signature could ever be trusted under otherwise decodes and enrolls cleanly.
+    const modulus = significant(bytesAt(key, LABEL_N));
     if (modulus.byteLength < RSA_MODULUS_MIN_BYTES || modulus.byteLength > RSA_MODULUS_MAX_BYTES) {
       throw new Error(
         `decodeCoseKey: an RSA modulus must be ${RSA_MODULUS_MIN_BYTES} to ${RSA_MODULUS_MAX_BYTES} bytes, got ${modulus.byteLength}`,
       );
     }
-    const exponent = significant(bytesAt(key, LABEL_X));
+    const exponent = significant(bytesAt(key, LABEL_E));
     const last = exponent[exponent.byteLength - 1] ?? 0;
     if (exponent.byteLength > RSA_EXPONENT_MAX_BYTES || last % 2 === 0 || (exponent.byteLength === 1 && last <= 1)) {
       throw new Error("decodeCoseKey: an RSA exponent must be an odd integer above one, of at most eight bytes");

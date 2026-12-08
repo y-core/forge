@@ -109,7 +109,7 @@ describe("SafeHtml", () => {
   });
 });
 
-/** U+2028 and U+2029, built by code point so the source carries no invisible line terminator. */
+// Built by code point so the source carries no invisible line terminator.
 const LINE_SEP = String.fromCharCode(0x2028);
 const PARA_SEP = String.fromCharCode(0x2029);
 

@@ -72,7 +72,7 @@ export function findAspectRatioPadding(source: string, file: string): ModernCssF
   return findings;
 }
 
-/** The offset-and-translate centring idiom. @public */
+/** The offset-and-translate centering idiom. @public */
 export function findTranslateCentering(source: string, file: string): ModernCssFinding[] {
   const css = maskComments(source);
   const lines = source.split("\n");
@@ -90,7 +90,7 @@ export function findTranslateCentering(source: string, file: string): ModernCssF
       file,
       line,
       ruleId: "forge-ui-platform-centering",
-      detail: "`top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)` — centre the child with `place-items: center` on the container",
+      detail: "`top: 50%` and `left: 50%` pulled back by `translate(-50%, -50%)` — center the child with `place-items: center` on the container",
     });
   }
   return findings;

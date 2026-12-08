@@ -12,7 +12,6 @@ export function applyLockPath(home: Home): string {
   return join(home.dir, ".forge", "db-apply.lock");
 }
 
-/** What the lock file holds: who took it, and when. */
 interface ApplyLock {
   pid: number;
   startedAt: number;
@@ -37,7 +36,6 @@ function heldError(verb: string, path: string, holder: string): CliError {
   );
 }
 
-/** How the refusal names whoever holds the file now: its own record of itself, else the file's own date. */
 function heldBy(io: DbIo, path: string, fallback: number): string {
   const lock = readLock(io, path);
   if (lock !== null) return `pid ${lock.pid}, since ${iso(lock.startedAt)}`;

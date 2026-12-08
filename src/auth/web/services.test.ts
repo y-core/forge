@@ -37,7 +37,7 @@ import type { AuthMessage, UserStore } from "../types";
 import { createAuthGuards, requireAdmin, requireAuth, resolveAuth } from "./guards";
 import { authCtx, establishAuthSession } from "./identity";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
-import { listAuthEnrolmentPaths, createAuthPaths } from "./paths";
+import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
 import type { AuthRequestServicesOptions, AuthSecondFactorOffers } from "./types";
@@ -51,6 +51,7 @@ const AT = 9_000_000;
 const TOKEN_HASH = new Uint8Array(32).fill(7);
 const TWO_HOURS_MS = 7_200_000;
 const CALLER = { binding: "browser-1", keep: null };
+const ENROLLING = { binding: "browser-1", keep: new Uint8Array(32).fill(7) };
 // Mixed case, so the address the user store holds differs from the lowercased email key it is looked up by.
 const ADA: FakeAuthUser = { id: USER_ID, email: "Ada@Example.test", webauthnId: new Uint8Array(16).fill(1) };
 
@@ -68,11 +69,11 @@ function servicesOver(db: ReturnType<typeof createFakeAuthD1>, extra: Partial<Au
     notifier: () => ({ send: () => Promise.resolve(ok()) }),
     defer: () => () => {},
     confirmUrl: (_c, token) => `https://app.test/email/confirm?t=${token}`,
+    unlockUrl: (_c, token) => `https://app.test/auth/unlock/${token}`,
     ...extra,
   };
 }
 
-/** A notifier and a deferral that keep what they were handed. */
 function seams(): { sent: AuthMessage[]; deferred: Promise<unknown>[]; options: Pick<AuthRequestServicesOptions, "notifier" | "defer"> } {
   const sent: AuthMessage[] = [];
   const deferred: Promise<unknown>[] = [];
@@ -99,10 +100,10 @@ function request(url = "https://app.test/account", logger?: Logger): AppContext 
   return c;
 }
 
-function enrolIn(factors: AuthFactorRegistry, kind: AuthSecondFactorKind, userId: string) {
+function enrollIn(factors: AuthFactorRegistry, kind: AuthSecondFactorKind, userId: string) {
   const service = factors.find(kind);
-  if (service === undefined || !("beginEnrolment" in service)) throw new Error(`no enrollable ${kind} offered`);
-  return service.beginEnrolment(userId, AT);
+  if (service === undefined || !("beginEnrollment" in service)) throw new Error(`no enrollable ${kind} offered`);
+  return service.beginEnrollment(userId, AT, ENROLLING);
 }
 
 async function factorsUnder(secondFactors: AuthSecondFactorOffers | undefined) {
@@ -115,7 +116,7 @@ afterEach(() => {
 });
 
 describe("createAuthRequestServices", () => {
-  it("hands the one FactorStore it returns as `enrolments` to the registry and every second factor", async () => {
+  it("hands the one FactorStore it returns as `enrollments` to the registry and every second factor", async () => {
     const stores = spyOn(factorStores, "createFactorStore");
     const registry = spyOn(factorRegistry, "createFactorRegistry");
     const passkey = spyOn(passkeyFactor, "createPasskeyFactor");
@@ -130,13 +131,14 @@ describe("createAuthRequestServices", () => {
       }),
     );
 
-    const { enrolments } = await resolve(request());
+    const { enrollments } = await resolve(request());
 
     expect(stores).toHaveBeenCalledTimes(1);
-    expect(registry.mock.calls[0]?.[0]).toBe(enrolments);
-    expect(passkey.mock.calls[0]?.[0].factors).toBe(enrolments);
-    expect(totp.mock.calls[0]?.[0].factors).toBe(enrolments);
-    expect(recovery.mock.calls[0]?.[0].factors).toBe(enrolments);
+    expect(registry.mock.calls[0]?.[0]).toBe(enrollments);
+    expect(passkey.mock.calls[0]?.[0].factors).toBe(enrollments);
+    expect(totp.mock.calls[0]?.[0].factors).toBe(enrollments);
+    expect(recovery.mock.calls[0]?.[0].factors).toBe(enrollments);
+    expect(recovery.mock.calls[0]?.[0].challenges).toBe(totp.mock.calls[0]?.[0].challenges);
   });
 
   it("builds a request's services once however often it is asked, and again for the next request", async () => {
@@ -215,6 +217,23 @@ describe("createAuthRequestServices", () => {
     ]).toEqual([7 * DAY_MS, DAY_MS]);
   });
 
+  it.each([
+    { label: "no sessionOptions", sessionOptions: undefined, expected: { absoluteLifetimeMs: 7 * DAY_MS, idleTimeoutMs: DAY_MS } },
+    {
+      label: "an absolute lifetime shorter than the default idle bound, which the idle bound defaults down to",
+      sessionOptions: { absoluteLifetimeMs: TWO_HOURS_MS },
+      expected: { absoluteLifetimeMs: TWO_HOURS_MS, idleTimeoutMs: TWO_HOURS_MS },
+    },
+    {
+      label: "a 1-day lifetime with no idle bound",
+      sessionOptions: { absoluteLifetimeMs: DAY_MS, idleTimeoutMs: null },
+      expected: { absoluteLifetimeMs: DAY_MS, idleTimeoutMs: null },
+    },
+  ])("carries the resolved session bounds it holds every session to, given $label", ({ sessionOptions, expected }) => {
+    const resolve = createAuthRequestServices(servicesOver(createFakeAuthD1([]), sessionOptions === undefined ? {} : { sessionOptions }));
+    expect({ absoluteLifetimeMs: resolve.absoluteLifetimeMs, idleTimeoutMs: resolve.idleTimeoutMs }).toEqual(expected);
+  });
+
   it("states the lifetime its session store enforces: a session signed in `absoluteLifetimeMs` ago no longer resolves", async () => {
     const resolve = createAuthRequestServices(
       servicesOver(createFakeAuthD1([{ id: USER_ID, email: "ada@example.test" }]), {
@@ -285,12 +304,12 @@ describe("createAuthRequestServices second factors", () => {
     {
       offers: { passkey: { ...PASSKEY, requirement: "mandatory" }, "totp-app": TOTP },
       mandatory: ["passkey"],
-      resolution: { status: "enrolment-required", kinds: ["passkey"], stepUpKinds: [] },
+      resolution: { status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] },
     },
     {
       offers: { passkey: PASSKEY, "totp-app": { ...TOTP, requirement: "mandatory" } },
       mandatory: ["totp-app"],
-      resolution: { status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] },
+      resolution: { status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] },
     },
     { offers: { passkey: PASSKEY, "totp-app": TOTP }, mandatory: [], resolution: { status: "satisfied" } },
   ] as const)("owes an unenrolled user exactly the mandatory kinds $mandatory", async ({ offers, mandatory, resolution }) => {
@@ -310,7 +329,7 @@ describe("createAuthRequestServices second factors", () => {
     const there = request("https://two.app.test/account");
 
     const rpOf = async (c: AppContext) => {
-      const begun = await enrolIn((await resolve(c)).factors, "passkey", USER_ID);
+      const begun = await enrollIn((await resolve(c)).factors, "passkey", USER_ID);
       return begun.ok ? begun.data.options?.rp : undefined;
     };
 
@@ -355,8 +374,8 @@ describe("createAuthRequestServices — a passkey name and an authenticator issu
 
   async function enrolled(c: AppContext<Env>, resolve: ReturnType<typeof envServices>) {
     const { factors } = await resolve(c);
-    const passkey = await enrolIn(factors, "passkey", USER_ID);
-    const totp = await enrolIn(factors, "totp-app", USER_ID);
+    const passkey = await enrollIn(factors, "passkey", USER_ID);
+    const totp = await enrollIn(factors, "totp-app", USER_ID);
     return [passkey.ok ? passkey.data.options?.rp : undefined, totp.ok ? String(totp.data.options?.uri).split("?")[0] : undefined];
   }
 
@@ -419,7 +438,7 @@ describe("createAuthRequestServices — a passkey name and an authenticator issu
   }
 
   async function provisioned(c: AppContext<Env>, resolve: ReturnType<typeof envServices>): Promise<string> {
-    const begun = await enrolIn((await resolve(c)).factors, "totp-app", USER_ID);
+    const begun = await enrollIn((await resolve(c)).factors, "totp-app", USER_ID);
     return begun.ok ? String(begun.data.options?.uri) : begun.error;
   }
 
@@ -436,8 +455,8 @@ describe("createAuthRequestServices — a passkey name and an authenticator issu
     for (const c of [first, second]) {
       const [{ factors }] = await Promise.all([resolve(c), resolve(c)]);
       for (const ceremony of [
-        () => enrolIn(factors, "passkey", USER_ID),
-        () => enrolIn(factors, "passkey", USER_ID),
+        () => enrollIn(factors, "passkey", USER_ID),
+        () => enrollIn(factors, "passkey", USER_ID),
         () => stepUpIn(factors),
         () => replaceable(factors).beginReplacement(USER_ID, AT, REPLACER),
         () => replaceable(factors).beginReplacement(USER_ID, AT, REPLACER),
@@ -691,8 +710,8 @@ describe("createAuthRequestServices address", () => {
     )(request());
 
     const code = await factors.primary.createChallenge(USER_ID, AT, CALLER);
-    const passkey = await enrolIn(factors, "passkey", USER_ID);
-    const totp = await enrolIn(factors, "totp-app", USER_ID);
+    const passkey = await enrollIn(factors, "passkey", USER_ID);
+    const totp = await enrollIn(factors, "totp-app", USER_ID);
 
     expect([
       code.ok,
@@ -721,7 +740,7 @@ describe("createAuthRequestServices address", () => {
   it("answers a missing account's address as an unavailable store error named for the address lookup", async () => {
     const { factors } = await createAuthRequestServices(servicesOver(adaD1([]), { secondFactors: { "totp-app": TOTP } }))(request());
 
-    await expect(enrolIn(factors, "totp-app", STRANGER_ID)).rejects.toMatchObject({
+    await expect(enrollIn(factors, "totp-app", STRANGER_ID)).rejects.toMatchObject({
       name: "AuthStoreError",
       code: "unavailable",
       operation: "address",
@@ -820,7 +839,6 @@ describe("createAuthRequestServices seams", () => {
 });
 
 describe("createAuthRequestServices — what the guards' path builds", () => {
-  /** Services whose notifier and passkey relying party record each build of the factors and flows they feed. */
   function counted(db = adaD1()) {
     const built: string[] = [];
     const resolve = createAuthRequestServices(
@@ -1022,7 +1040,7 @@ describe("createAuthRequestServices — the session base the guards build and th
 
     await resolve.sessions(c);
     const { factors, emailChange } = await resolve(c);
-    await enrolIn(factors, "passkey", USER_ID);
+    await enrollIn(factors, "passkey", USER_ID);
     await emailChange.request(USER_ID, "grace@example.test", AT);
     await Promise.all(deferred);
     const link = sent.find((message) => message.kind === "email-change");
@@ -1066,7 +1084,6 @@ describe("createAuthRequestServices — what each guard entry point builds over 
   };
   const now = () => SIGNED_IN + 1;
 
-  /** Services whose every per-request seam, the passkey relying party and the factor registry record each time they are built. */
   function recorded(db: ReturnType<typeof createFakeAuthD1>) {
     const seen: string[] = [];
     const registries = spyOn(factorRegistry, "createFactorRegistry");
@@ -1088,7 +1105,6 @@ describe("createAuthRequestServices — what each guard entry point builds over 
     return { built, resolve };
   }
 
-  /** A `Forge` app with session middleware, signing `userId` in through a store of its own over `db`, then `guards`, then `handler` on `path`. */
   function guardedApp(
     db: ReturnType<typeof createFakeAuthD1>,
     guards: readonly Middleware[],
@@ -1108,14 +1124,14 @@ describe("createAuthRequestServices — what each guard entry point builds over 
     return app;
   }
 
-  /** The stacks `createAuthGuards` wires, with `enrolment.factors` read off the full set as a consumer wires it. */
   function chainOver(resolve: ReturnType<typeof recorded>["resolve"]) {
     return createAuthGuards({
       routes: { auth: authMap, account: defineAccountRoutes("/account"), admin: defineAdminRoutes("/admin") },
       auth: { services: resolve, signinPath: paths.auth.signin(), now },
-      enrolment: {
+      web: {},
+      enrollment: {
         factors: async (c) => (await resolve(c)).factors,
-        enrolmentPaths: listAuthEnrolmentPaths(paths.auth),
+        enrollmentPaths: listAuthEnrollmentPaths(paths.auth),
         stepUpPath: paths.auth.verify.show(),
         settledPath: paths.account.passkeys(),
         now,
@@ -1313,6 +1329,7 @@ describe("createAuthRequestServices — an auth.ring over the app's Bindings", (
     notifier: () => ({ send: () => Promise.resolve(ok()) }),
     defer: () => () => {},
     confirmUrl: (_c, token) => token,
+    unlockUrl: (_c, token) => token,
   };
 
   it("refuses a binding Env does not declare at bun check, and takes one it does", () => {
@@ -1324,22 +1341,6 @@ describe("createAuthRequestServices — an auth.ring over the app's Bindings", (
       });
     const declared = () => createAuthRequestServices<Env>({ ...unringed, auth: { ring: (env) => importAuthKeyRing([env.AUTH_SECRET]) } });
     void [missing, declared];
-  });
-});
-
-describe("createAuthRequestServices — an auth.ring still written against the request context", () => {
-  it("answers the first request with the rewrite", async () => {
-    const resolve = createAuthRequestServices(
-      // @ts-expect-error — under the default bindings `c.env` is `unknown`, so a stale ring fails `bun check` before it reaches the proxy
-      servicesOver(createFakeAuthD1([]), { auth: { ring: (c) => importAuthKeyRing([c.env.AUTH_SECRET]) } }),
-    );
-    const c = createTestContext(new Request("https://app.test/account"), {
-      env: { AUTH_SECRET: "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65" },
-    });
-    sessionCtx.set(c, { id: "sess-1" } as Session);
-    await expect(resolve(c)).rejects.toThrow(
-      new Error("this resolver is handed `env`, not the request context — rewrite `(c) => c.env.X` as `(env) => env.X`"),
-    );
   });
 });
 
@@ -1427,7 +1428,6 @@ describe("createAuthRequestServices prefixes", () => {
   const SECRET = "d4536f2555836b0b1bdc536c56e6f7245a2e89dd20ff8df68ade3cf0e7f39a65";
   const NONCE_TTL_SECONDS = 3600;
 
-  /** Mints an email-change link through `prefixes`' services and spends it first through a store built by hand under the `nonce` prefix. */
   async function confirmSpentByHand(prefixes: AuthRequestServicesOptions["prefixes"]) {
     const db = adaD1();
     const { sent, deferred, options } = seams();
@@ -1459,7 +1459,7 @@ describe("createAuthRequestServices prefixes", () => {
     const { factors } = await createAuthRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY }, prefixes: { challenge: "chal" } }))(
       request(),
     );
-    await enrolIn(factors, "passkey", USER_ID);
+    await enrollIn(factors, "passkey", USER_ID);
     const [key = ""] = challengeKeysWritten(db);
     const taken = await createChallengeStore(createD1Client(db as never), { prefix: "chal" }).take(key.slice("chal||".length));
 
@@ -1469,7 +1469,7 @@ describe("createAuthRequestServices prefixes", () => {
   it("keeps `auth:challenge` by default", async () => {
     const db = adaD1();
     const { factors } = await createAuthRequestServices(servicesOver(db, { secondFactors: { passkey: PASSKEY } }))(request());
-    await enrolIn(factors, "passkey", USER_ID);
+    await enrollIn(factors, "passkey", USER_ID);
 
     expect(challengeKeysWritten(db).map((key) => key.split("||")[0])).toEqual(["auth:challenge"]);
   });
@@ -1489,11 +1489,11 @@ describe("createAuthRequestServices prefixes — every store consumer", () => {
 
   type AuthD1 = ReturnType<typeof createFakeAuthD1>;
 
-  /** `createFakeAuthD1` holding the one emailed-code row it is issued, which it does not model itself. */
   function withOtpState(db: AuthD1): AuthD1 & { heldToken: () => string } {
     let held: { token: string; attempts: number; issued_at: number; expires_at: number } | null = null;
-    const otp = createFakeD1(() => (held === null ? [] : [held]), {
+    const otp = createFakeD1(() => (held === null ? [] : [{ ...held, locked_at: null, spent: 1 }]), {
       rowsWritten: (sql, params) => {
+        if (sql.includes("SET locked_at") || sql.includes("INSERT INTO auth_security_events")) return 0;
         if (sql.includes("INSERT INTO auth_otp_state")) {
           held = { token: String(params[2]), attempts: 0, issued_at: Number(params[3]), expires_at: Number(params[4]) };
         }
@@ -1506,7 +1506,7 @@ describe("createAuthRequestServices prefixes — every store consumer", () => {
       ...db,
       prepare: (sql: string) => (sql.includes("auth_otp_") ? otp.prepare(sql) : db.prepare(sql)),
       batch: (statements) =>
-        statements.every((statement) => (statement as unknown as { sql: string }).sql.includes("auth_otp_"))
+        statements.some((statement) => (statement as unknown as { sql: string }).sql.includes("auth_otp_"))
           ? otp.batch(statements)
           : db.batch(statements),
       heldToken: () => held?.token ?? "",
@@ -1591,7 +1591,7 @@ describe("createAuthRequestServices prefixes — every store consumer", () => {
   });
 
   const CHALLENGE_WRITERS = [
-    { ceremony: "a passkey enrolment", user: ADA, begin: (factors: AuthFactorRegistry) => enrolIn(factors, "passkey", USER_ID) },
+    { ceremony: "a passkey enrollment", user: ADA, begin: (factors: AuthFactorRegistry) => enrollIn(factors, "passkey", USER_ID) },
     {
       ceremony: "a passkey step-up",
       user: ADA,
@@ -1642,14 +1642,13 @@ describe("createAuthRequestServices prefixes — every store consumer", () => {
     expect([begun, keys.length > 0, keys.every((key) => key.startsWith("auth:challenge||"))]).toEqual([true, true, true]);
   });
 
-  /** Writes one challenge and one nonce through services built with `prefixes`, answering the prefix each was written under. */
   async function headsUnder(prefixes: AuthRequestServicesOptions["prefixes"]): Promise<{ challenge: string[]; nonce: string[] }> {
     const db = adaD1();
     const { sent, deferred, options } = seams();
     const { factors, emailChange } = await createAuthRequestServices(
       servicesOver(db, { ...options, secondFactors: { passkey: PASSKEY }, prefixes }),
     )(request());
-    await enrolIn(factors, "passkey", USER_ID);
+    await enrollIn(factors, "passkey", USER_ID);
     await emailChange.request(USER_ID, "grace@example.test", AT);
     await Promise.all(deferred);
     await emailChange.confirm(linkToken(sent), AT);

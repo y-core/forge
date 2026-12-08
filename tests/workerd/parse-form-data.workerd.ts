@@ -5,12 +5,10 @@ import { expect, harnessTest } from "./harness.fixture";
 const test = harnessTest({ config: new URL("../fixtures/workers-form/wrangler.jsonc", import.meta.url).pathname });
 const VALID = { name: "Jane", email: "jane@example.com", message: "Hello." };
 
-/** A CSRF token minted for `path`, which the guard binds to that path alone. */
 function token(origin: string, path: string): Promise<string> {
   return fetch(`${origin}${path}`).then((res) => res.text());
 }
 
-/** The field names the 422 fragment lists, which `abortEarly` holds to one. */
 function refusedFields(body: string): string[] {
   return [...body.matchAll(/<li>([^<]*)<\/li>/g)].map(([, field]) => field ?? "");
 }

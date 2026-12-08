@@ -2,7 +2,6 @@ import { childrenOf } from "./ast.ts";
 import type { AstNode, IdentifierNode, JsxAttributeNode, LiteralNode } from "./types.ts";
 import type { JsxOpeningElementNode } from "./types.ts";
 
-/** A member or namespaced JSX name, whose parts spell the tag as written. */
 interface JsxNameNode extends AstNode {
   name?: string | AstNode | undefined;
   object?: AstNode | undefined;
@@ -60,7 +59,6 @@ export function containsTag(node: AstNode, matches: (tag: string) => boolean): b
   return childrenOf(node).some((child) => child !== own && reachesTag(child, matches));
 }
 
-/** Whether `node` or anything under it opens with a tag `matches` accepts. */
 function reachesTag(node: AstNode, matches: (tag: string) => boolean): boolean {
   if (node.type === "JSXOpeningElement" && matches(openingTag(node))) return true;
   return childrenOf(node).some((child) => reachesTag(child, matches));

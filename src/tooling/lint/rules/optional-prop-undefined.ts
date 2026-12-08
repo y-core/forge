@@ -1,7 +1,6 @@
 import { defineLintRule } from "../report.ts";
 import type { AstNode } from "../types.ts";
 
-/** An optional property signature, with the annotation whose union has to admit `undefined`. */
 interface PropertySignatureNode extends AstNode {
   optional?: boolean | undefined;
   key?: (AstNode & { name?: string | undefined }) | undefined;

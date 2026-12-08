@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { rmSync, symlinkSync } from "node:fs";
+import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { gitWorkTree } from "../../cli/worktree.fixture";
@@ -223,6 +223,24 @@ describe("checkStraySecretFiles — a `.forge/secrets` file git could commit", (
     gitWorkTree(dir, { ignore: "node_modules/\n" });
     const result = await checkStraySecretFiles({ root: dir, workerConfig: "deploy/wrangler.jsonc" });
     expect(rows(result)).toEqual([unignored("deploy/.forge/secrets/generated.json"), unignored("deploy/.forge/secrets/provided.json")]);
+  });
+
+  it("fails closed when git cannot list a work tree, as with a corrupt index, rather than passing on no answer", async () => {
+    const dir = repo(PROVIDED, { ignore: ".forge/\n", track: [".forge/secrets/provided.json"] });
+    writeFileSync(join(dir, ".git", "index"), "garbage");
+    const result = await checkStraySecretFiles({ root: dir });
+
+    expect([result.ok, rows(result)]).toEqual([
+      false,
+      [
+        [
+          ".forge/secrets",
+          GITIGNORED,
+          "git could not list `.forge/secrets`, so whether it commits the secret values there is unknown",
+          ["fatal: .git/index: index file smaller than expected", "repair the repository, then run the gate again"],
+        ],
+      ],
+    ]);
   });
 
   it("passes when `.forge/` is ignored and nothing under it is tracked", async () => {

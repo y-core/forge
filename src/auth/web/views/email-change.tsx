@@ -17,8 +17,6 @@ import type { EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types"
 /** The id on the email-change view's root, which its form swaps the re-rendered view into. @public */
 export const AUTH_EMAIL_CHANGE_ID = "auth-email-change";
 
-// Design Read: a signed-in visitor changing the address they sign in with; the one action is
-// requesting it; failure is a rejected address — `destructive` Alert above, the typed address kept.
 /** The email-change page: request a change, then wait for the confirmation to be clicked. @public */
 export const EmailChangeView: FC<EmailChangeViewProps> = ({
   currentEmail,
@@ -101,8 +99,6 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
   );
 };
 
-// Design Read: a visitor arriving from a mailed link; the one action is confirming it; failure is a
-// refused link, which the caller's own page renders.
 /** The email-change confirmation form a mailed link opens, posting the link's token back. @public */
 export const EmailChangeConfirmView: FC<EmailChangeConfirmViewProps> = ({
   stage,

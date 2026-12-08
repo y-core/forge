@@ -31,7 +31,7 @@ function pageAllowHeader(method: RequestMethod | "ANY"): string {
 function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): string | undefined {
   if (cache === "no-store") return new CacheControl({ noStore: true }).toString();
   if (cache && typeof cache === "object") {
-    // `private` by default: the field spans personalised and shared pages alike, and marking a
+    // `private` by default: the field spans personalized and shared pages alike, and marking a
     // dashboard shared-cacheable lets an edge serve one reader's HTML to another.
     const scope = cache.scope ?? "private";
     return new CacheControl({ [scope]: true, maxAge: cache.maxAge }).toString();
@@ -39,7 +39,7 @@ function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): strin
   return undefined;
 }
 
-/** Keys a cached page on the htmx request headers, since one URL answers both a page and a fragment. */
+// One URL answers both a page and a fragment, so the cache keys on the htmx request headers.
 function varyOnHtmx(headers: Headers): void {
   const vary = new Vary(headers.get("vary") ?? "");
   if (vary.has("*")) return;

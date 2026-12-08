@@ -28,6 +28,7 @@ function recording() {
 function staffApp(stage: RefuseHook, group: RefuseHook | undefined, chain: RefuseHook | undefined): Forge {
   const app = new Forge();
   applyMiddlewareChain(app, {
+    csrf: false,
     securityHeaders: {},
     ...(chain === undefined ? {} : { onRefuse: chain }),
     guards: [
@@ -87,6 +88,7 @@ describe("a guard group stage's own onRefuse that declines", () => {
 function limitedStaffApp(stage: RefuseHook, group: RefuseHook | undefined, chain: RefuseHook | undefined): Forge {
   const app = new Forge();
   applyMiddlewareChain(app, {
+    csrf: false,
     securityHeaders: {},
     rateLimits: { STAFF_LIMIT: { limit: 5, period: 30 } },
     contributions: [{ bindings: [{ name: "STAFF_LIMIT", methods: ["limit"], label: "the staff rate limit", optional: true }] }],

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { jsx } from "../../render/jsx/jsx-runtime";
 import type { JSXNode } from "../../render/jsx/types";
 import { render } from "../../testing/render";
 import { compiledCss, mount, paintedHex, renderedClasses } from "../client/browser.fixture";
@@ -294,6 +295,33 @@ test.describe("Menu — activation", { tag: "@cross-engine" }, () => {
     await page.evaluate(() => document.querySelector<HTMLElement>("#save")?.click());
 
     expect(await page.evaluate(() => window.activations)).toEqual([]);
+  });
+
+  test("a row that opts out of its disabled group still activates, and the group's other rows do not", async ({ page }) => {
+    const row = (id: string, disabled?: boolean) =>
+      jsx(Menu.Item as never, {
+        id,
+        for: "file-menu",
+        ...(disabled === undefined ? {} : { disabled }),
+        ...createScopeAttrs({ onClick: "pick" }),
+        children: id,
+      });
+    const popup = Menu.Popup({
+      triggered: true,
+      id: "file-menu",
+      children: jsx(Menu.Group as never, { disabled: true, children: [row("plain"), row("kept", false)] }),
+    });
+    const html = await render(Menu({ children: [Menu.Trigger({ for: "file-menu", children: "File" }), popup] }));
+    await mount(page, `<div data-scope="demo">${html}</div>`, EXPOSE);
+    await start(page);
+    await page.click("[data-slot~='menu-trigger']");
+
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>("#plain")?.click();
+      document.querySelector<HTMLElement>("#kept")?.click();
+    });
+
+    expect(await page.evaluate(() => window.activations)).toEqual(["kept"]);
   });
 });
 
@@ -976,7 +1004,7 @@ test.describe("Menu — a submenu across a shadow boundary", { tag: "@cross-engi
 
     await page.click("[data-slot~='menu-trigger']");
     await expect.poll(() => focusedId(page)).toBe("new");
-    // Not nested, so the toward-key must not close it — the one behaviour `isNested` still decides.
+    // Not nested, so the toward-key must not close it — the one behavior `isNested` still decides.
     await page.keyboard.press("ArrowLeft");
 
     expect(await isOpen(page)).toBe(true);

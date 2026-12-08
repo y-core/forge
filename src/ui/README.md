@@ -974,14 +974,17 @@ Some uses cannot go through the `<use href="#icon-…">` indirection a `ForgeIco
 recolor, a canvas draw. Parse the build-generated sprite instead and read the glyph directly:
 
 ```ts
-const glyphs = await loadSpriteGlyphs(assets.path("sprites/ui.svg")); // { [name]: { viewBox, markup } }
+const sprite = await env.ASSETS.fetch(new URL(assets.path("sprites/ui.svg"), request.url));
+const glyphs = parseSpriteGlyphs(sprite.ok ? await sprite.text() : ""); // { [name]: { viewBox, markup } }
 ```
 
-`parseSpriteGlyphs` is the synchronous half, for sprite text you already hold. Both take an optional id prefix, defaulting to `"icon-"`, and key the
-result by the bare name.
+Read a sprite your own Worker serves through the `ASSETS` binding, as above. `loadSpriteGlyphs(url)` fetches a sprite on another origin, and
+`url` must be absolute: a root-relative path such as `assets.path(…)` is one a Worker's `fetch` cannot resolve. Both take an optional id prefix,
+defaulting to `"icon-"`, and key the result by the bare name.
 
-**Both degrade to `{}` and never throw**, so a missing glyph map leaves the app on its stylesheet default: guard on an empty map, not on a
-rejection.
+**A failed read degrades to `{}`**, so a missing glyph map leaves the app on its stylesheet default: guard on an empty map. **A `url` that is not
+absolute rejects with a `TypeError`** before any fetch, because it fails identically on every request — a programming error, not a condition to
+degrade around.
 
 **`loadSpriteGlyphs` is a boot-time read**: a success is memoized per URL and prefix for the isolate's life, so only the first request pays, and a
 failure is never memoized.
@@ -1104,12 +1107,21 @@ or `"no"`, and `autocapitalize` is written `"on"` or `"off"`, as the renderer wr
 `false`.
 
 **`bindAttr` sanitizes at least as strictly as the renderer does**, because a signal is seeded from `data-island-state` and so is as reachable as a
-request parameter. A value bound to `href`, `src`, `data` or any other URL attribute has a scheme outside http/https/mailto/tel collapsed to `"#"`;
-a bare `on*` name or any `hx-on` spelling, which the renderer drops too; `hx-vals`, `hx-headers`, `hx-confirm` or `hx-trigger` in either prefix;
-`srcdoc`; or `style`, which the renderer drops under the shipped `style-src 'self'` — is refused outright, reported and skipped. htmx evaluates
-those `hx-*` values as script ([`HTMX.md`][h-7b] §7b). `bindAttrAttr` from `ui/contracts`, which stamps the binding at render time, throws on those
-names instead. A value bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with one
-warning, until a safe value arrives ([`HTMX.md`][h-7a] §7a). No other `hx-*` value is sanitized, for the reason that section gives.
+request parameter. A value bound to `href`, `src`, `data` or any other URL attribute has a scheme outside http/https/mailto/tel collapsed to `"#"`,
+and so does a `to`, `from` or each `values` entry on a `<set>` or `<animate>` that animates `href`, as the renderer judges them. These are refused
+outright, reported and skipped:
+
+- a bare `on*` name or any `hx-on` spelling, which the renderer drops too;
+- `hx-vals`, `hx-headers`, `hx-confirm` or `hx-trigger` in either prefix, which htmx evaluates as script ([`HTMX.md`][h-7b] §7b);
+- `hx-target`, `hx-swap`, `hx-select`, `hx-select-oob`, `hx-swap-oob`, `hx-include`, `hx-indicator`, `hx-disable` or `hx-sync` in either
+  prefix, whose selector no value from request-reachable state may choose — `hx-swap` carries one in its `show:` and `scroll:` modifiers
+  ([`HTMX.md`][h-7] §7);
+- `attributeName` on a `<set>` or `<animate>`, which would retarget an animation the renderer already judged;
+- `srcdoc`, and `style`, which the renderer drops under the shipped `style-src 'self'`.
+
+`bindAttrAttr` from `ui/contracts`, which stamps the binding at render time, throws on those names instead, except `attributeName`: it is not
+told the element. A value bound to `hx-action` or a request verb such as `hx-get` that begins `js:` or `javascript:` removes the attribute, with
+one warning, until a safe value arrives ([`HTMX.md`][h-7a] §7a). No other `hx-*` value is sanitized, for the reason that section gives.
 
 ### Write a shadow- and realm-safe controller
 
@@ -1421,7 +1433,8 @@ rewording a menu's `label` never splits or joins menus.
 `createPrimaryNav` throws when menus sharing a `key` differ in `label`, when a joining menu declares `filters` (or, on a megamenu, `align`) that
 differ from the first one's, or when a menu and a megamenu share a `key`. A joining menu that omits `filters` or `align` keeps the first one's.
 
-**No entry may be labeled "Menu"**, at any depth, because the bar's collapse toggle owns that accessible name. `createPrimaryNav` throws on one.
+**No entry may share the bar's toggle label**, "Menu" unless `toggleLabel` says otherwise, at any depth, because the collapse toggle owns that
+accessible name. `Navbar` throws on one as it renders.
 
 **`resolveHref` throws on a key nobody contributed** rather than linking home, so a wiring mistake surfaces instead of rendering a link to the
 site root. `footer()` resolves its links the same way.
@@ -1586,6 +1599,7 @@ then.
 [cr-1]: ../../warden/canon/shared/CODE_RULES.md#1-zero-global-state-rule
 [floor]: ./design/floor.md#1f-hit-target-and-reduced-motion
 [gate-presets]: ../tooling/gate/README.md#starting-from-a-preset
+[h-7]: ../../docs/HTMX.md#7-trust-posture--developers-supply-selectors-and-json-values
 [h-7a]: ../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten
 [h-7b]: ../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script
 [jsx-readme]: ../render/jsx/README.md

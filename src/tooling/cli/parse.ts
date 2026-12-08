@@ -4,6 +4,17 @@ import { tokenize } from "./tokenize";
 import type { ArgToken } from "./types";
 import type { CommandBase, FlagDef, FlagDefs, ResolvedFlags } from "./types";
 
+const TRUE_VALUES = new Set(["true", "1", "yes", "on"]);
+const FALSE_VALUES = new Set(["false", "0", "no", "off"]);
+
+// A boolean such as `--yes` guards a confirmation, so a value it cannot read is refused rather than taken as true.
+function readBooleanValue(flagName: string, value: string): boolean {
+  const spelled = value.toLowerCase();
+  if (TRUE_VALUES.has(spelled)) return true;
+  if (FALSE_VALUES.has(spelled)) return false;
+  throw new CliError("invalid-args", `Flag --${flagName} takes true, 1, yes or on, or false, 0, no or off — not "${value}".`);
+}
+
 /** Collects a command's own flags together with every `persistent` flag inherited from its ancestors. @public */
 export function collectFlags(command: CommandBase): FlagDefs {
   const chain: CommandBase[] = [];
@@ -25,7 +36,7 @@ export function collectFlags(command: CommandBase): FlagDefs {
   return result;
 }
 
-/** Normalises a repeatable flag's value into a list, trimming, dropping empties, and splitting each element on `,`. @internal */
+/** Normalizes a repeatable flag's value into a list, trimming, dropping empties, and splitting each element on `,`. @internal */
 export function splitList(raw: string | readonly string[] | undefined): string[] {
   if (raw === undefined) return [];
   const parts = typeof raw === "string" ? [raw] : raw;
@@ -35,7 +46,6 @@ export function splitList(raw: string | readonly string[] | undefined): string[]
     .filter((part) => part.length > 0);
 }
 
-/** The value a flag token carries inline, or the next argv element if that element is a value. */
 function readValue(name: string, token: ArgToken, tokens: readonly ArgToken[], position: number): string {
   if (token.value !== undefined) return token.value;
 
@@ -86,7 +96,7 @@ export function parseArgs<F extends FlagDefs>(argv: string[], flagDefs: F): { ar
     const [flagName, flagDef] = entry;
 
     if (flagDef.type === "boolean") {
-      collected.set(flagName, token.value === undefined ? true : token.value !== "false" && token.value !== "0");
+      collected.set(flagName, token.value === undefined ? true : readBooleanValue(flagName, token.value));
       continue;
     }
 

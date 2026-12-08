@@ -20,7 +20,6 @@ import { minimalWranglerConfig } from "./db.fixture";
 
 const roots: string[] = [];
 
-/** A temp application root holding a `wrangler.jsonc` built from `over`. */
 function appRoot(over: Record<string, unknown> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "forge-db-config-"));
   roots.push(root);
@@ -284,9 +283,16 @@ describe("resolveDbConfig()", () => {
     );
   });
 
-  it("lets --db override the database the target names", () => {
+  it("refuses a --db naming a different entry from the target's, rather than acting on either", () => {
     const root = appRoot({ d1_databases: [DB, REPORTS] });
-    expect(resolveDbConfig({ root, config: "wrangler.jsonc", db: "DB", target: "local:reports-db" }).entry.binding).toBe("DB");
+    expect(() => resolveDbConfig({ root, config: "wrangler.jsonc", db: "DB", target: "remote:reports-db" })).toThrow(
+      `--target remote:reports-db and --db DB name different d1_databases entries in ${join(root, "wrangler.jsonc")} — name the database once, or the same one in both`,
+    );
+  });
+
+  it("accepts a --db naming the target's entry by its other field", () => {
+    const root = appRoot({ d1_databases: [DB, REPORTS] });
+    expect(resolveDbConfig({ root, config: "wrangler.jsonc", db: "REPORTS", target: "local:reports-db" }).entry.binding).toBe("REPORTS");
   });
 });
 

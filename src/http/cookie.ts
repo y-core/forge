@@ -1,6 +1,6 @@
 import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
 import { utf8Encode } from "../crypto/primitives/bytes";
-import { Cookie as CookieHeader, SetCookie } from "./headers";
+import { Cookie, SetCookie } from "./headers";
 import type { SetCookieInit } from "./headers";
 import type { CookieAttributes, ResolvedAttributes, UnsignedCookie, UnsignedCookieOptions } from "./types";
 
@@ -42,7 +42,7 @@ export function decodePayload(payload: string): string | null {
 /** Reads this cookie's raw wire value out of a `Cookie` header. @internal */
 export function readWire(header: string | null, name: string): string | null {
   if (!header) return null;
-  const cookies = new CookieHeader(header);
+  const cookies = new Cookie(header);
   if (!cookies.has(name)) return null;
   return cookies.get(name) ?? null;
 }

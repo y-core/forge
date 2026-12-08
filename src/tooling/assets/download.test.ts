@@ -8,7 +8,6 @@ import { file, write } from "bun";
 
 import { fetchURL } from "./download";
 
-/** The pin a caller would write into config for `content`. */
 function pin(content: string): string {
   return createHash("sha256").update(content).digest("hex");
 }
@@ -80,7 +79,6 @@ describe("fetchURL()", () => {
     }
   });
 
-  /** A fetch answering one scripted hop per call, recording the URL each was requested from. */
   function chain(hops: readonly Response[]): { spy: ReturnType<typeof spyOn>; asked: string[] } {
     const asked: string[] = [];
     let at = 0;
@@ -238,7 +236,6 @@ describe("fetchURL()", () => {
     }
   });
 
-  /** Settles with `answer` after `ms`, or rejects with the signal's reason the moment it aborts. */
   function settleAfter(answer: Response | null, ms: number, signal: AbortSignal | null | undefined): Promise<Response> {
     return new Promise((resolve, reject) => {
       const timer = answer === null ? undefined : setTimeout(() => resolve(answer), ms);

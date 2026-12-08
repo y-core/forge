@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-/** The fixture ships its own sizes: CSS is served raw with no Tailwind build, so no utility class resolves. */
+// CSS is served raw with no Tailwind build, so no utility class resolves.
 const FIXTURE = `
 <style>
   body { margin: 0 }
@@ -27,7 +27,6 @@ const FIXTURE = `
 <section id="three">Three</section>
 `;
 
-/** Adjacent sections under a sticky header, each declaring the offset a fragment jump lands at. */
 const STICKY_FIXTURE = `
 <style>
   body { margin: 0 }
@@ -54,7 +53,6 @@ async function mountSpy(page: Page, fixture = FIXTURE): Promise<void> {
   });
 }
 
-/** Every link currently carrying the marker, by href. */
 function marked(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll("#toc a[aria-current='location']")].map((el) => el.getAttribute("href") ?? ""));
 }

@@ -433,14 +433,17 @@ window is [`FORGE_ERRORS.md`][fe-3e] §3e's.
 **The chain's `trustCfHeaders` decides whether the default key may read `CF-Connecting-IP`; `createRateLimiter` takes no trust option of its own**
 (§5c):
 
-- **The chain trusts the CF headers** — the default key is `CF-Connecting-IP`; a missing header fails closed with `503`, reason `key-failed`.
+- **The chain trusts the CF headers** — the default key is the `CF-Connecting-IP` address: an IPv4 address as sent, an IPv6 address as its
+  canonical `/64` prefix (`2001:db8:0:1::/64`), since one client holds a whole `/64`, and an IPv4-mapped IPv6 address as its IPv4 address. A
+  missing header, or one holding a colon that is not a well-formed IPv6 address, fails closed with `503`, reason `key-failed`.
 - **A guard group's limit with no custom `key` under a chain that does not trust them** — the chain **throws at registration**, naming the
   group's paths, rather than key on a forgeable header.
 - **A route-level limit with no custom `key` where no chain trust is published** — it cannot see the chain when it is built, so it answers `503`
   with reason `key-failed` on each request, logged.
 - **A custom `key` always overrides**, whatever the trust. Supply one for non-Cloudflare deployments. A throwing `key` function likewise
   fails closed with `503`, reason `key-failed`.
-- **`keySuffix` extends the default key** to `<CF-Connecting-IP>:<suffix>`, keeping the missing-header `503`. It is refused alongside `key`.
+- **`keySuffix` extends the default key** to `<IPv4 address or IPv6 /64 prefix>:<suffix>`, keeping the missing-header `503`. It is refused
+  alongside `key`.
 
 **§5c owns the trust rationale** and how `applyMiddlewareChain` threads one flag to every surface. Binding configuration and key-selection strategy
 are `src/security/README.md`'s.
@@ -586,7 +589,8 @@ cookie holds only a value a client may forge, such as a theme or a locale.
 
 **`httpOnly`, `secure` and `sameSite: "None"` are not options.** `SignedCookieAttributes` omits them from `serialize` too, so a caller that tries
 to relax one gets a compile error rather than a line that is accepted and quietly discarded. The signed `serialize` re-forces `httpOnly` and
-`secure` at runtime, which catches an `as any` or a decorating wrapper the type never saw. `Secure` is not configurable for the reason §3f gives:
+`secure` at runtime, and `createSignedCookie` and `serialize` both throw on a `sameSite` other than `"Strict"` or `"Lax"`, which catches an
+`as any` or a decorating wrapper the type never saw. `Secure` is not configurable for the reason §3f gives:
 a cookie that loses it fails silently, and anyone on the path replays the session. Development is https at every hop
 ([`WORKERS_PLATFORM.md`][wp-4e] §4e).
 

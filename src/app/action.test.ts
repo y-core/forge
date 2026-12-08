@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
 import type { Middleware } from "@remix-run/fetch-router";
+import { post } from "@remix-run/fetch-router/routes";
 
 import { createContextVar } from "../context/accessor";
 import type { Refusal, RefuseHook } from "../context/types";
@@ -11,7 +12,6 @@ import { createCsrfToken, createCsrfMintStage } from "../form/csrf";
 import { parseFormData } from "../form/parse-form-data";
 import { TURNSTILE_TEST_KEYS } from "../form/turnstile-keys.dev";
 import { requestLog } from "../logging/request-logger";
-import { post } from "../router/mod";
 import type { RateLimit, RateLimitOptions } from "../security/types";
 import { createMockExecutionContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
@@ -1349,6 +1349,7 @@ describe("defineAction — route rate limits keyed by identity and params", () =
     const handled: string[] = [];
     const app = new Forge<LimitedEnv>();
     applyMiddlewareChain(app, {
+      csrf: false,
       securityHeaders: {},
       rateLimits: { NOTEBOOK_WRITES: { limit: 1, period: 60 }, USER_WRITES: { limit: 2, period: 3600 } },
       ...(onRefuse === undefined ? {} : { onRefuse }),

@@ -42,14 +42,12 @@ const OPTIONS_TOKEN = "token-for-options";
 const VERIFY_TOKEN = "token-for-verify";
 const RP_ID = "forge.test";
 
-/** Encodes bytes as unpadded base64url, the form the fixture routes answer with. */
 const b64url = (bytes: number[]): string =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
 
-/** The ceremony root beside the page's real `<Announcer />`. */
 const fixture = async (mode = "registration"): Promise<string> => `<!doctype html><html><body>
   ${await render(Announcer({}))}
   <div data-scope="${PASSKEY_SCOPE}"
@@ -68,7 +66,6 @@ const fixture = async (mode = "registration"): Promise<string> => `<!doctype htm
 
 const hex = (bytes: number[]): string => bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
-/** Enrols a discoverable credential for `RP_ID` directly, so a spec can start at the assertion. */
 async function addDiscoverableCredential(page: Page): Promise<void> {
   const { session, authenticatorId } = await addVirtualAuthenticator(page);
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
@@ -88,7 +85,6 @@ async function addDiscoverableCredential(page: Page): Promise<void> {
 
 // Registered *after* `mount`: playwright matches routes newest-first, so the origin catch-all
 // `mount` installs would otherwise answer both endpoints with the empty fixture page.
-/** Serves the ceremony endpoints, recording each request so the spec can read the tokens back. */
 async function routeCeremony(
   page: Page,
   options: {
@@ -137,7 +133,6 @@ async function routeCeremony(
   return seen;
 }
 
-/** Mounts the fixture with the controller exposed and the outcome recorder installed. */
 async function mountCeremony(page: Page, mode = "registration"): Promise<void> {
   await mount(page, await fixture(mode), { expose: { forgePasskey: "./auth/client/passkey" }, origin: SECURE_ORIGIN });
   await page.evaluate(
@@ -156,7 +151,6 @@ async function mountCeremony(page: Page, mode = "registration"): Promise<void> {
 
 const outcomes = (page: Page) => page.evaluate(() => window.passkeyOutcomes);
 
-/** Registers a PRF handler in the page that forwards every result to the returned list. */
 async function recordPrf(page: Page): Promise<RecordedPrf[]> {
   const recorded: RecordedPrf[] = [];
   await page.exposeFunction("recordPrf", (result: RecordedPrf) => {
@@ -170,7 +164,6 @@ async function recordPrf(page: Page): Promise<RecordedPrf[]> {
   return recorded;
 }
 
-/** Answers the verify endpoint, keeping each raw body posted to it. */
 async function recordVerifyBodies(page: Page): Promise<string[]> {
   const posted: string[] = [];
   await page.route(`**${VERIFY_PATH}`, async (route) => {

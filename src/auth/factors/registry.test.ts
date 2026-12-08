@@ -2,14 +2,12 @@ import { describe, expect, it } from "bun:test";
 
 import { err, ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
-import type { D1Database } from "../../storage/db/types";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import { AuthStoreError } from "../errors";
 import { createFactorStore } from "../stores/factors";
 import type { AuthFactor, AuthFactorKind, FactorStore } from "../types";
-import { authFactorGrid, fakeRecoveryCodeService, fakeSecondFactorOffering } from "../web/web.fixture";
 import { createFactorRegistry } from "./registry";
 import type {
   AuthFactorService,
@@ -20,11 +18,12 @@ import type {
   AuthSecondFactorRequirement,
   AuthSecondFactorService,
   EnrollableFactorService,
+  RecoveryCodeFactorService,
 } from "./types";
 
 const USER_ID = generateUuidv7();
 
-function service(kind: AuthFactorKind, capabilities: { stepUp: boolean }, enrolment: "explicit" | "implicit"): AuthFactorService {
+function service(kind: AuthFactorKind, capabilities: { stepUp: boolean }, enrollment: "explicit" | "implicit"): AuthFactorService {
   const base = {
     kind,
     capabilities,
@@ -32,23 +31,24 @@ function service(kind: AuthFactorKind, capabilities: { stepUp: boolean }, enrolm
     codeDigits: 6,
     codePeriodSeconds: null,
     reissueAfterMs: null,
-    createChallenge: () => Promise.resolve(err("unrecognised" as const)),
-    verifyChallenge: () => Promise.resolve(err("unrecognised" as const)),
-    listEnrolments: () => Promise.resolve(ok([] as readonly AuthFactor[])),
+    createChallenge: () => Promise.resolve(err("unrecognized" as const)),
+    verifyChallenge: () => Promise.resolve(err("unrecognized" as const)),
+    listEnrollments: () => Promise.resolve(ok([] as readonly AuthFactor[])),
   };
-  return enrolment === "implicit"
-    ? { ...base, enrolment: "implicit" }
+  return enrollment === "implicit"
+    ? { ...base, enrollment: "implicit" }
     : {
         ...base,
-        enrolment: "explicit",
-        beginEnrolment: () => Promise.resolve(err("unrecognised" as const)),
-        completeEnrolment: () => Promise.resolve(err("unrecognised" as const)),
+        enrollment: "explicit",
+        beginEnrollment: () => Promise.resolve(err("unrecognized" as const)),
+        completeEnrollment: () => Promise.resolve(err("unrecognized" as const)),
       };
 }
 
 const EMAIL_OTP = service("email-otp", { stepUp: true }, "implicit") as AuthIdentifyingFactorService;
 const PASSKEY = service("passkey", { stepUp: true }, "explicit") as AuthSecondFactorService;
 const TOTP_APP = service("totp-app", { stepUp: true }, "explicit") as AuthSecondFactorService;
+const RECOVERY_CODE = service("recovery-code", { stepUp: true }, "explicit") as RecoveryCodeFactorService;
 
 function factor(kind: AuthFactorKind, confirmedAt: number | null): AuthFactor {
   return {
@@ -58,6 +58,8 @@ function factor(kind: AuthFactorKind, confirmedAt: number | null): AuthFactor {
     secret: null,
     lastCounter: null,
     failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
     lastVerifiedAt: null,
     confirmedAt,
     createdAt: 1,
@@ -73,9 +75,10 @@ function stubStore(enrolled: readonly AuthFactor[], calls: AuthFactorKind[][] = 
       calls.push([...kinds]);
       return Promise.resolve(ok(enrolled.filter((row) => kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)));
     },
-    enrol: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enrol"))),
+    enroll: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll"))),
     confirm: () => Promise.resolve(ok(true)),
-    countAttempt: (userId, kind) => Promise.resolve(ok(enrolled.find((row) => row.userId === userId && row.kind === kind) ?? null)),
+    countAttempt: (userId, kind) =>
+      Promise.resolve(ok({ factor: enrolled.find((row) => row.userId === userId && row.kind === kind) ?? null, lockStarted: false })),
     recordVerification: () => Promise.resolve(ok(true)),
     replaceSecret: () => Promise.resolve(ok(true)),
     countSecretsNotUnder: () => Promise.resolve(ok(0)),
@@ -83,8 +86,21 @@ function stubStore(enrolled: readonly AuthFactor[], calls: AuthFactorKind[][] = 
   };
 }
 
-function offering(offered: readonly AuthSecondFactorService[], mandatory: readonly AuthSecondFactorKind[] = []): AuthSecondFactorOffering {
-  return fakeSecondFactorOffering(offered, mandatory);
+function offering(
+  offered: readonly AuthSecondFactorService[],
+  mandatory: readonly AuthSecondFactorKind[] = [],
+  recovery: RecoveryCodeFactorService = RECOVERY_CODE,
+): AuthSecondFactorOffering {
+  const [first, ...rest] = offered.map((entry) => ({
+    service: entry,
+    requirement: mandatory.includes(entry.kind) ? ("mandatory" as const) : ("optional" as const),
+  }));
+  if (first === undefined) throw new Error("offering: offer at least one second factor");
+  return { offered: [first, ...rest], recovery };
+}
+
+function subsets<T>(items: readonly T[]): T[][] {
+  return items.reduce<T[][]>((built, item) => [...built, ...built.map((subset) => [...subset, item])], [[]]);
 }
 
 function registry(second: AuthSecondFactorOffering | undefined, store: FactorStore = stubStore([])): ReturnType<typeof createFactorRegistry> {
@@ -100,26 +116,13 @@ function refusalOf(options: AuthFactorsOptions): string {
   }
 }
 
-describe("the capability matrix", () => {
-  it("fixes what each kind may be used for", () => {
-    const rows: readonly { service: AuthFactorService; stepUp: boolean; enrolment: string }[] = [
-      { service: EMAIL_OTP, stepUp: true, enrolment: "implicit" },
-      { service: PASSKEY, stepUp: true, enrolment: "explicit" },
-      { service: TOTP_APP, stepUp: true, enrolment: "explicit" },
-    ];
-    for (const row of rows) {
-      expect(`${row.service.kind}: ${row.service.capabilities.stepUp} ${row.service.enrolment}`).toBe(
-        `${row.service.kind}: ${row.stepUp} ${row.enrolment}`,
-      );
-    }
-  });
-
-  it("reaches the enrolment ceremony through control flow, with no cast", () => {
+describe("AuthFactorService — the enrollment discriminant", () => {
+  it("reaches the enrollment ceremony through control flow, with no cast", () => {
     const reached: AuthFactorKind[] = [];
     for (const candidate of [EMAIL_OTP, PASSKEY, TOTP_APP] as readonly AuthFactorService[]) {
-      if (candidate.enrolment === "explicit") {
+      if (candidate.enrollment === "explicit") {
         const enrollable: EnrollableFactorService = candidate;
-        expect(typeof enrollable.beginEnrolment).toBe("function");
+        expect(typeof enrollable.beginEnrollment).toBe("function");
         reached.push(candidate.kind);
       }
     }
@@ -137,17 +140,17 @@ describe("createFactorRegistry — what the types refuse", () => {
   });
 
   it("does not typecheck the emailed code, or a recovery code, offered as a second factor", () => {
-    const recovery = fakeRecoveryCodeService();
+    const recovery = RECOVERY_CODE;
     // @ts-expect-error the emailed code is the primary factor, never a second one
     const email: AuthSecondFactorOffering = { offered: [{ service: EMAIL_OTP, requirement: "optional" }], recovery };
     // @ts-expect-error recovery codes sit beside the second factors and are never offered as one
-    const codes: AuthSecondFactorOffering = { offered: [{ service: fakeRecoveryCodeService(), requirement: "optional" }], recovery };
+    const codes: AuthSecondFactorOffering = { offered: [{ service: RECOVERY_CODE, requirement: "optional" }], recovery };
     expect([email.offered[0].service.kind, codes.offered[0].service.kind]).toEqual(["email-otp", "recovery-code"]);
   });
 
   it("does not typecheck an offering with no second factor, or one without recovery codes beside it", () => {
     // @ts-expect-error an offering names at least one second factor; leave `second` out to offer none
-    const empty: AuthSecondFactorOffering = { offered: [], recovery: fakeRecoveryCodeService() };
+    const empty: AuthSecondFactorOffering = { offered: [], recovery: RECOVERY_CODE };
     // @ts-expect-error a lost device or key would lock its users out without recovery codes
     const unrecoverable: AuthSecondFactorOffering = { offered: [{ service: TOTP_APP, requirement: "mandatory" }] };
     expect([empty.offered.length, unrecoverable.offered.length]).toEqual([0, 1]);
@@ -155,14 +158,14 @@ describe("createFactorRegistry — what the types refuse", () => {
 
   it("does not typecheck a bare service offered without its requirement", () => {
     // @ts-expect-error each offered second factor carries its own requirement
-    const bare: AuthSecondFactorOffering = { offered: [TOTP_APP], recovery: fakeRecoveryCodeService() };
+    const bare: AuthSecondFactorOffering = { offered: [TOTP_APP], recovery: RECOVERY_CODE };
     expect(bare.offered.length).toBe(1);
   });
 
   it("does not typecheck a requirement on the deployment rather than on each factor", () => {
     const deployment: AuthSecondFactorOffering = {
       offered: [{ service: TOTP_APP, requirement: "optional" }],
-      recovery: fakeRecoveryCodeService(),
+      recovery: RECOVERY_CODE,
       // @ts-expect-error the requirement is each factor's own; no deployment-wide one exists
       requirement: "required",
     };
@@ -206,7 +209,7 @@ describe("createFactorRegistry — what it refuses to build for a caller casting
   });
 
   it("refuses a bare service offered without its requirement, and a requirement other than mandatory or optional", () => {
-    const recovery = fakeRecoveryCodeService();
+    const recovery = RECOVERY_CODE;
     const shapes = [
       { offered: [TOTP_APP], recovery },
       { offered: [{ service: TOTP_APP, requirement: "required" }], recovery },
@@ -227,7 +230,7 @@ describe("createFactorRegistry — what it refuses to build for a caller casting
   });
 
   it("refuses an offering naming no second factor", () => {
-    const second = { offered: [], recovery: fakeRecoveryCodeService() } as unknown as AuthSecondFactorOffering;
+    const second = { offered: [], recovery: RECOVERY_CODE } as unknown as AuthSecondFactorOffering;
     expect(refusalOf({ primary: EMAIL_OTP, second })).toBe("createFactorRegistry: a second-factor offering must offer at least one second factor");
   });
 
@@ -237,8 +240,8 @@ describe("createFactorRegistry — what it refuses to build for a caller casting
   });
 
   it("refuses recovery codes that cannot step up, since they are what a user with no device steps up with", () => {
-    const codes = { ...fakeRecoveryCodeService(), capabilities: { stepUp: false } };
-    expect(refusalOf({ primary: EMAIL_OTP, second: fakeSecondFactorOffering([TOTP_APP], ["totp-app"], codes) })).toBe(
+    const codes = { ...RECOVERY_CODE, capabilities: { stepUp: false } };
+    expect(refusalOf({ primary: EMAIL_OTP, second: offering([TOTP_APP], ["totp-app"], codes) })).toBe(
       'createFactorRegistry: "recovery-code" cannot be a second factor',
     );
   });
@@ -282,13 +285,13 @@ describe("createFactorRegistry — what it refuses to build for a caller casting
 describe("createFactorRegistry — resolving a second factor", () => {
   it("owes a mandatory authenticator app to a user holding nothing, leaving the optional passkey out", async () => {
     const resolved = await registry(offering([TOTP_APP, PASSKEY], ["totp-app"])).resolve(USER_ID);
-    expect(resolved).toEqual(ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }));
+    expect(resolved).toEqual(ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
   });
 
   it("owes a mandatory authenticator app to a user holding only the optional passkey, who steps up with it first", async () => {
     const store = stubStore([factor("passkey", 5_000)]);
     const resolved = await registry(offering([TOTP_APP, PASSKEY], ["totp-app"]), store).resolve(USER_ID);
-    expect(resolved).toEqual(ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["passkey"] }));
+    expect(resolved).toEqual(ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["passkey"] }));
   });
 
   it("passes a step-up with either factor once the mandatory app is held, the optional passkey included", async () => {
@@ -313,9 +316,9 @@ describe("createFactorRegistry — resolving a second factor", () => {
       app: await registry(both, stubStore([factor("totp-app", 5_000)])).resolve(USER_ID),
       both: await registry(both, stubStore([factor("passkey", 5_000), factor("totp-app", 5_000)])).resolve(USER_ID),
     }).toEqual({
-      none: ok({ status: "enrolment-required", kinds: ["passkey", "totp-app"], stepUpKinds: [] }),
-      passkey: ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["passkey"] }),
-      app: ok({ status: "enrolment-required", kinds: ["passkey"], stepUpKinds: ["totp-app"] }),
+      none: ok({ status: "enrollment-required", kinds: ["passkey", "totp-app"], stepUpKinds: [] }),
+      passkey: ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["passkey"] }),
+      app: ok({ status: "enrollment-required", kinds: ["passkey"], stepUpKinds: ["totp-app"] }),
       both: ok({ status: "step-up-required", kinds: ["passkey", "totp-app"] }),
     });
   });
@@ -335,7 +338,7 @@ describe("createFactorRegistry — resolving a second factor", () => {
       mandatory: await registry(offering([TOTP_APP, PASSKEY], ["totp-app"]), store).resolve(USER_ID),
     }).toEqual({
       optional: ok({ status: "satisfied" }),
-      mandatory: ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }),
+      mandatory: ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }),
     });
   });
 
@@ -347,12 +350,16 @@ describe("createFactorRegistry — resolving a second factor", () => {
 
   it("owes, in every cell of the grid, exactly the mandatory kinds not held", async () => {
     const wrong: string[] = [];
-    for (const held of [[], ["totp-app"], ["passkey"], ["totp-app", "passkey"]] as const) {
-      for (const cell of authFactorGrid(held)) {
-        const resolved = await cell.registry.resolve(USER_ID);
-        const owed = cell.assignment.mandatory.filter((kind) => !(held as readonly AuthFactorKind[]).includes(kind));
-        const answered = resolved.ok && resolved.data.status === "enrolment-required" ? resolved.data.kinds : [];
-        if (!resolved.ok || JSON.stringify(answered) !== JSON.stringify(owed)) wrong.push(`${held.join("+") || "nothing"} in ${cell.label}`);
+    for (const held of subsets<AuthSecondFactorKind>(["totp-app", "passkey"])) {
+      const store = stubStore(held.map((kind) => factor(kind, 1)));
+      for (const offered of subsets([PASSKEY, TOTP_APP])) {
+        for (const mandatory of subsets(offered.map((entry) => entry.kind))) {
+          const resolved = await registry(offered.length === 0 ? undefined : offering(offered, mandatory), store).resolve(USER_ID);
+          const owed = mandatory.filter((kind) => !held.includes(kind));
+          const answered = resolved.ok && resolved.data.status === "enrollment-required" ? resolved.data.kinds : [];
+          const cell = `${offered.map((entry) => entry.kind).join("+") || "none"} / mandatory:${mandatory.join("+") || "none"}`;
+          if (!resolved.ok || JSON.stringify(answered) !== JSON.stringify(owed)) wrong.push(`${held.join("+") || "nothing"} in ${cell}`);
+        }
       }
     }
     expect(wrong).toEqual([]);
@@ -364,18 +371,18 @@ describe("createFactorRegistry — resolving a second factor", () => {
     expect(resolved).toEqual(ok({ status: "step-up-required", kinds: ["totp-app", "passkey", "recovery-code"] }));
   });
 
-  it("ignores an unconfirmed enrolment, which is a half-finished ceremony and not a factor", async () => {
+  it("ignores an unconfirmed enrollment, which is a half-finished ceremony and not a factor", async () => {
     const store = stubStore([factor("totp-app", null)]);
     expect({
       optional: await registry(offering([TOTP_APP]), store).resolve(USER_ID),
       mandatory: await registry(offering([TOTP_APP], ["totp-app"]), store).resolve(USER_ID),
-    }).toEqual({ optional: ok({ status: "satisfied" }), mandatory: ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: [] }) });
+    }).toEqual({ optional: ok({ status: "satisfied" }), mandatory: ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }) });
   });
 
   it("names confirmed recovery codes as the step-up owed before re-enrolling a purged factor", async () => {
     const store = stubStore([factor("recovery-code", 5_000)]);
     const resolved = await registry(offering([TOTP_APP, PASSKEY], ["totp-app"]), store).resolve(USER_ID);
-    expect(resolved).toEqual(ok({ status: "enrolment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
+    expect(resolved).toEqual(ok({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
   });
 
   it("reads the offered kinds and recovery codes in one call, and never the primary factor", async () => {
@@ -397,7 +404,7 @@ describe("createFactorRegistry — resolving a second factor", () => {
 describe("createFactorRegistry — the query count", () => {
   it("issues exactly one factor-table statement for two offered second factors", async () => {
     const db = createFakeD1(() => []);
-    const store = createFactorStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
+    const store = createFactorStore(createD1Client(db, { logger: nullLogger }));
     await registry(offering([PASSKEY, TOTP_APP], ["totp-app"]), store).resolve(USER_ID);
     expect(db.calls).toHaveLength(1);
     expect(db.calls[0]?.sql).toContain("kind IN (SELECT value FROM json_each(?))");
@@ -406,7 +413,7 @@ describe("createFactorRegistry — the query count", () => {
 
   it("reads the confirmed kinds alone, so no sealed secret reaches the resolution", async () => {
     const db = createFakeD1(() => [{ kind: "totp-app", secret: new Uint8Array([1, 2, 3]), confirmed_at: 1 }]);
-    const store = createFactorStore(createD1Client(db as unknown as D1Database, { logger: nullLogger }));
+    const store = createFactorStore(createD1Client(db, { logger: nullLogger }));
     const resolved = await registry(offering([TOTP_APP]), store).resolve(USER_ID);
     expect({ selects: db.calls[0]?.sql.trimStart().startsWith("SELECT kind FROM auth_factors"), resolved }).toEqual({
       selects: true,

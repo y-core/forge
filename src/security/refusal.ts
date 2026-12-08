@@ -24,7 +24,6 @@ export function defaultRefusalResponse(refusal: Refusal): Response {
   return new Response(DEFAULT_BODY[refusal.status], { status: refusal.status });
 }
 
-/** How many identical `429` lines were held back before this one, or `null` to hold this one back too. */
 function collapsingWindows(): (key: string) => number | null {
   const windows = new Map<string, { since: number; held: number }>();
   return (key) => {
@@ -42,7 +41,6 @@ function collapsingWindows(): (key: string) => number | null {
 // oxlint-disable-next-line typescript/no-explicit-any -- hooks of every bindings shape compose here
 const constituentsOf = new WeakMap<RefuseHook<any>, readonly RefuseHook<any>[]>();
 
-/** `hooks` with each composed hook replaced by the hooks it was composed of, in order, each asked once. */
 function constituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings>[] {
   const flat = new Set<RefuseHook<Bindings>>();
   for (const hook of hooks) {
@@ -66,7 +64,6 @@ export function composeRefuseHooks<Bindings>(...hooks: readonly (RefuseHook<Bind
   return composed;
 }
 
-/** The first answer among `hooks`, passing over each that declines, else forge's plain-text default. */
 async function firstAnswer<Bindings>(
   context: Parameters<RefusalAnswer>[0],
   refusal: Refusal,

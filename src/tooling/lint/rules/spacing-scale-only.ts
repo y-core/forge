@@ -10,7 +10,6 @@ const LENGTH = /^(-?\d+(?:\.\d+)?)(px|rem)$/;
 
 const PIXELS_PER_REM = 16;
 
-/** The `--spacing` step size in pixels, or `NaN` when the theme states it in a unit this cannot read. */
 const unitPx = ((): number => {
   const unit = LENGTH.exec(SPACING_UNIT);
   if (unit === null) return Number.NaN;
@@ -19,7 +18,6 @@ const unitPx = ((): number => {
 
 const STEPS = new Set(SPACING_STEPS);
 
-/** The scale step an arbitrary length is exactly equal to, or `undefined` when the scale states no such step. */
 function stepFor(value: string): { step: string; negative: boolean } | undefined {
   const length = LENGTH.exec(value);
   if (length === null || Number.isNaN(unitPx)) return undefined;

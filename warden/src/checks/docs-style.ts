@@ -137,7 +137,6 @@ export const BRITISH_WORDS = String.raw`behaviour\w*|enrolments?|licences?|centr
 const BRITISH = new RegExp(String.raw`(?<![A-Za-z0-9\x60./])(?:${BRITISH_WORDS}|colo(?:u)r\w*)(?![A-Za-z0-9\x60/]|\.\w)`, "gi");
 // Code spans pair across the line breaks of one paragraph, never across a blank line.
 const CODE_SPAN = /(\x60+)(?:(?!\n[ \t]*\n)[^])*?\1/g;
-/** What prose spelling leaves alone on a line: comments, link destinations, definitions and URLs. */
 const NOT_PROSE = /<!--.*?-->|\]\([^)]*\)|^\s{0,3}\[[^\]]+\]:.*$|<https?:[^>]*>|https?:\/\/\S+/g;
 const blank = (part: string): string => part.replace(/[^\n]/g, " ");
 

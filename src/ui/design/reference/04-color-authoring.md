@@ -134,12 +134,13 @@ an application replaces. The shipped schemes therefore form a ladder of tint str
 `theme-gray.css` and `theme-slate.css` leaning progressively further. Rungs that sit close together read as one scheme rather than as a choice
 between them.
 
-**How far a scheme leans is a dial, and turning it is free.** A scheme need not take the Tailwind ramp at full strength. `theme-gray.css` scales its
-chroma down, because full-strength Tailwind `gray` reads too blue for a scheme called gray. Across the whole dial from full chroma down to 0.5, no
-audited ratio moves by more than 0.05. Hue and chroma are free parameters in this construction, because every contrast measurement depends on
-lightness alone and the lightness ramp is shared. Re-tuning a scheme's character therefore costs no re-measurement, and adding a scheme costs no new
-contract row. Each scheme's dial position is `SCHEME_PRESETS` in `src/ui/contracts/theme/theme-contract.ts`, and `color.test.ts` beside it rebuilds
-every shipped scheme file from it.
+**How far a scheme leans is a dial, and turning it is nearly free.** A scheme need not take the Tailwind ramp at full strength. `theme-gray.css`
+scales its chroma down to half, `grayChroma` 23 of a full 46, because full-strength Tailwind `gray` reads too blue for a scheme called gray. Across
+that range, at gray hue 252, no audited ratio moves by more than 0.05, and across the shipped presets the chroma dial moves one by up to 0.07. Hue
+and chroma are close to free parameters in this construction, because the lightness ramp is shared and lightness sets nearly all of every contrast
+measurement. Re-tuning a scheme's character therefore moves its ratios by hundredths, and adding a scheme costs no new contract row. Each
+scheme's dial position is `SCHEME_PRESETS` in `src/ui/contracts/theme/theme-contract.ts`, and `color.test.ts` beside it rebuilds every shipped
+scheme file from it.
 
 ### 2d. Measuring the authored scale
 

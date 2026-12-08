@@ -74,7 +74,7 @@ function refuseDuplicates(services: readonly AuthFactorService[]): void {
   }
 }
 
-/** Builds the registry that resolves the offered factors against one user's enrolments. @public */
+/** Builds the registry that resolves the offered factors against one user's enrollments. @public */
 export function createFactorRegistry(store: FactorStore, options: AuthFactorsOptions): AuthFactorRegistry {
   const primary = pickPrimary(options);
   const second = options.second;
@@ -111,7 +111,7 @@ export function createFactorRegistry(store: FactorStore, options: AuthFactorsOpt
 
       // A success, not an `err`: enrolling is onboarding. A held optional factor is stepped up with
       // first, so a session alone never mints a second factor.
-      if (owed.length > 0) return ok({ status: "enrolment-required", kinds: owed, stepUpKinds: [...held, ...codes] });
+      if (owed.length > 0) return ok({ status: "enrollment-required", kinds: owed, stepUpKinds: [...held, ...codes] });
       if (held.length > 0) return ok({ status: "step-up-required", kinds: [...held, ...codes] });
       return ok({ status: "satisfied" });
     },

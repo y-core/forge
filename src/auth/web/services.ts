@@ -15,6 +15,7 @@ import { createFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
 import type { AuthSecondFactorOffer, AuthSecondFactorOffering } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
+import { createOtpUnlockFlow } from "../flows/otp-unlock";
 import { createSecurityNotices } from "../flows/security-notices";
 import { createSigninFlow } from "../flows/signin";
 import { createSignupFlow } from "../flows/signup";
@@ -34,13 +35,12 @@ import type { AuthPerRequest, AuthRequestServices, AuthRequestServicesOptions, A
 
 const fallbackLogger = createLogger("auth");
 
-/** The stores and lookups every second factor is built over. */
 interface SecondFactorDeps {
   readonly keys: KeyRing;
   readonly algorithms: readonly AuthAlgorithm[];
   readonly db: D1Client;
   readonly users: UserStore;
-  readonly enrolments: FactorStore;
+  readonly enrollments: FactorStore;
   readonly credentials: CredentialStore;
   readonly challenges: ChallengeStore;
   readonly address: (userId: string) => Promise<string>;
@@ -97,7 +97,7 @@ function offerOf<Bindings>(
       origin: perRequest(passkey.origin, c),
       sessionId: sessionCtx.get(c).id,
       users: deps.users,
-      factors: deps.enrolments,
+      factors: deps.enrollments,
       credentials: deps.credentials,
       challenges: deps.challenges,
       algorithms: deps.algorithms,
@@ -112,7 +112,7 @@ function offerOf<Bindings>(
   if (kind === "totp-app" && totp !== undefined) {
     const service = createTotpAppFactor({
       keys: deps.keys,
-      factors: deps.enrolments,
+      factors: deps.enrollments,
       challenges: deps.challenges,
       issuer: issuerName(perRequest(totp.issuer, c)),
       account: deps.address,
@@ -129,7 +129,7 @@ function secondOffering<Bindings>(
 ): AuthSecondFactorOffering | undefined {
   const [first, ...rest] = Object.keys(offers).flatMap((kind) => offerOf(kind, offers, c, deps) ?? []);
   if (first === undefined) return undefined;
-  const recovery = createRecoveryCodeFactor({ factors: deps.enrolments, codes: createRecoveryCodeStore(deps.db) });
+  const recovery = createRecoveryCodeFactor({ factors: deps.enrollments, codes: createRecoveryCodeStore(deps.db), challenges: deps.challenges });
   return { offered: [first, ...rest], recovery };
 }
 
@@ -168,7 +168,7 @@ async function buildServices<Bindings>(
 ): Promise<AuthRequestServices> {
   const { keys, algorithms, db, sessions } = await base;
   const users = createUserStore(db);
-  const enrolments = createFactorStore(db);
+  const enrollments = createFactorStore(db);
   const credentials = createCredentialStore(db);
   const state = createOtpStateStore(db);
   const nonces = createNonceStore(db, prefixed(options.prefixes?.nonce));
@@ -185,20 +185,30 @@ async function buildServices<Bindings>(
   };
 
   const challenges = createChallengeStore(db, prefixed(options.prefixes?.challenge));
-  const deps = { keys, algorithms, db, users, enrolments, credentials, challenges, address: requiredAddress };
+  const deps = { keys, algorithms, db, users, enrollments, credentials, challenges, address: requiredAddress };
   const second = options.secondFactors === undefined ? undefined : secondOffering(options.secondFactors, c, deps);
-  const primary = createEmailOtpFactor({ keys, state, nonces, notifier, address, logger });
-  const factors = createFactorRegistry(enrolments, second === undefined ? { primary } : { primary, second });
+  const primary = createEmailOtpFactor({
+    keys,
+    state,
+    nonces,
+    notifier,
+    address,
+    logger,
+    defer,
+    unlockUrl: (token) => options.unlockUrl(c, token),
+  });
+  const factors = createFactorRegistry(enrollments, second === undefined ? { primary } : { primary, second });
 
   return {
     users,
     sessions,
     credentials,
     factors,
-    enrolments,
-    signin: createSigninFlow({ keys, users, factors, state, nonces, defer, logger }),
+    enrollments,
+    signin: createSigninFlow({ keys, users, factors, state, defer, logger }),
     signup: createSignupFlow({ users, factors, defer, logger }),
     emailChange: createEmailChangeFlow({ keys, users, nonces, notifier, defer, logger, confirmUrl: (token) => options.confirmUrl(c, token) }),
+    otpUnlock: createOtpUnlockFlow({ keys, state, nonces }),
     notices: createSecurityNotices({ notifier, defer, logger }),
     admin: createAdminUserStore(db),
   };
@@ -227,8 +237,10 @@ export function createAuthRequestServices<Bindings = Record<string, unknown>>(
     memo.set(c, building);
     return building;
   };
+  const bounds = authSessionBounds(options.sessionOptions);
   return Object.assign(resolve, {
     sessions: async (c: AppContext<Bindings>) => (await base(c)).sessions,
-    absoluteLifetimeMs: authSessionBounds(options.sessionOptions).absoluteLifetimeMs,
+    absoluteLifetimeMs: bounds.absoluteLifetimeMs,
+    idleTimeoutMs: bounds.idleTimeoutMs,
   });
 }

@@ -33,7 +33,6 @@ export function attachPrecache(scope: ServiceWorkerScope, plan: PrecachePlan): v
   });
 }
 
-/** A precached URL comes from the cache first; a navigation the cache and the network both miss gets the fallback. */
 async function answer(
   scope: ServiceWorkerScope,
   cacheName: string,

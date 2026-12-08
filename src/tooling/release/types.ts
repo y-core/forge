@@ -91,7 +91,7 @@ export interface ReleaseDeps {
   readChangelog: (cwd: string, file: string) => string | null;
   writeChangelog: (cwd: string, file: string, source: string) => void;
   writeChangelogSections: (cwd: string, file: string, source: string) => void;
-  /** The repository's normalised base URL for compare links, or `null` when unknown. */
+  /** The repository's normalized base URL for compare links, or `null` when unknown. */
   readRepositoryUrl: (cwd: string) => string | null;
   /** False when `tag` is no longer an ancestor of HEAD, i.e. published history was rewritten. */
   tagIsAncestorOfHead: (cwd: string, tag: string) => boolean;

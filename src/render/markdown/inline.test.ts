@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { MAX_DESTINATION_PARENS, MAX_LABEL_LENGTH } from "./definition";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
+import { MARKDOWN_ELEMENTS } from "./html-schema";
 import { parseInline } from "./inline";
-import { parseMarkdown, renderMarkdownHtml } from "./mod";
-import type { MarkdownInline, MarkdownParagraph } from "./mod";
 import { SPEC_SCHEMA } from "./spec-schema.fixture";
 import { COMMONMARK } from "./syntax";
+import type { MarkdownInline, MarkdownParagraph } from "./types";
 
 function inlines(text: string, isDefined: (label: string) => boolean = () => false): MarkdownInline[] {
   const leaf: MarkdownParagraph = { type: "paragraph", start: 0, end: text.length, segments: [0, text.length, 0], children: [] };
@@ -73,6 +75,16 @@ describe("reference expansion", () => {
     const budget = Math.max(64 * 1024, 2 * source.length);
     const links = render(source).split("<a ").length - 1;
     expect(links).toBe(Math.floor(budget / url.length));
+  });
+
+  test("renders footnote calls as their text once they spend max(64 KiB, twice the source), so repeats cannot multiply back-references", () => {
+    const source = `${"[^a]".repeat(1000)}\n\n[^a]: x\n`;
+    const budget = Math.max(64 * 1024, 2 * source.length);
+    const calls = Math.floor(budget / (256 + 2 * "user-content-a".length));
+    const html = renderMarkdownHtml(parseMarkdown(source), { schema: { elements: MARKDOWN_ELEMENTS, url: ({ value }) => value } });
+    expect(html.split("data-footnote-ref").length - 1).toBe(calls);
+    expect(html.split("data-footnote-backref=").length - 1).toBe(calls);
+    expect(html.split("[^a]").length - 1).toBe(1000 - calls);
   });
 });
 

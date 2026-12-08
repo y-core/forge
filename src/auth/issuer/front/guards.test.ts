@@ -1,0 +1,179 @@
+import { describe, expect, it } from "bun:test";
+
+import type { RefuseHook } from "../../../context/types";
+import { AUTH_SESSION_MAX_MS } from "../../config";
+import type { AuthSessionStore } from "../../types";
+import { fakeAuthServicesResolver, fakeFactorRegistry, fakeFactorStore } from "../../web/web.fixture";
+import { authorizeUrl, fakeIssuerStores, issuerBrowser, ISSUER_ROUTES, mountIssuer, NOTES } from "./front.fixture";
+import type { IssuerMountOptions } from "./front.fixture";
+import { createAuthIssuerGuards } from "./guards";
+import type { AuthIssuerGuardOptions } from "./types";
+
+const onRefuse: RefuseHook = () => undefined;
+
+function contributionOptions(): AuthIssuerGuardOptions {
+  return {
+    routes: ISSUER_ROUTES,
+    auth: { services: fakeAuthServicesResolver(), signinPath: "/auth/signin" },
+    enrollment: {
+      factors: () => fakeFactorRegistry([]),
+      enrollmentPaths: { kinds: { passkey: "/auth/enroll/passkey" } },
+      stepUpPath: "/auth/verify",
+      settledPath: "/",
+    },
+    web: {},
+    origin: { allowedOrigins: ["https://auth.example.test"] },
+    rateLimit: { binding: "LIMITER" },
+  };
+}
+
+function contribution(withRefuse = false) {
+  return createAuthIssuerGuards({ ...contributionOptions(), ...(withRefuse ? { onRefuse } : {}) });
+}
+
+describe("createAuthIssuerGuards", () => {
+  it("guards /authorize with requireAuth and requireEnrollment and the sign-out pair with the origin check alone, both under the limit", () => {
+    const [authorize, signout] = contribution().guards;
+    expect([
+      [authorize?.paths, authorize?.guards?.length, authorize?.origin, authorize?.rateLimit],
+      [signout?.paths, signout?.guards, signout?.origin, signout?.rateLimit, signout?.csrfCovers],
+    ]).toEqual([
+      [["/authorize"], 2, undefined, { binding: "LIMITER" }],
+      [["/signout"], undefined, { allowedOrigins: ["https://auth.example.test"] }, { binding: "LIMITER" }, ["/signout"]],
+    ]);
+  });
+
+  it("holds the session cookie to the services' absolute lifetime", () => {
+    expect(contribution().sessionMaxAgeAtLeastMs).toBe(AUTH_SESSION_MAX_MS);
+  });
+
+  it("hands the refusal hook to both groups, and none where none was passed", () => {
+    expect([contribution(true).guards.map((group) => group.onRefuse), contribution().guards.map((group) => group.onRefuse)]).toEqual([
+      [onRefuse, onRefuse],
+      [undefined, undefined],
+    ]);
+  });
+});
+
+describe("the per-IP limit, mounted", () => {
+  it("keys every front-channel request by the client IP", async () => {
+    const keys: string[] = [];
+    const browser = issuerBrowser(mountIssuer().app, {
+      ip: "198.51.100.4",
+      limiter: { limit: async ({ key }) => (keys.push(key), { success: true }) },
+    });
+    await browser.get(authorizeUrl());
+    await browser.get("/signout");
+    expect(keys).toEqual(["198.51.100.4", "198.51.100.4"]);
+  });
+
+  it.each([authorizeUrl(), "/signout"])("refuses %s with 429 once the limit is spent", async (path) => {
+    const browser = issuerBrowser(mountIssuer().app, { limiter: { limit: async () => ({ success: false }) } });
+    expect((await browser.get(path)).status).toBe(429);
+  });
+});
+
+describe("createAuthIssuerGuards — construction", () => {
+  it("refuses enrollment paths that name no page, since every owed enrollment would have nowhere to go", () => {
+    expect(() =>
+      createAuthIssuerGuards({
+        routes: ISSUER_ROUTES,
+        auth: { services: fakeAuthServicesResolver(), signinPath: "/auth/signin" },
+        enrollment: { factors: () => fakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
+        web: {},
+        origin: { allowedOrigins: ["https://auth.example.test"] },
+        rateLimit: { binding: "LIMITER" },
+      }),
+    ).toThrow("`enrollmentPaths.kinds` names no enrollment page");
+  });
+});
+
+async function signedInWith(options: Omit<IssuerMountOptions<AuthSessionStore>, "sessions" | "userId">) {
+  const stores = fakeIssuerStores();
+  const browser = issuerBrowser(mountIssuer({ ...options, stores }).app);
+  expect((await browser.signIn()).status).toBe(204);
+  return { browser, stores };
+}
+
+function redirectOf(res: Response): [number, string, Record<string, string>] {
+  const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+  return [res.status, location.pathname, Object.fromEntries(location.searchParams)];
+}
+
+describe("/authorize — a signed-in user who owes a second-factor enrollment", () => {
+  const owesTotp = () => fakeFactorRegistry(["totp-app"], ["totp-app"]);
+
+  it("is refused a code and sent to enroll, returning to the same /authorize request", async () => {
+    const { browser, stores } = await signedInWith({ factors: owesTotp() });
+    const res = await browser.get(authorizeUrl());
+    expect([redirectOf(res), stores.codes.issued.size]).toEqual([[303, "/auth/enroll/totp", { next: authorizeUrl() }], 0]);
+  });
+
+  it("carries the /authorize query through the detour exactly, max_age included", async () => {
+    const url = authorizeUrl({ state: "a&b=c%2F d+é/?#", max_age: "0" });
+    const { browser } = await signedInWith({ factors: owesTotp() });
+    const next = new URL(redirectOf(await browser.get(url))[2]["next"] ?? "", "http://localhost");
+    expect([`${next.pathname}${next.search}`, [...next.searchParams]]).toEqual([url, [...new URL(url, "http://localhost").searchParams]]);
+  });
+
+  it("writes the return-to under the web options' return parameter", async () => {
+    const { browser } = await signedInWith({ factors: owesTotp(), returnParam: "return" });
+    expect(redirectOf(await browser.get(authorizeUrl()))).toEqual([303, "/auth/enroll/totp", { return: authorizeUrl() }]);
+  });
+
+  it("who holds another second factor verifies first, and enrolls once stepped up, returning to /authorize each time", async () => {
+    const factors = fakeFactorRegistry(["passkey", "totp-app"], ["totp-app"], fakeFactorStore(["passkey"]));
+    const stale = await signedInWith({ factors });
+    const fresh = await signedInWith({ factors, stepUpAt: Date.now() });
+    expect([
+      redirectOf(await stale.browser.get(authorizeUrl())),
+      redirectOf(await fresh.browser.get(authorizeUrl())),
+      stale.stores.codes.issued.size + fresh.stores.codes.issued.size,
+    ]).toEqual([[303, "/auth/verify", { next: authorizeUrl() }], [303, "/auth/enroll/totp", { next: authorizeUrl() }], 0]);
+  });
+
+  it("is refused with 503 and no redirect when the factor store cannot say what is owed", async () => {
+    const { browser, stores } = await signedInWith({
+      factors: fakeFactorRegistry(["totp-app"], ["totp-app"], fakeFactorStore([], { down: true })),
+    });
+    const res = await browser.get(authorizeUrl());
+    expect([res.status, res.headers.get("location"), await res.text(), stores.codes.issued.size]).toEqual([503, null, "Service Unavailable", 0]);
+  });
+});
+
+describe("createAuthIssuerGuards — one return parameter", () => {
+  it("sends an anonymous /authorize to sign in under the web options' return parameter, writing no `next`", async () => {
+    const res = await issuerBrowser(mountIssuer({ returnParam: "back" }).app).get(authorizeUrl());
+    expect(redirectOf(res)).toEqual([302, "/auth/signin", { back: authorizeUrl() }]);
+  });
+
+  it("refuses a return parameter on `auth` or `enrollment`, and options without `web`, at bun check", () => {
+    const { auth, enrollment, web: _web, ...rest } = contributionOptions();
+    // @ts-expect-error — the return parameter is the web options' alone
+    const onAuth = (): AuthIssuerGuardOptions => ({ ...rest, web: {}, enrollment, auth: { ...auth, returnParam: "back" } });
+    // @ts-expect-error — the return parameter is the web options' alone
+    const onEnrollment = (): AuthIssuerGuardOptions => ({ ...rest, web: {}, auth, enrollment: { ...enrollment, returnParam: "back" } });
+    // @ts-expect-error — `web` is required, so the guards cannot fall back to `next` apart from the pages
+    const missing = (): AuthIssuerGuardOptions => ({ ...rest, auth, enrollment });
+    const declared = (): AuthIssuerGuardOptions => ({ ...rest, auth, enrollment, web: { returnParam: "back" } });
+    void [onAuth, onEnrollment, missing, declared];
+  });
+});
+
+describe("/authorize — a signed-in user who owes no enrollment", () => {
+  it.each([
+    ["has enrolled every mandatory factor", fakeFactorRegistry(["totp-app"], ["totp-app"], fakeFactorStore(["totp-app"]))],
+    ["is offered no mandatory factor", undefined],
+  ])("receives a code when the user %s", async (_name, factors) => {
+    const { browser, stores } = await signedInWith({ stepUpAt: Date.now(), ...(factors === undefined ? {} : { factors }) });
+    const res = await browser.get(authorizeUrl());
+    const location = new URL(res.headers.get("location") ?? "");
+    expect([
+      res.status,
+      `${location.origin}${location.pathname}`,
+      location.searchParams.get("state"),
+      location.searchParams.get("iss"),
+      [...stores.codes.issued.keys()],
+    ]).toEqual([302, NOTES.redirectUris[0], "s-123", "http://localhost", [location.searchParams.get("code")]]);
+  });
+});
