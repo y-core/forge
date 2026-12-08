@@ -122,3 +122,15 @@ export function generateUuidv7(): string {
 export function generateUuidv7Bytes(): Uint8Array<ArrayBuffer> {
   return defaultGenerator();
 }
+
+/** The least UUIDv7, as raw bytes, minted at or after Unix millisecond `ms`: `id < deriveUuidv7Floor(ms)` holds exactly for ids minted before it. @public */
+export function deriveUuidv7Floor(ms: number): Uint8Array<ArrayBuffer> {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_UNIX_TS_MS) {
+    throw new Error(`deriveUuidv7Floor: expected a Unix millisecond value within the 48-bit unix_ts_ms field, received ${ms}`);
+  }
+  const bytes = new Uint8Array(BYTE_LENGTH);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(0, Math.floor(ms / 0x1_0000_0000));
+  view.setUint32(2, ms >>> 0);
+  return bytes;
+}

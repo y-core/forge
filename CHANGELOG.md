@@ -222,6 +222,25 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   argument, `maxPending`, and refuses a new browser while that many others hold live codes (`AUTH_OTP_MAX_PENDING`, new). The cooldown and the
   guess budget hold across every browser. `schema.sql` is edited in place and no migration ships: a database built from the earlier auth schema
   is reset and rebuilt from the shipped one.
+- **`RecoveryCodeStore.commit(userId, factorId, hash, at, origin)` takes the hash of the code the user confirmed**, and swaps the staged set in
+  only while it still holds that code. A set re-staged from another tab between the check and the commit was promoted unseen; it now commits
+  nothing and answers `false`. The factor's spent guesses are cleared only by a commit that promoted a set, where a commit that lost the race
+  also cleared them. A store written by hand takes the new argument and holds the same guard.
+- **`AdminUserStore.search` and `AdminUserService.search` answer in `emailKey` order, and page on the last `emailKey` shown.** `page.after`
+  for a search is an email key, not a user id; `list` still pages on the id. The unique email index now hands the rows back in page order, so a
+  page reads only its own rows where it read and sorted every match. The admin user list links its next search page by email key, and its
+  `after` query parameter is a canonical user id without `q` and an email key of at most 254 characters with it.
+- **`purgeAuthEphemera` deletes access tokens revoked or expired more than `lapsedAccessTokenTtlMs` ago**, 30 days by default
+  (`AUTH_LAPSED_ACCESS_TOKEN_TTL_MS`, new) and at least a day, measured from the revocation, or the expiry where none. Its report's
+  `deleted` gains `accessGrants`, so a test comparing the whole report adds it. A purged token drops off its holder's list, and verifying it
+  answers `unknown` where it answered `revoked` or `expired`. It purges security events by their UUIDv7 `id`, which carries
+  the instant the event was written, in place of `at`.
+- **Schema: the auth indexes change, and `auth_sessions` reorders its columns.** `auth_security_events_at` is dropped. `auth_access_tokens_lapsed`,
+  on `auth_access_tokens (COALESCE(revoked_at, expires_at)) WHERE revoked_at IS NOT NULL OR expires_at IS NOT NULL`, is added.
+  `auth_users_webauthn_id` becomes partial, `WHERE webauthn_id IS NOT NULL`. `auth_credentials_user_id`, `auth_identity_links_user_id` and
+  `auth_access_tokens_user_id` become `(user_id, id)`. `auth_sessions` now reads `id, token_hash, user_id, device, signed_in_at,
+  last_seen_at, expires_at, step_up_at, step_up_kind`, with its keys and checks unchanged, so the next composed migration rebuilds an
+  existing `auth_sessions` through a copy; the index changes are each a `DROP`/`CREATE INDEX`. Migration step 23.
 - **Every exported noun-named behavior factory is renamed verb-first: `create*` for a factory, `define*` for a route map.** Types,
   option types, the `rateLimit:` guard-group key, the `requestId` chain option and the `requestId` log field keep their names. A thrown
   message names the new function. Migration step 19.
@@ -641,6 +660,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`deriveUuidv7Floor(ms)` from `@y-core/forge/storage/db`** answers the least UUIDv7, as raw bytes, minted at or after a Unix millisecond,
+  so `id < deriveUuidv7Floor(ms)` selects the rows minted before it through the primary key.
 - **`forge cf secret status --env X` and `--remote` report a deployed Worker's secrets**, a named environment's or the top level's, with the
   ordered commands that make it ready to deploy. It needs a Workers Scripts Read token, never prints a value, and exits `1` while a row other
   than `ok`, `unverified` or `stale` remains; under `--check` it exits `1` only on a missing or invalid provided value.
@@ -791,6 +812,9 @@ Take these steps in order.
     `verify --only <label>` keeps working. Replace a call to `glossary` with `parseQuickReference` from `@y-core/forge/warden/checks`. Rename
     only the import and its calls: a `bindings` option, a `headings` variable or the `warden show` command are other things that share a
     spelling.
+23. **Compose the auth migration** with `forge db migrate compose` and review it: it drops `auth_security_events_at`, recreates the
+    changed auth indexes, adds `auth_access_tokens_lapsed`, and rebuilds an existing `auth_sessions` in its new column order. A store written by
+    hand passes the confirmed hash to `RecoveryCodeStore.commit`; a caller of `AdminUserStore.search` pages with the last result's `emailKey`.
 
 ---
 

@@ -96,15 +96,15 @@ export interface AuthSecurityEventsRow {
 }
 
 export interface AuthSessionsRow {
+  id: number[];
   token_hash: number[];
   user_id: number[];
+  device: string | null;
   signed_in_at: number;
+  last_seen_at: number;
   expires_at: number;
   step_up_at: number | null;
-  id: number[];
   step_up_kind: string | null;
-  last_seen_at: number;
-  device: string | null;
 }
 
 export interface AuthUsersRow {

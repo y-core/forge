@@ -498,7 +498,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
   const totp = must(await factors.enrol({ userId: mia, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: AT }, AT), "enrol mia's totp");
   const factor = must(await factors.enrol({ userId: mia, kind: "recovery-code" }, AT), "enrol mia's codes");
   must(await recoveryCodes.stage(mia, [code(1), code(2)], AT + 1), "stage the first set");
-  must(await recoveryCodes.commit(mia, factor.id, AT + 2, NO_ORIGIN), "commit the first set");
+  must(await recoveryCodes.commit(mia, factor.id, code(1), AT + 2, NO_ORIGIN), "commit the first set");
   const consume = async (userId: string, hash: number, at: number): Promise<boolean> =>
     must(await recoveryCodes.consume(userId, factor.id, code(hash), at, NO_ORIGIN), `consume ${hash} at ${at}`);
 
@@ -516,7 +516,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
   const heldStaged = must(await recoveryCodes.holdsStaged(mia, code(3)), "holds staged");
   const heldStagedByStranger = must(await recoveryCodes.holdsStaged(noah, code(3)), "holds staged as stranger");
   const remainingBeforeCommit = must(await recoveryCodes.remaining(mia), "remaining before commit");
-  must(await recoveryCodes.commit(mia, factor.id, AT + 10, NO_ORIGIN), "commit the second set");
+  must(await recoveryCodes.commit(mia, factor.id, code(3), AT + 10, NO_ORIGIN), "commit the second set");
   const remainingAfterCommit = must(await recoveryCodes.remaining(mia), "remaining after commit");
   const consumeRetired = await consume(mia, 2, AT + 11);
   const consumeSwapped = await consume(mia, 4, AT + 12);
@@ -529,7 +529,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
   must(await factors.enrol({ userId: olive, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: AT }, AT), "enrol olive's totp");
   const oliveFactor = must(await factors.enrol({ userId: olive, kind: "recovery-code" }, AT), "enrol olive's codes");
   must(await recoveryCodes.stage(olive, [code(5)], AT + 13), "stage olive's codes");
-  must(await recoveryCodes.commit(olive, oliveFactor.id, AT + 14, NO_ORIGIN), "commit olive's codes");
+  must(await recoveryCodes.commit(olive, oliveFactor.id, code(5), AT + 14, NO_ORIGIN), "commit olive's codes");
   must(
     await credentials.create(
       { userId: olive, credentialId: "olive-1", publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
@@ -785,7 +785,7 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
   const codes = async (userId: string, commit: boolean) => {
     const factor = must(await factors.enrol({ userId, kind: "recovery-code" }, AT), "enrol codes");
     must(await recoveryCodes.stage(userId, [new Uint8Array(32).fill(7)], AT), "stage codes");
-    if (commit) must(await recoveryCodes.commit(userId, factor.id, AT, NO_ORIGIN), "commit codes");
+    if (commit) must(await recoveryCodes.commit(userId, factor.id, new Uint8Array(32).fill(7), AT, NO_ORIGIN), "commit codes");
     return factor.id;
   };
   const held = async (userId: string) => ({

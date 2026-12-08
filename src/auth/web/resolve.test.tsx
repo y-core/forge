@@ -551,6 +551,26 @@ describe("resolveAuthView refusals", () => {
     expect((await refusalOf(loadAdminUserEdit, empty, admin)).status).toBe(404);
   });
 
+  it("links a full search page onward by the last email key shown, and a full listing by the last id", async () => {
+    const full = Array.from({ length: 25 }, (_, index) => {
+      const key = `ada${String(index).padStart(2, "0")}@example.com`;
+      return fakeAuthUser({ id: `0190c7a4-0000-7000-8000-0000000000${String(index).padStart(2, "0")}`, email: key, emailKey: key });
+    });
+    const options = optionsWith({ admin: fakeAdminUserStore(full) });
+    const searched = await (await loaderApp(loadAdminUsers, options, admin).request("/page?q=ada")).text();
+    const listed = await (await loaderApp(loadAdminUsers, options, admin).request("/page")).text();
+    expect([attrOf(searched, 'data-ref="admin-user-next"', "href"), attrOf(listed, 'data-ref="admin-user-next"', "href")]).toEqual([
+      "/admin/users?q=ada&amp;after=ada24%40example.com",
+      "/admin/users?after=0190c7a4-0000-7000-8000-000000000024",
+    ]);
+  });
+
+  it("accepts an email key as the cursor of a search", async () => {
+    const options = optionsWith({ admin: fakeAdminUserStore(roster) });
+    const res = await loaderApp(loadAdminUsers, options, admin).request("/page?q=ada&after=ada%40example.com");
+    expect(res.status).toBe(200);
+  });
+
   it("sends a malformed administrative query back to the plain listing", async () => {
     const options = optionsWith({ admin: fakeAdminUserStore(roster) });
     const res = await loaderApp(loadAdminUsers, options, admin).request(`/page?after=${"x".repeat(500)}`);

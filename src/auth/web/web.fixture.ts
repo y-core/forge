@@ -260,8 +260,8 @@ export function fakeRecoveryCodeStore(): RecoveryCodeStore {
       return ok(undefined);
     },
     holdsStaged: async (userId, hash) => ok(codes.some((code) => code.userId === userId && code.staged && code.hash === hex(hash))),
-    commit: async (userId) => {
-      if (!codes.some((code) => code.userId === userId && code.staged)) return ok(false);
+    commit: async (userId, _factorId, hash) => {
+      if (!codes.some((code) => code.userId === userId && code.staged && code.hash === hex(hash))) return ok(false);
       codes = codes.filter((code) => !(code.userId === userId && !code.staged));
       for (const code of codes) if (code.userId === userId) code.staged = false;
       return ok(true);

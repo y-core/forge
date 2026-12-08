@@ -1,7 +1,8 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
-import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../config";
+import { deriveUuidv7Floor } from "../../storage/db/uuid";
+import { AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../config";
 import { authLimit } from "../limits";
 import type { AuthStoreResult } from "../types";
 import { isAppKeyDeleteRefusal, storeError } from "./rows";
@@ -10,6 +11,8 @@ import type { AuthEphemeraPurgeOptions, AuthEphemeraPurgeReport } from "./types"
 const MIN_UNVERIFIED_USER_TTL_MS = 3_600_000;
 
 const MIN_SECURITY_EVENT_TTL_MS = 2_592_000_000;
+
+const MIN_LAPSED_ACCESS_TOKEN_TTL_MS = 86_400_000;
 
 const PURGE_STEP_ROWS = 1000;
 
@@ -68,7 +71,7 @@ export function ephemeralExpiry(ttlSeconds: number): number {
 
 // A dead ephemeral row is already inert, since every read holds it against the clock; an unverified
 // account is not, because sign-up writes one for any address asked about and nothing else removes it.
-/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, and every account still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether any lapsed row remains. Call it from a scheduled handler. @public */
+/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, every access token revoked or expired `lapsedAccessTokenTtlMs` before `at`, and every account still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether any lapsed row remains. Call it from a scheduled handler. @public */
 export async function purgeAuthEphemera(
   db: D1Client,
   at: number,
@@ -86,8 +89,17 @@ export async function purgeAuthEphemera(
     unit: "millisecond",
     floor: "a record kept under thirty days is gone before most account holders notice a change they did not make",
   });
+  const lapsedAccessTokenTtlMs = authLimit("purgeAuthEphemera", "lapsedAccessTokenTtlMs", options.lapsedAccessTokenTtlMs, {
+    fallback: AUTH_LAPSED_ACCESS_TOKEN_TTL_MS,
+    min: MIN_LAPSED_ACCESS_TOKEN_TTL_MS,
+    unit: "millisecond",
+    floor: "a token deleted inside a day of its revocation drops off its holder's list before they can see it was revoked",
+  });
   const userCutoff = at - unverifiedUserTtlMs;
-  const eventCutoff = at - securityEventTtlMs;
+  // A UUIDv7 id carries the instant it was minted, a request's latency from the event's `at`, so the primary key orders the events by
+  // time and the purge needs no index of its own on the busiest table. Every id minted at or before the cutoff sorts below this floor.
+  const eventFloor = deriveUuidv7Floor(Math.max(0, at - securityEventTtlMs + 1));
+  const tokenCutoff = at - lapsedAccessTokenTtlMs;
   // Never `ORDER BY rowid`, which walks rowid order instead of the index; counted by `RETURNING`, not the change count a cascade inflates.
   // Accounts go last, so the sessions and events their deletion cascades into are already thinned.
   const steps: readonly PurgeStep[] = [
@@ -113,7 +125,16 @@ export async function purgeAuthEphemera(
       table: "securityEvents",
       rows: PURGE_STEP_ROWS,
       statement: (limit) =>
-        sql`DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE at <= ${eventCutoff} ORDER BY at LIMIT ${limit}) RETURNING rowid`,
+        sql`DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ${eventFloor} ORDER BY id LIMIT ${limit}) RETURNING rowid`,
+    },
+    {
+      table: "accessGrants",
+      rows: PURGE_STEP_ROWS,
+      // The predicate restates `auth_access_tokens_lapsed`'s own, which is what lets SQLite read the partial index.
+      statement: (limit) =>
+        sql`DELETE FROM auth_access_tokens WHERE rowid IN (SELECT rowid FROM auth_access_tokens
+              WHERE (revoked_at IS NOT NULL OR expires_at IS NOT NULL) AND COALESCE(revoked_at, expires_at) <= ${tokenCutoff}
+              ORDER BY COALESCE(revoked_at, expires_at) LIMIT ${limit}) RETURNING rowid`,
     },
     {
       table: "users",
@@ -122,7 +143,7 @@ export async function purgeAuthEphemera(
         sql`DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND created_at <= ${userCutoff} ORDER BY created_at LIMIT ${limit}) RETURNING rowid`,
     },
   ];
-  const deleted = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0 };
+  const deleted = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0 };
   const blocked: PurgedTable[] = [];
   let complete = true;
   for (const step of steps) {

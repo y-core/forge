@@ -15,7 +15,7 @@ import type { AuthFactorKind, AuthSecurityEventType, AuthUserPage } from "../../
 import type { KeyRing } from "../../src/crypto/keyring/types";
 import { base32Decode, hotpCode, totpCounter } from "../../src/crypto/primitives/mod";
 import { createD1Client } from "../../src/storage/db/client";
-import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, createUuidv7, generateUuidv7 } from "../../src/storage/db/uuid";
 import type { TestD1 } from "../../src/testing/d1/mod";
 import { claimedEmailChange, insertSession, openAuthD1, securityEvents, sessionCount, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -106,7 +106,7 @@ async function stagedCodes(userId: string): Promise<{ factorId: string; hashes: 
 
 async function committedCodes(userId: string): Promise<{ factorId: string; hashes: Uint8Array<ArrayBuffer>[] }> {
   const codes = await stagedCodes(userId);
-  const committed = await stores.recovery.commit(userId, codes.factorId, ARRANGED_AT, { keep: null });
+  const committed = await stores.recovery.commit(userId, codes.factorId, codes.hashes[0] as Uint8Array<ArrayBuffer>, ARRANGED_AT, { keep: null });
   if (!committed.ok) throw committed.error;
   return codes;
 }
@@ -225,8 +225,8 @@ const cases: EventCase[] = [
   {
     title: "recoveryCodes.commit of a staged set records recovery-codes-issued and revokes the owner's other sessions",
     prepare: async (owner) => {
-      const { factorId } = await stagedCodes(owner);
-      return (scene) => stores.recovery.commit(scene.owner, factorId, AT, { keep: scene.keep });
+      const { factorId, hashes } = await stagedCodes(owner);
+      return (scene) => stores.recovery.commit(scene.owner, factorId, hashes[0] as Uint8Array<ArrayBuffer>, AT, { keep: scene.keep });
     },
     outcome: { ok: true, data: true },
     event: { type: "recovery-codes-issued", factorKind: "recovery-code", session: "keep", admin: null },
@@ -236,7 +236,7 @@ const cases: EventCase[] = [
     title: "recoveryCodes.commit with nothing staged records nothing and revokes nothing",
     prepare: async (owner) => {
       const factorId = await enrolled(owner, "recovery-code");
-      return (scene) => stores.recovery.commit(scene.owner, factorId, AT, { keep: scene.keep });
+      return (scene) => stores.recovery.commit(scene.owner, factorId, tokenHash(), AT, { keep: scene.keep });
     },
     outcome: { ok: true, data: false },
     event: null,
@@ -485,7 +485,11 @@ test("the purge deletes an event at its lifetime's end and keeps one a milliseco
   const securityEventTtlMs = 3_456_000_000;
   const purgeAt = 4_000_000_000;
   const owner = await verifiedAccount();
-  const [expired, young] = [generateUuidv7(), generateUuidv7()];
+  // The purge reads an event's age from the instant its UUIDv7 id was minted, so each id is minted at its event's `at`.
+  const [expired, young] = [
+    createUuidv7({ now: () => purgeAt - securityEventTtlMs })(),
+    createUuidv7({ now: () => purgeAt - securityEventTtlMs + 1 })(),
+  ];
   await insertEvent(owner, expired, purgeAt - securityEventTtlMs);
   await insertEvent(owner, young, purgeAt - securityEventTtlMs + 1);
   expect((await purgeAuthEphemera(stores.client, purgeAt, { securityEventTtlMs })).ok).toBe(true);

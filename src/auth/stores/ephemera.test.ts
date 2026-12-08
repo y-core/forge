@@ -1,14 +1,17 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { applyLogRedaction, DEFAULT_LOG_REDACTION } from "../../logging/redact";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database, D1DatabaseLike, D1Result } from "../../storage/db/types";
+import { convertUuidToBytes, createUuidv7Bytes, deriveUuidv7Floor, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
-import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../config";
+import { AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../config";
 import { AuthStoreError } from "../errors";
 import { purgeAuthEphemera } from "./ephemera";
+import { openAuthSqlite } from "./otp-state.fixture";
+import type { AuthSqlite } from "./otp-state.fixture";
 
 const AT = 1_700_000_000_000;
 
@@ -17,6 +20,12 @@ type FakeDb = ReturnType<typeof createFakeD1>;
 function clientOf(returned: (sql: string, params: unknown[]) => number = () => 0, options?: FakeD1Options): [D1Client, FakeDb] {
   const db = createFakeD1((sql, params) => Array.from({ length: returned(sql, params) }, (_, index) => ({ rowid: index + 1 })), options);
   return [createD1Client(db as unknown as D1Database, { logger: nullLogger }), db];
+}
+
+/** Orders two byte strings as SQLite compares a BLOB. */
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  for (let index = 0; index < Math.min(a.length, b.length); index++) if (a[index] !== b[index]) return (a[index] ?? 0) - (b[index] ?? 0);
+  return a.length - b.length;
 }
 
 function normalized(sql: string | undefined): string {
@@ -32,12 +41,17 @@ const SESSIONS =
 const USERS =
   "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND created_at <= ? ORDER BY created_at LIMIT ?) RETURNING rowid";
 const EVENTS =
-  "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE at <= ? ORDER BY at LIMIT ?) RETURNING rowid";
+  "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ? ORDER BY id LIMIT ?) RETURNING rowid";
+const TOKENS =
+  "DELETE FROM auth_access_tokens WHERE rowid IN (SELECT rowid FROM auth_access_tokens WHERE (revoked_at IS NOT NULL OR expires_at IS NOT NULL) AND COALESCE(revoked_at, expires_at) <= ? ORDER BY COALESCE(revoked_at, expires_at) LIMIT ?) RETURNING rowid";
 
-const NONE = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0 };
+const NONE = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0 };
+
+/** The floor an event purge binds: every id minted at or before `cutoff` sorts below it. */
+const eventFloor = (cutoff: number) => deriveUuidv7Floor(cutoff + 1);
 
 describe("purgeAuthEphemera", () => {
-  it("deletes the dead challenge, nonce and session rows, the unverified accounts and the security events past their lifetimes, one bounded statement per table outside any batch", async () => {
+  it("deletes the dead challenge, nonce and session rows, the unverified accounts, the security events and the lapsed access tokens past their lifetimes, one bounded statement per table outside any batch", async () => {
     const [client, db] = clientOf();
     const batch = db.batch;
     let batched = 0;
@@ -47,12 +61,13 @@ describe("purgeAuthEphemera", () => {
     };
     expect(await purgeAuthEphemera(client, AT)).toEqual({ ok: true, data: { deleted: NONE, complete: true, blocked: [] } });
     expect(batched).toBe(0);
-    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, USERS]);
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, TOKENS, USERS]);
     expect(db.calls.map((call) => call.params)).toEqual([
       [AT, 1000],
       [AT, 1000],
       [AT, 1000],
-      [AT - AUTH_SECURITY_EVENT_TTL_MS, 1000],
+      [eventFloor(AT - AUTH_SECURITY_EVENT_TTL_MS), 1000],
+      [AT - AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, 1000],
       [AT - AUTH_UNVERIFIED_USER_TTL_MS, 100],
     ]);
   });
@@ -65,14 +80,15 @@ describe("purgeAuthEphemera", () => {
 
   it("deletes a security event a year old when no lifetime is configured, and keeps one a moment newer", async () => {
     const YEAR_MS = 365 * 86_400_000;
+    const mintedAt = (at: number) => createUuidv7Bytes({ now: () => at })();
     const events = [
-      { name: "expired", at: AT - YEAR_MS },
-      { name: "kept", at: AT - YEAR_MS + 1 },
+      { name: "expired", id: mintedAt(AT - YEAR_MS) },
+      { name: "kept", id: mintedAt(AT - YEAR_MS + 1) },
     ];
     let held = [...events];
     const [client] = clientOf((sql, params) => {
       if (normalized(sql) !== EVENTS) return 0;
-      const kept = held.filter((event) => event.at > Number(params[0]));
+      const kept = held.filter((event) => compareBytes(event.id, params[0] as Uint8Array) >= 0);
       const removed = held.length - kept.length;
       held = kept;
       return removed;
@@ -85,7 +101,7 @@ describe("purgeAuthEphemera", () => {
   it("measures a security event's lifetime by the configured knob, and refuses one under thirty days before any statement", async () => {
     const [client, db] = clientOf();
     await purgeAuthEphemera(client, AT, { securityEventTtlMs: 2_592_000_000 });
-    expect(db.calls.at(-2)?.params).toEqual([AT - 2_592_000_000, 1000]);
+    expect(db.calls.at(-3)?.params).toEqual([eventFloor(AT - 2_592_000_000), 1000]);
     const [refusing, untouched] = clientOf();
     await expect(purgeAuthEphemera(refusing, AT, { securityEventTtlMs: 2_591_999_999 })).rejects.toThrow(
       "purgeAuthEphemera: securityEventTtlMs is 2591999999, below the 2592000000-millisecond floor — a record kept under thirty days is gone before most account holders notice a change they did not make.",
@@ -134,6 +150,7 @@ describe("purgeAuthEphemera", () => {
       signIns: 1,
       users: 1,
       securityEvents: 1,
+      accessGrants: 1,
     });
   });
 
@@ -175,6 +192,7 @@ describe("purgeAuthEphemera", () => {
     { table: "signIns", statement: SESSIONS, backlog: 999, steps: [1000], expected: 999 },
     { table: "users", statement: USERS, backlog: 250, steps: [100, 100, 100], expected: 250 },
     { table: "securityEvents", statement: EVENTS, backlog: 0, steps: [1000], expected: 0 },
+    { table: "accessGrants", statement: TOKENS, backlog: 1_500, steps: [1000, 1000], expected: 1_500 },
   ] as const;
 
   for (const { table, statement, backlog, steps, expected } of backlogs) {
@@ -197,7 +215,7 @@ describe("purgeAuthEphemera", () => {
   it("reports the purge incomplete when one table alone hits its step ceiling, though every table after it finishes", async () => {
     const [client, db] = clientOf((sql, params) => (normalized(sql) === NONCES ? Number(params[1]) : 0));
     expect(await purgeAuthEphemera(client, AT)).toEqual({ ok: true, data: { deleted: { ...NONE, nonces: 8_000 }, complete: false, blocked: [] } });
-    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, ...Array<string>(8).fill(NONCES), SESSIONS, EVENTS, USERS]);
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, ...Array<string>(8).fill(NONCES), SESSIONS, EVENTS, TOKENS, USERS]);
   });
 
   it("keeps the accounts a reference-refused step's earlier steps deleted, and issues no further step for that table", async () => {
@@ -213,7 +231,7 @@ describe("purgeAuthEphemera", () => {
       ok: true,
       data: { deleted: { ...NONE, users: 100 }, complete: false, blocked: ["users"] },
     });
-    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, USERS, USERS]);
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, TOKENS, USERS, USERS]);
   });
 
   it("refuses an unverified-account lifetime under its floor before a security-event lifetime under its own", async () => {
@@ -224,13 +242,17 @@ describe("purgeAuthEphemera", () => {
     expect(db.calls).toEqual([]);
   });
 
-  it("stops each table at eight full steps, so a purge never issues more than forty statements, and reports the rows left behind", async () => {
+  it("stops each table at eight full steps, so a purge never issues more than forty-eight statements, and reports the rows left behind", async () => {
     const [client, db] = clientOf((_sql, params) => Number(params[1]));
     expect(await purgeAuthEphemera(client, AT)).toEqual({
       ok: true,
-      data: { deleted: { challenges: 8_000, nonces: 8_000, signIns: 8_000, users: 800, securityEvents: 8_000 }, complete: false, blocked: [] },
+      data: {
+        deleted: { challenges: 8_000, nonces: 8_000, signIns: 8_000, users: 800, securityEvents: 8_000, accessGrants: 8_000 },
+        complete: false,
+        blocked: [],
+      },
     });
-    expect(db.calls).toHaveLength(40);
+    expect(db.calls).toHaveLength(48);
   });
 
   it("names users blocked when a foreign key refuses its first step, reports the purge incomplete, and still purges every other table", async () => {
@@ -239,9 +261,9 @@ describe("purgeAuthEphemera", () => {
     });
     expect(await purgeAuthEphemera(client, AT)).toEqual({
       ok: true,
-      data: { deleted: { ...NONE, challenges: 3, nonces: 3, signIns: 3, securityEvents: 3 }, complete: false, blocked: ["users"] },
+      data: { deleted: { ...NONE, challenges: 3, nonces: 3, signIns: 3, securityEvents: 3, accessGrants: 3 }, complete: false, blocked: ["users"] },
     });
-    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, USERS]);
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, TOKENS, USERS]);
   });
 
   const refusals = [
@@ -256,9 +278,13 @@ describe("purgeAuthEphemera", () => {
       });
       expect(await purgeAuthEphemera(client, AT)).toEqual({
         ok: true,
-        data: { deleted: { ...NONE, challenges: 1, nonces: 1, securityEvents: 1, users: 1 }, complete: false, blocked: ["signIns"] },
+        data: {
+          deleted: { ...NONE, challenges: 1, nonces: 1, securityEvents: 1, accessGrants: 1, users: 1 },
+          complete: false,
+          blocked: ["signIns"],
+        },
       });
-      expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, USERS]);
+      expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, TOKENS, USERS]);
     });
   }
 
@@ -281,9 +307,9 @@ describe("purgeAuthEphemera", () => {
     });
     expect(await purgeAuthEphemera(client, AT)).toEqual({
       ok: true,
-      data: { deleted: { ...NONE, challenges: 2, nonces: 2, securityEvents: 2 }, complete: false, blocked: ["signIns", "users"] },
+      data: { deleted: { ...NONE, challenges: 2, nonces: 2, securityEvents: 2, accessGrants: 2 }, complete: false, blocked: ["signIns", "users"] },
     });
-    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, USERS]);
+    expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES, SESSIONS, EVENTS, TOKENS, USERS]);
   });
 
   it("refuses a lifetime short enough to delete a sign-up whose code is still on its way", async () => {
@@ -328,5 +354,94 @@ describe("purgeAuthEphemera", () => {
     const outcome = await purgeAuthEphemera(client, AT);
     expect(outcome.ok === false && [outcome.error.code, outcome.error.operation]).toEqual(["unavailable", "ephemera.purge.nonces"]);
     expect(db.calls.map((call) => normalized(call.sql))).toEqual([CHALLENGES, NONCES]);
+  });
+
+  it("measures a lapsed access token's retention by the configured knob, and refuses one under a day before any statement", async () => {
+    const [client, db] = clientOf();
+    await purgeAuthEphemera(client, AT, { lapsedAccessTokenTtlMs: 86_400_000 });
+    expect(db.calls.at(-2)?.params).toEqual([AT - 86_400_000, 1000]);
+    const [refusing, untouched] = clientOf();
+    await expect(purgeAuthEphemera(refusing, AT, { lapsedAccessTokenTtlMs: 86_399_999 })).rejects.toThrow(
+      "purgeAuthEphemera: lapsedAccessTokenTtlMs is 86399999, below the 86400000-millisecond floor — a token deleted inside a day of its revocation drops off its holder's list before they can see it was revoked.",
+    );
+    expect(untouched.calls).toEqual([]);
+  });
+});
+
+describe("purgeAuthEphemera — against SQLite", () => {
+  const USER_ID = generateUuidv7();
+  const DAY_MS = 86_400_000;
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    await sqlite.d1.binding.prepare("UPDATE auth_users SET email_verified_at = 1").run();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const run = async (sqlText: string, ...params: unknown[]) =>
+    sqlite.d1.binding
+      .prepare(sqlText)
+      .bind(...params)
+      .run();
+  const labels = async (sqlText: string) => (await sqlite.d1.binding.prepare(sqlText).all<{ label: string }>()).results.map((row) => row.label);
+
+  it("deletes the security events minted at or before the cutoff by their id, and keeps a newer one", async () => {
+    const cutoff = AT - AUTH_SECURITY_EVENT_TTL_MS;
+    for (const [type, minted] of [
+      ["old", cutoff - DAY_MS],
+      ["edge", cutoff],
+      ["new", cutoff + 1],
+    ] as const) {
+      await run(
+        "INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, ?, ?)",
+        createUuidv7Bytes({ now: () => minted })(),
+        convertUuidToBytes(USER_ID),
+        type,
+        minted,
+      );
+    }
+    const purged = await purgeAuthEphemera(sqlite.client, AT);
+    expect(purged.ok && purged.data.deleted.securityEvents).toBe(2);
+    expect(await labels("SELECT type AS label FROM auth_security_events")).toEqual(["new"]);
+  });
+
+  it("deletes the tokens revoked or expired past their retention, and keeps the live, the recently lapsed and the never-expiring", async () => {
+    const cutoff = AT - AUTH_LAPSED_ACCESS_TOKEN_TTL_MS;
+    const tokens: [string, number | null, number | null][] = [
+      ["revoked-long-ago", null, cutoff],
+      ["expired-long-ago", cutoff - 1, null],
+      ["revoked-recently", cutoff - DAY_MS, cutoff + 1],
+      ["expired-recently", cutoff + 1, null],
+      ["expires-later", AT + DAY_MS, null],
+      ["never-expires", null, null],
+    ];
+    for (const [index, [label, expiresAt, revokedAt]] of tokens.entries()) {
+      await run(
+        "INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, '[]', ?, ?, 0)",
+        convertUuidToBytes(generateUuidv7()),
+        convertUuidToBytes(USER_ID),
+        new Uint8Array(32).fill(index),
+        label,
+        expiresAt,
+        revokedAt,
+      );
+    }
+    const purged = await purgeAuthEphemera(sqlite.client, AT);
+    expect(purged.ok && purged.data.deleted.accessGrants).toBe(2);
+    expect(await labels("SELECT label FROM auth_access_tokens ORDER BY label")).toEqual([
+      "expired-recently",
+      "expires-later",
+      "never-expires",
+      "revoked-recently",
+    ]);
   });
 });

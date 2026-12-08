@@ -1032,8 +1032,8 @@ your own too, because the store does not.
 ## Clearing expired challenges, nonces and sessions
 
 Challenges, one-shot nonces and signed-in sessions live on the same D1 binding every durable store does, and SQLite keeps an expired row. The same
-purge deletes the accounts that never verified their address and the security events past their retention. Call it from your Worker's scheduled
-handler:
+purge deletes the accounts that never verified their address, the security events past their retention, and the access tokens revoked or
+expired past theirs. Call it from your Worker's scheduled handler:
 
 ```ts
 import { purgeAuthEphemera } from "@y-core/forge/auth";
@@ -1050,12 +1050,13 @@ export default {
 ```
 
 **A deployment that never calls it is slower, not wrong, for the expired rows.** Correctness rests on the `expires_at` predicate every read
-carries. The other two are different: nothing else deletes an account that sign-up created for an address that never answered, or a security
-event, so without the purge both build up for good.
+carries, and the same holds for a revoked or expired access token, which no lookup accepts. The other two are different: nothing else deletes
+an account that sign-up created for an address that never answered, or a security event, so without the purge both build up for good.
 
 **One run deletes a bounded amount, so a backlog clears over several runs.** A run sends at most `PURGE_STEPS_PER_TABLE` queries per table
 ([`src/auth/stores/ephemera.ts`](./stores/ephemera.ts)), against the free plan's 50 per invocation, so leave it little company in its invocation.
-`deleted` counts each table's own rows, not what a deleted account's cascade removes.
+`deleted` counts each table's own rows, not what a deleted account's cascade removes. Its `signIns` counts sessions and `accessGrants` access
+tokens, named so the default log redaction keeps the counts.
 
 **Schedule it more often while `complete` is `false`.** A table still held lapsed rows when its step ceiling ran out, or a constraint blocked
 it, and the rest waits for the next run.
@@ -1071,8 +1072,10 @@ blocks the table the same way. Clear the rows the key names, or change the key; 
 a `UNIQUE` refusal, an outage and a trigger's `RAISE(ABORT)` included. The rows earlier steps deleted stay deleted. A retention option under its
 floor throws before any query is sent.
 
-**Choose how long each is kept with `AuthEphemeraPurgeOptions`.** `unverifiedUserTtlMs` is how long an unanswered account waits, and
-`securityEventTtlMs` how long an event row is kept. Omit either for its `AUTH_*` default. An account's events are deleted with the account and
+**Choose how long each is kept with `AuthEphemeraPurgeOptions`.** `unverifiedUserTtlMs` is how long an unanswered account waits,
+`securityEventTtlMs` how long an event row is kept, and `lapsedAccessTokenTtlMs` how long an access token stays listed after its revocation, or
+its expiry where it was never revoked. Omit any of them for its `AUTH_*` default. An event's age is read from its UUIDv7 `id`, which carries the
+instant the row was written. An account's events are deleted with the account and
 survive an administrator's factor reset:
 
 ```ts

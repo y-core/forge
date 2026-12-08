@@ -89,6 +89,16 @@ function generateUuidv7() {
 function generateUuidv7Bytes() {
   return defaultGenerator();
 }
+function deriveUuidv7Floor(ms) {
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms > MAX_UNIX_TS_MS) {
+    throw new Error(`deriveUuidv7Floor: expected a Unix millisecond value within the 48-bit unix_ts_ms field, received ${ms}`);
+  }
+  const bytes = new Uint8Array(BYTE_LENGTH);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(0, Math.floor(ms / 4294967296));
+  view.setUint32(2, ms >>> 0);
+  return bytes;
+}
 
 // src/validation/validation.ts
 import * as v from "valibot";
@@ -1154,6 +1164,7 @@ export {
   createUuidv7,
   createUuidv7Bytes,
   defineD1Binding,
+  deriveUuidv7Floor,
   generateUuidv7,
   generateUuidv7Bytes,
   isSqlFragment,

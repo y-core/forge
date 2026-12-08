@@ -236,14 +236,15 @@ function memoryAuth() {
       return ok(undefined);
     },
     holdsStaged: async (userId, hash) => ok(codes.some((code) => code.userId === userId && code.staged && code.hash === hex(hash))),
-    commit: async (userId, factorId, at, origin) => {
-      const swapped = codes.some((code) => code.userId === userId && code.staged);
-      if (swapped) codes = codes.filter((code) => !(code.userId === userId && !code.staged));
-      if (swapped) await sessionStore.revokeOthers(userId, at, origin);
+    commit: async (userId, factorId, hash, at, origin) => {
+      const swapped = codes.some((code) => code.userId === userId && code.staged && code.hash === hex(hash));
+      if (!swapped) return ok(false);
+      codes = codes.filter((code) => !(code.userId === userId && !code.staged));
+      await sessionStore.revokeOthers(userId, at, origin);
       for (const code of codes) if (code.userId === userId) code.staged = false;
       const row = factors.find((held) => held.id === factorId);
       patch(factorId, { confirmedAt: row?.confirmedAt ?? at, failedAttempts: 0, updatedAt: at });
-      return ok(swapped);
+      return ok(true);
     },
     consume: async (userId, factorId, hash, at, origin) => {
       const code = codes.find((held) => held.userId === userId && !held.staged && held.usedAt === null && held.hash === hex(hash));

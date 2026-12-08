@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createD1Client } from "../../src/storage/db/client";
 import type { SqlFragment } from "../../src/storage/db/types";
-import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import { explainPlan, hasTableScan, type TestD1, hasIndexLookup } from "../../src/testing/d1/mod";
 import { insertSession, openAuthD1, signedUp, tokenHash } from "./auth-d1.fixture";
 
@@ -13,7 +13,7 @@ const EVENT_TTL_MS = 2_592_000_000;
 const STALE = PURGE_AT - UNVERIFIED_TTL_MS;
 const LIVE = PURGE_AT + 1;
 const OPTIONS = { unverifiedUserTtlMs: UNVERIFIED_TTL_MS, securityEventTtlMs: EVENT_TTL_MS };
-const NOTHING = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0 };
+const NOTHING = { challenges: 0, nonces: 0, signIns: 0, users: 0, securityEvents: 0, accessGrants: 0 };
 
 let db: TestD1;
 
@@ -49,10 +49,11 @@ function run(statement: string, ...params: unknown[]): Promise<unknown> {
     .run();
 }
 
+/** Records an event whose UUIDv7 id is minted at `at`, as a store's insert mints it at the instant it writes. */
 function insertEvent(userId: string, at: number): Promise<unknown> {
   return run(
     "INSERT INTO auth_security_events (id, user_id, type, at) VALUES (?, ?, 'signed-in', ?)",
-    convertUuidToBytes(generateUuidv7()),
+    createUuidv7Bytes({ now: () => at })(),
     convertUuidToBytes(userId),
     at,
   );

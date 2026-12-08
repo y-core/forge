@@ -67,15 +67,16 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
     },
 
     async search(query, page: AuthUserPage = {}) {
+      // Ordered on the unique `email_key`, the one index the range already seeks, so it hands rows back in
+      // page order and the LIMIT stops the walk; the cursor is the last key shown, not a user id.
       const limit = pageLimit(page.limit);
       const from = normalizeEmail(query);
       const to = upperBound(from);
-      const cursor = page.after === undefined ? null : uuidKey(page.after);
-      if (page.after !== undefined && !cursor) return ok([]);
       const range = to === null ? sql`email_key >= ${from}` : sql`email_key >= ${from} AND email_key < ${to}`;
-      const fragment = cursor
-        ? sql`SELECT * FROM auth_users WHERE ${range} AND id < ${cursor} ORDER BY id DESC LIMIT ${limit}`
-        : sql`SELECT * FROM auth_users WHERE ${range} ORDER BY id DESC LIMIT ${limit}`;
+      const fragment =
+        page.after === undefined
+          ? sql`SELECT * FROM auth_users WHERE ${range} ORDER BY email_key LIMIT ${limit}`
+          : sql`SELECT * FROM auth_users WHERE ${range} AND email_key > ${page.after} ORDER BY email_key LIMIT ${limit}`;
       const outcome = await db.query<UserRow>(fragment);
       return outcome.ok ? readRow("adminUsers.search", () => outcome.data.map(readUser)) : err(storeError("adminUsers.search", outcome.error));
     },

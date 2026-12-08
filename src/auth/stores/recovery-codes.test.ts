@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
@@ -7,6 +7,9 @@ import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { eventParams, securityEventText } from "./events.fixture";
+import { createFactorStore } from "./factors";
+import { openAuthSqlite } from "./otp-state.fixture";
+import type { AuthSqlite } from "./otp-state.fixture";
 import { createRecoveryCodeStore } from "./recovery-codes";
 import { ACTING_SESSION, seededSessions } from "./sessions.fixture";
 
@@ -144,20 +147,21 @@ describe("createRecoveryCodeStore — holdsStaged", () => {
 });
 
 describe("createRecoveryCodeStore — commit", () => {
-  it("replaces the live set only where a staged one exists, and confirms the factor with its guesses cleared", async () => {
+  it("replaces the live set only where the staged one still holds the confirmed code, and confirms the factor with its guesses cleared", async () => {
     const [client, db] = clientOf();
-    expect(await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN)).toEqual({ ok: true, data: false });
+    expect(await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN)).toEqual({ ok: true, data: false });
     const [, , dropLive, promote, confirm] = db.calls.map((call) => call.sql.replace(/\s+/g, " "));
     expect(dropLive).toContain("DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS");
     expect(promote).toContain("UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1");
     expect(confirm).toContain("confirmed_at = COALESCE(confirmed_at, ?), failed_attempts = 0");
+    expect(confirm).toEndWith("WHERE id = ? AND user_id = ? AND changes() > 0");
     expect(db.calls[4]?.params).toEqual([6_000, 6_000, convertUuidToBytes(FACTOR_ID), convertUuidToBytes(USER_ID)]);
   });
 
   it("signs every other session out when a staged set is swapped in, keeping the acting one, and none when there was no staged set", async () => {
     const committedWith = async (staged: number) => {
       const seeded = await seededSessions(USER_ID, (sql) => (sql.includes("WHERE EXISTS (SELECT 1 FROM auth_recovery_codes") ? staged : null));
-      await createRecoveryCodeStore(seeded.client).commit(USER_ID, FACTOR_ID, 6_000, { keep: ACTING_SESSION });
+      await createRecoveryCodeStore(seeded.client).commit(USER_ID, FACTOR_ID, HASH, 6_000, { keep: ACTING_SESSION });
       return seeded.live();
     };
     expect([await committedWith(1), await committedWith(0)]).toEqual([
@@ -173,6 +177,7 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
       createRecoveryCodeStore(clientOf(() => [], { rowsWritten: (sql) => (sql.includes("auth_security_events") ? recorded : 1) })[0]).commit(
         USER_ID,
         FACTOR_ID,
+        HASH,
         6_000,
         ORIGIN,
       );
@@ -184,46 +189,62 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
 
   const flat = (sql: string | undefined) => sql?.replace(/\s+/g, " ").trim();
 
-  it("records the issue from the acting session first, only where the same owner holds a staged set", async () => {
+  it("records the issue from the acting session first, only where the owner's staged set holds the confirmed code", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: eventParams(db.calls[0]?.params) }).toEqual({
-      sql: securityEventText({ session: true, guard: "EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1)" }),
-      params: ["event-id", convertUuidToBytes(USER_ID), "recovery-codes-issued", "recovery-code", KEEP, null, 6_000, convertUuidToBytes(USER_ID)],
+      sql: securityEventText({
+        session: true,
+        guard: "EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
+      }),
+      params: [
+        "event-id",
+        convertUuidToBytes(USER_ID),
+        "recovery-codes-issued",
+        "recovery-code",
+        KEEP,
+        null,
+        6_000,
+        convertUuidToBytes(USER_ID),
+        HASH,
+      ],
     });
   });
 
   it("revokes every other session directly behind the record, so it goes only where the record landed", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
     expect({ sql: flat(db.calls[1]?.sql), params: db.calls[1]?.params }).toEqual({
       sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0",
       params: [convertUuidToBytes(USER_ID), KEEP],
     });
   });
 
-  it("drops the live set only when the same owner holds a staged set, before promoting it", async () => {
+  it("drops the live set and promotes the staged one only while it still holds the confirmed code", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
+    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
     expect(db.calls.slice(2, 4).map((call) => ({ sql: flat(call.sql), params: call.params }))).toEqual([
       {
-        sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1)",
-        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID)],
+        sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
+        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID), HASH],
       },
-      { sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1", params: [convertUuidToBytes(USER_ID)] },
+      {
+        sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
+        params: [convertUuidToBytes(USER_ID), convertUuidToBytes(USER_ID), HASH],
+      },
     ]);
   });
 
-  it("confirms only a factor row the same user owns", async () => {
+  it("confirms only a factor row the same user owns, and only behind a promotion that wrote", async () => {
     const [client, db] = clientOf();
-    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, 6_000, ORIGIN);
-    expect(flat(db.calls[4]?.sql)).toEndWith("WHERE id = ? AND user_id = ?");
+    await createRecoveryCodeStore(client).commit(USER_ID, FACTOR_ID, HASH, 6_000, ORIGIN);
+    expect(flat(db.calls[4]?.sql)).toEndWith("WHERE id = ? AND user_id = ? AND changes() > 0");
   });
 
   it("refuses an owner or factor id that is not a UUID without issuing a statement", async () => {
     const [client, db] = clientOf();
     const store = createRecoveryCodeStore(client);
-    const outcomes = [await store.commit("nope", FACTOR_ID, 6_000, ORIGIN), await store.commit(USER_ID, "nope", 6_000, ORIGIN)];
+    const outcomes = [await store.commit("nope", FACTOR_ID, HASH, 6_000, ORIGIN), await store.commit(USER_ID, "nope", HASH, 6_000, ORIGIN)];
     expect({ refused: outcomes.map((outcome) => outcome.ok === false && outcome.error.operation), calls: db.calls.length }).toEqual({
       refused: ["recoveryCodes.commit", "recoveryCodes.commit"],
       calls: 0,
@@ -325,7 +346,7 @@ describe("createRecoveryCodeStore — a failing database", () => {
     const outcomes = [
       await store.stage(USER_ID, [HASH], 1),
       await store.holdsStaged(USER_ID, HASH),
-      await store.commit(USER_ID, FACTOR_ID, 1, ORIGIN),
+      await store.commit(USER_ID, FACTOR_ID, HASH, 1, ORIGIN),
       await store.consume(USER_ID, FACTOR_ID, HASH, 1, ORIGIN),
       await store.remaining(USER_ID),
     ];
@@ -374,5 +395,61 @@ describe("createRecoveryCodeStore — remaining", () => {
     const [client, db] = clientOf();
     expect(await createRecoveryCodeStore(client).remaining("nope")).toEqual({ ok: true, data: 0 });
     expect(db.calls).toHaveLength(0);
+  });
+});
+
+describe("createRecoveryCodeStore — commit against SQLite", () => {
+  let sqlite: AuthSqlite;
+  let factorId: string;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    const enrolled = await createFactorStore(sqlite.client).enrol({ userId: USER_ID, kind: "recovery-code", confirmedAt: null }, 1_000);
+    if (!enrolled.ok) throw new Error("enrol failed");
+    factorId = enrolled.data.id;
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_attempts = 3").run();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const first = new Uint8Array(32).fill(1);
+  const second = new Uint8Array(32).fill(2);
+  const state = async () => {
+    const factor = await sqlite.d1.binding.prepare("SELECT confirmed_at, failed_attempts FROM auth_factors").first<Record<string, unknown>>();
+    const codes = await sqlite.d1.binding.prepare("SELECT staged FROM auth_recovery_codes ORDER BY staged").all<{ staged: number }>();
+    const events = await sqlite.d1.binding.prepare("SELECT COUNT(*) AS n FROM auth_security_events").first<number>("n");
+    return { factor, staged: codes.results.map((row) => row.staged), events };
+  };
+
+  it("promotes the staged set holding the confirmed code, confirms the factor and clears its guesses", async () => {
+    const store = createRecoveryCodeStore(sqlite.client);
+    await store.stage(USER_ID, [first], 2_000);
+    expect(await store.commit(USER_ID, factorId, first, 3_000, { keep: null })).toEqual({ ok: true, data: true });
+    expect(await state()).toEqual({ factor: { confirmed_at: 3_000, failed_attempts: 0 }, staged: [0], events: 1 });
+  });
+
+  it("commits nothing when a re-stage replaced the set after the code was checked, leaving the guesses spent", async () => {
+    const store = createRecoveryCodeStore(sqlite.client);
+    await store.stage(USER_ID, [first], 2_000);
+    expect(await store.holdsStaged(USER_ID, first)).toEqual({ ok: true, data: true });
+    await store.stage(USER_ID, [second], 2_500);
+    expect(await store.commit(USER_ID, factorId, first, 3_000, { keep: null })).toEqual({ ok: true, data: false });
+    expect(await state()).toEqual({ factor: { confirmed_at: null, failed_attempts: 3 }, staged: [1], events: 0 });
+  });
+
+  it("leaves the live set and the guesses alone when a second commit finds the staged set already promoted", async () => {
+    const store = createRecoveryCodeStore(sqlite.client);
+    await store.stage(USER_ID, [first], 2_000);
+    await store.commit(USER_ID, factorId, first, 3_000, { keep: null });
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_attempts = 2").run();
+    expect(await store.commit(USER_ID, factorId, first, 4_000, { keep: null })).toEqual({ ok: true, data: false });
+    expect(await state()).toEqual({ factor: { confirmed_at: 3_000, failed_attempts: 2 }, staged: [0], events: 1 });
   });
 });

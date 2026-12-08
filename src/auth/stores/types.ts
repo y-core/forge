@@ -22,17 +22,20 @@ export interface AuthEphemeraPurgeOptions {
   readonly unverifiedUserTtlMs?: number;
   /** How long a security event is kept, measured from when it happened. Defaults to `AUTH_SECURITY_EVENT_TTL_MS`. */
   readonly securityEventTtlMs?: number;
+  /** How long an access token is kept once revoked, or once expired if never revoked. Defaults to `AUTH_LAPSED_ACCESS_TOKEN_TTL_MS`. */
+  readonly lapsedAccessTokenTtlMs?: number;
 }
 
 /** What one `purgeAuthEphemera` call deleted, and whether it reached every lapsed row. @public */
 export interface AuthEphemeraPurgeReport {
-  /** Rows deleted from each table; the children an account's deletion cascades to are not counted. */
+  /** Rows deleted from each table; the children an account's deletion cascades to are not counted. `signIns` counts sessions and `accessGrants` access tokens, each named so the default log redaction keeps the count. */
   readonly deleted: {
     readonly challenges: number;
     readonly nonces: number;
     readonly signIns: number;
     readonly users: number;
     readonly securityEvents: number;
+    readonly accessGrants: number;
   };
   /** `false` when a table's step ceiling ran out or a constraint blocked it, so lapsed rows wait for the next run. */
   readonly complete: boolean;

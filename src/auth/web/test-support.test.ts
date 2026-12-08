@@ -180,20 +180,28 @@ describe("fakeRecoveryCodeStore", () => {
   it("keeps a staged set out of use until it is committed, then drops the set it replaced", async () => {
     const store = fakeRecoveryCodeStore();
     await store.stage("u1", [hash(1)], 1);
-    await store.commit("u1", "f1", 1, { keep: null });
+    await store.commit("u1", "f1", hash(1), 1, { keep: null });
     await store.stage("u1", [hash(2), hash(3)], 2);
 
     const before = [await store.consume("u1", "f1", hash(2), 2, { keep: null }), await store.remaining("u1")];
-    await store.commit("u1", "f1", 3, { keep: null });
+    await store.commit("u1", "f1", hash(3), 3, { keep: null });
     const after = [await store.consume("u1", "f1", hash(1), 3, { keep: null }), await store.remaining("u1")];
 
     expect([...before, ...after].map((answer) => (answer.ok ? answer.data : null))).toEqual([false, 1, false, 2]);
   });
 
+  it("commits nothing when the staged set no longer holds the confirmed code", async () => {
+    const store = fakeRecoveryCodeStore();
+    await store.stage("u1", [hash(1)], 1);
+    await store.stage("u1", [hash(2)], 2);
+    const committed = await store.commit("u1", "f1", hash(1), 3, { keep: null });
+    expect([committed.ok && committed.data, await store.remaining("u1")]).toEqual([false, { ok: true, data: 0 }]);
+  });
+
   it("spends a live code once, and never another user's", async () => {
     const store = fakeRecoveryCodeStore();
     await store.stage("u1", [hash(1)], 1);
-    await store.commit("u1", "f1", 1, { keep: null });
+    await store.commit("u1", "f1", hash(1), 1, { keep: null });
 
     const answers = [
       await store.consume("u2", "f2", hash(1), 2, { keep: null }),

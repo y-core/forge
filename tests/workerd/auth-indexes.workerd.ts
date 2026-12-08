@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+import { createAccessTokenStore } from "../../src/auth/stores/access-tokens";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createCredentialStore } from "../../src/auth/stores/credentials";
 import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createSecurityEventStore } from "../../src/auth/stores/events";
 import { createFactorStore } from "../../src/auth/stores/factors";
+import { createIdentityLinkStore } from "../../src/auth/stores/identity-links";
 import { createRecoveryCodeStore } from "../../src/auth/stores/recovery-codes";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createUserStore } from "../../src/auth/stores/users";
@@ -55,7 +57,7 @@ async function preparedBy(d1: TestD1, run: (client: D1Client) => Promise<unknown
   return fragments;
 }
 
-const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at: number; index: string }[] = [
+const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at: number; index: string; ordered?: true }[] = [
   {
     title: "users.findByEmailKey reaches its row through auth_users_email_key",
     run: (c) => createUserStore(c).findByEmailKey("ada@example.com"),
@@ -75,16 +77,46 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
     index: "sqlite_autoindex_auth_users_1",
   },
   {
-    title: "adminUsers.search reaches its rows through auth_users_email_key",
+    title: "adminUsers.search reaches its rows in page order through auth_users_email_key",
     run: (c) => createAdminUserStore(c).search("ada"),
     at: 0,
     index: "auth_users_email_key",
+    ordered: true,
   },
   {
-    title: "adminUsers.search under a cursor reaches its rows through auth_users_email_key",
-    run: (c) => createAdminUserStore(c).search("ada", { after: generateUuidv7() }),
+    title: "adminUsers.search with an empty term reaches its rows in page order through auth_users_email_key",
+    run: (c) => createAdminUserStore(c).search(""),
     at: 0,
     index: "auth_users_email_key",
+    ordered: true,
+  },
+  {
+    title: "adminUsers.search under a cursor reaches its rows in page order through auth_users_email_key",
+    run: (c) => createAdminUserStore(c).search("ada", { after: "ada@example.com" }),
+    at: 0,
+    index: "auth_users_email_key",
+    ordered: true,
+  },
+  {
+    title: "credentials.listByUser reaches the owner's rows in order through auth_credentials_user_id",
+    run: (c) => createCredentialStore(c).listByUser(generateUuidv7()),
+    at: 0,
+    index: "auth_credentials_user_id",
+    ordered: true,
+  },
+  {
+    title: "identityLinks.listByUser reaches the owner's rows in order through auth_identity_links_user_id",
+    run: (c) => createIdentityLinkStore(c).listByUser(generateUuidv7()),
+    at: 0,
+    index: "auth_identity_links_user_id",
+    ordered: true,
+  },
+  {
+    title: "accessTokens.listByUser reaches the owner's rows in order through auth_access_tokens_user_id",
+    run: (c) => createAccessTokenStore(c).listByUser(generateUuidv7()),
+    at: 0,
+    index: "auth_access_tokens_user_id",
+    ordered: true,
   },
   {
     title: "factors.find reaches its row through auth_factors_user_kind",
@@ -178,11 +210,14 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
 ];
 
-for (const { title, run, at, index } of lookups) {
+for (const { title, run, at, index, ordered } of lookups) {
   test(title, async () => {
     const fragment = (await preparedBy(db, run))[at] as SqlFragment;
     expect(fragment).toBeDefined();
-    expect(hasIndexLookup(await explainPlan(db, fragment.text, fragment.params), index)).toBe(true);
+    const plan = await explainPlan(db, fragment.text, fragment.params);
+    expect(hasIndexLookup(plan, index)).toBe(true);
+    // The index hands the rows back in the order asked for, so no step sorts them afterwards.
+    if (ordered) expect(plan.filter((step) => step.detail.includes("TEMP B-TREE"))).toEqual([]);
   });
 }
 
@@ -191,7 +226,8 @@ const purges: { title: string; table: string; index: string }[] = [
   { title: "expired nonces", table: "auth_nonces", index: "auth_nonces_expires_at" },
   { title: "expired sessions", table: "auth_sessions", index: "auth_sessions_expires_at" },
   { title: "lapsed unverified accounts", table: "auth_users", index: "auth_users_unverified_created_at" },
-  { title: "lapsed security events", table: "auth_security_events", index: "auth_security_events_at" },
+  { title: "lapsed security events", table: "auth_security_events", index: "sqlite_autoindex_auth_security_events_1" },
+  { title: "lapsed access tokens", table: "auth_access_tokens", index: "auth_access_tokens_lapsed" },
 ];
 
 for (const { title, table, index } of purges) {

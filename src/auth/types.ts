@@ -35,9 +35,10 @@ export interface AuthUserInput {
   readonly emailVerifiedAt?: number | null;
 }
 
-/** One page of a user listing — a cursor over the time-ordered primary key. @public */
+/** One page of a user listing. @public */
 export interface AuthUserPage {
   readonly limit?: number;
+  /** The last row of the page before: its id for a listing paged on the time-ordered key, its `emailKey` for `AdminUserStore.search`. */
   readonly after?: string;
 }
 
@@ -236,6 +237,7 @@ export type AuthFactorRemoval = "changed" | "not-found" | "second-factor-require
 export interface AdminUserStore {
   findById(id: string): Promise<AuthStoreResult<AuthUser | null>>;
   list(page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
+  /** The users whose `emailKey` starts with the normalized `query`, in `emailKey` order, paged on the last `emailKey` shown. */
   search(query: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
   /** Counts admins who could still sign in, matching the guard behind the writes below. */
   countAdmins(): Promise<AuthStoreResult<number>>;
@@ -302,8 +304,8 @@ export interface RecoveryCodeStore {
   /** Replaces the user's staged set with `hashes`, leaving the live set untouched. */
   stage(userId: string, hashes: readonly Uint8Array<ArrayBuffer>[], at: number): Promise<AuthStoreResult<void>>;
   holdsStaged(userId: string, hash: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<boolean>>;
-  /** Swaps the staged set in for the live one, confirms `factorId`, clearing its spent guesses, records `recovery-codes-issued` from `origin` and deletes every other session the user holds, in one batch; `false` when no staged set was there to swap. */
-  commit(userId: string, factorId: string, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
+  /** Swaps the staged set in for the live one, confirms `factorId`, clearing its spent guesses, records `recovery-codes-issued` from `origin` and deletes every other session the user holds, in one batch; `false`, writing nothing, when the staged set no longer holds `hash` — the code the user confirmed. */
+  commit(userId: string, factorId: string, hash: Uint8Array<ArrayBuffer>, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
   /** Spends one live code, clears `factorId`'s spent guesses, records `recovery-code-used` from `origin` and deletes every other session the user holds, in one batch; `false` is no unused live code matching. */
   consume(userId: string, factorId: string, hash: Uint8Array<ArrayBuffer>, at: number, origin: AuthWriteOrigin): Promise<AuthStoreResult<boolean>>;
   /** Counts the live codes not yet used. */

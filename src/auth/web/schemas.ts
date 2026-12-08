@@ -90,12 +90,18 @@ export function createApprovalSchema() {
   return v.strictObject({ code: v.pipe(createFormText(), v.maxLength(APPROVAL_CODE_MAX)) });
 }
 
-/** The admin user-list query: a search term and a page cursor, both optional. @public */
+/** The admin user-list query: a search term and a page cursor, both optional — the cursor a user id when listing, an email key when searching. @public */
 export function createAuthAdminSearchSchema() {
-  return v.strictObject({
-    q: v.optional(v.pipe(createFormText(), v.maxLength(SEARCH_MAX))),
-    after: v.optional(v.pipe(createFormText(), v.regex(CANONICAL_UUID))),
-  });
+  return v.pipe(
+    v.strictObject({
+      q: v.optional(v.pipe(createFormText(), v.maxLength(SEARCH_MAX))),
+      after: v.optional(v.pipe(createFormText(), v.maxLength(EMAIL_MAX))),
+    }),
+    v.forward(
+      v.check((input) => input.after === undefined || (input.q ?? "") !== "" || CANONICAL_UUID.test(input.after)),
+      ["after"],
+    ),
+  );
 }
 
 /** The session sign-out form: the public id of the session to end, which travels as a field so one token serves every row. @public */

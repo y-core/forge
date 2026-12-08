@@ -86,16 +86,15 @@ function world(): World {
       return ok(undefined);
     },
     holdsStaged: async (_userId, hash) => ok(codeRows.some((row) => row.staged && row.hash === bytesToHex(hash))),
-    commit: async (_userId, factorId, at, origin) => {
+    commit: async (_userId, factorId, hash, at, origin) => {
       origins.push(["commit", origin.keep]);
-      const swapped = codeRows.some((row) => row.staged);
-      if (swapped) {
-        for (let index = codeRows.length - 1; index >= 0; index--) if (!codeRows[index]?.staged) codeRows.splice(index, 1);
-      }
+      const swapped = codeRows.some((row) => row.staged && row.hash === bytesToHex(hash));
+      if (!swapped) return ok(false);
+      for (let index = codeRows.length - 1; index >= 0; index--) if (!codeRows[index]?.staged) codeRows.splice(index, 1);
       for (const row of codeRows) row.staged = false;
       const factor = rows.find((row) => row.id === factorId);
       update(factorId, { confirmedAt: factor?.confirmedAt ?? at, failedAttempts: 0, updatedAt: at });
-      return ok(swapped);
+      return ok(true);
     },
     consume: async (_userId, factorId, hash, at, origin) => {
       origins.push(["consume", origin.keep]);

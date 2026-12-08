@@ -13,6 +13,7 @@ export interface AdminUserServiceOptions {
 /** The administrative surface, named per operation so a caller cannot pass the wrong boolean. @public */
 export interface AdminUserService {
   list(page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
+  /** In `emailKey` order; `page.after` is the last `emailKey` shown, not a user id as it is for `list`. */
   search(query: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
   view(id: string): Promise<AuthStoreResult<AuthUser | null>>;
   /** Admins who could still sign in — what the last-admin controls and the first-admin claim read. */

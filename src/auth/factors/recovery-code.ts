@@ -104,10 +104,11 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     if (!spent.ok) return err(spent.error);
     const code = normaliseRecoveryCode(presented);
     if (code === null) return err("unrecognised");
-    const held = await options.codes.holdsStaged(userId, await sha256(code));
+    const hash = await sha256(code);
+    const held = await options.codes.holdsStaged(userId, hash);
     if (!held.ok) return err("unavailable");
     if (!held.data) return err("unrecognised");
-    const committed = await options.codes.commit(userId, spent.data.id, at, { keep: caller.keep });
+    const committed = await options.codes.commit(userId, spent.data.id, hash, at, { keep: caller.keep });
     if (!committed.ok) return err("unavailable");
     if (!committed.data) return err("unrecognised");
     return ok({ ...spent.data, failedAttempts: 0, confirmedAt: spent.data.confirmedAt ?? at, updatedAt: at });

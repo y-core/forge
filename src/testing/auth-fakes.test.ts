@@ -149,15 +149,15 @@ describe("createFakeAuthD1 through the admin user store", () => {
     expect(found.ok && found.data).toEqual([]);
   });
 
-  it("matches every account for an empty term, newest first", async () => {
+  it("matches every account for an empty term, in email-key order", async () => {
     const found = await stores(ACCOUNTS).admin.search("");
-    expect(found.ok && found.data.map((row) => row.id)).toEqual([GRACE, ADA]);
+    expect(found.ok && found.data.map((row) => row.id)).toEqual([ADA, GRACE]);
   });
 
-  it("pages a search past a cursor", async () => {
-    const found = await stores(ACCOUNTS).admin.search("", { after: GRACE });
-    const bounded = await stores(ACCOUNTS).admin.search("ada", { after: ADA });
-    expect([found.ok && found.data.map((row) => row.id), bounded.ok && bounded.data]).toEqual([[ADA], []]);
+  it("pages a search past the last email key shown", async () => {
+    const found = await stores(ACCOUNTS).admin.search("", { after: "ada@example.com" });
+    const bounded = await stores(ACCOUNTS).admin.search("ada", { after: "ada@example.com" });
+    expect([found.ok && found.data.map((row) => row.id), bounded.ok && bounded.data]).toEqual([[GRACE], []]);
   });
 
   it("counts only the admins who could still sign in", async () => {
@@ -673,15 +673,14 @@ describe("createFakeAuthD1 through a purge", () => {
     );
     const session = await sessions.resolve(new Uint8Array(32).fill(7), PURGE_AT);
     expect({ purged, found, session }).toEqual({
-      purged: ok({ deleted: { challenges: 0, nonces: 0, signIns: 0, users: 1, securityEvents: 0 }, complete: true, blocked: [] }),
+      purged: ok({ deleted: { challenges: 0, nonces: 0, signIns: 0, users: 1, securityEvents: 0, accessGrants: 0 }, complete: true, blocked: [] }),
       found: [false, true, true],
       session: ok(null),
     });
   });
 
-  it("deletes the lapsed challenges, sessions and security events, the earliest first, and keeps a challenge still live", async () => {
+  it("deletes the lapsed challenges, sessions and security events, and keeps a challenge still live", async () => {
     const signedIn = Date.now();
-    const at = signedIn + AUTH_SECURITY_EVENT_TTL_MS;
     const client = createD1Client(createFakeAuthD1(ACCOUNTS) as never);
     const challenges = createChallengeStore(client);
     const sessions = createAuthSessionStore(client, { idleTimeoutMs: null });
@@ -689,10 +688,12 @@ describe("createFakeAuthD1 through a purge", () => {
     await challenges.put("live", { challenge: "c2", sessionId: "s2" }, (2 * AUTH_SECURITY_EVENT_TTL_MS) / 1000);
     await sessions.create({ tokenHash: new Uint8Array(32).fill(1), userId: ADA, signedInAt: signedIn, signedInWith: "email-otp" }, null);
     await sessions.create({ tokenHash: new Uint8Array(32).fill(2), userId: ADA, signedInAt: signedIn + 1, signedInWith: "email-otp" }, null);
+    // The event purge reads the instant in each event's UUIDv7 id, minted on the wall clock, so the run is a year past the last one minted.
+    const at = Date.now() + AUTH_SECURITY_EVENT_TTL_MS;
     const purged = await purgeAuthEphemera(client, at);
     const live = await challenges.take("live");
     expect({ purged, live: live.ok && live.data }).toEqual({
-      purged: ok({ deleted: { challenges: 1, nonces: 0, signIns: 2, users: 0, securityEvents: 1 }, complete: true, blocked: [] }),
+      purged: ok({ deleted: { challenges: 1, nonces: 0, signIns: 2, users: 0, securityEvents: 2, accessGrants: 0 }, complete: true, blocked: [] }),
       live: { challenge: "c2", sessionId: "s2" },
     });
   });

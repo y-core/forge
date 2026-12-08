@@ -64,7 +64,7 @@ export type AdminUsersViewProps = AuthViewChrome & {
   readonly users: readonly AuthUser[];
   /** The search term this page was read with; empty when the listing is unfiltered. */
   readonly query: string;
-  /** The id the next page starts after, or `null` when this page is the last one. */
+  /** Where the next page starts after — the last user's id for a listing, its `emailKey` for a search — or `null` when this page is the last one. */
   readonly nextCursor: string | null;
   readonly paths: AuthAdminPaths;
   readonly icon: ForgeIcon<"chevron-right">;

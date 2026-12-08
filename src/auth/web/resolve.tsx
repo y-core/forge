@@ -835,7 +835,7 @@ async function resolveAdminUsers<Bindings>(
   return ok({
     users: listed.data,
     query,
-    nextCursor: listed.data.length === ADMIN_PAGE_SIZE && last !== undefined ? last.id : null,
+    nextCursor: listed.data.length === ADMIN_PAGE_SIZE && last !== undefined ? (query === "" ? last.id : last.emailKey) : null,
     paths: admin,
     icon: options.icon,
   });

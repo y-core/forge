@@ -134,7 +134,6 @@ describe("an id that is not a canonical UUID", () => {
       ["users.claimEmailChange", users.claimEmailChange(id, 1, 60_000), unchanged],
       ["adminUsers.findById", admins.findById(id), none],
       ["adminUsers.list", admins.list({ after: id }), empty],
-      ["adminUsers.search", admins.search("ada", { after: id }), empty],
       ["adminUsers.setAdmin", admins.setAdmin(id, false, 1, OTHER_ID), missing],
       ["adminUsers.setDeactivated", admins.setDeactivated(id, true, 1, OTHER_ID), missing],
       ["adminUsers.setAdmin — actor", admins.setAdmin(USER_ID, true, 1, id), missing],
@@ -382,7 +381,7 @@ describe("schema drift", () => {
     await admins.list();
     await admins.list({ after: OTHER_ID });
     await admins.search("a@b.test");
-    await admins.search("a@b.test", { after: OTHER_ID });
+    await admins.search("a@b.test", { after: "a@b.test" });
     await admins.countAdmins();
     await admins.claimFirstAdmin(USER_ID, 1, { replaces: new Uint8Array(32), tokenHash: new Uint8Array(32) });
     await admins.setAdmin(USER_ID, true, 1, OTHER_ID);
@@ -429,7 +428,7 @@ describe("schema drift", () => {
     const recoveryCodes = createRecoveryCodeStore(client);
     await recoveryCodes.stage(USER_ID, [new Uint8Array(32)], 1);
     await recoveryCodes.holdsStaged(USER_ID, new Uint8Array(32));
-    await recoveryCodes.commit(USER_ID, OTHER_ID, 1, ORIGIN);
+    await recoveryCodes.commit(USER_ID, OTHER_ID, new Uint8Array(32), 1, ORIGIN);
     await recoveryCodes.consume(USER_ID, OTHER_ID, new Uint8Array(32), 1, ORIGIN);
     await recoveryCodes.remaining(USER_ID);
     const sessions = createAuthSessionStore(client);

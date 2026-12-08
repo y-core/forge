@@ -1,4 +1,12 @@
-export { createUuidv7, createUuidv7Bytes, convertBytesToUuid, convertUuidToBytes, generateUuidv7, generateUuidv7Bytes } from "./uuid";
+export {
+  createUuidv7,
+  createUuidv7Bytes,
+  convertBytesToUuid,
+  convertUuidToBytes,
+  deriveUuidv7Floor,
+  generateUuidv7,
+  generateUuidv7Bytes,
+} from "./uuid";
 export { resolveD1Client, validateD1Binding } from "./bindings";
 export { createD1Client } from "./client";
 export { classifyD1Error, D1Failure } from "./failure";

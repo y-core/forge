@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
-import { createUuidv7, createUuidv7Bytes, convertBytesToUuid, convertUuidToBytes, generateUuidv7, generateUuidv7Bytes } from "./uuid";
+import {
+  createUuidv7,
+  createUuidv7Bytes,
+  convertBytesToUuid,
+  convertUuidToBytes,
+  deriveUuidv7Floor,
+  generateUuidv7,
+  generateUuidv7Bytes,
+} from "./uuid";
 
 /** Canonical UUIDv7 string form: 8-4-4-4-12 lowercase hex, version `7`, variant `10xx`. */
 const UUIDV7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -351,5 +359,37 @@ describe("generateUuidv7Bytes", () => {
 
     expect(new Set(interleaved).size).toBe(200);
     expect([...interleaved].sort()).toEqual(interleaved);
+  });
+});
+
+describe("deriveUuidv7Floor", () => {
+  const MS = 1_700_000_000_123;
+
+  it("carries the millisecond in the timestamp field and zero in every other bit", () => {
+    expect(convertBytesToUuid(deriveUuidv7Floor(MS))).toBe(
+      `${MS.toString(16)
+        .padStart(12, "0")
+        .replace(/^(.{8})/, "$1-")}-0000-0000-000000000000`,
+    );
+  });
+
+  it("sorts every id minted in that millisecond at or above it, and every id minted the millisecond before below it", () => {
+    const at = (ms: number) => createUuidv7Bytes({ now: () => ms });
+    const minted = Array.from({ length: 50 }, at(MS));
+    const before = Array.from({ length: 50 }, at(MS - 1));
+    const floor = deriveUuidv7Floor(MS);
+    expect(minted.every((id) => compareBytes(id, floor) >= 0)).toBe(true);
+    expect(before.every((id) => compareBytes(id, floor) < 0)).toBe(true);
+  });
+
+  it("spans the 48-bit field from zero to its maximum", () => {
+    expect(convertBytesToUuid(deriveUuidv7Floor(0))).toBe("00000000-0000-0000-0000-000000000000");
+    expect(convertBytesToUuid(deriveUuidv7Floor(0xffff_ffff_ffff))).toBe("ffffffff-ffff-0000-0000-000000000000");
+  });
+
+  it("refuses a negative, fractional or out-of-range millisecond", () => {
+    for (const ms of [-1, 1.5, 0x1_0000_0000_0000, Number.NaN]) {
+      expect(() => deriveUuidv7Floor(ms)).toThrow("deriveUuidv7Floor: expected a Unix millisecond value within the 48-bit unix_ts_ms field");
+    }
   });
 });

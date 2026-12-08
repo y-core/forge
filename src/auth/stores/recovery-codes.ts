@@ -41,21 +41,23 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
       return outcome.ok ? ok(outcome.data !== null && outcome.data !== undefined) : err(storeError("recoveryCodes.holdsStaged", outcome.error));
     },
 
-    async commit(userId, factorId, at, origin) {
+    async commit(userId, factorId, hash, at, origin) {
       const owner = uuidKey(userId);
       const key = uuidKey(factorId);
       if (!owner || !key) return err(unknownOwner("recoveryCodes.commit"));
+      // Every write is conditioned on the staged set still holding the confirmed code, so a re-stage between the check and this batch
+      // promotes nothing; the factor reset follows only a promotion that happened.
+      const confirmed = sql`EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1 AND code_hash = ${hash})`;
       const outcome = await db.batch([
         authSecurityEventStatement(
           { userKey: owner, type: "recovery-codes-issued", factorKind: "recovery-code", keep: origin.keep, adminKey: null, at },
-          sql`EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1)`,
+          confirmed,
         ),
         authSessionRevocation(owner, origin.keep, sql`changes() > 0`),
-        sql`DELETE FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 0
-              AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1)`,
-        sql`UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ${owner} AND staged = 1`,
+        sql`DELETE FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 0 AND ${confirmed}`,
+        sql`UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ${owner} AND staged = 1 AND ${confirmed}`,
         sql`UPDATE auth_factors SET confirmed_at = COALESCE(confirmed_at, ${at}), failed_attempts = 0, updated_at = ${at}
-            WHERE id = ${key} AND user_id = ${owner}`,
+            WHERE id = ${key} AND user_id = ${owner} AND changes() > 0`,
       ]);
       return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("recoveryCodes.commit", outcome.error));
     },

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client, D1Database } from "../../storage/db/types";
@@ -8,6 +8,8 @@ import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
 import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
+import { openAuthSqlite } from "./otp-state.fixture";
+import type { AuthSqlite } from "./otp-state.fixture";
 
 const USER_ID = generateUuidv7();
 const OTHER_ID = generateUuidv7();
@@ -132,15 +134,15 @@ describe("createAdminUserStore", () => {
   it("drops the upper bound for an empty term, which every key starts with", async () => {
     const [client, db] = clientOf(() => []);
     await createAdminUserStore(client).search("");
-    expect(db.calls[0]?.sql).toContain("WHERE email_key >= ? ORDER BY");
+    expect(db.calls[0]?.sql).toContain("WHERE email_key >= ? ORDER BY email_key LIMIT");
     expect(db.calls[0]?.params).toEqual(["", 50]);
   });
 
-  it("keeps the range under a cursor, paging below it", async () => {
+  it("keeps the range under a cursor, paging past the last email key shown in key order", async () => {
     const [client, db] = clientOf(() => []);
-    await createAdminUserStore(client).search("ada", { after: OTHER_ID });
-    expect(db.calls[0]?.sql).toContain("email_key >= ? AND email_key < ? AND id < ?");
-    expect(db.calls[0]?.params).toEqual(["ada", "adb", convertUuidToBytes(OTHER_ID), 50]);
+    await createAdminUserStore(client).search("ada", { after: "ada@example.test" });
+    expect(db.calls[0]?.sql).toContain("email_key >= ? AND email_key < ? AND email_key > ? ORDER BY email_key LIMIT ?");
+    expect(db.calls[0]?.params).toEqual(["ada", "adb", "ada@example.test", 50]);
   });
 });
 
@@ -579,5 +581,39 @@ describe("createAdminUserStore — the last-admin guard", () => {
     const admins = createAdminUserStore(client);
     expect(await admins.setAdmin(USER_ID, false, 1, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
     expect(await admins.setDeactivated(USER_ID, true, 1, ADMIN_ID)).toEqual({ ok: true, data: "changed" });
+  });
+});
+
+describe("createAdminUserStore — search against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  it("walks every match once across pages in key order, each page starting past the last key shown", async () => {
+    await sqlite.d1.reset();
+    const keys = ["ada1@x.test", "ada2@x.test", "ada3@x.test", "ada4@x.test", "ada5@x.test", "bob@x.test"];
+    for (const key of [...keys].reverse()) {
+      await sqlite.d1.binding
+        .prepare("INSERT INTO auth_users (id, email, email_key, created_at, updated_at) VALUES (?, ?, ?, 0, 0)")
+        .bind(convertUuidToBytes(generateUuidv7()), key, key)
+        .run();
+    }
+    const store = createAdminUserStore(sqlite.client);
+    const pages: string[][] = [];
+    let after: string | undefined;
+    for (let index = 0; index < 4; index++) {
+      const found = await store.search("ada", after === undefined ? { limit: 2 } : { limit: 2, after });
+      const page = found.ok ? found.data.map((user) => user.emailKey) : [];
+      pages.push(page);
+      after = page.at(-1);
+      if (after === undefined) break;
+    }
+    expect(pages).toEqual([["ada1@x.test", "ada2@x.test"], ["ada3@x.test", "ada4@x.test"], ["ada5@x.test"], []]);
   });
 });

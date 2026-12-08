@@ -225,11 +225,17 @@ describe("createAuthAdminSearchSchema", () => {
     expect(fieldsRejected(createAuthAdminSearchSchema(), { q: "a".repeat(201) })).toEqual(["q"]);
   });
 
-  // The cursor is a user id and reaches the store as one, so a crafted value is refused at the edge
-  // rather than relied on to be answered as "no such page" further in.
-  it("rejects a cursor that is not a canonical user id", () => {
+  // Without a term the cursor is a user id and reaches the store as one, so a crafted value is refused at
+  // the edge rather than relied on to be answered as "no such page" further in.
+  it("rejects a listing cursor that is not a canonical user id", () => {
     for (const after of ["u9", "01a08574257c71bd8eb7f399ec130d3b", "01a08574-257c-71bd-8eb7-f399ec130d3b'"]) {
       expect(fieldsRejected(createAuthAdminSearchSchema(), { after })).toEqual(["after"]);
+      expect(fieldsRejected(createAuthAdminSearchSchema(), { q: "", after })).toEqual(["after"]);
     }
+  });
+
+  it("accepts an email key as the cursor of a search, up to the address ceiling", () => {
+    expect(output(createAuthAdminSearchSchema(), { q: "ada", after: "ada@example.test" })).toEqual({ q: "ada", after: "ada@example.test" });
+    expect(fieldsRejected(createAuthAdminSearchSchema(), { q: "ada", after: "a".repeat(255) })).toEqual(["after"]);
   });
 });

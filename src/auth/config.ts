@@ -42,6 +42,9 @@ export const AUTH_UNVERIFIED_USER_TTL_MS = 604_800_000;
 /** How long `purgeAuthEphemera` keeps a security event, in milliseconds — 365 days. @public */
 export const AUTH_SECURITY_EVENT_TTL_MS = 31_536_000_000;
 
+/** How long `purgeAuthEphemera` keeps an access token after it was revoked or expired, in milliseconds — 30 days. @public */
+export const AUTH_LAPSED_ACCESS_TOKEN_TTL_MS = 2_592_000_000;
+
 /** How long an authenticator-app factor stays refused once its guess budget is spent, in milliseconds. @public */
 export const AUTH_TOTP_LOCKOUT_MS = 900_000;
 

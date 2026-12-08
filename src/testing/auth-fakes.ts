@@ -199,11 +199,16 @@ function respond(
       .slice(0, Number(params[1]))
       .map(accountRow);
   }
-  const search = /^SELECT \* FROM auth_users WHERE email_key >= \?( AND email_key < \?)?( AND id < \?)? ORDER BY id DESC LIMIT \?$/.exec(sql);
+  const search = /^SELECT \* FROM auth_users WHERE email_key >= \?( AND email_key < \?)?( AND email_key > \?)? ORDER BY email_key LIMIT \?$/.exec(
+    sql,
+  );
   if (search) {
     const [from, to, cursor] = search[1] ? [params[0], params[1], params[2]] : [params[0], null, params[1]];
-    return newestFirst(users.filter((user) => inKeyRange(user, from, to)))
-      .filter((user) => !search[2] || pastCursor(user, cursor))
+    const keyOfUser = (user: FakeAuthUser) => user.emailKey ?? user.email.toLowerCase();
+    return users
+      .filter((user) => inKeyRange(user, from, to))
+      .filter((user) => !search[2] || (typeof cursor === "string" && compareBinary(keyOfUser(user), cursor) > 0))
+      .sort((left, right) => compareBinary(keyOfUser(left), keyOfUser(right)))
       .slice(0, Number(params.at(-1)))
       .map(accountRow);
   }
@@ -293,12 +298,15 @@ function respond(
   }
   if (
     sql ===
-    "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE at <= ? ORDER BY at LIMIT ?) RETURNING rowid"
+    "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ? ORDER BY id LIMIT ?) RETURNING rowid"
   ) {
+    // Bytewise, as SQLite compares a BLOB key: a UUIDv7 id below the floor was minted before it.
+    const idOf = (event: Record<string, unknown>) => hex(event.id as Uint8Array);
+    const floor = hex(params[0] as Uint8Array);
     const doomed = new Set(
       ephemera.events
-        .filter((event) => Number(event.at) <= Number(params[0]))
-        .sort((left, right) => Number(left.at) - Number(right.at))
+        .filter((event) => idOf(event) < floor)
+        .sort((left, right) => (idOf(left) < idOf(right) ? -1 : 1))
         .slice(0, Number(params[1])),
     );
     ephemera.events.splice(0, ephemera.events.length, ...ephemera.events.filter((event) => !doomed.has(event)));
